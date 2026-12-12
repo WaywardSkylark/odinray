@@ -37,8 +37,22 @@ Flat_Shape :: struct {
 	color:   Vec3,
 }
 
+AABB :: struct { min, max: Vec3 }
+
+// A flat BVH: a leaf has left = right = -1 and points into `order`; an inner node
+// has the two child indices. Workers read it, nobody writes it after the build.
+BVH_Node :: struct {
+	min, max:     Vec3,
+	left, right:  int,
+	start, count: int,
+}
+
 Flat_Scene :: struct {
-	shapes:    []Flat_Shape,
+	shapes:    []Flat_Shape,   // bounded shapes, in BVH leaves when bvh is on
+	planes:    []Flat_Shape,   // unbounded: tested directly
+	bvh:       []BVH_Node,
+	order:     []int,
+	use_bvh:   bool,
 	has_sun:   bool,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
@@ -122,6 +136,7 @@ Renderer :: struct {
 	// Block sizes of the first passes: 128-ish, quarter, half, full.
 	blocks:      [8]int,
 	block_count: int,
+	use_bvh:     bool,
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -154,6 +169,192 @@ safe_scale :: proc(s: Vec3) -> Vec3 {
 		s.y if abs(s.y) > eps else 1,
 		s.z if abs(s.z) > eps else 1,
 	}
+}
+
+@(private)
+shape_bounds :: proc(sh: Flat_Shape) -> AABB {
+	if sh.kind == .Sphere {
+		r := sh.radius * Vec3{abs(sh.scale.x), abs(sh.scale.y), abs(sh.scale.z)}
+		return AABB{sh.center - r, sh.center + r}
+	}
+	half: Vec3
+	switch sh.kind {
+	case .Box:      half = sh.size * 0.5
+	case .Cylinder: half = {sh.radius, sh.height * 0.5, sh.radius}
+	case .Torus:    half = {sh.major + sh.minor, sh.minor, sh.major + sh.minor}
+	case .Sphere:   half = {sh.radius, sh.radius, sh.radius}
+	case .Plane:    return {}
+	}
+	lo := Vec3{1e30, 1e30, 1e30}
+	hi := Vec3{-1e30, -1e30, -1e30}
+	signs := [2]f32{-1, 1}
+	for sx in signs {
+		for sy in signs {
+			for sz in signs {
+				p := mul4(sh.rot, Vec3{half.x * sx, half.y * sy, half.z * sz} * sh.scale) + sh.center
+				lo = {min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)}
+				hi = {max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)}
+			}
+		}
+	}
+	return AABB{lo, hi}
+}
+
+@(private)
+aabb_union :: proc(a, b: AABB) -> AABB {
+	return AABB{
+		{min(a.min.x, b.min.x), min(a.min.y, b.min.y), min(a.min.z, b.min.z)},
+		{max(a.max.x, b.max.x), max(a.max.y, b.max.y), max(a.max.z, b.max.z)},
+	}
+}
+
+// An in-place quicksort with the shape array explicit, so the build needs no closure
+// and no allocation. Equal keys may swap; the BVH does not care.
+@(private)
+sort_by_axis :: proc(order: []int, shapes: []Flat_Shape, axis: int) {
+	if len(order) < 2 do return
+	if len(order) < 16 {
+		for i in 1 ..< len(order) {
+			j := i
+			for j > 0 && shapes[order[j - 1]].center[axis] > shapes[order[j]].center[axis] {
+				order[j - 1], order[j] = order[j], order[j - 1]
+				j -= 1
+			}
+		}
+		return
+	}
+	pivot := shapes[order[len(order) / 2]].center[axis]
+	i, j := 0, len(order) - 1
+	for i <= j {
+		for shapes[order[i]].center[axis] < pivot do i += 1
+		for shapes[order[j]].center[axis] > pivot do j -= 1
+		if i <= j {
+			order[i], order[j] = order[j], order[i]
+			i += 1
+			j -= 1
+		}
+	}
+	if j > 0 do sort_by_axis(order[:j + 1], shapes, axis)
+	if i < len(order) - 1 do sort_by_axis(order[i:], shapes, axis)
+}
+
+@(private)
+build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
+	bounds := shape_bounds(shapes[order[start]])
+	for k in start + 1 ..< end do bounds = aabb_union(bounds, shape_bounds(shapes[order[k]]))
+	self := len(nodes^)
+	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = end - start})
+	if end - start <= 4 do return self
+
+	size := bounds.max - bounds.min
+	axis := 0
+	if size.y > size.x do axis = 1
+	if size.z > size[axis] do axis = 2
+	sort_by_axis(order[start:end], shapes, axis)
+	mid := start + (end - start) / 2
+	left := build_bvh_node(shapes, order, start, mid, nodes)
+	right := build_bvh_node(shapes, order, mid, end, nodes)
+	nodes^[self].left = left
+	nodes^[self].right = right
+	nodes^[self].count = 0
+	return self
+}
+
+@(private)
+build_bvh :: proc(shapes: []Flat_Shape) -> (nodes: []BVH_Node, order: []int) {
+	if len(shapes) == 0 do return
+	order = make([]int, len(shapes))
+	for i in 0 ..< len(shapes) do order[i] = i
+	dyn: [dynamic]BVH_Node
+	_ = build_bvh_node(shapes, order, 0, len(shapes), &dyn)
+	nodes = dyn[:]
+	return
+}
+
+@(private)
+aabb_hit :: proc(b: AABB, r: Ray, t_max: f32) -> bool {
+	t0 := f32(1e-4)
+	t1 := t_max
+	for i in 0 ..< 3 {
+		o := r.origin[i]
+		d := r.dir[i]
+		if abs(d) < 1e-12 {
+			if o < b.min[i] || o > b.max[i] do return false
+			continue
+		}
+		inv := 1 / d
+		ta := (b.min[i] - o) * inv
+		tb := (b.max[i] - o) * inv
+		if ta > tb {
+			ta, tb = tb, ta
+		}
+		t0 = max(t0, ta)
+		t1 = min(t1, tb)
+		if t0 > t1 do return false
+	}
+	return true
+}
+
+@(private)
+hit_bvh :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if len(fs.bvh) == 0 do return {}, false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	best: Hit
+	found := false
+	best_t := f32(1e30)
+	for sp > 0 {
+		sp -= 1
+		ni := stack[sp]
+		node := fs.bvh[ni]
+		if !aabb_hit(AABB{node.min, node.max}, r, best_t) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				h, ok := hit_flat(fs.shapes[fs.order[k]], r, t_min)
+				if ok && h.t < best_t {
+					best = h
+					best_t = h.t
+					found = true
+				}
+			}
+		} else {
+			if sp + 2 <= len(stack) {
+				stack[sp] = node.left
+				sp += 1
+				stack[sp] = node.right
+				sp += 1
+			}
+		}
+	}
+	return best, found
+}
+
+@(private)
+occluded_bvh :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	if len(fs.bvh) == 0 do return false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	for sp > 0 {
+		sp -= 1
+		node := fs.bvh[stack[sp]]
+		if !aabb_hit(AABB{node.min, node.max}, r, 1e30) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				_, ok := hit_flat(fs.shapes[fs.order[k]], r, 1e-4)
+				if ok do return true
+			}
+		} else if sp + 2 <= len(stack) {
+			stack[sp] = node.left
+			sp += 1
+			stack[sp] = node.right
+			sp += 1
+		}
+	}
+	return false
 }
 
 // A stable hash for one block of one pass: the jitter does not depend on tile order.
@@ -687,7 +888,18 @@ hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	best: Hit
 	found := false
-	for sh in fs.shapes {
+	if fs.use_bvh {
+		best, found = hit_bvh(fs, r, t_min)
+	} else {
+		for sh in fs.shapes {
+			h, ok := hit_flat(sh, r, t_min)
+			if ok && (!found || h.t < best.t) {
+				best = h
+				found = true
+			}
+		}
+	}
+	for sh in fs.planes {
 		h, ok := hit_flat(sh, r, t_min)
 		if ok && (!found || h.t < best.t) {
 			best = h
@@ -703,9 +915,17 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 @(private)
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
 	if !fs.has_sun do return false
-	o := p + n * eps
-	for sh in fs.shapes {
-		h, ok := hit_flat(sh, Ray{o, fs.sun_dir}, 1e-4)
+	r := Ray{p + n * eps, fs.sun_dir}
+	if fs.use_bvh {
+		if occluded_bvh(fs, r) do return true
+	} else {
+		for sh in fs.shapes {
+			h, ok := hit_flat(sh, r, 1e-4)
+			if ok && h.t < 1e30 do return true
+		}
+	}
+	for sh in fs.planes {
+		h, ok := hit_flat(sh, r, 1e-4)
 		if ok && h.t < 1e30 do return true
 	}
 	return false
@@ -724,7 +944,10 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 	if fs.has_sun {
 		nl := dot(n, fs.sun_dir)
 		if nl > 0 {
-			eps := 0.0005 * (1 + h.t)
+			// Scale the offset with the coordinate size, not the ray length: f32 loses
+			// precision far from the origin, while a t-scaled offset would skip a small
+			// object seen from far away.
+			eps := 0.0001 + 0.0000005 * max(abs(h.point.x), max(abs(h.point.y), abs(h.point.z)))
 			if !in_shadow(fs, h.point, n, eps) {
 				lit += fs.sun_color * nl
 			}
@@ -736,7 +959,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 // ---------------------------------------------------------------- the read-only copy
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -753,21 +976,40 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 	snap.edit = edit
 	snap.next_retired = nil
 
-	count := 0
-	for n in s.nodes {
-		if n.hidden do continue
-		_, ok := flat_shape(n, s)
-		if ok do count += 1
-	}
-	delete(snap.scene.shapes)
-	snap.scene.shapes = make([]Flat_Shape, count)
-	i := 0
+	bounded := 0
+	plane_count := 0
 	for n in s.nodes {
 		if n.hidden do continue
 		sh, ok := flat_shape(n, s)
 		if !ok do continue
-		snap.scene.shapes[i] = sh
-		i += 1
+		if sh.kind == .Plane {
+			plane_count += 1
+		} else {
+			bounded += 1
+		}
+	}
+	delete(snap.scene.shapes)
+	delete(snap.scene.planes)
+	delete(snap.scene.bvh)
+	delete(snap.scene.order)
+	snap.scene.shapes = make([]Flat_Shape, bounded)
+	snap.scene.planes = make([]Flat_Shape, plane_count)
+	i, pi := 0, 0
+	for n in s.nodes {
+		if n.hidden do continue
+		sh, ok := flat_shape(n, s)
+		if !ok do continue
+		if sh.kind == .Plane {
+			snap.scene.planes[pi] = sh
+			pi += 1
+		} else {
+			snap.scene.shapes[i] = sh
+			i += 1
+		}
+	}
+	snap.scene.use_bvh = use_bvh
+	if use_bvh {
+		snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
 	}
 	snap.scene.has_sun = false
 	if len(s.lights) > 0 {
@@ -783,6 +1025,9 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.shapes)
+	delete(s.scene.planes)
+	delete(s.scene.bvh)
+	delete(s.scene.order)
 	delete(s.accum)
 	delete(s.partial)
 	free(s)
@@ -941,16 +1186,17 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
 	return radiance(&snap.scene, r)
 }
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
+	r.use_bvh = bvh
 	r.spare = new(Snapshot)
 	r.spare.w = w
 	r.spare.h = h
@@ -1005,6 +1251,9 @@ destroy :: proc(r: ^Renderer) {
 	}
 }
 
+// How many full-resolution samples are in the picture (the coarse looks are not counted).
+samples :: proc(r: ^Renderer) -> int { return r.full_samples }
+
 done :: proc(r: ^Renderer) -> bool {
 	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
 }
@@ -1050,7 +1299,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)

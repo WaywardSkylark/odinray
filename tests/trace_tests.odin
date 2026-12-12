@@ -3,6 +3,7 @@
 package tests
 
 import "core:math"
+import "core:math/linalg"
 import "core:testing"
 import "src:maths"
 import "src:scene"
@@ -245,4 +246,95 @@ torus_has_two_pieces_through_the_tube_and_none_through_the_hole :: proc(t: ^test
 	grazing := trace.span_torus(tor, scene.Ray{origin = {5, 0.3, 0}, dir = {-1, 0, 0}})
 	testing.expect(t, grazing.ok, "a grazing ray touches the outer tube")
 	testing.expectf(t, abs(grazing.t0 - 4) < 0.05, "grazing contact near 4, got %v", grazing.t0)
+}
+
+@(test)
+bvh_and_brute_force_render_the_same_pixels :: proc(t: ^testing.T) {
+	W :: 32
+	H :: 32
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.35, 0.5, 0.8}})
+	rng := maths.rng_seed(7)
+	for _ in 0 ..< 200 {
+		p := scene.Vec3{
+			-4 + maths.rng_f32(&rng) * 8,
+			0.2 + maths.rng_f32(&rng) * 4,
+			-2 + maths.rng_f32(&rng) * 8,
+		}
+		_ = scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.06 + maths.rng_f32(&rng) * 0.18}), p, mat)
+	}
+
+	out_bvh := make([]u32, W * H)
+	out_brute := make([]u32, W * H)
+	defer delete(out_bvh)
+	defer delete(out_brute)
+	r1 := trace.make_renderer(W, H, true, true)
+	for !trace.done(&r1) do _ = trace.step(&r1, &s)
+	trace.resolve(&r1, out_bvh)
+	trace.destroy(&r1)
+	r2 := trace.make_renderer(W, H, true, false)
+	for !trace.done(&r2) do _ = trace.step(&r2, &s)
+	trace.resolve(&r2, out_brute)
+	trace.destroy(&r2)
+
+	differ := 0
+	for p, i in out_bvh do if p != out_brute[i] do differ += 1
+	testing.expectf(t, differ == 0, "BVH and brute force differ on %d pixels", differ)
+}
+
+@(test)
+far_and_near_tiny_spheres_cast_a_shadow_without_acne :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.9, 0.3, 0.2}})
+	// A tiny ball on the ground, one at the origin and one 5000 units away.
+	_ = scene.add_node(&s, "Near", scene.Shape(scene.Sphere{radius = 0.01}), {0, 0.01, 0}, mat)
+	_ = scene.add_node(&s, "Far", scene.Shape(scene.Sphere{radius = 0.01}), {5000, 0.01, 0}, mat)
+	down := scene.Vec3{0, -1, 0}
+
+	sample_ground :: proc(s: ^scene.Scene, p: scene.Vec3, down: scene.Vec3) -> f32 {
+		c := trace.sample(s, scene.Ray{origin = p + scene.Vec3{0, 0.001, 0}, dir = down})
+		return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+	}
+	near_shadow := sample_ground(&s, {0, 0, 0}, down)
+	near_open := sample_ground(&s, {0.5, 0, 0}, down)
+	far_shadow := sample_ground(&s, {5000, 0, 0}, down)
+	far_open := sample_ground(&s, {5000.5, 0, 0}, down)
+	testing.expectf(t, near_shadow < near_open * 0.95, "near ball shadows the ground (%v < %v)", near_shadow, near_open)
+	testing.expectf(t, far_shadow < far_open * 0.95, "far ball shadows the ground (%v < %v)", far_shadow, far_open)
+	testing.expectf(t, far_open > 0.3, "open far ground is lit, not acne-black (%v)", far_open)
+}
+
+@(test)
+bvh_bounds_cover_box_cylinder_and_torus :: proc(t: ^testing.T) {
+	W :: 32
+	H :: 32
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.7, 0.3}})
+	_ = scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {0.8, 0.8, 0.8}}), {0.6, 1.4, 1.0}, mat)
+	_ = scene.add_node(&s, "Cyl", scene.Shape(scene.Cylinder{radius = 0.35, height = 1.2}), {-0.8, 1.0, 1.2}, mat)
+	_ = scene.add_node(&s, "Tor", scene.Shape(scene.Torus{major = 0.5, minor = 0.18}), {0, 1.3, 2.0}, mat)
+	// Rotate and scale them so the world AABBs have to be real AABBs, not the local box.
+	s.nodes[2].xform.rotation = linalg.quaternion_from_euler_angle_x_f32(0.7)
+	s.nodes[2].xform.scale = {1.2, 0.8, 1.0}
+	s.nodes[3].xform.rotation = linalg.quaternion_from_euler_angle_y_f32(0.4)
+	s.nodes[4].xform.rotation = linalg.quaternion_from_euler_angle_z_f32(0.9)
+
+	a := make([]u32, W * H)
+	b := make([]u32, W * H)
+	defer delete(a)
+	defer delete(b)
+	r1 := trace.make_renderer(W, H, true, true)
+	for !trace.done(&r1) do _ = trace.step(&r1, &s)
+	trace.resolve(&r1, a)
+	trace.destroy(&r1)
+	r2 := trace.make_renderer(W, H, true, false)
+	for !trace.done(&r2) do _ = trace.step(&r2, &s)
+	trace.resolve(&r2, b)
+	trace.destroy(&r2)
+	differ := 0
+	for p, i in a do if p != b[i] do differ += 1
+	testing.expectf(t, differ == 0, "BVH bounds for box/cylinder/torus differ on %d pixels", differ)
 }
