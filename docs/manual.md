@@ -5,8 +5,9 @@ renders a picture of it, getting sharper the longer you leave it.
 
 ## Where it is today
 
-The window opens on the first scene's sky. The sphere, the ground and the raytraced picture are
-being built now; this page grows with the program.
+The window opens on the first scene: a sphere on the ground under a sun. Drag to look around it,
+and press R to see it raytraced with its shadow. The render starts rough and sharpens over about
+three seconds, and starts again whenever you move the camera. There is no editing yet.
 
 ## Keys and mouse
 

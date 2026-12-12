@@ -36,6 +36,26 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: the raytracer renders (lanturn, reviewed)
+
+- `trace.step` never traces on the calling thread. On a restart it makes a read-only copy of the
+  scene (`Snapshot`: flattened shapes, sun, sky, camera) and hands one task per worker to a
+  `thread.Pool` of cores minus one. Workers pull 32x32 tiles from an atomic counter and stop at the
+  next tile or row when the edit count has moved on.
+- A pass is written into `partial` (a copy of the finished picture plus this pass) and published
+  by swapping buffers when its last tile is done, so `resolve` only ever shows whole passes.
+- Old copies and pass jobs are reference-counted and freed by `step` once their last worker has
+  left; one copy is kept as a spare so dragging does not allocate.
+- Random numbers are seeded from (pass, pixel), so the picture is the same whatever order the
+  workers run in: two 640x360 renders gave the same file.
+- Hits: sphere and plane, with position, rotation and scale. One sun with a shadow ray offset by
+  `0.0005 * (1 + t)`, Lambert shading, and the sky colour along the normal times 0.22 as ambient.
+- Reported by lanturn at 640x360 on 4 cores: first coarse picture 0.04 to 0.05 s, full size 0.16
+  to 0.20 s, then 20 to 24 passes a second; `step` about 0.001 ms, 1.3 ms at worst.
+  Measured by the lead: `--shot --trace` (64 passes) takes 2.5 s.
+- Open: the coarse passes are summed into the final picture and trace one ray per pixel instead of
+  one per block (sent back).
+
 ### 2026-12-12: the viewport draws (knob, reviewed)
 
 - `raster.draw` tessellates Sphere (24x16) and Plane (a 1000-unit quad) nodes each frame, clips
@@ -60,7 +80,7 @@ scripting language in the scene file, import and export of other formats (OBJ an
 - Version pin, build script, licence, the package layout, the scene types from the outline, an
   orbit camera, an SDL3 window showing a streaming-texture framebuffer at 640x360 scaled 2x,
   F12 to PNG, `--shot`, and five self-tests.
-- The viewport (`raster.draw`) and the raytracer (`trace.step`) are stubs that paint the sky. Their
-  signatures are the contract `main` is written against.
+- The viewport (`raster.draw`) and the raytracer (`trace.step`) started as stubs that painted the
+  sky. Their signatures are the contract `main` is written against.
 - **Odin gotcha:** `image.pixels_to_image` in this release doesn't compile (a mismatch inside
   `core:image`). `save_png` in `main.odin` fills an `image.Image` by hand instead.

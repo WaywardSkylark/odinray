@@ -82,7 +82,9 @@ main :: proc() {
 	if shot != "" {   // no window: the self-test and the examples use this
 		pixels := view.color
 		if use_trace {
-			for !trace.done(&render) do trace.step(&render, &s)
+			for !trace.done(&render) {   // the workers do the tracing; this thread only waits
+				if !trace.step(&render, &s) do time.sleep(time.Millisecond)
+			}
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
