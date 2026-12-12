@@ -1,6 +1,6 @@
 # Notes
 
-How modeler is built and why. Newest first under each heading. The plan this follows is the
+How odinray is built and why. Newest first under each heading. The plan this follows is the
 outline "3D modeler in Odin" (12 Dec 2026).
 
 ## Scope
@@ -14,7 +14,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Decisions
 
-- **Name:** "modeler" is a working title. It must not copy an existing product's name.
+- **Name:** odinray, chosen by the user on 2026-12-12. Until then the working title was
+  "modeler"; the first commits and log entries use it.
 - **Licence:** MIT, with an `SPDX-License-Identifier: MIT` line at the top of every source file.
 - **Compiler:** Odin `dev-2026-12`, pinned in `ODIN_VERSION`. `build.sh` stops if `odin version`
   doesn't contain that string. Upgrade on purpose, one release at a time, in a commit of its own.

@@ -1,5 +1,5 @@
-modeler
-modeler-tests
+odinray
+odinray-tests
 *.png
 !docs/*.png
 *.bin
