@@ -198,3 +198,51 @@ spans_cover_inside_and_plane_leave :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(up.t - 1) < 1e-4, "plane crossing at 1, got %v", up.t)
 	testing.expect(t, !up.enters, "the upward ray leaves the half-space")
 }
+
+@(test)
+cylinder_side_cap_and_inside_spans :: proc(t: ^testing.T) {
+	cyl := flat(.Cylinder, {0, 0, 0})
+	cyl.radius = 1
+	cyl.height = 2
+
+	side := trace.span_cylinder(cyl, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, side.ok, "the side is hit")
+	testing.expectf(t, abs(side.t0 - 4) < 1e-4, "side entry at 4, got %v", side.t0)
+	testing.expectf(t, abs(side.t1 - 6) < 1e-4, "side exit at 6, got %v", side.t1)
+	testing.expectf(t, maths.dot(side.n0, {1, 0, 0}) > 0.999, "side entry normal is +x")
+
+	cap := trace.span_cylinder(cyl, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}})
+	testing.expect(t, cap.ok, "the top cap is hit")
+	testing.expectf(t, abs(cap.t0 - 4) < 1e-4, "cap entry at 4, got %v", cap.t0)
+	testing.expectf(t, maths.dot(cap.n0, {0, 1, 0}) > 0.999, "cap entry normal is +y")
+
+	inside := trace.span_cylinder(cyl, scene.Ray{origin = {0, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, inside.ok, "a ray from inside the cylinder leaves it")
+	testing.expectf(t, abs(inside.t0 + 1) < 1e-4, "inside entry is -1, got %v", inside.t0)
+	testing.expectf(t, abs(inside.t1 - 1) < 1e-4, "inside exit is 1, got %v", inside.t1)
+
+	miss := trace.span_cylinder(cyl, scene.Ray{origin = {2, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !miss.ok, "a ray outside the radius misses")
+}
+
+@(test)
+torus_has_two_pieces_through_the_tube_and_none_through_the_hole :: proc(t: ^testing.T) {
+	tor := flat(.Torus, {0, 0, 0})
+	tor.major = 1
+	tor.minor = 0.3
+
+	sp := trace.span_torus(tor, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, sp.ok, "the torus tube is hit")
+	testing.expectf(t, abs(sp.t0 - 3.7) < 1e-3, "outer entry at 3.7, got %v", sp.t0)
+	testing.expectf(t, abs(sp.t1 - 4.3) < 1e-3, "inner exit at 4.3, got %v", sp.t1)
+	testing.expect(t, sp.has_second, "the far side of the ring is a second span")
+	testing.expectf(t, abs(sp.t0b - 5.7) < 1e-3, "far entry at 5.7, got %v", sp.t0b)
+	testing.expectf(t, abs(sp.t1b - 6.3) < 1e-3, "far exit at 6.3, got %v", sp.t1b)
+
+	hole := trace.span_torus(tor, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}})
+	testing.expect(t, !hole.ok, "a ray down the axis passes through the hole")
+
+	grazing := trace.span_torus(tor, scene.Ray{origin = {5, 0.3, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, grazing.ok, "a grazing ray touches the outer tube")
+	testing.expectf(t, abs(grazing.t0 - 4) < 0.05, "grazing contact near 4, got %v", grazing.t0)
+}

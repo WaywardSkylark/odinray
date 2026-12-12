@@ -21,13 +21,16 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus }
 
 Flat_Shape :: struct {
 	kind:    Shape_Kind,
 	center:  Vec3,
-	radius:  f32,
+	radius:  f32,    // Sphere, Cylinder
 	size:    Vec3,   // Box: full width, height, depth in its own space
+	height:  f32,    // Cylinder: full height along local Y
+	major:   f32,    // Torus: ring radius in the local XZ plane
+	minor:   f32,    // Torus: tube radius
 	scale:   Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
@@ -57,6 +60,11 @@ Span :: struct {
 	t0, t1: f32,
 	n0, n1: Vec3,
 	ok:     bool,
+
+	// A torus can be two separate pieces along one ray; the second is optional.
+	has_second: bool,
+	t0b, t1b:   f32,
+	n0b, n1b:   Vec3,
 }
 
 // A plane is a half-space: one crossing, and whether the ray goes into the solid.
@@ -192,6 +200,16 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 			sh.kind = .Box
 			sh.size = shape.size
 			return sh, true
+		case scene.Cylinder:
+			sh.kind = .Cylinder
+			sh.radius = shape.radius
+			sh.height = shape.height
+			return sh, true
+		case scene.Torus:
+			sh.kind = .Torus
+			sh.major = shape.major
+			sh.minor = shape.minor
+			return sh, true
 		}
 	}
 	return sh, false
@@ -323,12 +341,344 @@ hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	return {}, false
 }
 
+span_cylinder :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	rr := sh.radius * sh.radius
+	half := sh.height * 0.5
+
+	a := lr.dir.x * lr.dir.x + lr.dir.z * lr.dir.z
+	b := 2 * (lr.origin.x * lr.dir.x + lr.origin.z * lr.dir.z)
+	c := lr.origin.x * lr.origin.x + lr.origin.z * lr.origin.z - rr
+	side0, side1 := f32(-1e30), f32(1e30)
+	if a < 1e-12 {
+		if c > 0 do return {}
+	} else {
+		disc := b * b - 4 * a * c
+		if disc < 0 do return {}
+		sq := math.sqrt(disc)
+		side0 = (-b - sq) / (2 * a)
+		side1 = (-b + sq) / (2 * a)
+	}
+
+	cap0, cap1 := f32(-1e30), f32(1e30)
+	if abs(lr.dir.y) < 1e-12 {
+		if abs(lr.origin.y) > half do return {}
+	} else {
+		cap0 = (-half - lr.origin.y) / lr.dir.y
+		cap1 = (half - lr.origin.y) / lr.dir.y
+		if cap0 > cap1 {
+			cap0, cap1 = cap1, cap0
+		}
+	}
+
+	t0 := max(side0, cap0)
+	t1 := min(side1, cap1)
+	if t0 > t1 || t1 < 0 do return {}
+
+	on_cap0 := abs(t0 - cap0) < 1e-4
+	on_cap1 := abs(t1 - cap1) < 1e-4
+	n0, n1: Vec3
+	if on_cap0 {
+		n0 = normalize_or(mul4(sh.rot, div3(Vec3{0, -1 if lr.dir.y > 0 else 1, 0}, sh.scale)), {0, 1, 0})
+	} else {
+		p := lr.origin + lr.dir * t0
+		n0 = normalize_or(mul4(sh.rot, div3(normalize_or({p.x, 0, p.z}, {1, 0, 0}) / sh.radius, sh.scale)), {1, 0, 0})
+	}
+	if on_cap1 {
+		n1 = normalize_or(mul4(sh.rot, div3(Vec3{0, 1 if lr.dir.y > 0 else -1, 0}, sh.scale)), {0, 1, 0})
+	} else {
+		p := lr.origin + lr.dir * t1
+		n1 = normalize_or(mul4(sh.rot, div3(normalize_or({p.x, 0, p.z}, {1, 0, 0}) / sh.radius, sh.scale)), {1, 0, 0})
+	}
+	return Span{t0 = t0, t1 = t1, n0 = n0, n1 = n1, ok = true}
+}
+
+@(private)
+hit_cylinder :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_cylinder(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
+}
+
+// Quartic and cubic root isolation. The derivative's roots split the quartic into
+// monotonic pieces; each sign change is bisected. This is slower than a closed form
+// but stays well behaved on the grazing and near-degenerate torus rays.
+@(private)
+cubic_roots :: proc(a, b, c, d: f32, out: ^[3]f32) -> int {
+	if abs(a) < 1e-12 {
+		if abs(b) < 1e-12 {
+			if abs(c) < 1e-12 do return 0
+			out^[0] = -d / c
+			return 1
+		}
+		disc := c * c - 4 * b * d
+		if disc < 0 do return 0
+		sq := math.sqrt(disc)
+		out^[0] = (-c - sq) / (2 * b)
+		out^[1] = (-c + sq) / (2 * b)
+		if out^[0] > out^[1] {
+			out^[0], out^[1] = out^[1], out^[0]
+		}
+		return 2
+	}
+	p := b / a
+	q := c / a
+	r := d / a
+	A := q - p * p / 3
+	B := 2 * p * p * p / 27 - p * q / 3 + r
+	shift := -p / 3
+
+	if abs(A) < 1e-12 {
+		out^[0] = math.cbrt(-B) + shift
+		return 1
+	}
+	disc := B * B / 4 + A * A * A / 27
+	if disc > 0 {
+		sq := math.sqrt(disc)
+		u := math.cbrt(-B / 2 + sq)
+		v := math.cbrt(-B / 2 - sq)
+		out^[0] = u + v + shift
+		return 1
+	}
+	m := 2 * math.sqrt(-A / 3)
+	theta := math.acos(clamp(3 * B / (A * m), -1, 1)) / 3
+	for k in 0 ..< 3 {
+		out^[k] = m * math.cos(theta - 2 * math.PI * f32(k) / 3) + shift
+	}
+	if out^[0] > out^[1] {
+		out^[0], out^[1] = out^[1], out^[0]
+	}
+	if out^[1] > out^[2] {
+		out^[1], out^[2] = out^[2], out^[1]
+	}
+	if out^[0] > out^[1] {
+		out^[0], out^[1] = out^[1], out^[0]
+	}
+	return 3
+}
+
+@(private)
+cubic_largest_real :: proc(a, b, c, d: f64) -> f64 {
+	if abs(a) < 1e-18 {
+		if abs(b) < 1e-18 do return 0
+		disc := c * c - 4 * b * d
+		if disc < 0 do return -c / (2 * b)
+		sq := math.sqrt(disc)
+		x0 := (-c - sq) / (2 * b)
+		x1 := (-c + sq) / (2 * b)
+		return max(x0, x1)
+	}
+	p := b / a
+	q := c / a
+	r := d / a
+	A := q - p * p / 3
+	B := 2 * p * p * p / 27 - p * q / 3 + r
+	shift := -p / 3
+	if abs(A) < 1e-18 do return math.cbrt(-B) + shift
+	disc := B * B / 4 + A * A * A / 27
+	if disc > 0 {
+		sq := math.sqrt(disc)
+		return math.cbrt(-B / 2 + sq) + math.cbrt(-B / 2 - sq) + shift
+	}
+	m := 2 * math.sqrt(-A / 3)
+	theta := math.acos(clamp(3 * B / (A * m), -1, 1)) / 3
+	best := f64(-1e300)
+	for k in 0 ..< 3 {
+		y := m * math.cos(theta - 2 * math.PI * f64(k) / 3) + shift
+		if y > best do best = y
+	}
+	return best
+}
+
+// Ferrari's closed form in f64. Double roots (torus grazing rays) fall out of the
+// quadratics' zero discriminants instead of needing a sign change.
+quartic_roots :: proc(a, b, c, d, e: f32, out: ^[4]f32) -> int {
+	if abs(a) < 1e-18 {
+		tmp: [3]f32
+		n := cubic_roots(b, c, d, e, &tmp)
+		for i in 0 ..< n do out^[i] = tmp[i]
+		return n
+	}
+	A := f64(b / a)
+	B := f64(c / a)
+	C := f64(d / a)
+	D := f64(e / a)
+	p := B - 3 * A * A / 8
+	q := C - A * B / 2 + A * A * A / 8
+	r := D - A * C / 4 + A * A * B / 16 - 3 * A * A * A * A / 256
+	shift := -A / 4
+
+	roots: [4]f64
+	n := 0
+	add :: proc(roots: ^[4]f64, n: ^int, x: f64) {
+		if n^ < 4 {
+			roots^[n^] = x
+			n^ += 1
+		}
+	}
+	add_quad :: proc(roots: ^[4]f64, n: ^int, b1, c1: f64) {
+		disc := b1 * b1 - 4 * c1
+		if disc < -1e-9 * (1 + abs(b1) + abs(c1)) do return
+		sq := math.sqrt(max(disc, 0))
+		add(roots, n, (-b1 - sq) / 2)
+		add(roots, n, (-b1 + sq) / 2)
+	}
+
+	if abs(q) < 1e-12 {
+		disc := p * p - 4 * r
+		if disc < 0 do return 0
+		sq := math.sqrt(disc)
+		y0 := (-p - sq) / 2
+		y1 := (-p + sq) / 2
+		if y0 >= 0 {
+			s := math.sqrt(y0)
+			add(&roots, &n, -s)
+			add(&roots, &n, s)
+		}
+		if y1 >= 0 && abs(y1 - y0) > 1e-12 {
+			s := math.sqrt(y1)
+			add(&roots, &n, -s)
+			add(&roots, &n, s)
+		}
+	} else {
+		y := cubic_largest_real(1, -p, -4 * r, 4 * p * r - q * q)
+		R2 := y - p
+		if R2 < 0 do return 0
+		R := math.sqrt(R2)
+		if R < 1e-12 do return 0
+		add_quad(&roots, &n, R, y / 2 - q / (2 * R))
+		add_quad(&roots, &n, -R, y / 2 + q / (2 * R))
+	}
+
+	for i in 0 ..< n do roots[i] += shift
+	// sort
+	for i in 1 ..< n {
+		j := i
+		for j > 0 && roots[j - 1] > roots[j] {
+			roots[j - 1], roots[j] = roots[j], roots[j - 1]
+			j -= 1
+		}
+	}
+	// dedupe to f32 precision
+	m := 0
+	for i in 0 ..< n {
+		if m == 0 || abs(roots[i] - roots[m - 1]) > 1e-4 * (1 + abs(roots[i])) {
+			roots[m] = roots[i]
+			m += 1
+		}
+	}
+	for i in 0 ..< m do out^[i] = f32(roots[i])
+	return m
+}
+
+@(private)
+torus_normal :: proc(sh: Flat_Shape, p: Vec3) -> Vec3 {
+	s := dot(p, p) + sh.major * sh.major - sh.minor * sh.minor
+	g := p * (4 * s) - Vec3{8 * sh.major * sh.major * p.x, 0, 8 * sh.major * sh.major * p.z}
+	return normalize_or(mul4(sh.rot, div3(g, sh.scale)), {0, 1, 0})
+}
+
+span_torus :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	R := sh.major
+	r2 := sh.minor * sh.minor
+	K := R * R - r2
+	G := dot(lr.dir, lr.dir)
+	H := 2 * dot(lr.origin, lr.dir)
+	O := dot(lr.origin, lr.origin)
+	dxz := lr.dir.x * lr.dir.x + lr.dir.z * lr.dir.z
+	oxz := lr.origin.x * lr.dir.x + lr.origin.z * lr.dir.z
+	pxz := lr.origin.x * lr.origin.x + lr.origin.z * lr.origin.z
+
+	a := G * G
+	b := 2 * G * H
+	c := H * H + 2 * G * (O + K) - 4 * R * R * dxz
+	d := 2 * H * (O + K) - 8 * R * R * oxz
+	e := (O + K) * (O + K) - 4 * R * R * pxz
+
+	roots: [4]f32
+	n := quartic_roots(a, b, c, d, e, &roots)
+	if n == 0 do return {}
+
+	// Pair the roots; the tube is inside where F < 0.
+	pieces: [2]Span
+	count := 0
+	for i := 0; i + 1 < n; i += 2 {
+		t0 := roots[i]
+		t1 := roots[i + 1]
+		mid := (t0 + t1) / 2
+		g := G * mid * mid + H * mid + O
+		fm := (g + K) * (g + K) - 4 * R * R * ((lr.origin.x + lr.dir.x * mid) * (lr.origin.x + lr.dir.x * mid) + (lr.origin.z + lr.dir.z * mid) * (lr.origin.z + lr.dir.z * mid))
+		if fm > 0 do continue
+		if t1 < 0 do continue
+		p0 := lr.origin + lr.dir * t0
+		p1 := lr.origin + lr.dir * t1
+		pieces[count] = Span{t0 = t0, t1 = t1, n0 = torus_normal(sh, p0), n1 = torus_normal(sh, p1), ok = true}
+		count += 1
+		if count == 2 do break
+	}
+	// A tangent ray leaves double roots with F > 0 between them: keep each as a
+	// zero-width touch, so grazing rays still shade.
+	if count == 0 {
+		for i in 0 ..< min(n, 2) {
+			p := lr.origin + lr.dir * roots[i]
+			nrm := torus_normal(sh, p)
+			pieces[count] = Span{t0 = roots[i], t1 = roots[i], n0 = nrm, n1 = nrm, ok = true}
+			count += 1
+		}
+	}
+	if count == 0 do return {}
+	sp := pieces[0]
+	if count == 2 {
+		sp.has_second = true
+		sp.t0b = pieces[1].t0
+		sp.t1b = pieces[1].t1
+		sp.n0b = pieces[1].n0
+		sp.n1b = pieces[1].n1
+	}
+	return sp
+}
+
+@(private)
+hit_torus :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_torus(sh, r)
+	if !sp.ok do return {}, false
+	best := f32(1e30)
+	norm: Vec3
+	if sp.t0 >= t_min {
+		best = sp.t0
+		norm = sp.n0
+	} else if sp.t1 >= t_min {
+		best = sp.t1
+		norm = sp.n1
+	}
+	if sp.has_second {
+		if sp.t0b >= t_min && sp.t0b < best {
+			best = sp.t0b
+			norm = sp.n0b
+		} else if sp.t0b < t_min && sp.t1b >= t_min && sp.t1b < best {
+			best = sp.t1b
+			norm = sp.n1b
+		}
+	}
+	if best >= 1e29 do return {}, false
+	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color}, true
+}
+
 @(private)
 hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	switch sh.kind {
-	case .Sphere: return hit_sphere(sh, r, t_min)
-	case .Plane:  return hit_plane(sh, r, t_min)
-	case .Box:    return hit_box(sh, r, t_min)
+	case .Sphere:   return hit_sphere(sh, r, t_min)
+	case .Plane:    return hit_plane(sh, r, t_min)
+	case .Box:      return hit_box(sh, r, t_min)
+	case .Cylinder: return hit_cylinder(sh, r, t_min)
+	case .Torus:    return hit_torus(sh, r, t_min)
 	}
 	return {}, false
 }
