@@ -67,7 +67,7 @@ default_scene_round_trips :: proc(t: ^testing.T) {
 
 @(test)
 all_node_kinds_read :: proc(t: ^testing.T) {
-	text := `modeler scene 1
+	text := `odinray scene 1
 camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 0.1 0.2 0.3 horizon 0.4 0.5 0.6
 light sun dir 0 1 0 color 1 1 1
@@ -118,7 +118,7 @@ quotes_and_backslash_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 errors_name_their_line :: proc(t: ^testing.T) {
-	base := "modeler scene 1\ncamera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45\nsky top 1 1 1 horizon 1 1 1\n"
+	base := "odinray scene 1\ncamera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45\nsky top 1 1 1 horizon 1 1 1\n"
 	cases := []string{
 		strings.concatenate({base, "material color 1 0 0 roughness nan metal 0 ior 0 transmission 0 emission 0 0 0\n"}, context.temp_allocator),
 		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere nope\n"}, context.temp_allocator),
@@ -136,7 +136,7 @@ errors_name_their_line :: proc(t: ^testing.T) {
 
 @(test)
 unknown_lines_are_skipped_and_counted :: proc(t: ^testing.T) {
-	text := `modeler scene 1
+	text := `odinray scene 1
 camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 1 1 1 horizon 1 1 1
 future 1 2 3
@@ -172,7 +172,7 @@ save_and_load_round_trip :: proc(t: ^testing.T) {
 	defer scene.destroy(&a)
 	dir, derr := os.temp_directory(context.temp_allocator)
 	if derr != nil do return
-	path := strings.concatenate({dir, "/modeler-scenefile-test.tdaw"}, context.temp_allocator)
+	path := strings.concatenate({dir, "/odinray-scenefile-test.tdaw"}, context.temp_allocator)
 	testing.expect(t, scenefile.save(path, &a), "save writes the file")
 	b: scene.Scene
 	ok, msg := scenefile.load(path, &b)
@@ -197,7 +197,7 @@ heightfield_is_written_as_a_skipped_comment :: proc(t: ^testing.T) {
 
 @(test)
 missing_or_newer_header_is_an_error :: proc(t: ^testing.T) {
-	texts := []string{"", "node \"A\" sphere 1\n", "modeler scene 2\n"}
+	texts := []string{"", "node \"A\" sphere 1\n", "odinray scene 2\n"}
 	for text in texts {
 		s: scene.Scene
 		ok, msg := scenefile.read(text, &s)
@@ -209,7 +209,7 @@ missing_or_newer_header_is_an_error :: proc(t: ^testing.T) {
 
 @(test)
 unknown_node_kind_skips_its_properties :: proc(t: ^testing.T) {
-	text := `modeler scene 1
+	text := `odinray scene 1
 camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 1 1 1 horizon 1 1 1
 material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
@@ -228,7 +228,7 @@ node "Good" sphere 1
 
 @(test)
 indentation_decides_node_properties :: proc(t: ^testing.T) {
-	text := `modeler scene 1
+	text := `odinray scene 1
 camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 1 1 1 horizon 1 1 1
 material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
@@ -242,7 +242,7 @@ material color 0 1 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
 	scene.destroy(&s)
 	s = {}
 
-	bad := `modeler scene 1
+	bad := `odinray scene 1
   position 1 2 3
 `
 	ok, msg = scenefile.read(bad, &s)
@@ -253,7 +253,7 @@ material color 0 1 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
 
 @(test)
 subkeywords_and_extra_fields_are_checked :: proc(t: ^testing.T) {
-	text := `modeler scene 1
+	text := `odinray scene 1
 camera x 0 1 0 y 0.6 pitch 0.35 distance 6 fov 45
 `
 	s: scene.Scene
@@ -289,7 +289,7 @@ skipped_nodes_do_not_shift_parent_numbers :: proc(t: ^testing.T) {
 
 @(test)
 invalid_numbers_are_rejected_with_lines :: proc(t: ^testing.T) {
-	head := "modeler scene 1\n"
+	head := "odinray scene 1\n"
 	cases := []string{
 		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 0 fov 45\n"}, context.temp_allocator),
 		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 6 fov 180\n"}, context.temp_allocator),

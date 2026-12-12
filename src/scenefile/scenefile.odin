@@ -53,7 +53,7 @@ write_escaped :: proc(w: Writer, name: string) {
 write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 	b := strings.builder_make(allocator)
 	w := Writer{&b}
-	wstr(w, "modeler scene 1")
+	wstr(w, "odinray scene 1")
 	wline(w)
 	wkey(w, "camera target")
 	wvec3(w, s.camera.target)
@@ -423,14 +423,14 @@ read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
 			break
 		}
 	}
-	if first < 0 { return false, fmt.aprintf("line 1: expected \"modeler scene 1\"") }
+	if first < 0 { return false, fmt.aprintf("line 1: expected \"odinray scene 1\"") }
 	header := strings.trim_space(strings.trim_suffix(lines[first], "\r"))
-	if header != "modeler scene 1" {
-		if strings.has_prefix(header, "modeler scene ") {
-			version := strings.trim_space(header[len("modeler scene "):])
+	if header != "odinray scene 1" {
+		if strings.has_prefix(header, "odinray scene ") {
+			version := strings.trim_space(header[len("odinray scene "):])
 			return false, fmt.aprintf("line %d: scene version %s is not supported (want 1)", first + 1, version)
 		}
-		return false, fmt.aprintf("line %d: expected \"modeler scene 1\"", first + 1)
+		return false, fmt.aprintf("line %d: expected \"odinray scene 1\"", first + 1)
 	}
 	tmp: scene.Scene
 	r := Reader{}
