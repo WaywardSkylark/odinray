@@ -4,6 +4,7 @@ package scene
 
 import "core:math"
 import "core:math/linalg"
+import "core:strings"
 import "src:maths"
 
 Vec3 :: maths.Vec3
@@ -77,7 +78,8 @@ add_node :: proc(s: ^Scene, name: string, kind: Node_Kind, position: Vec3, mater
 	id := Node_ID(len(s.nodes) + 1)
 	x := IDENTITY
 	x.position = position
-	append(&s.nodes, Node{id = id, name = name, xform = x, kind = kind, material = material})
+	// The scene owns its node names (destroy frees them), so a name from a file and one typed here are alike.
+	append(&s.nodes, Node{id = id, name = strings.clone(name), xform = x, kind = kind, material = material})
 	touch(s)
 	return id
 }
@@ -103,6 +105,7 @@ default_scene :: proc() -> Scene {
 }
 
 destroy :: proc(s: ^Scene) {
+	for n in s.nodes do delete(n.name)
 	delete(s.nodes)
 	delete(s.materials)
 	delete(s.lights)
