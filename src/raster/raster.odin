@@ -14,10 +14,11 @@ Target :: struct {
 	depth: []f32,
 	sky:  []u32,     // cached sky for a still camera
 	sky_key: u64,
+	sky_valid: bool,
 }
 
 target_make :: proc(w, h: int) -> Target {
-	return Target{w, h, make([]u32, w * h), make([]f32, w * h), make([]u32, w * h), 0}
+	return Target{w, h, make([]u32, w * h), make([]f32, w * h), make([]u32, w * h), 0, false}
 }
 
 target_destroy :: proc(t: ^Target) {
@@ -28,7 +29,7 @@ target_destroy :: proc(t: ^Target) {
 
 Vec2 :: [2]f32
 Tri_Vertex :: struct { p: maths.Vec3, w: f32 }
-World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3 }
+World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, two_sided: bool }
 
 MAX_TRIS :: 4096
 MAX_POLY :: 8
@@ -72,9 +73,15 @@ pack_fast :: proc(c: maths.Vec3) -> u32 {
 	return r << 16 | g << 8 | b
 }
 
+add_tri :: proc(out: ^[MAX_TRIS]World_Tri, count: ^int, tri: World_Tri) {
+	if count^ >= MAX_TRIS do return
+	out[count^] = tri
+	count^ += 1
+}
+
 // One tessellation procedure per shape; adding Box etc. means another case here and nothing else.
 tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_Tri, count: ^int) {
-	if n.hidden || count^ + 2 >= MAX_TRIS do return
+	if n.hidden do return
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return
 	switch sh in shape {
@@ -96,8 +103,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_T
 				if maths.dot(n0, v00 - n.xform.position) < 0 do n0 = -n0
 				n1 := maths.normalize(maths.cross(v10 - v01, v11 - v01))
 				if maths.dot(n1, v01 - n.xform.position) < 0 do n1 = -n1
-				out[count^] = World_Tri{v00, v10, v01, n0, material_color(s, n.material)}; count^ += 1
-				out[count^] = World_Tri{v01, v10, v11, n1, material_color(s, n.material)}; count^ += 1
+				add_tri(out, count, World_Tri{v00, v10, v01, n0, material_color(s, n.material), false})
+				add_tri(out, count, World_Tri{v01, v10, v11, n1, material_color(s, n.material), false})
 			}
 		}
 	case scene.Plane:
@@ -106,8 +113,9 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_T
 		v01 := local_point(n, { h, 0, -h}, 1)
 		v10 := local_point(n, {-h, 0,  h}, 1)
 		v11 := local_point(n, { h, 0,  h}, 1)
-		out[count^] = World_Tri{v00, v10, v01, {0, 1, 0}, material_color(s, n.material)}; count^ += 1
-		out[count^] = World_Tri{v01, v10, v11, {0, 1, 0}, material_color(s, n.material)}; count^ += 1
+		pn := maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, maths.Vec3{0, 1, 0}))
+		add_tri(out, count, World_Tri{v00, v10, v01, pn, material_color(s, n.material), true})
+		add_tri(out, count, World_Tri{v01, v10, v11, pn, material_color(s, n.material), true})
 	case scene.Box, scene.Cylinder, scene.Torus, scene.Heightfield, scene.Mesh_Ref:
 	}
 }
@@ -165,7 +173,8 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	if n < 3 do return
 	// The clip polygon is convex; fan it. Compute one flat normal/light for the whole triangle.
 	normal := tri.normal
-	if maths.dot(normal, scene.camera_eye(s.camera) - tri.a) <= 0 do return
+	// Use the clipped vertex: tri.a may be the one behind the camera.
+	if !tri.two_sided && maths.dot(normal, scene.camera_eye(s.camera) - poly[0].p) <= 0 do return
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -267,11 +276,11 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 			inv := fast_inv_sqrt(max(dx * dx + dy * dy + dz * dz, 1e-12))
 			c := SKY_LUT[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
 			t.color[y * t.w + x] = c
-			t.depth[y * t.w + x] = 0
+			t.depth[y * t.w + x] = 1 / scene.FAR
 			for k in 1 ..< 4 {
 				if x + k < x1 {
 					t.color[y * t.w + x + k] = c
-					t.depth[y * t.w + x + k] = 0
+					t.depth[y * t.w + x + k] = 1 / scene.FAR
 				}
 			}
 		}
@@ -300,7 +309,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene) {
 	vp := viewport_matrix(s, aspect)
 	view := scene.camera_view(s.camera)
 	key := camera_key(t, s)
-	if key != t.sky_key {
+	if !t.sky_valid || key != t.sky_key {
 		cf := camera_frame(s.camera, aspect)
 		for ty := 0; ty < t.h; ty += TILE {
 			for tx := 0; tx < t.w; tx += TILE {
@@ -311,10 +320,11 @@ draw :: proc(t: ^Target, s: ^scene.Scene) {
 		}
 		copy(t.sky, t.color)
 		t.sky_key = key
+		t.sky_valid = true
 	} else {
 		copy(t.color, t.sky)
 	}
-	for &d in t.depth do d = 0
+	for &d in t.depth do d = 1 / scene.FAR
 	tris: [MAX_TRIS]World_Tri
 	count := 0
 	for &n in s.nodes do tessellate_node(s, &n, &tris, &count)

@@ -2,6 +2,7 @@
 // Self-tests for the viewport: ./build.sh test
 package tests
 
+import "core:math"
 import "core:math/linalg"
 import "core:testing"
 import "src:maths"
@@ -63,11 +64,15 @@ the_viewport_uses_the_ray_camera :: proc(t: ^testing.T) {
 		testing.expect(t, out != sphere, "just outside the sphere silhouette is not sphere colour")
 	}
 
-	// The ground is below the horizon; the top row is sky.
-	top := v.color[0]
-	testing.expect(t, ((top >> 8) & 0xff) > ((top >> 16) & 0xff), "the top row is sky")
+	// The top row is exactly the sky for the camera ray through its centre; the bottom is real ground.
+	top_ray := scene.camera_ray(s.camera, 0.5, 0.5 / f32(v.h), f32(v.w) / f32(v.h))
+	top_sky := maths.pack_rgb(scene.sky_color(s.sky, top_ray.dir))
+	testing.expect(t, v.color[v.w / 2] == top_sky, "the top row is the sky")
+	bottom_ray := scene.camera_ray(s.camera, 0.5, 1 - 0.5 / f32(v.h), f32(v.w) / f32(v.h))
+	bottom_sky := maths.pack_rgb(scene.sky_color(s.sky, bottom_ray.dir))
 	bottom := v.color[(v.h - 1) * v.w + v.w / 2]
-	testing.expect(t, ((bottom >> 16) & 0xff) > 80 && ((bottom >> 8) & 0xff) > 80, "the ground is visible at the bottom")
+	testing.expect(t, bottom != bottom_sky, "the bottom is not sky")
+	testing.expect(t, ((bottom >> 8) & 0xff) > ((bottom >> 0) & 0xff), "the bottom is the green-ish ground")
 }
 
 @(test)
@@ -79,5 +84,53 @@ the_viewport_clips_a_ground_at_the_near_plane :: proc(t: ^testing.T) {
 	v := raster.target_make(160, 90)
 	defer raster.target_destroy(&v)
 	raster.draw(&v, &s)
-	testing.expect(t, v.color[(v.h - 1) * v.w + v.w / 2] != 0, "a close ground plane still fills the bottom")
+	ray := scene.camera_ray(s.camera, 0.5, 1 - 0.5 / f32(v.h), f32(v.w) / f32(v.h))
+	sky := maths.pack_rgb(scene.sky_color(s.sky, ray.dir))
+	testing.expect(t, v.color[(v.h - 1) * v.w + v.w / 2] != sky, "a close ground plane still fills the bottom")
+}
+
+@(test)
+the_viewport_culls_rotated_plane_correctly :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	clear(&s.nodes)
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.4, 0.2}})
+	id := scene.add_node(&s, "Rotated", scene.Shape(scene.Plane{}), {0, 1, 0}, mat)
+	s.nodes[int(id) - 1].xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians_f32(-90))
+	scene.touch(&s)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	// The plane is vertical and faces the camera; its centre must not be sky.
+	centre := v.color[(v.h / 2) * v.w + v.w / 2]
+	ray := scene.camera_ray(s.camera, 0.5, 0.5, f32(v.w) / f32(v.h))
+	sky := maths.pack_rgb(scene.sky_color(s.sky, ray.dir))
+	testing.expectf(t, centre != sky, "a rotated plane is not culled or left as sky (centre=%x sky=%x)", centre, sky)
+}
+
+@(test)
+the_viewport_rejects_geometry_beyond_far :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.camera.distance = 2000
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	ray := scene.camera_ray(s.camera, 0.5, 0.5, f32(v.w) / f32(v.h))
+	sky := maths.pack_rgb(scene.sky_color(s.sky, ray.dir))
+	testing.expect(t, v.color[(v.h / 2) * v.w + v.w / 2] == sky, "a sphere beyond FAR is not drawn")
+}
+
+@(test)
+six_spheres_fit_without_overrunning_tessellation :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.3, 0.3, 0.8}})
+	for i in 0 ..< 5 {
+		scene.add_node(&s, "Extra", scene.Shape(scene.Sphere{radius = 0.4}), {f32(i) - 2, 2, 0}, mat)
+	}
+	v := raster.target_make(64, 36)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, v.color[0] != 0, "many spheres return a picture")
 }
