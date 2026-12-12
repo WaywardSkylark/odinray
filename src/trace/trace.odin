@@ -46,12 +46,13 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane }
+Shape_Kind :: enum u8 { Sphere, Plane, Box }
 
 Flat_Shape :: struct {
 	kind:    Shape_Kind,
 	center:  Vec3,
 	radius:  f32,
+	size:    Vec3,   // Box: full width, height, depth in its own space
 	scale:   Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
@@ -75,6 +76,17 @@ Hit :: struct {
 	color:  Vec3,
 }
 
+// Where a ray is inside a shape: entry at t0, exit at t1, with the outward normals.
+// t0 can be negative when the ray starts inside; booleans keep the raw interval.
+Span :: struct {
+	t0, t1: f32,
+	n0, n1: Vec3,
+	ok:     bool,
+}
+
+// A plane is a half-space: one crossing, and whether the ray goes into the solid.
+Plane_Span :: struct { t: f32, enters: bool, ok: bool }
+
 // A read-only copy of what one picture needs. Workers never touch the live Scene.
 Snapshot :: struct {
 	w, h:  int,
@@ -85,7 +97,6 @@ Snapshot :: struct {
 
 	// The owner (step) holds one reference; every worker holds one more.
 	refs:         int,
-	retired:      bool,
 	next_retired: ^Snapshot,
 }
 
@@ -96,6 +107,7 @@ PassJob :: struct {
 	edit:  u64,
 	live:  ^u64,   // the renderer's current edit_count; workers load it atomically
 	pass:  int,
+	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
 	block: int,
 	total: int,
 
@@ -106,10 +118,11 @@ PassJob :: struct {
 }
 
 Renderer :: struct {
-	w, h:      int,
-	passes:    int,   // completed passes; resolve divides by it
-	seen_edit: u64,
-	started:   bool,
+	w, h:        int,
+	passes:      int,   // samples shown by resolve: one coarse look, or full passes
+	full_samples: int,  // completed block=1 passes; the coarse looks do not count
+	seen_edit:   u64,
+	started:     bool,
 
 	pool:     ^thread.Pool,
 	workers:  int,
@@ -200,6 +213,10 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 		case scene.Plane:
 			sh.kind = .Plane
 			return sh, true
+		case scene.Box:
+			sh.kind = .Box
+			sh.size = shape.size
+			return sh, true
 		}
 	}
 	return sh, false
@@ -214,34 +231,121 @@ to_local :: proc(sh: Flat_Shape, r: Ray) -> Ray {
 }
 
 @(private)
-hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+span_normals_sphere :: proc(sh: Flat_Shape, lr: Ray, t0, t1: f32) -> (Vec3, Vec3) {
+	p0 := lr.origin + lr.dir * t0
+	p1 := lr.origin + lr.dir * t1
+	n0 := normalize_or(mul4(sh.rot, div3(normalize_or(p0 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	n1 := normalize_or(mul4(sh.rot, div3(normalize_or(p1 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	return n0, n1
+}
+
+span_sphere :: proc(sh: Flat_Shape, r: Ray) -> Span {
 	lr := to_local(sh, r)
 	a := dot(lr.dir, lr.dir)
+	if a < 1e-12 do return {}
 	b := 2 * dot(lr.origin, lr.dir)
 	c := dot(lr.origin, lr.origin) - sh.radius * sh.radius
 	disc := b * b - 4 * a * c
-	if disc < 0 || a < 1e-12 do return {}, false
+	if disc < 0 do return {}
 	sq := math.sqrt(disc)
-	t := (-b - sq) / (2 * a)
-	if t < t_min {
-		t = (-b + sq) / (2 * a)
+	t0 := (-b - sq) / (2 * a)
+	t1 := (-b + sq) / (2 * a)
+	if t1 < 0 do return {}
+	n0, n1 := span_normals_sphere(sh, lr, t0, t1)
+	return Span{t0 = t0, t1 = t1, n0 = n0, n1 = n1, ok = true}
+}
+
+@(private)
+span_normals_box :: proc(sh: Flat_Shape, axis: int, sign: f32) -> Vec3 {
+	n: Vec3
+	n[axis] = sign
+	return normalize_or(mul4(sh.rot, div3(n, sh.scale)), {0, 1, 0})
+}
+
+span_box :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	half := sh.size * 0.5
+	t_enter := f32(-1e30)
+	t_leave := f32(1e30)
+	enter_axis, exit_axis := 0, 0
+	enter_sign, exit_sign := f32(1), f32(1)
+
+	for i in 0 ..< 3 {
+		o := lr.origin[i]
+		d := lr.dir[i]
+		h := half[i]
+		if abs(d) < 1e-8 {
+			if abs(o) > h do return {}
+			continue
+		}
+		t1 := (-h - o) / d
+		t2 := (h - o) / d
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 > t_enter {
+			t_enter = t1
+			enter_axis = i
+			enter_sign = -1 if d > 0 else 1
+		}
+		if t2 < t_leave {
+			t_leave = t2
+			exit_axis = i
+			exit_sign = 1 if d > 0 else -1
+		}
+		if t_enter > t_leave do return {}
 	}
-	if t < t_min do return {}, false
-	p := lr.origin + lr.dir * t
-	n_local := normalize_or(p / sh.radius, Vec3{0, 1, 0})
-	n_world := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), Vec3{0, 1, 0})
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n_world, color = sh.color}, true
+	if t_leave < 0 do return {}
+	return Span{
+		t0 = t_enter,
+		t1 = t_leave,
+		n0 = span_normals_box(sh, enter_axis, enter_sign),
+		n1 = span_normals_box(sh, exit_axis, exit_sign),
+		ok = true,
+	}
+}
+
+@(private)
+hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_sphere(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
+}
+
+span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
+	den := dot(r.dir, n)
+	if abs(den) < 1e-8 do return {}
+	t := dot(sh.center - r.origin, n) / den
+	return Plane_Span{t = t, enters = den < 0, ok = true}
 }
 
 @(private)
 hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	n := normalize_or(mul4(sh.rot, Vec3{0, 1, 0}), Vec3{0, 1, 0})
-	den := dot(r.dir, n)
-	if abs(den) < 1e-8 do return {}, false
-	t := dot(sh.center - r.origin, n) / den
-	if t < t_min do return {}, false
+	ps := span_plane(sh, r)
+	if !ps.ok || ps.t < t_min do return {}, false
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
 	if dot(n, r.dir) > 0 do n = -n
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
+	return Hit{t = ps.t, point = maths.ray_at(r, ps.t), normal = n, color = sh.color}, true
+}
+
+@(private)
+hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_box(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
 }
 
 @(private)
@@ -249,6 +353,7 @@ hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	switch sh.kind {
 	case .Sphere: return hit_sphere(sh, r, t_min)
 	case .Plane:  return hit_plane(sh, r, t_min)
+	case .Box:    return hit_box(sh, r, t_min)
 	}
 	return {}, false
 }
@@ -260,23 +365,6 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	for sh in fs.shapes {
 		h, ok := hit_flat(sh, r, t_min)
 		if ok && (!found || h.t < best.t) {
-			best = h
-			found = true
-		}
-	}
-	return best, found
-}
-
-// For tests. The renderer never calls this on a live Scene; it works on its read-only copy.
-hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	best: Hit
-	found := false
-	for n in s.nodes {
-		if n.hidden do continue
-		sh, ok := flat_shape(n, s)
-		if !ok do continue
-		h, hit := hit_flat(sh, r, 1e-4)
-		if hit && (!found || h.t < best.t) {
 			best = h
 			found = true
 		}
@@ -325,7 +413,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 @(private)
 make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -> ^Snapshot {
 	snap := spare
-	if snap == nil || snap.w != w || snap.h != h {
+	if snap == nil {
 		snap = new(Snapshot)
 		snap.w = w
 		snap.h = h
@@ -338,7 +426,6 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 	}
 	snap.refs = 1
 	snap.edit = edit
-	snap.retired = false
 	snap.next_retired = nil
 
 	count := 0
@@ -377,7 +464,12 @@ free_snapshot :: proc(s: ^Snapshot) {
 }
 
 @(private)
-add_pass_blocks :: proc(r: ^Renderer) {
+add_pass_blocks :: proc(r: ^Renderer, coarse: bool) {
+	if !coarse {
+		r.blocks[0] = 1
+		r.block_count = 1
+		return
+	}
 	maxdim := max(r.w, r.h)
 	first := min(128, max(1, maxdim / 4))
 	res := [4]int{first, max(1, maxdim / 4), max(1, maxdim / 2), maxdim}
@@ -429,17 +521,20 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job.live = r.edit_now
 	job.pass = index
 	job.block = block
+	job.seed = u64(index) if block > 1 else u64(r.full_samples)
 	job.total = tx * ty
 	job.refs = 1
 	r.pass_job = job
 
-	// The workers add this pass to a copy of the completed picture. At the end we
-	// swap, so a finished pass is published in O(1); resolve never reads partial.
+	// A coarse look replaces the picture, and the first full pass starts from zero.
+	// Later full passes add to a copy of the completed picture; the end swaps, in O(1).
 	if len(r.snap.accum) > 0 {
-		mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
+		if block > 1 || r.full_samples == 0 {
+			mem.set(&r.snap.partial[0], 0, len(r.snap.partial) * size_of(Vec3))
+		} else {
+			mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
+		}
 	}
-
-	job.pass = index
 	for _ in 0 ..< r.workers {
 		sync.atomic_add(&job.refs, 1)
 		sync.atomic_add(&r.snap.refs, 1)
@@ -476,25 +571,49 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 	block := job.block
 	if block < 1 do block = 1
 
-	for y in y0 ..< y1 {
-		if sync.atomic_load(job.live) != job.edit do return
-		for x in x0 ..< x1 {
-			bx := (x / block) * block
-			by := (y / block) * block
-			hash_x := u64(bx) if block > 1 else u64(x)
-			hash_y := u64(by) if block > 1 else u64(y)
-			rng := maths.rng_seed(hash3(u64(job.pass), hash_x, hash_y))
-			bw := min(block, snap.w - bx)
-			bh := min(block, snap.h - by)
-			jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
-			jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
-			ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
-			snap.partial[y * snap.w + x] += radiance(fs, ray)
+	if block == 1 {
+		for y in y0 ..< y1 {
+			if sync.atomic_load(job.live) != job.edit do return
+			for x in x0 ..< x1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(x), u64(y)))
+				jx := f32(x) + maths.rng_f32(&rng)
+				jy := f32(y) + maths.rng_f32(&rng)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				snap.partial[y * snap.w + x] += radiance(fs, ray)
+			}
 		}
+		return
+	}
+
+	// A coarse look is one ray per block: every pixel of the block gets that colour.
+	by := (y0 / block) * block
+	for by < y1 {
+		if sync.atomic_load(job.live) != job.edit do return
+		bh := min(block, snap.h - by)
+		bx := (x0 / block) * block
+		for bx < x1 {
+			bw := min(block, snap.w - bx)
+			ry0 := max(y0, by)
+			ry1 := min(y1, by + bh)
+			rx0 := max(x0, bx)
+			rx1 := min(x1, bx + bw)
+			if rx0 < rx1 && ry0 < ry1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(bx), u64(by)))
+				jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
+				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				c := radiance(fs, ray)
+				for yy in ry0 ..< ry1 {
+					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c
+				}
+			}
+			bx += block
+		}
+		by += block
 	}
 }
 
-// One ray against a live scene, for tests and for future picking. It builds a tiny
+// One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil)
@@ -504,7 +623,7 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.spare = new(Snapshot)
@@ -519,14 +638,13 @@ make_renderer :: proc(w, h: int) -> Renderer {
 	r.pool = new(thread.Pool)
 	thread.pool_init(r.pool, context.allocator, r.workers)
 	thread.pool_start(r.pool)
-	add_pass_blocks(&r)
+	add_pass_blocks(&r, coarse)
 	return r
 }
 
 destroy :: proc(r: ^Renderer) {
 	if r.edit_now != nil do sync.atomic_store(r.edit_now, ~u64(0))
 	if r.snap != nil {
-		r.snap.retired = true
 		sync.atomic_sub(&r.snap.refs, 1)
 		r.snap.next_retired = r.retired
 		r.retired = r.snap
@@ -563,7 +681,7 @@ destroy :: proc(r: ^Renderer) {
 }
 
 done :: proc(r: ^Renderer) -> bool {
-	return r.started && r.passes >= MAX_PASSES && r.pass_job == nil
+	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
 }
 
 // Completed tasks stay in the pool until popped; pop them so the list does not grow.
@@ -603,11 +721,9 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		r.started = true
 		r.seen_edit = s.edit_count
 		r.passes = 0
+		r.full_samples = 0
 
 		old := r.snap
-		if old != nil {
-			old.retired = true
-		}
 		sync.atomic_store(r.edit_now, s.edit_count)
 		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare)
 		r.spare = nil
@@ -632,12 +748,17 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	job := r.pass_job
 	if job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
 		r.snap.accum, r.snap.partial = r.snap.partial, r.snap.accum
-		r.passes += 1
+		if job.block > 1 {
+			r.passes = 1   // a coarse look replaces the previous one
+		} else {
+			r.full_samples += 1
+			r.passes = r.full_samples
+		}
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
-		if r.passes < MAX_PASSES {
-			start_pass(r, r.passes)
+		if r.full_samples < MAX_PASSES {
+			start_pass(r, job.pass + 1)
 		}
 		changed = true
 	}

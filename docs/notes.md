@@ -53,8 +53,14 @@ scripting language in the scene file, import and export of other formats (OBJ an
 - Reported by lanturn at 640x360 on 4 cores: first coarse picture 0.04 to 0.05 s, full size 0.16
   to 0.20 s, then 20 to 24 passes a second; `step` about 0.001 ms, 1.3 ms at worst.
   Measured by the lead: `--shot --trace` (64 passes) takes 2.5 s.
-- Open: the coarse passes are summed into the final picture and trace one ray per pixel instead of
-  one per block (sent back).
+- The rough first looks (blocks of 5, 4 and 2 pixels at 640x360) are for display only: each
+  replaces the picture, traces one ray per block, and is thrown away when the first full pass
+  lands. `passes` is what `resolve` divides by; `full_samples` counts toward the 64-pass limit.
+- Box hits (slab test in the node's own space), and every shape can report the span where a ray
+  is inside it (`span_sphere`, `span_box`; `span_plane` is a half-space). Hits are thin wrappers
+  over spans. Booleans will combine spans; nothing combines them yet.
+- Proposed tie rule for booleans (lanturn): spans are half-open `[t0, t1)`; a shared boundary
+  belongs to the left operand for union and intersection, and to the subtracted one for difference.
 
 ### 2026-12-12: the viewport draws (knob, reviewed)
 
