@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: MIT
-// The software viewport: draws the scene quickly into a small framebuffer for editing.
+// The software viewport: tessellates simple shapes, clips them at the near plane and fills them.
 package raster
 
+import "core:math"
+import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 
@@ -10,27 +12,306 @@ Target :: struct {
 	w, h:  int,
 	color: []u32,
 	depth: []f32,
+	sky:  []u32,     // cached sky for a still camera
+	sky_key: u64,
 }
 
 target_make :: proc(w, h: int) -> Target {
-	return Target{w, h, make([]u32, w * h), make([]f32, w * h)}
+	return Target{w, h, make([]u32, w * h), make([]f32, w * h), make([]u32, w * h), 0}
 }
 
 target_destroy :: proc(t: ^Target) {
 	delete(t.color)
 	delete(t.depth)
+	delete(t.sky)
 }
 
-// Draw the scene as its camera sees it.
-// So far this only paints the sky; shapes come next (see docs/notes.md).
-draw :: proc(t: ^Target, s: ^scene.Scene) {
-	aspect := f32(t.w) / f32(t.h)
-	for y in 0 ..< t.h {
-		v := (f32(y) + 0.5) / f32(t.h)
-		row := maths.pack_rgb(scene.sky_color(s.sky, scene.camera_ray(s.camera, 0.5, v, aspect).dir))
-		for x in 0 ..< t.w {
-			t.color[y * t.w + x] = row
-			t.depth[y * t.w + x] = scene.FAR
+Vec2 :: [2]f32
+Tri_Vertex :: struct { p: maths.Vec3, w: f32 }
+World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3 }
+
+MAX_TRIS :: 4096
+MAX_POLY :: 8
+TILE :: 32
+AMBIENT :: 0.16
+
+// Linear-to-sRGB uses pow; a 12-bit table keeps the per-pixel sky cheap and is exact enough at 8 bits.
+SRGB_LUT: [4096]u32
+SRGB_READY: bool
+SKY_LUT: [512]u32
+SKY_TOP, SKY_HORIZON: maths.Vec3
+SKY_READY: bool
+
+fast_inv_sqrt :: proc(x: f32) -> f32 {
+	// One Newton step from the usual bit trick; the sky is smooth enough for it.
+	i := transmute(u32)x
+	i = 0x5f3759df - (i >> 1)
+	y := transmute(f32)i
+	return y * (1.5 - 0.5 * x * y * y)
+}
+
+srgb_lut_build :: proc(s: ^scene.Scene) {
+	if !SRGB_READY {
+		for i in 0 ..< 4096 do SRGB_LUT[i] = maths.to_srgb8(f32(i) / 4095)
+		SRGB_READY = true
+	}
+	if !SKY_READY || SKY_TOP != s.sky.top || SKY_HORIZON != s.sky.horizon {
+		for i in 0 ..< 512 {
+			t := f32(i) / 511
+			SKY_LUT[i] = pack_fast(s.sky.horizon + (s.sky.top - s.sky.horizon) * t)
+		}
+		SKY_TOP = s.sky.top; SKY_HORIZON = s.sky.horizon
+		SKY_READY = true
+	}
+}
+
+pack_fast :: proc(c: maths.Vec3) -> u32 {
+	r := SRGB_LUT[int(clamp(c.r, 0, 1) * 4095 + 0.5)]
+	g := SRGB_LUT[int(clamp(c.g, 0, 1) * 4095 + 0.5)]
+	b := SRGB_LUT[int(clamp(c.b, 0, 1) * 4095 + 0.5)]
+	return r << 16 | g << 8 | b
+}
+
+// One tessellation procedure per shape; adding Box etc. means another case here and nothing else.
+tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_Tri, count: ^int) {
+	if n.hidden || count^ + 2 >= MAX_TRIS do return
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return
+	switch sh in shape {
+	case scene.Sphere:
+		SEG, RING :: 24, 16
+		for j in 0 ..< RING {
+			t0 := math.PI * f32(j) / f32(RING)
+			t1 := math.PI * f32(j + 1) / f32(RING)
+			for i in 0 ..< SEG {
+				p0 := math.PI * 2 * f32(i) / f32(SEG)
+				p1 := math.PI * 2 * f32(i + 1) / f32(SEG)
+				v00 := local_point(n, {math.sin(t0) * math.cos(p0), math.cos(t0), math.sin(t0) * math.sin(p0)}, sh.radius)
+				v01 := local_point(n, {math.sin(t0) * math.cos(p1), math.cos(t0), math.sin(t0) * math.sin(p1)}, sh.radius)
+				v10 := local_point(n, {math.sin(t1) * math.cos(p0), math.cos(t1), math.sin(t1) * math.sin(p0)}, sh.radius)
+				v11 := local_point(n, {math.sin(t1) * math.cos(p1), math.cos(t1), math.sin(t1) * math.sin(p1)}, sh.radius)
+				// Outward normal, not the triangle winding: a sphere is lit on its sun side.
+				n0 := maths.normalize(maths.cross(v10 - v00, v01 - v00))
+				if maths.dot(n0, v00 - n.xform.position) < 0 do n0 = -n0
+				n1 := maths.normalize(maths.cross(v10 - v01, v11 - v01))
+				if maths.dot(n1, v01 - n.xform.position) < 0 do n1 = -n1
+				out[count^] = World_Tri{v00, v10, v01, n0, material_color(s, n.material)}; count^ += 1
+				out[count^] = World_Tri{v01, v10, v11, n1, material_color(s, n.material)}; count^ += 1
+			}
+		}
+	case scene.Plane:
+		h := f32(500)   // far enough that its edge sits at the horizon
+		v00 := local_point(n, {-h, 0, -h}, 1)
+		v01 := local_point(n, { h, 0, -h}, 1)
+		v10 := local_point(n, {-h, 0,  h}, 1)
+		v11 := local_point(n, { h, 0,  h}, 1)
+		up := maths.normalize(maths.cross(v10 - v00, v01 - v00))   // follows the node's rotation
+		out[count^] = World_Tri{v00, v10, v01, up, material_color(s, n.material)}; count^ += 1
+		out[count^] = World_Tri{v01, v10, v11, up, material_color(s, n.material)}; count^ += 1
+	case scene.Box, scene.Cylinder, scene.Torus, scene.Heightfield, scene.Mesh_Ref:
+	}
+}
+
+// Local shape point -> world. Rotation is a quaternion, then scale, then position.
+local_point :: proc(n: ^scene.Node, p: maths.Vec3, radius: f32) -> maths.Vec3 {
+	q := n.xform.rotation
+	v := linalg.quaternion_mul_vector3(q, p * (radius * n.xform.scale))
+	return v + n.xform.position
+}
+
+material_color :: proc(s: ^scene.Scene, id: scene.Material_ID) -> maths.Vec3 {
+	i := int(id)
+	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
+	return s.materials[i].color
+}
+
+viewport_matrix :: proc(s: ^scene.Scene, aspect: f32) -> maths.Mat4 {
+	return linalg.matrix_mul(scene.camera_proj(s.camera, aspect), scene.camera_view(s.camera))
+}
+
+// A world point to screen and view depth. The camera ray and this use the same matrices.
+project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
+	clip := linalg.matrix_mul_vector(vp, [4]f32{p.x, p.y, p.z, 1})
+	if clip.w <= 1e-6 do return {}, 0, false
+	ndc := Vec2{clip.x / clip.w, clip.y / clip.w}
+	// clip.w is the distance along the view, which is what the depth buffer holds.
+	return { (ndc.x * 0.5 + 0.5) * f32(w), (0.5 - ndc.y * 0.5) * f32(h) }, clip.w, true
+}
+
+// Sutherland-Hodgman against the view-space near plane, then project the resulting fan.
+draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scene, view: maths.Mat4) {
+	poly: [MAX_POLY]Tri_Vertex
+	n := 0
+	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
+	for i in 0 ..< 3 {
+		a := pts[i]
+		b := pts[(i + 1) % 3]
+		va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
+		vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
+		ain := va.z <= -scene.NEAR
+		bin := vb.z <= -scene.NEAR
+		if ain {
+			poly[n] = Tri_Vertex{a, -va.z}; n += 1
+			if n >= MAX_POLY do return
+		}
+		if ain != bin {
+			k := (-scene.NEAR - va.z) / (vb.z - va.z)
+			p := a + (b - a) * k
+			poly[n] = Tri_Vertex{p, scene.NEAR}; n += 1
+			if n >= MAX_POLY do return
 		}
 	}
+	if n < 3 do return
+	// The clip polygon is convex; fan it. Compute one flat normal/light for the whole triangle.
+	normal := tri.normal
+	if maths.dot(normal, scene.camera_eye(s.camera) - tri.a) <= 0 do return
+	light := maths.Vec3{0, 1, 0}
+	light_col := maths.Vec3{1, 1, 1}
+	if len(s.lights) > 0 {
+		light = s.lights[0].dir
+		light_col = s.lights[0].color
+	}
+	d := max(maths.dot(normal, light), 0)
+	shade := tri.color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	for i in 1 ..< n - 1 {
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], shade)
+	}
+}
+
+draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: maths.Vec3) {
+	pa, wa, oka := project(vp, a.p, t.w, t.h)
+	pb, wb, okb := project(vp, b.p, t.w, t.h)
+	pc, wc, okc := project(vp, c.p, t.w, t.h)
+	if !oka || !okb || !okc || wa <= 0 || wb <= 0 || wc <= 0 do return
+	area := (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x)
+	if math.abs(area) < 1e-5 do return
+	if area < 0 {
+		pb, pc = pc, pb
+		wb, wc = wc, wb
+	}
+	// Scanline spans: two edge intersections per row, then one depth-interpolated span.
+	ps := [3]Vec2{pa, pb, pc}
+	ws := [3]f32{wa, wb, wc}
+	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
+	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
+	if miny > maxy do return
+	col := pack_fast(color)
+	for y in miny ..= maxy {
+		py := f32(y) + 0.5
+		xs: [3]f32
+		zs: [3]f32
+		n := 0
+		for e in 0 ..< 3 {
+			p0 := ps[e]
+			p1 := ps[(e + 1) % 3]
+			w0 := ws[e]
+			w1 := ws[(e + 1) % 3]
+			lo := min(p0.y, p1.y)
+			hi := max(p0.y, p1.y)
+			if py < lo || py >= hi do continue
+			k := (py - p0.y) / (p1.y - p0.y)
+			xs[n] = p0.x + (p1.x - p0.x) * k
+			zs[n] = 1 / (1 / w0 + (1 / w1 - 1 / w0) * k)
+			n += 1
+		}
+		if n < 2 do continue
+		if xs[0] > xs[1] { xs[0], xs[1] = xs[1], xs[0]; zs[0], zs[1] = zs[1], zs[0] }
+		xa := max(int(math.ceil(xs[0] - 0.5)), 0)
+		xb := min(int(math.floor(xs[1] - 0.5)), t.w - 1)
+		if xa > xb do continue
+		dz := (zs[1] - zs[0]) / max(xs[1] - xs[0], 1e-6)
+		z := zs[0] + (f32(xa) + 0.5 - xs[0]) * dz
+		for x in xa ..= xb {
+			i := y * t.w + x
+			if z < t.depth[i] {
+				t.depth[i] = z
+				t.color[i] = col
+			}
+			z += dz
+		}
+	}
+}
+
+Camera_Frame :: struct { eye, f, r, up: maths.Vec3, h, aspect: f32 }
+
+camera_frame :: proc(c: scene.Camera, aspect: f32) -> Camera_Frame {
+	eye := scene.camera_eye(c)
+	f := maths.normalize(c.target - eye)
+	r := maths.normalize(maths.cross(f, {0, 1, 0}))
+	up := maths.cross(r, f)
+	return {eye, f, r, up, math.tan(c.fov_y * 0.5), aspect}
+}
+
+// Same direction as scene.camera_ray, with the camera basis computed once for the whole picture.
+sky_dir :: proc(cf: Camera_Frame, u, v: f32) -> maths.Vec3 {
+	return maths.normalize(cf.f + cf.r * ((u * 2 - 1) * cf.h * cf.aspect) + cf.up * ((1 - v * 2) * cf.h))
+}
+
+sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: int) {
+	for y in y0 ..< y1 {
+		v := (f32(y) + 0.5) / f32(t.h)
+		vy := (1 - v * 2) * cf.h
+		// The sky is a smooth gradient; sample every fourth column and fill the run. Shapes are
+		// still tested per pixel, and the copies keep the sky correct behind every pixel.
+		for x := x0; x < x1; x += 4 {
+			u := (f32(x) + 0.5) / f32(t.w)
+			ux := (u * 2 - 1) * cf.h * cf.aspect
+			dx := cf.f.x + cf.r.x * ux + cf.up.x * vy
+			dy := cf.f.y + cf.r.y * ux + cf.up.y * vy
+			dz := cf.f.z + cf.r.z * ux + cf.up.z * vy
+			inv := fast_inv_sqrt(max(dx * dx + dy * dy + dz * dz, 1e-12))
+			c := SKY_LUT[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
+			t.color[y * t.w + x] = c
+			t.depth[y * t.w + x] = scene.FAR
+			for k in 1 ..< 4 {
+				if x + k < x1 {
+					t.color[y * t.w + x + k] = c
+					t.depth[y * t.w + x + k] = scene.FAR
+				}
+			}
+		}
+	}
+}
+
+hash_u64 :: proc(hash: u64, v: u64) -> u64 { return (hash ~ v) * 0x100000001B3 }
+
+camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
+	h: u64 = 1469598103934665603
+	h = hash_u64(h, u64(t.w)); h = hash_u64(h, u64(t.h))
+	for v in s.camera.target do h = hash_u64(h, u64(transmute(u32)v))
+	yawpitch := [3]f32{s.camera.yaw, s.camera.pitch, s.camera.distance}
+	for v in yawpitch do h = hash_u64(h, u64(transmute(u32)v))
+	h = hash_u64(h, u64(transmute(u32)s.camera.fov_y))
+	for v in s.sky.top do h = hash_u64(h, u64(transmute(u32)v))
+	for v in s.sky.horizon do h = hash_u64(h, u64(transmute(u32)v))
+	return h
+}
+
+// Draw the scene as its camera sees it. The sky is filled in screen tiles (the unit a thread pool
+// can take later); the triangles are submitted once so a long ground edge is not revisited per tile.
+draw :: proc(t: ^Target, s: ^scene.Scene) {
+	srgb_lut_build(s)
+	aspect := f32(t.w) / f32(t.h)
+	vp := viewport_matrix(s, aspect)
+	view := scene.camera_view(s.camera)
+	key := camera_key(t, s)
+	if key != t.sky_key {
+		cf := camera_frame(s.camera, aspect)
+		for ty := 0; ty < t.h; ty += TILE {
+			for tx := 0; tx < t.w; tx += TILE {
+				x1 := min(tx + TILE, t.w)
+				y1 := min(ty + TILE, t.h)
+				sky_tile(t, s, cf, tx, ty, x1, y1)
+			}
+		}
+		copy(t.sky, t.color)
+		t.sky_key = key
+	} else {
+		copy(t.color, t.sky)
+	}
+	for &d in t.depth do d = scene.FAR
+	tris: [MAX_TRIS]World_Tri
+	count := 0
+	for &n in s.nodes do tessellate_node(s, &n, &tris, &count)
+	for i in 0 ..< count do draw_triangle(t, vp, tris[i], s, view)
 }

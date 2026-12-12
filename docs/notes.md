@@ -36,6 +36,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: the viewport draws (knob, reviewed)
+
+- `raster.draw` tessellates Sphere (24x16) and Plane (a 1000-unit quad) nodes each frame, clips
+  triangles at the near plane, and fills them by scanline with a depth buffer of view distance.
+  Flat shading: the first light plus 0.16 ambient. Triangles facing away are skipped.
+- The sky is sampled every fourth column through a lookup table and kept in `Target.sky`; it is
+  reused while the camera and sky are unchanged (for when objects move but the camera doesn't).
+- Reported by knob, one thread, 640x360, camera moving every frame: 5.2 to 7.0 ms a frame.
+  Not re-measured by the lead.
+- Known limits: the sRGB and sky tables are package globals built on first use, so `draw` is not
+  yet safe to call from two threads; a scene with more than 4096 triangles is cut short.
+
 ### 2026-12-12: status line
 
 - `src/ui/text.odin`: a 5x7 font drawn for this project (95 glyphs as a constant table), `draw_text`,
