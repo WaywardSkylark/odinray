@@ -212,7 +212,7 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: m
 			if py < lo || py >= hi do continue
 			k := (py - p0.y) / (p1.y - p0.y)
 			xs[n] = p0.x + (p1.x - p0.x) * k
-			zs[n] = 1 / (1 / w0 + (1 / w1 - 1 / w0) * k)
+			zs[n] = 1 / w0 + (1 / w1 - 1 / w0) * k   // 1/w is linear in screen space
 			n += 1
 		}
 		if n < 2 do continue
@@ -220,15 +220,16 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: m
 		xa := max(int(math.ceil(xs[0] - 0.5)), 0)
 		xb := min(int(math.floor(xs[1] - 0.5)), t.w - 1)
 		if xa > xb do continue
-		dz := (zs[1] - zs[0]) / max(xs[1] - xs[0], 1e-6)
-		z := zs[0] + (f32(xa) + 0.5 - xs[0]) * dz
+		diw := (zs[1] - zs[0]) / max(xs[1] - xs[0], 1e-6)
+		iw := zs[0] + (f32(xa) + 0.5 - xs[0]) * diw
 		for x in xa ..= xb {
 			i := y * t.w + x
+			z := 1 / max(iw, 1e-9)
 			if z < t.depth[i] {
 				t.depth[i] = z
 				t.color[i] = col
 			}
-			z += dz
+			iw += diw
 		}
 	}
 }
