@@ -46,12 +46,13 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane }
+Shape_Kind :: enum u8 { Sphere, Plane, Box }
 
 Flat_Shape :: struct {
 	kind:    Shape_Kind,
 	center:  Vec3,
 	radius:  f32,
+	size:    Vec3,   // Box: full width, height, depth in its own space
 	scale:   Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
@@ -201,6 +202,10 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 		case scene.Plane:
 			sh.kind = .Plane
 			return sh, true
+		case scene.Box:
+			sh.kind = .Box
+			sh.size = shape.size
+			return sh, true
 		}
 	}
 	return sh, false
@@ -246,10 +251,56 @@ hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 }
 
 @(private)
+hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	lr := to_local(sh, r)
+	half := sh.size * 0.5
+	t_enter := f32(-1e30)
+	t_leave := f32(1e30)
+	axis := 0
+	enter_sign := f32(1)
+
+	for i in 0 ..< 3 {
+		o := lr.origin[i]
+		d := lr.dir[i]
+		h := half[i]
+		if abs(d) < 1e-8 {
+			if abs(o) > h do return {}, false
+			continue
+		}
+		t1 := (-h - o) / d
+		t2 := (h - o) / d
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 > t_enter {
+			t_enter = t1
+			axis = i
+			enter_sign = -1 if d > 0 else 1
+		}
+		if t2 < t_leave do t_leave = t2
+		if t_enter > t_leave do return {}, false
+	}
+
+	t := t_enter
+	n_sign := enter_sign
+	if t < t_min {
+		t = t_leave
+		n_sign = -enter_sign
+	}
+	if t < t_min do return {}, false
+
+	n_local: Vec3
+	n_local[axis] = n_sign
+	n_world := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), Vec3{0, 1, 0})
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n_world, color = sh.color}, true
+}
+
+@(private)
 hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	switch sh.kind {
 	case .Sphere: return hit_sphere(sh, r, t_min)
 	case .Plane:  return hit_plane(sh, r, t_min)
+	case .Box:    return hit_box(sh, r, t_min)
 	}
 	return {}, false
 }

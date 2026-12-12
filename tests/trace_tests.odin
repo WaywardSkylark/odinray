@@ -161,3 +161,42 @@ coarse_looks_do_not_change_the_finished_picture :: proc(t: ^testing.T) {
 	for p, i in normal do if p != full_only[i] do differ += 1
 	testing.expectf(t, differ == 0, "the coarse looks do not join the 64 sample sum (%d pixels differ)", differ)
 }
+
+@(test)
+box_is_hit_on_every_face_and_from_inside :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.2, 0.6, 0.9}})
+	// A 2x2x2 box at y=3: clear of the default sphere and the ground plane.
+	_ = scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 3, 0}, mat)
+	s.nodes[0].hidden = true   // the ground would block the bottom-face ray
+	s.nodes[1].hidden = true   // and the default sphere sits across the y axis
+
+	Case :: struct {
+		origin: scene.Vec3,
+		dir:    scene.Vec3,
+		want:   scene.Vec3,
+	}
+	cases := []Case{
+		{{0, 3, 5}, {0, 0, -1}, {0, 0, 1}},
+		{{0, 3, -5}, {0, 0, 1}, {0, 0, -1}},
+		{{5, 3, 0}, {-1, 0, 0}, {1, 0, 0}},
+		{{-5, 3, 0}, {1, 0, 0}, {-1, 0, 0}},
+		{{0, 8, 0}, {0, -1, 0}, {0, 1, 0}},
+		{{0, -2, 0}, {0, 1, 0}, {0, -1, 0}},
+	}
+	for c in cases {
+		h, ok := trace.hit_scene(&s, scene.Ray{origin = c.origin, dir = c.dir})
+		testing.expect(t, ok, "a box face is hit")
+		testing.expectf(t, abs(h.t - 4) < 1e-4, "box face hit at 4, got %v", h.t)
+		testing.expectf(t, maths.dot(h.normal, c.want) > 0.999, "box face normal %v, want %v", h.normal, c.want)
+	}
+
+	inside, ok_in := trace.hit_scene(&s, scene.Ray{origin = {0, 3, 0}, dir = {1, 0, 0}})
+	testing.expect(t, ok_in, "a ray from inside the box leaves it")
+	testing.expectf(t, abs(inside.t - 1) < 1e-4, "inside exit at 1, got %v", inside.t)
+	testing.expectf(t, maths.dot(inside.normal, {1, 0, 0}) > 0.999, "inside exit normal is +x")
+
+	_, missed := trace.hit_scene(&s, scene.Ray{origin = {3, 3, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !missed, "a ray outside the box's x range misses")
+}
