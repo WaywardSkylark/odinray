@@ -39,8 +39,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
 ### 2026-12-12: the viewport draws (knob, reviewed)
 
 - `raster.draw` tessellates Sphere (24x16) and Plane (a 1000-unit quad) nodes each frame, clips
-  triangles at the near plane, and fills them by scanline with a depth buffer of view distance.
-  Flat shading: the first light plus 0.16 ambient. Triangles facing away are skipped.
+  triangles at the near plane, and fills them by scanline with a depth buffer of 1 / view distance (linear on screen, larger is nearer).
+  Flat shading: the first light plus 0.16 ambient. Triangles facing away are skipped, except the ground, which shows from both sides.
 - The sky is sampled every fourth column through a lookup table and kept in `Target.sky`; it is
   reused while the camera and sky are unchanged (for when objects move but the camera doesn't).
 - Reported by knob, one thread, 640x360, camera moving every frame: 5.2 to 7.0 ms a frame.
