@@ -8,10 +8,6 @@ import "core:testing"
 import "src:scene"
 import "src:scenefile"
 
-free_names :: proc(s: ^scene.Scene) {
-	for &n in s.nodes do if n.name != "" do delete(n.name)
-}
-
 equal_transform :: proc(a, b: scene.Transform) -> bool {
 	return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale
 }
@@ -65,7 +61,6 @@ default_scene_round_trips :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "the default scene reads back")
 	if ok {
 		testing.expect(t, equal_scene(&a, &b), "every field of the default scene is equal")
-		free_names(&b)
 		scene.destroy(&b)
 	}
 }
@@ -100,7 +95,6 @@ node "Inter" intersection
 	if ok {
 		testing.expectf(t, len(b.nodes) == 9, "nine nodes (got %d)", len(b.nodes))
 		testing.expect(t, b.nodes[6].parent == 1 && b.nodes[8].hidden, "parent and hidden read")
-		free_names(&b)
 		scene.destroy(&b)
 	}
 }
@@ -109,7 +103,8 @@ node "Inter" intersection
 quotes_and_backslash_round_trip :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
-	s.nodes[0].name = "say \"hi\" \\ there"
+	delete(s.nodes[0].name)
+	s.nodes[0].name = strings.clone("say \"hi\" \\ there")
 	text := scenefile.write(&s)
 	defer delete(text)
 	b: scene.Scene
@@ -117,7 +112,6 @@ quotes_and_backslash_round_trip :: proc(t: ^testing.T) {
 	if msg != "" do delete(msg)
 	testing.expect(t, ok && b.nodes[0].name == s.nodes[0].name, "quoted name survives")
 	if ok {
-		free_names(&b)
 		scene.destroy(&b)
 	}
 }
@@ -135,7 +129,6 @@ errors_name_their_line :: proc(t: ^testing.T) {
 		b: scene.Scene
 		ok, msg := scenefile.read(text, &b)
 		testing.expect(t, !ok && strings.contains(msg, "line "), "a bad line fails with a line number")
-		free_names(&b)
 		scene.destroy(&b)
 		delete(msg)
 	}
@@ -154,7 +147,6 @@ node "A" sphere 1
 	b: scene.Scene
 	ok, msg := scenefile.read(text, &b)
 	testing.expect(t, ok && strings.contains(msg, "skipped 2"), "two unknown lines are counted")
-	free_names(&b)
 	scene.destroy(&b)
 	delete(msg)
 }
@@ -168,7 +160,6 @@ truncated_files_never_crash :: proc(t: ^testing.T) {
 	for i in 0 ..< len(text) {
 		b: scene.Scene
 		ok, msg := scenefile.read(text[:i], &b)
-		if ok do free_names(&b)
 		testing.expect(t, len(b.nodes) == 0 || ok, "partial file leaves no partial scene")
 		scene.destroy(&b)
 		if msg != "" do delete(msg)
@@ -190,7 +181,6 @@ save_and_load_round_trip :: proc(t: ^testing.T) {
 	if msg != "" do delete(msg)
 	if ok {
 		testing.expect(t, equal_scene(&a, &b), "save/load is equal")
-		free_names(&b)
 		scene.destroy(&b)
 	}
 }
@@ -203,4 +193,129 @@ heightfield_is_written_as_a_skipped_comment :: proc(t: ^testing.T) {
 	text := scenefile.write(&s)
 	defer delete(text)
 	testing.expect(t, strings.contains(text, "# skipped Heightfield"), "heightfield is marked skipped")
+}
+
+@(test)
+missing_or_newer_header_is_an_error :: proc(t: ^testing.T) {
+	texts := []string{"", "node \"A\" sphere 1\n", "modeler scene 2\n"}
+	for text in texts {
+		s: scene.Scene
+		ok, msg := scenefile.read(text, &s)
+		testing.expect(t, !ok && msg != "", "a missing or newer header fails")
+		delete(msg)
+		scene.destroy(&s)
+	}
+}
+
+@(test)
+unknown_node_kind_skips_its_properties :: proc(t: ^testing.T) {
+	text := `modeler scene 1
+camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
+sky top 1 1 1 horizon 1 1 1
+material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Bad" mystery 3
+  position 9 9 9
+  material 0
+node "Good" sphere 1
+`
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	testing.expect(t, ok && len(s.nodes) == 1, "unknown node kind is skipped")
+	if len(s.nodes) == 1 do testing.expect(t, s.nodes[0].xform.position == scene.Vec3{0, 0, 0}, "its properties do not leak to the next node")
+	delete(msg)
+	scene.destroy(&s)
+}
+
+@(test)
+indentation_decides_node_properties :: proc(t: ^testing.T) {
+	text := `modeler scene 1
+camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
+sky top 1 1 1 horizon 1 1 1
+material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+node "A" sphere 1
+material color 0 1 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+`
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	testing.expect(t, ok && len(s.materials) == 2 && int(s.nodes[0].material) == 0, "an unindented material is a new material")
+	delete(msg)
+	scene.destroy(&s)
+	s = {}
+
+	bad := `modeler scene 1
+  position 1 2 3
+`
+	ok, msg = scenefile.read(bad, &s)
+	testing.expect(t, !ok, "an indented line without a node fails")
+	delete(msg)
+	scene.destroy(&s)
+}
+
+@(test)
+subkeywords_and_extra_fields_are_checked :: proc(t: ^testing.T) {
+	text := `modeler scene 1
+camera x 0 1 0 y 0.6 pitch 0.35 distance 6 fov 45
+`
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	testing.expect(t, !ok, "a wrong camera sub-keyword fails")
+	delete(msg)
+	scene.destroy(&s)
+}
+
+@(test)
+skipped_nodes_do_not_shift_parent_numbers :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	for n in s.nodes do delete(n.name)
+	clear(&s.nodes)
+	m := scene.add_material(&s, scene.Material{})
+	_ = m
+	a := scene.add_node(&s, "A", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, 0)
+	_ = scene.add_node(&s, "Skipped", scene.Shape(scene.Heightfield{}), {0, 0, 0}, 0)
+	c := scene.add_node(&s, "C", scene.Shape(scene.Sphere{radius = 1}), {0, 2, 0}, 0)
+	s.nodes[int(c) - 1].parent = a
+	text := scenefile.write(&s)
+	defer delete(text)
+	r: scene.Scene
+	ok, msg := scenefile.read(text, &r)
+	testing.expect(t, ok, "a scene with a skipped node reads")
+	if ok {
+		testing.expect(t, len(r.nodes) == 2 && r.nodes[1].parent == 1, "C still points at A after the skip")
+	}
+	delete(msg)
+	scene.destroy(&r)
+	scene.destroy(&s)
+}
+
+@(test)
+invalid_numbers_are_rejected_with_lines :: proc(t: ^testing.T) {
+	head := "modeler scene 1\n"
+	cases := []string{
+		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 0 fov 45\n"}, context.temp_allocator),
+		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 6 fov 180\n"}, context.temp_allocator),
+		strings.concatenate({head, "light sun dir 0 0 0 color 1 1 1\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 0\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  scale 0 1 1\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  rotation 0 0 0 0\n"}, context.temp_allocator),
+	}
+	for text in cases {
+		s: scene.Scene
+		ok, msg := scenefile.read(text, &s)
+		testing.expect(t, !ok && strings.contains(msg, "line "), "invalid value fails with a line number")
+		delete(msg)
+		scene.destroy(&s)
+	}
+}
+
+@(test)
+read_touches_the_edit_counter :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	text := scenefile.write(&s)
+	defer delete(text)
+	r: scene.Scene
+	ok, msg := scenefile.read(text, &r)
+	testing.expect(t, ok && r.edit_count == 1, "a loaded scene asks the renderer to start again")
+	delete(msg)
+	scene.destroy(&r)
 }
