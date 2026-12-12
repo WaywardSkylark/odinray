@@ -1,0 +1,47 @@
+# Notes
+
+How modeler is built and why. Newest first under each heading. The plan this follows is the
+outline "3D modeler in Odin" (12 Dec 2026).
+
+## Scope
+
+Scene building with primitives, booleans and terrain, plus a progressive CPU renderer that stays
+usable on a weak computer.
+
+**Not doing:** animation, rigging, a GPU renderer, mesh booleans, a node editor, a macro or
+scripting language in the scene file, import and export of other formats (OBJ and glTF are a
+"maybe later").
+
+## Decisions
+
+- **Name:** "modeler" is a working title. It must not copy an existing product's name.
+- **Licence:** MIT, with an `SPDX-License-Identifier: MIT` line at the top of every source file.
+- **Compiler:** Odin `dev-2026-12`, pinned in `ODIN_VERSION`. `build.sh` stops if `odin version`
+  doesn't contain that string. Upgrade on purpose, one release at a time, in a commit of its own.
+  On this machine Odin lives in `~/.local/opt/odin` (the release tarball, linked into `~/.local/bin`);
+  its `core/` and `vendor/` folders are the reference to read before using a library call, because
+  the language still changes monthly.
+- **Packages:** a folder is a package and packages can't import in a circle, so the compiler holds
+  the rule that the engine never touches the interface. The order is maths, then scene, then raster,
+  trace and scenefile, then ui, then main. Only `platform` and `main` import SDL. Project packages
+  are imported as `src:maths` and so on (`-collection:src=src` in `build.sh`).
+- **One camera for both pictures:** `scene.camera_ray` is the only definition of what the camera
+  sees. The viewport and the raytracer both use it, so their pictures line up.
+- **Every edit goes through `scene.touch`,** which bumps `edit_count`. The raytracer compares that
+  number with the one it started from and begins again when they differ.
+- **Pixels** are `u32` `0x00RRGGBB`, rows from the top. Light is linear everywhere and becomes sRGB
+  only in `maths.pack_rgb`.
+- **No window in tests:** `--shot FILE.png` (with `--trace`, `--size`) draws without SDL, so the
+  self-tests and example pictures never need a display.
+
+## Log
+
+### 2026-12-12: the skeleton
+
+- Version pin, build script, licence, the package layout, the scene types from the outline, an
+  orbit camera, an SDL3 window showing a streaming-texture framebuffer at 640x360 scaled 2x,
+  F12 to PNG, `--shot`, and five self-tests.
+- The viewport (`raster.draw`) and the raytracer (`trace.step`) are stubs that paint the sky. Their
+  signatures are the contract `main` is written against.
+- **Odin gotcha:** `image.pixels_to_image` in this release doesn't compile (a mismatch inside
+  `core:image`). `save_png` in `main.odin` fills an `image.Image` by hand instead.

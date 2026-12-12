@@ -1,0 +1,5 @@
+modeler
+modeler-tests
+*.png
+!docs/*.png
+*.bin

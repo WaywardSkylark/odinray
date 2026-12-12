@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: MIT
+// The program: a window on a scene you can orbit, and a key that raytraces it.
+package main
+
+import "core:fmt"
+import "core:image"
+import "core:image/png"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "src:platform"
+import "src:raster"
+import "src:scene"
+import "src:trace"
+
+FB_W :: 640
+FB_H :: 360
+
+USAGE :: `usage: modeler [--shot FILE.png [--trace] [--size WxH]]
+  (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
+  --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
+  --trace          with --shot: raytrace it instead of using the viewport
+  --size WxH       with --shot: the picture size (default 640x360)
+`
+
+save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
+	img := image.Image{width = w, height = h, channels = 3, depth = 8}
+	img.pixels = make([dynamic]byte, w * h * 3)
+	defer delete(img.pixels)
+	for p, i in pixels {
+		img.pixels[i * 3 + 0] = u8(p >> 16)
+		img.pixels[i * 3 + 1] = u8(p >> 8)
+		img.pixels[i * 3 + 2] = u8(p)
+	}
+	return png.save_to_file(path, &img) == nil
+}
+
+main :: proc() {
+	shot: string
+	use_trace := false
+	w, h := FB_W, FB_H
+	args := os.args[1:]
+	for i := 0; i < len(args); i += 1 {
+		switch args[i] {
+		case "--trace":
+			use_trace = true
+		case "--shot", "--size":
+			if i + 1 >= len(args) {
+				fmt.eprintf("modeler: %s needs a value\n%s", args[i], USAGE)
+				os.exit(2)
+			}
+			if args[i] == "--shot" {
+				shot = args[i + 1]
+			} else {
+				parts := strings.split(args[i + 1], "x", context.temp_allocator)
+				pw, okw := strconv.parse_int(parts[0])
+				ph, okh := strconv.parse_int(parts[1] if len(parts) == 2 else "")
+				if !okw || !okh || pw < 8 || ph < 8 || pw > 8192 || ph > 8192 {
+					fmt.eprintf("modeler: --size wants WxH between 8 and 8192, e.g. 640x360\n")
+					os.exit(2)
+				}
+				w, h = pw, ph
+			}
+			i += 1
+		case:
+			fmt.eprintf("modeler: unknown option %s\n%s", args[i], USAGE)
+			os.exit(2)
+		}
+	}
+
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	view := raster.target_make(w, h)
+	defer raster.target_destroy(&view)
+	render := trace.make_renderer(w, h)
+	defer trace.destroy(&render)
+	traced := make([]u32, w * h)
+	defer delete(traced)
+
+	if shot != "" {   // no window: the self-test and the examples use this
+		pixels := view.color
+		if use_trace {
+			for !trace.done(&render) do trace.step(&render, &s)
+			trace.resolve(&render, traced)
+			pixels = traced
+		} else {
+			raster.draw(&view, &s)
+		}
+		if !save_png(shot, pixels, w, h) {
+			fmt.eprintf("modeler: could not write %s\n", shot)
+			os.exit(1)
+		}
+		return
+	}
+
+	win, ok := platform.open("modeler", w * 2, h * 2, w, h)
+	if !ok {
+		fmt.eprintln("modeler: could not open a window")
+		os.exit(1)
+	}
+	defer platform.close(&win)
+
+	rendering := false
+	shots := 0
+	for {
+		input := platform.poll(&win)
+		if input.quit do break
+		if input.drag_x != 0 || input.drag_y != 0 || input.wheel != 0 {
+			scene.orbit(&s, -input.drag_x * 0.008, input.drag_y * 0.008, 1 - input.wheel * 0.1)
+		}
+		if input.toggle_render do rendering = !rendering
+
+		pixels := view.color
+		if rendering {
+			trace.step(&render, &s)
+			trace.resolve(&render, traced)
+			pixels = traced
+		} else {
+			raster.draw(&view, &s)
+		}
+		if input.save_png {
+			shots += 1
+			name := fmt.tprintf("modeler-%03d.png", shots)
+			if !save_png(name, pixels, w, h) do fmt.eprintf("modeler: could not write %s\n", name)
+		}
+		platform.present(&win, pixels)
+		free_all(context.temp_allocator)
+	}
+}

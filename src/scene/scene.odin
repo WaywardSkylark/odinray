@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+// What a scene is made of. The editor changes a Scene; the viewport and the raytracer only read one.
+package scene
+
+import "core:math"
+import "core:math/linalg"
+import "src:maths"
+
+Vec3 :: maths.Vec3
+Mat4 :: maths.Mat4
+Ray  :: maths.Ray
+
+Node_ID     :: distinct u32
+Material_ID :: distinct u32
+
+Transform :: struct { position: Vec3, rotation: quaternion128, scale: Vec3 }
+
+Sphere      :: struct { radius: f32 }
+Box         :: struct { size: Vec3 }
+Cylinder    :: struct { radius, height: f32 }
+Torus       :: struct { major, minor: f32 }
+Plane       :: struct {}                                           // y = 0 in its own space, facing up
+Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3 }  // samples live in a side file
+Mesh_Ref    :: struct { path: string }                             // kept for later, polygon or sculpt
+
+Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref }
+CSG_Op :: enum { Union, Difference, Intersection }
+Group  :: struct {}
+
+Node_Kind :: union { Shape, CSG_Op, Group }   // a CSG node combines its children
+
+Node :: struct {
+	id:       Node_ID,
+	name:     string,
+	parent:   Node_ID,   // 0 is "no parent"; ids start at 1
+	xform:    Transform,
+	kind:     Node_Kind,
+	material: Material_ID,
+	hidden:   bool,
+}
+
+Material :: struct {
+	color:    Vec3,
+	roughness, metal, ior, transmission: f32,
+	emission: Vec3,
+}
+
+// A sun: light arrives from `dir` (unit, pointing from the scene toward the light).
+Light :: struct { dir: Vec3, color: Vec3 }
+
+Sky :: struct { top, horizon: Vec3 }
+
+// An orbit camera: it looks at `target` from `distance` away. Angles in radians.
+Camera :: struct {
+	target:   Vec3,
+	yaw:      f32,
+	pitch:    f32,
+	distance: f32,
+	fov_y:    f32,
+}
+
+Scene :: struct {
+	nodes:      [dynamic]Node,
+	materials:  [dynamic]Material,
+	lights:     [dynamic]Light,
+	camera:     Camera,
+	sky:        Sky,
+	edit_count: u64,   // bumped on every change; the renderer watches it
+}
+
+IDENTITY :: Transform{scale = {1, 1, 1}, rotation = quaternion(w = 1, x = 0, y = 0, z = 0)}
+
+// Every change to a scene goes through this, so the renderer knows to start again.
+touch :: proc(s: ^Scene) { s.edit_count += 1 }
+
+add_node :: proc(s: ^Scene, name: string, kind: Node_Kind, position: Vec3, material: Material_ID) -> Node_ID {
+	id := Node_ID(len(s.nodes) + 1)
+	x := IDENTITY
+	x.position = position
+	append(&s.nodes, Node{id = id, name = name, xform = x, kind = kind, material = material})
+	touch(s)
+	return id
+}
+
+add_material :: proc(s: ^Scene, m: Material) -> Material_ID {
+	append(&s.materials, m)
+	touch(s)
+	return Material_ID(len(s.materials) - 1)
+}
+
+// The first scene: a sphere standing on a ground plane under one sun.
+default_scene :: proc() -> Scene {
+	s: Scene
+	ground := add_material(&s, Material{color = {0.55, 0.6, 0.5}, roughness = 1})
+	ball   := add_material(&s, Material{color = {0.85, 0.3, 0.25}, roughness = 0.6})
+	add_node(&s, "Ground", Shape(Plane{}), {0, 0, 0}, ground)
+	add_node(&s, "Sphere", Shape(Sphere{radius = 1}), {0, 1, 0}, ball)
+	append(&s.lights, Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+	s.sky = Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	s.camera = Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	touch(&s)
+	return s
+}
+
+destroy :: proc(s: ^Scene) {
+	delete(s.nodes)
+	delete(s.materials)
+	delete(s.lights)
+}
+
+PITCH_LIMIT :: 1.5   // just short of straight up or down
+
+// Turn the camera around its target and move it in or out.
+orbit :: proc(s: ^Scene, dyaw, dpitch, zoom: f32) {
+	c := &s.camera
+	c.yaw += dyaw
+	c.pitch = clamp(c.pitch + dpitch, -PITCH_LIMIT, PITCH_LIMIT)
+	c.distance = clamp(c.distance * zoom, 0.5, 200)
+	touch(s)
+}
+
+camera_eye :: proc(c: Camera) -> Vec3 {
+	cp := math.cos(c.pitch)
+	return c.target + Vec3{math.sin(c.yaw) * cp, math.sin(c.pitch), math.cos(c.yaw) * cp} * c.distance
+}
+
+NEAR :: 0.05
+FAR  :: 1000.0
+
+camera_view :: proc(c: Camera) -> Mat4 {
+	return linalg.matrix4_look_at_f32(camera_eye(c), c.target, Vec3{0, 1, 0})
+}
+
+camera_proj :: proc(c: Camera, aspect: f32) -> Mat4 {
+	return linalg.matrix4_perspective_f32(c.fov_y, aspect, NEAR, FAR)
+}
+
+// The ray through a point of the image: u and v run 0..1 from the top-left corner.
+// The viewport and the raytracer both use this camera, so their pictures line up.
+camera_ray :: proc(c: Camera, u, v, aspect: f32) -> Ray {
+	eye := camera_eye(c)
+	f := maths.normalize(c.target - eye)
+	r := maths.normalize(maths.cross(f, Vec3{0, 1, 0}))
+	up := maths.cross(r, f)
+	h := math.tan(c.fov_y * 0.5)
+	d := f + r * ((u * 2 - 1) * h * aspect) + up * ((1 - v * 2) * h)
+	return Ray{eye, maths.normalize(d)}
+}
+
+sky_color :: proc(k: Sky, dir: Vec3) -> Vec3 {
+	t := clamp(dir.y, 0, 1)
+	return k.horizon + (k.top - k.horizon) * t
+}
