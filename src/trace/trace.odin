@@ -76,6 +76,17 @@ Hit :: struct {
 	color:  Vec3,
 }
 
+// Where a ray is inside a shape: entry at t0, exit at t1, with the outward normals.
+// t0 can be negative when the ray starts inside; booleans keep the raw interval.
+Span :: struct {
+	t0, t1: f32,
+	n0, n1: Vec3,
+	ok:     bool,
+}
+
+// A plane is a half-space: one crossing, and whether the ray goes into the solid.
+Plane_Span :: struct { t: f32, enters: bool, ok: bool }
+
 // A read-only copy of what one picture needs. Workers never touch the live Scene.
 Snapshot :: struct {
 	w, h:  int,
@@ -220,51 +231,51 @@ to_local :: proc(sh: Flat_Shape, r: Ray) -> Ray {
 }
 
 @(private)
-hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+span_normals_sphere :: proc(sh: Flat_Shape, lr: Ray, t0, t1: f32) -> (Vec3, Vec3) {
+	p0 := lr.origin + lr.dir * t0
+	p1 := lr.origin + lr.dir * t1
+	n0 := normalize_or(mul4(sh.rot, div3(normalize_or(p0 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	n1 := normalize_or(mul4(sh.rot, div3(normalize_or(p1 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	return n0, n1
+}
+
+Span_Sphere :: proc(sh: Flat_Shape, r: Ray) -> Span {
 	lr := to_local(sh, r)
 	a := dot(lr.dir, lr.dir)
+	if a < 1e-12 do return {}
 	b := 2 * dot(lr.origin, lr.dir)
 	c := dot(lr.origin, lr.origin) - sh.radius * sh.radius
 	disc := b * b - 4 * a * c
-	if disc < 0 || a < 1e-12 do return {}, false
+	if disc < 0 do return {}
 	sq := math.sqrt(disc)
-	t := (-b - sq) / (2 * a)
-	if t < t_min {
-		t = (-b + sq) / (2 * a)
-	}
-	if t < t_min do return {}, false
-	p := lr.origin + lr.dir * t
-	n_local := normalize_or(p / sh.radius, Vec3{0, 1, 0})
-	n_world := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), Vec3{0, 1, 0})
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n_world, color = sh.color}, true
+	t0 := (-b - sq) / (2 * a)
+	t1 := (-b + sq) / (2 * a)
+	if t1 < 0 do return {}
+	n0, n1 := span_normals_sphere(sh, lr, t0, t1)
+	return Span{t0 = t0, t1 = t1, n0 = n0, n1 = n1, ok = true}
 }
 
 @(private)
-hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	n := normalize_or(mul4(sh.rot, Vec3{0, 1, 0}), Vec3{0, 1, 0})
-	den := dot(r.dir, n)
-	if abs(den) < 1e-8 do return {}, false
-	t := dot(sh.center - r.origin, n) / den
-	if t < t_min do return {}, false
-	if dot(n, r.dir) > 0 do n = -n
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
+span_normals_box :: proc(sh: Flat_Shape, axis: int, sign: f32) -> Vec3 {
+	n: Vec3
+	n[axis] = sign
+	return normalize_or(mul4(sh.rot, div3(n, sh.scale)), {0, 1, 0})
 }
 
-@(private)
-hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+Span_Box :: proc(sh: Flat_Shape, r: Ray) -> Span {
 	lr := to_local(sh, r)
 	half := sh.size * 0.5
 	t_enter := f32(-1e30)
 	t_leave := f32(1e30)
-	axis := 0
-	enter_sign := f32(1)
+	enter_axis, exit_axis := 0, 0
+	enter_sign, exit_sign := f32(1), f32(1)
 
 	for i in 0 ..< 3 {
 		o := lr.origin[i]
 		d := lr.dir[i]
 		h := half[i]
 		if abs(d) < 1e-8 {
-			if abs(o) > h do return {}, false
+			if abs(o) > h do return {}
 			continue
 		}
 		t1 := (-h - o) / d
@@ -274,25 +285,67 @@ hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 		if t1 > t_enter {
 			t_enter = t1
-			axis = i
+			enter_axis = i
 			enter_sign = -1 if d > 0 else 1
 		}
-		if t2 < t_leave do t_leave = t2
-		if t_enter > t_leave do return {}, false
+		if t2 < t_leave {
+			t_leave = t2
+			exit_axis = i
+			exit_sign = 1 if d > 0 else -1
+		}
+		if t_enter > t_leave do return {}
 	}
-
-	t := t_enter
-	n_sign := enter_sign
-	if t < t_min {
-		t = t_leave
-		n_sign = -enter_sign
+	if t_leave < 0 do return {}
+	return Span{
+		t0 = t_enter,
+		t1 = t_leave,
+		n0 = span_normals_box(sh, enter_axis, enter_sign),
+		n1 = span_normals_box(sh, exit_axis, exit_sign),
+		ok = true,
 	}
-	if t < t_min do return {}, false
+}
 
-	n_local: Vec3
-	n_local[axis] = n_sign
-	n_world := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), Vec3{0, 1, 0})
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n_world, color = sh.color}, true
+@(private)
+hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := Span_Sphere(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
+}
+
+Span_Plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
+	den := dot(r.dir, n)
+	if abs(den) < 1e-8 do return {}
+	t := dot(sh.center - r.origin, n) / den
+	return Plane_Span{t = t, enters = den < 0, ok = true}
+}
+
+@(private)
+hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	ps := Span_Plane(sh, r)
+	if !ps.ok || ps.t < t_min do return {}, false
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
+	if dot(n, r.dir) > 0 do n = -n
+	return Hit{t = ps.t, point = maths.ray_at(r, ps.t), normal = n, color = sh.color}, true
+}
+
+@(private)
+hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := Span_Box(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
 }
 
 @(private)
@@ -312,23 +365,6 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	for sh in fs.shapes {
 		h, ok := hit_flat(sh, r, t_min)
 		if ok && (!found || h.t < best.t) {
-			best = h
-			found = true
-		}
-	}
-	return best, found
-}
-
-// For tests. The renderer never calls this on a live Scene; it works on its read-only copy.
-hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	best: Hit
-	found := false
-	for n in s.nodes {
-		if n.hidden do continue
-		sh, ok := flat_shape(n, s)
-		if !ok do continue
-		h, hit := hit_flat(sh, r, 1e-4)
-		if hit && (!found || h.t < best.t) {
 			best = h
 			found = true
 		}
