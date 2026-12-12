@@ -36,9 +36,7 @@ MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
 
-// Linear-to-sRGB uses pow; a 12-bit table keeps the per-pixel sky cheap and is exact enough at 8 bits.
-SRGB_LUT: [4096]u32
-SRGB_READY: bool
+// The sky is a smooth gradient: 512 steps of it, rebuilt when the sky colours change.
 SKY_LUT: [512]u32
 SKY_TOP, SKY_HORIZON: maths.Vec3
 SKY_READY: bool
@@ -51,26 +49,15 @@ fast_inv_sqrt :: proc(x: f32) -> f32 {
 	return y * (1.5 - 0.5 * x * y * y)
 }
 
-srgb_lut_build :: proc(s: ^scene.Scene) {
-	if !SRGB_READY {
-		for i in 0 ..< 4096 do SRGB_LUT[i] = maths.to_srgb8(f32(i) / 4095)
-		SRGB_READY = true
-	}
+sky_table_build :: proc(s: ^scene.Scene) {
 	if !SKY_READY || SKY_TOP != s.sky.top || SKY_HORIZON != s.sky.horizon {
 		for i in 0 ..< 512 {
 			t := f32(i) / 511
-			SKY_LUT[i] = pack_fast(s.sky.horizon + (s.sky.top - s.sky.horizon) * t)
+			SKY_LUT[i] = maths.pack_rgb(s.sky.horizon + (s.sky.top - s.sky.horizon) * t)
 		}
 		SKY_TOP = s.sky.top; SKY_HORIZON = s.sky.horizon
 		SKY_READY = true
 	}
-}
-
-pack_fast :: proc(c: maths.Vec3) -> u32 {
-	r := SRGB_LUT[int(clamp(c.r, 0, 1) * 4095 + 0.5)]
-	g := SRGB_LUT[int(clamp(c.g, 0, 1) * 4095 + 0.5)]
-	b := SRGB_LUT[int(clamp(c.b, 0, 1) * 4095 + 0.5)]
-	return r << 16 | g << 8 | b
 }
 
 add_tri :: proc(out: ^[MAX_TRIS]World_Tri, count: ^int, tri: World_Tri) {
@@ -203,7 +190,7 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: m
 	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
 	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
 	if miny > maxy do return
-	col := pack_fast(color)
+	col := maths.pack_rgb(color)
 	for y in miny ..= maxy {
 		py := f32(y) + 0.5
 		xs: [3]f32
@@ -298,7 +285,7 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 // Draw the scene as its camera sees it. The sky is filled in screen tiles (the unit a thread pool
 // can take later); the triangles are submitted once so a long ground edge is not revisited per tile.
 draw :: proc(t: ^Target, s: ^scene.Scene) {
-	srgb_lut_build(s)
+	sky_table_build(s)
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
 	view := scene.camera_view(s.camera)

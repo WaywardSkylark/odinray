@@ -38,13 +38,27 @@ rng_u32 :: proc(r: ^Rng) -> u32 {   // xorshift64*
 rng_f32 :: proc(r: ^Rng) -> f32 { return f32(rng_u32(r) >> 8) / f32(1 << 24) }
 
 // Linear light to an sRGB byte.
-to_srgb8 :: proc(v: f32) -> u32 {
+to_srgb8 :: proc "contextless" (v: f32) -> u32 {
 	c := clamp(v, 0, 1)
 	s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1.0 / 2.4) - 0.055
 	return u32(s * 255 + 0.5)
 }
 
+// to_srgb8 costs a pow() per channel, far too slow per pixel, so pack_rgb looks it up instead.
+// 4096 steps is exact enough for 8-bit output. Filled before main runs, then only read, so any
+// thread may use it.
+@(private) SRGB_STEPS :: 4096
+@(private) srgb_table: [SRGB_STEPS]u8
+
+@(init, private)
+fill_srgb_table :: proc "contextless" () {
+	for i in 0 ..< SRGB_STEPS do srgb_table[i] = u8(to_srgb8(f32(i) / (SRGB_STEPS - 1)))
+}
+
 // A linear colour as the framebuffer's 0x00RRGGBB.
 pack_rgb :: proc(c: Vec3) -> u32 {
-	return to_srgb8(c.r) << 16 | to_srgb8(c.g) << 8 | to_srgb8(c.b)
+	r := u32(srgb_table[int(clamp(c.r, 0, 1) * (SRGB_STEPS - 1) + 0.5)])
+	g := u32(srgb_table[int(clamp(c.g, 0, 1) * (SRGB_STEPS - 1) + 0.5)])
+	b := u32(srgb_table[int(clamp(c.b, 0, 1) * (SRGB_STEPS - 1) + 0.5)])
+	return r << 16 | g << 8 | b
 }
