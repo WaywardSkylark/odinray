@@ -7,7 +7,7 @@ import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 
-// Pixels are 0x00RRGGBB, row by row from the top. Depth is the distance along the view, smaller is nearer.
+// Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
 	w, h:  int,
 	color: []u32,
@@ -224,9 +224,8 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: m
 		iw := zs[0] + (f32(xa) + 0.5 - xs[0]) * diw
 		for x in xa ..= xb {
 			i := y * t.w + x
-			z := 1 / max(iw, 1e-9)
-			if z < t.depth[i] {
-				t.depth[i] = z
+			if iw > t.depth[i] {   // 1/w is linear across the triangle; larger is nearer
+				t.depth[i] = iw
 				t.color[i] = col
 			}
 			iw += diw
@@ -268,11 +267,11 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 			inv := fast_inv_sqrt(max(dx * dx + dy * dy + dz * dz, 1e-12))
 			c := SKY_LUT[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
 			t.color[y * t.w + x] = c
-			t.depth[y * t.w + x] = scene.FAR
+			t.depth[y * t.w + x] = 0
 			for k in 1 ..< 4 {
 				if x + k < x1 {
 					t.color[y * t.w + x + k] = c
-					t.depth[y * t.w + x + k] = scene.FAR
+					t.depth[y * t.w + x + k] = 0
 				}
 			}
 		}
@@ -315,7 +314,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene) {
 	} else {
 		copy(t.color, t.sky)
 	}
-	for &d in t.depth do d = scene.FAR
+	for &d in t.depth do d = 0
 	tris: [MAX_TRIS]World_Tri
 	count := 0
 	for &n in s.nodes do tessellate_node(s, &n, &tris, &count)
