@@ -14,31 +14,6 @@ import "src:scene"
 Vec3 :: maths.Vec3
 Ray  :: maths.Ray
 
-// The sRGB table keeps resolve cheap: maths.pack_rgb's pow() costs ~20 ms a frame here.
-SRGB_LUT_SIZE :: 4096
-srgb_lut: [SRGB_LUT_SIZE]u8
-
-@(init)
-init_srgb_lut :: proc "contextless" () {
-	for i in 0 ..< SRGB_LUT_SIZE {
-		c := f32(i) / f32(SRGB_LUT_SIZE - 1)
-		s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1.0 / 2.4) - 0.055
-		v := int(s * 255 + 0.5)
-		srgb_lut[i] = u8(clamp(v, 0, 255))
-	}
-}
-
-@(private)
-to_srgb_fast :: proc(v: f32) -> u32 {
-	i := int(clamp(v, 0, 1) * f32(SRGB_LUT_SIZE - 1) + 0.5)
-	return u32(srgb_lut[i])
-}
-
-@(private)
-pack_fast :: proc(c: Vec3) -> u32 {
-	return to_srgb_fast(c.r) << 16 | to_srgb_fast(c.g) << 8 | to_srgb_fast(c.b)
-}
-
 // 32x32 tiles; the tile is the unit of work and of cancellation.
 TILE :: 32
 
@@ -774,6 +749,6 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 	n := min(len(out), len(r.snap.accum))
 	scale := 1 / f32(max(r.passes, 1))
 	for i in 0 ..< n {
-		out[i] = pack_fast(r.snap.accum[i] * scale)
+		out[i] = maths.pack_rgb(r.snap.accum[i] * scale)
 	}
 }
