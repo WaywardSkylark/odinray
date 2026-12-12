@@ -36,6 +36,13 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: status line
+
+- `src/ui/text.odin`: a 5x7 font drawn for this project (95 glyphs as a constant table), `draw_text`,
+  `text_width`, `fill_rect`, all clipped to the buffer. It imports nothing.
+- `main` draws the status on a copy of the picture (`screen`), so F12 saves the picture without it.
+- The window redraws only when the scene or the status changed, and rests 8 ms otherwise.
+
 ### 2026-12-12: the skeleton
 
 - Version pin, build script, licence, the package layout, the scene types from the outline, an

@@ -18,6 +18,9 @@ being built now; this page grows with the program.
 | F12 | save what you see as `modeler-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
 
+The line at the bottom left says what you are looking at: the viewport and how long a frame took,
+or how the render is getting on. It is not part of a saved picture.
+
 ## From the command line
 
 - `./modeler --shot picture.png` draws the first scene to a PNG without opening a window.

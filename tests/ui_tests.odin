@@ -1,0 +1,103 @@
+// SPDX-License-Identifier: MIT
+// Self-tests for the bitmap text: ./build.sh test
+package tests
+
+import "core:testing"
+import "src:ui"
+
+@(private = "file") GUARD      :: 0xDEADBEEF   // not a valid 0x00RRGGBB pixel, so a stray write of any colour shows
+@(private = "file") GUARD_ROWS :: 32
+
+// A w by h canvas with guard rows before and after it in the same allocation.
+@(private = "file")
+canvas_make :: proc(w, h: int) -> (all: []u32, canvas: []u32) {
+	all = make([]u32, w * (h + 2 * GUARD_ROWS))
+	for &p in all do p = GUARD
+	canvas = all[w * GUARD_ROWS:][:w * h]
+	for &p in canvas do p = 0
+	return
+}
+
+@(private = "file")
+guards_intact :: proc(all: []u32, w, h: int) -> bool {
+	for p in all[:w * GUARD_ROWS] do if p != GUARD do return false
+	for p in all[w * (GUARD_ROWS + h):] do if p != GUARD do return false
+	return true
+}
+
+// One character's cell as drawn, to compare glyphs without reaching into the font table.
+@(private = "file")
+glyph :: proc(c: u8) -> (cell: [ui.GLYPH_W * ui.GLYPH_H]u32, lit: int) {
+	s := [1]u8{c}
+	ui.draw_text(cell[:], ui.GLYPH_W, ui.GLYPH_H, 0, 0, string(s[:]), 1)
+	for p in cell do lit += int(p)
+	return
+}
+
+@(test)
+text_inside_stays_in_its_rectangle :: proc(t: ^testing.T) {
+	W :: 64
+	H :: 32
+	X :: 7
+	Y :: 5
+	all, c := canvas_make(W, H)
+	defer delete(all)
+	ui.draw_text(c, W, H, X, Y, "Fps: 60", 0xFFFFFF)
+	tw := ui.text_width("Fps: 60")
+	lit, stray := 0, 0
+	for p, i in c {
+		if p == 0 do continue
+		px, py := i % W, i / W
+		if px >= X && px < X + tw && py >= Y && py < Y + ui.GLYPH_H {
+			lit += 1
+		} else {
+			stray += 1
+		}
+	}
+	testing.expect(t, lit > 0, "text draws something")
+	testing.expect(t, stray == 0, "text draws nothing outside its rectangle")
+	testing.expect(t, guards_intact(all, W, H), "guard rows untouched")
+}
+
+@(test)
+text_off_the_edges_is_clipped :: proc(t: ^testing.T) {
+	W :: 40
+	H :: 20
+	all, c := canvas_make(W, H)
+	defer delete(all)
+	at := [?][3]int{   // x, y, scale
+		{-9, -5, 1}, {-1000, -1000, 1}, {W - 4, 3, 1}, {W + 50, 3, 1}, {3, H - 3, 1}, {3, H + 50, 1},
+		{-7, -11, 3}, {W - 10, H - 10, 3}, {W - 1, -20, 3}, {-17, H - 1, 3}, {0, 0, 40},
+	}
+	for a in at {
+		ui.draw_text(c, W, H, a.x, a.y, "Clipped text, wider than the buffer!", 0xFFFFFF, a.z)
+		ui.fill_rect(c, W, H, a.x, a.y, 500, 500, 0x102030)
+		ui.fill_rect(c, W, H, a.x - 600, a.y - 600, 601, 601, 0x102030)
+	}
+	testing.expect(t, guards_intact(all, W, H), "nothing is written outside the buffer")
+}
+
+@(test)
+text_width_counts_cells :: proc(t: ^testing.T) {
+	testing.expect(t, ui.text_width("abc", 2) == 3 * ui.GLYPH_W * 2)
+	testing.expect(t, ui.text_width("") == 0)
+}
+
+@(test)
+every_character_is_drawn_and_none_are_twins :: proc(t: ^testing.T) {
+	for c in u8(33) ..= 126 {
+		_, lit := glyph(c)
+		testing.expectf(t, lit > 0, "%c draws at least one pixel", c)
+	}
+	// Digits and capitals are what a readout is made of; O and 0 sharing a shape would be a bug.
+	set := "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	for i in 0 ..< len(set) {
+		a, _ := glyph(set[i])
+		for j in i + 1 ..< len(set) {
+			b, _ := glyph(set[j])
+			testing.expectf(t, a != b, "%c and %c look different", set[i], set[j])
+		}
+	}
+	box, _ := glyph(1)
+	testing.expect(t, box[0] == 1 && box[ui.GLYPH_W + 1] == 0, "an unknown character is a hollow box")
+}

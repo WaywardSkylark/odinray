@@ -13,6 +13,7 @@ import "src:platform"
 import "src:raster"
 import "src:scene"
 import "src:trace"
+import "src:ui"
 
 FB_W :: 640
 FB_H :: 360
@@ -105,7 +106,11 @@ main :: proc() {
 	shots := 0
 	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
 	draw_ms: f64                 // how long the last viewport draw took
-	title_at := time.now()
+	status_at: time.Time         // zero, so the first frame writes the status
+	status: string
+	status_buf: [64]u8
+	screen := make([]u32, w * h)
+	defer delete(screen)
 	for {
 		input := platform.poll(&win)
 		if input.quit do break
@@ -132,20 +137,22 @@ main :: proc() {
 			name := fmt.tprintf("modeler-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("modeler: could not write %s\n", name)
 		}
-		if changed {
-			platform.present(&win, pixels)
+		if time.since(status_at) > 500 * time.Millisecond {
+			status_at = time.now()
+			switch {
+			case !rendering:           status = fmt.bprintf(status_buf[:], "viewport  %.1f ms", draw_ms)
+			case trace.done(&render):  status = "render finished"
+			case:                      status = "rendering..."
+			}
+			changed = true
+		}
+		if changed {   // the status line goes on a copy, so F12 saves the picture without it
+			copy(screen, pixels)
+			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
+			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
+			platform.present(&win, screen)
 		} else {
 			platform.rest(8)
-		}
-		if time.since(title_at) > 500 * time.Millisecond {   // the status readout, until there is a status line
-			title_at = time.now()
-			status: string
-			switch {
-			case !rendering:           status = fmt.tprintf("modeler: viewport, %.1f ms a frame", draw_ms)
-			case trace.done(&render):  status = "modeler: render finished"
-			case:                      status = "modeler: rendering"
-			}
-			platform.set_title(&win, strings.clone_to_cstring(status, context.temp_allocator))
 		}
 		free_all(context.temp_allocator)
 	}
