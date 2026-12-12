@@ -85,7 +85,6 @@ Snapshot :: struct {
 
 	// The owner (step) holds one reference; every worker holds one more.
 	refs:         int,
-	retired:      bool,
 	next_retired: ^Snapshot,
 }
 
@@ -96,6 +95,7 @@ PassJob :: struct {
 	edit:  u64,
 	live:  ^u64,   // the renderer's current edit_count; workers load it atomically
 	pass:  int,
+	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
 	block: int,
 	total: int,
 
@@ -106,10 +106,11 @@ PassJob :: struct {
 }
 
 Renderer :: struct {
-	w, h:      int,
-	passes:    int,   // completed passes; resolve divides by it
-	seen_edit: u64,
-	started:   bool,
+	w, h:        int,
+	passes:      int,   // samples shown by resolve: one coarse look, or full passes
+	full_samples: int,  // completed block=1 passes; the coarse looks do not count
+	seen_edit:   u64,
+	started:     bool,
 
 	pool:     ^thread.Pool,
 	workers:  int,
@@ -325,7 +326,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 @(private)
 make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -> ^Snapshot {
 	snap := spare
-	if snap == nil || snap.w != w || snap.h != h {
+	if snap == nil {
 		snap = new(Snapshot)
 		snap.w = w
 		snap.h = h
@@ -338,7 +339,6 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 	}
 	snap.refs = 1
 	snap.edit = edit
-	snap.retired = false
 	snap.next_retired = nil
 
 	count := 0
@@ -377,7 +377,12 @@ free_snapshot :: proc(s: ^Snapshot) {
 }
 
 @(private)
-add_pass_blocks :: proc(r: ^Renderer) {
+add_pass_blocks :: proc(r: ^Renderer, coarse: bool) {
+	if !coarse {
+		r.blocks[0] = 1
+		r.block_count = 1
+		return
+	}
 	maxdim := max(r.w, r.h)
 	first := min(128, max(1, maxdim / 4))
 	res := [4]int{first, max(1, maxdim / 4), max(1, maxdim / 2), maxdim}
@@ -429,17 +434,20 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job.live = r.edit_now
 	job.pass = index
 	job.block = block
+	job.seed = u64(index) if block > 1 else u64(r.full_samples)
 	job.total = tx * ty
 	job.refs = 1
 	r.pass_job = job
 
-	// The workers add this pass to a copy of the completed picture. At the end we
-	// swap, so a finished pass is published in O(1); resolve never reads partial.
+	// A coarse look replaces the picture, and the first full pass starts from zero.
+	// Later full passes add to a copy of the completed picture; the end swaps, in O(1).
 	if len(r.snap.accum) > 0 {
-		mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
+		if block > 1 || r.full_samples == 0 {
+			mem.set(&r.snap.partial[0], 0, len(r.snap.partial) * size_of(Vec3))
+		} else {
+			mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
+		}
 	}
-
-	job.pass = index
 	for _ in 0 ..< r.workers {
 		sync.atomic_add(&job.refs, 1)
 		sync.atomic_add(&r.snap.refs, 1)
@@ -476,25 +484,49 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 	block := job.block
 	if block < 1 do block = 1
 
-	for y in y0 ..< y1 {
-		if sync.atomic_load(job.live) != job.edit do return
-		for x in x0 ..< x1 {
-			bx := (x / block) * block
-			by := (y / block) * block
-			hash_x := u64(bx) if block > 1 else u64(x)
-			hash_y := u64(by) if block > 1 else u64(y)
-			rng := maths.rng_seed(hash3(u64(job.pass), hash_x, hash_y))
-			bw := min(block, snap.w - bx)
-			bh := min(block, snap.h - by)
-			jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
-			jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
-			ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
-			snap.partial[y * snap.w + x] += radiance(fs, ray)
+	if block == 1 {
+		for y in y0 ..< y1 {
+			if sync.atomic_load(job.live) != job.edit do return
+			for x in x0 ..< x1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(x), u64(y)))
+				jx := f32(x) + maths.rng_f32(&rng)
+				jy := f32(y) + maths.rng_f32(&rng)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				snap.partial[y * snap.w + x] += radiance(fs, ray)
+			}
 		}
+		return
+	}
+
+	// A coarse look is one ray per block: every pixel of the block gets that colour.
+	by := (y0 / block) * block
+	for by < y1 {
+		if sync.atomic_load(job.live) != job.edit do return
+		bh := min(block, snap.h - by)
+		bx := (x0 / block) * block
+		for bx < x1 {
+			bw := min(block, snap.w - bx)
+			ry0 := max(y0, by)
+			ry1 := min(y1, by + bh)
+			rx0 := max(x0, bx)
+			rx1 := min(x1, bx + bw)
+			if rx0 < rx1 && ry0 < ry1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(bx), u64(by)))
+				jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
+				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				c := radiance(fs, ray)
+				for yy in ry0 ..< ry1 {
+					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c
+				}
+			}
+			bx += block
+		}
+		by += block
 	}
 }
 
-// One ray against a live scene, for tests and for future picking. It builds a tiny
+// One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil)
@@ -504,7 +536,7 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.spare = new(Snapshot)
@@ -519,14 +551,13 @@ make_renderer :: proc(w, h: int) -> Renderer {
 	r.pool = new(thread.Pool)
 	thread.pool_init(r.pool, context.allocator, r.workers)
 	thread.pool_start(r.pool)
-	add_pass_blocks(&r)
+	add_pass_blocks(&r, coarse)
 	return r
 }
 
 destroy :: proc(r: ^Renderer) {
 	if r.edit_now != nil do sync.atomic_store(r.edit_now, ~u64(0))
 	if r.snap != nil {
-		r.snap.retired = true
 		sync.atomic_sub(&r.snap.refs, 1)
 		r.snap.next_retired = r.retired
 		r.retired = r.snap
@@ -563,7 +594,7 @@ destroy :: proc(r: ^Renderer) {
 }
 
 done :: proc(r: ^Renderer) -> bool {
-	return r.started && r.passes >= MAX_PASSES && r.pass_job == nil
+	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
 }
 
 // Completed tasks stay in the pool until popped; pop them so the list does not grow.
@@ -603,11 +634,9 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		r.started = true
 		r.seen_edit = s.edit_count
 		r.passes = 0
+		r.full_samples = 0
 
 		old := r.snap
-		if old != nil {
-			old.retired = true
-		}
 		sync.atomic_store(r.edit_now, s.edit_count)
 		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare)
 		r.spare = nil
@@ -632,12 +661,17 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	job := r.pass_job
 	if job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
 		r.snap.accum, r.snap.partial = r.snap.partial, r.snap.accum
-		r.passes += 1
+		if job.block > 1 {
+			r.passes = 1   // a coarse look replaces the previous one
+		} else {
+			r.full_samples += 1
+			r.passes = r.full_samples
+		}
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
-		if r.passes < MAX_PASSES {
-			start_pass(r, r.passes)
+		if r.full_samples < MAX_PASSES {
+			start_pass(r, job.pass + 1)
 		}
 		changed = true
 	}

@@ -135,3 +135,29 @@ the_first_pass_is_coarse_blocks :: proc(t: ^testing.T) {
 	testing.expectf(t, out[0] == out[1] && out[0] == out[W] && out[0] == out[W + 1],
 		"the first pass paints blocks, not pixels: %08x %08x %08x %08x", out[0], out[1], out[W], out[W + 1])
 }
+
+@(test)
+coarse_looks_do_not_change_the_finished_picture :: proc(t: ^testing.T) {
+	W :: 64
+	H :: 64
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	normal := make([]u32, W * H)
+	full_only := make([]u32, W * H)
+	defer delete(normal)
+	defer delete(full_only)
+
+	r1 := trace.make_renderer(W, H)
+	for !trace.done(&r1) do _ = trace.step(&r1, &s)
+	trace.resolve(&r1, normal)
+	trace.destroy(&r1)
+
+	r2 := trace.make_renderer(W, H, false)
+	for !trace.done(&r2) do _ = trace.step(&r2, &s)
+	trace.resolve(&r2, full_only)
+	trace.destroy(&r2)
+
+	differ := 0
+	for p, i in normal do if p != full_only[i] do differ += 1
+	testing.expectf(t, differ == 0, "the coarse looks do not join the 64 sample sum (%d pixels differ)", differ)
+}
