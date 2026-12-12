@@ -26,3 +26,46 @@ every_edit_bumps_the_counter :: proc(t: ^testing.T) {
 	scene.orbit(&s, 0.1, 0, 1)
 	testing.expect(t, s.edit_count == before + 1, "orbiting counts as an edit")
 }
+
+@(test)
+undo_and_redo_restore_a_moved_node :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	ball := scene.Node_ID(2)
+	was := scene.node_values(scene.find_node(&s, ball))
+	moved := was
+	moved.xform.position = {3, 1, -2}
+	count := s.edit_count
+	testing.expect(t, scene.set_node(&s, &h, ball, moved), "a node can be changed")
+	testing.expect(t, s.edit_count == count + 1, "a change is an edit")
+	testing.expect(t, scene.undo(&s, &h) && scene.same_values(scene.node_values(scene.find_node(&s, ball)), was), "undo puts it back")
+	testing.expect(t, scene.redo(&s, &h) && scene.same_values(scene.node_values(scene.find_node(&s, ball)), moved), "redo moves it again")
+	testing.expect(t, !scene.redo(&s, &h), "there is nothing more to redo")
+	testing.expect(t, !scene.set_node(&s, &h, scene.Node_ID(99), moved), "a missing node is refused")
+}
+
+@(test)
+a_drag_is_one_undo_step_and_a_new_edit_drops_the_redo :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	ball := scene.Node_ID(2)
+	was := scene.node_values(scene.find_node(&s, ball))
+	v := was
+	for i in 1 ..= 5 {
+		v.xform.position.x = f32(i)
+		scene.set_node(&s, &h, ball, v, dragging = i > 1)
+	}
+	testing.expect(t, len(h.edits) == 1, "five moves in one drag are one step")
+	scene.undo(&s, &h)
+	testing.expect(t, scene.same_values(scene.node_values(scene.find_node(&s, ball)), was), "undoing the drag goes back to the start")
+	v.hidden = true
+	scene.set_node(&s, &h, ball, v)
+	testing.expect(t, len(h.edits) == 1 && !scene.redo(&s, &h), "a new edit replaces what was undone")
+	same := s.edit_count
+	scene.set_node(&s, &h, ball, v)
+	testing.expect(t, s.edit_count == same && len(h.edits) == 1, "setting the same values is not an edit")
+}

@@ -1,6 +1,6 @@
 # Notes
 
-How modeler is built and why. Newest first under each heading. The plan this follows is the
+How odinray is built and why. Newest first under each heading. The plan this follows is the
 outline "3D modeler in Odin" (12 Dec 2026).
 
 ## Scope
@@ -14,7 +14,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Decisions
 
-- **Name:** "modeler" is a working title. It must not copy an existing product's name.
+- **Name:** odinray, chosen by the user on 2026-12-12. Until then the working title was
+  "modeler"; the first commits and log entries use it.
 - **Licence:** MIT, with an `SPDX-License-Identifier: MIT` line at the top of every source file.
 - **Compiler:** Odin `dev-2026-12`, pinned in `ODIN_VERSION`. `build.sh` stops if `odin version`
   doesn't contain that string. Upgrade on purpose, one release at a time, in a commit of its own.
@@ -35,6 +36,41 @@ scripting language in the scene file, import and export of other formats (OBJ an
   self-tests and example pictures never need a display.
 
 ## Log
+
+### 2026-12-12: edits with undo
+
+- `src/scene/edits.odin`: `set_node` changes a node's transform, kind, material or hidden flag and
+  records one `Edit` (the node's values before and after). `undo` and `redo` walk the `History`.
+- While dragging, edits to the same node fold into the last step, so one drag is one undo.
+- Setting the values a node already has is not an edit and does not restart the render.
+- Not covered yet: renaming, adding, deleting or re-parenting a node. Node ids are positions in
+  the array until deletion exists. Nothing in the window uses this yet.
+
+### 2026-12-12: the raytracer renders (lanturn, reviewed)
+
+- `trace.step` never traces on the calling thread. On a restart it makes a read-only copy of the
+  scene (`Snapshot`: flattened shapes, sun, sky, camera) and hands one task per worker to a
+  `thread.Pool` of cores minus one. Workers pull 32x32 tiles from an atomic counter and stop at the
+  next tile or row when the edit count has moved on.
+- A pass is written into `partial` (a copy of the finished picture plus this pass) and published
+  by swapping buffers when its last tile is done, so `resolve` only ever shows whole passes.
+- Old copies and pass jobs are reference-counted and freed by `step` once their last worker has
+  left; one copy is kept as a spare so dragging does not allocate.
+- Random numbers are seeded from (pass, pixel), so the picture is the same whatever order the
+  workers run in: two 640x360 renders gave the same file.
+- Hits: sphere and plane, with position, rotation and scale. One sun with a shadow ray offset by
+  `0.0005 * (1 + t)`, Lambert shading, and the sky colour along the normal times 0.22 as ambient.
+- Reported by lanturn at 640x360 on 4 cores: first coarse picture 0.04 to 0.05 s, full size 0.16
+  to 0.20 s, then 20 to 24 passes a second; `step` about 0.001 ms, 1.3 ms at worst.
+  Measured by the lead: `--shot --trace` (64 passes) takes 2.5 s.
+- The rough first looks (blocks of 5, 4 and 2 pixels at 640x360) are for display only: each
+  replaces the picture, traces one ray per block, and is thrown away when the first full pass
+  lands. `passes` is what `resolve` divides by; `full_samples` counts toward the 64-pass limit.
+- Box hits (slab test in the node's own space), and every shape can report the span where a ray
+  is inside it (`span_sphere`, `span_box`; `span_plane` is a half-space). Hits are thin wrappers
+  over spans. Booleans will combine spans; nothing combines them yet.
+- Proposed tie rule for booleans (lanturn): spans are half-open `[t0, t1)`; a shared boundary
+  belongs to the left operand for union and intersection, and to the subtracted one for difference.
 
 ### 2026-12-12: the viewport draws (knob, reviewed)
 
@@ -60,7 +96,7 @@ scripting language in the scene file, import and export of other formats (OBJ an
 - Version pin, build script, licence, the package layout, the scene types from the outline, an
   orbit camera, an SDL3 window showing a streaming-texture framebuffer at 640x360 scaled 2x,
   F12 to PNG, `--shot`, and five self-tests.
-- The viewport (`raster.draw`) and the raytracer (`trace.step`) are stubs that paint the sky. Their
-  signatures are the contract `main` is written against.
+- The viewport (`raster.draw`) and the raytracer (`trace.step`) started as stubs that painted the
+  sky. Their signatures are the contract `main` is written against.
 - **Odin gotcha:** `image.pixels_to_image` in this release doesn't compile (a mismatch inside
   `core:image`). `save_png` in `main.odin` fills an `image.Image` by hand instead.

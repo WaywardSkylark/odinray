@@ -1,12 +1,13 @@
-# modeler manual
+# odinray manual
 
-modeler is a small 3D modeler with a CPU raytracer. You build a scene from simple shapes and it
+odinray is a small 3D modeler with a CPU raytracer. You build a scene from simple shapes and it
 renders a picture of it, getting sharper the longer you leave it.
 
 ## Where it is today
 
-The window opens on the first scene's sky. The sphere, the ground and the raytraced picture are
-being built now; this page grows with the program.
+The window opens on the first scene: a sphere on the ground under a sun. Drag to look around it,
+and press R to see it raytraced with its shadow. The render starts rough and sharpens over about
+three seconds, and starts again whenever you move the camera. There is no editing yet.
 
 ## Keys and mouse
 
@@ -15,7 +16,7 @@ being built now; this page grows with the program.
 | Drag with the left button | turn the camera around the scene |
 | Mouse wheel | move the camera in or out |
 | R | switch between the fast viewport and the raytraced picture |
-| F12 | save what you see as `modeler-001.png`, `-002` and so on, in the current folder |
+| F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,
@@ -23,5 +24,5 @@ or how the render is getting on. It is not part of a saved picture.
 
 ## From the command line
 
-- `./modeler --shot picture.png` draws the first scene to a PNG without opening a window.
+- `./odinray --shot picture.png` draws the first scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).

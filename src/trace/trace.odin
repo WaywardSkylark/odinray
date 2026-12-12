@@ -1,54 +1,754 @@
 // SPDX-License-Identifier: MIT
-// The progressive raytracer. It reads a scene, never changes one.
+// The progressive raytracer: a coarse first look, then jittered passes on a small thread pool.
 package trace
 
+import "core:math"
+import "core:mem"
+import "core:math/linalg"
+import "core:os"
+import "core:sync"
+import "core:thread"
 import "src:maths"
 import "src:scene"
 
 Vec3 :: maths.Vec3
+Ray  :: maths.Ray
+
+// 32x32 tiles; the tile is the unit of work and of cancellation.
+TILE :: 32
+
+// A picture stops here by itself, so an idle scene does not keep the CPU busy.
+MAX_PASSES :: 64
+
+// One shape of the render copy. Plain data: workers read it, nobody writes it.
+Shape_Kind :: enum u8 { Sphere, Plane, Box }
+
+Flat_Shape :: struct {
+	kind:    Shape_Kind,
+	center:  Vec3,
+	radius:  f32,
+	size:    Vec3,   // Box: full width, height, depth in its own space
+	scale:   Vec3,
+	rot:     quaternion128,
+	inv_rot: quaternion128,
+	color:   Vec3,
+}
+
+Flat_Scene :: struct {
+	shapes:    []Flat_Shape,
+	has_sun:   bool,
+	sun_dir:   Vec3,
+	sun_color: Vec3,
+	sky:       scene.Sky,
+	camera:    scene.Camera,
+}
+
+// What a ray found. Tests use this too, so the hit code has one home.
+Hit :: struct {
+	t:      f32,
+	point:  Vec3,
+	normal: Vec3,
+	color:  Vec3,
+}
+
+// Where a ray is inside a shape: entry at t0, exit at t1, with the outward normals.
+// t0 can be negative when the ray starts inside; booleans keep the raw interval.
+Span :: struct {
+	t0, t1: f32,
+	n0, n1: Vec3,
+	ok:     bool,
+}
+
+// A plane is a half-space: one crossing, and whether the ray goes into the solid.
+Plane_Span :: struct { t: f32, enters: bool, ok: bool }
+
+// A read-only copy of what one picture needs. Workers never touch the live Scene.
+Snapshot :: struct {
+	w, h:  int,
+	scene: Flat_Scene,
+	accum:   []Vec3,   // completed passes, owned by the main thread
+	partial: []Vec3,   // the pass in flight, written only by workers
+	edit:    u64,      // the edit_count this copy was made from
+
+	// The owner (step) holds one reference; every worker holds one more.
+	refs:         int,
+	next_retired: ^Snapshot,
+}
+
+// One pass, shared by the workers that are still finishing it. A new pass gets a new
+// job, so an old worker can never write into the new pass's counters.
+PassJob :: struct {
+	snap:  ^Snapshot,
+	edit:  u64,
+	live:  ^u64,   // the renderer's current edit_count; workers load it atomically
+	pass:  int,
+	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
+	block: int,
+	total: int,
+
+	next_tile:  int,   // atomic
+	tiles_done: int,   // atomic
+	refs:       int,   // owner + one per worker
+	next_retired: ^PassJob,
+}
 
 Renderer :: struct {
-	w, h:      int,
-	accum:     []Vec3,   // linear light, summed over passes; tone mapping happens in resolve
-	passes:    int,      // full passes summed into accum so far
-	seen_edit: u64,      // the scene's edit_count this picture was started from
-	started:   bool,
+	w, h:        int,
+	passes:      int,   // samples shown by resolve: one coarse look, or full passes
+	full_samples: int,  // completed block=1 passes; the coarse looks do not count
+	seen_edit:   u64,
+	started:     bool,
+
+	pool:     ^thread.Pool,
+	workers:  int,
+	edit_now: ^u64,   // stable address; workers read it, step writes it atomically
+
+	// The current picture, copies waiting for their last worker, and one spare to reuse.
+	snap:    ^Snapshot,
+	retired: ^Snapshot,
+	spare:   ^Snapshot,
+
+	pass_job:      ^PassJob,
+	retired_jobs:  ^PassJob,
+
+	// Block sizes of the first passes: 128-ish, quarter, half, full.
+	blocks:      [8]int,
+	block_count: int,
 }
 
-MAX_PASSES :: 64   // it stops on its own, so an idle scene doesn't keep the CPU busy
+// ---------------------------------------------------------------- small helpers
 
-make_renderer :: proc(w, h: int) -> Renderer {
-	return Renderer{w = w, h = h, accum = make([]Vec3, w * h)}
+@(private)
+mul4 :: proc(q: quaternion128, v: Vec3) -> Vec3 {
+	return linalg.quaternion128_mul_vector3(q, v)
 }
 
-destroy :: proc(r: ^Renderer) { delete(r.accum) }
+@(private)
+div3 :: proc(v, d: Vec3) -> Vec3 {
+	return Vec3{v.x / d.x, v.y / d.y, v.z / d.z}
+}
 
-done :: proc(r: ^Renderer) -> bool { return r.started && r.passes >= MAX_PASSES }
+@(private)
+dot :: proc(a, b: Vec3) -> f32 { return maths.dot(a, b) }
 
-// Call once a frame. Starts again if the scene changed since the last call, then does one
-// more pass unless the picture is finished. Returns true when the picture changed.
-// So far a pass only paints the sky; shapes, the shadow and threads come next (see docs/notes.md).
+@(private)
+normalize_or :: proc(v: Vec3, fallback: Vec3) -> Vec3 {
+	l := maths.length(v)
+	if l < 1e-12 do return fallback
+	return v / l
+}
+
+@(private)
+safe_scale :: proc(s: Vec3) -> Vec3 {
+	eps :: 1e-8
+	return Vec3{
+		s.x if abs(s.x) > eps else 1,
+		s.y if abs(s.y) > eps else 1,
+		s.z if abs(s.z) > eps else 1,
+	}
+}
+
+// A stable hash for one block of one pass: the jitter does not depend on tile order.
+@(private)
+hash3 :: proc(a, b, c: u64) -> u64 {
+	x := a + 0x9E3779B97F4A7C15
+	x = (x ~ (x >> 30)) * 0xBF58476D1CE4E5B9
+	x = (x ~ (x >> 27)) * 0x94D049BB133111EB
+	x ~= b + 0xD1B54A32D192ED03
+	x = (x ~ (x >> 31)) * 0x9E3779B97F4A7C15
+	x ~= c + 0x2545F4914F6CDD1D
+	x = (x ~ (x >> 29)) * 0xBF58476D1CE4E5B9
+	return x
+}
+
+// ---------------------------------------------------------------- hits
+
+// The node's shape in world space. Only Sphere and Plane are in this milestone.
+@(private)
+flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
+	sh: Flat_Shape
+	sh.center = n.xform.position
+	sh.scale = safe_scale(n.xform.scale)
+	sh.rot = linalg.normalize(n.xform.rotation)
+	sh.inv_rot = conj(sh.rot)
+	mi := int(n.material)
+	if mi >= 0 && mi < len(s.materials) {
+		sh.color = s.materials[mi].color
+	} else {
+		sh.color = {0.8, 0.8, 0.8}
+	}
+	kind := n.kind
+	#partial switch k in kind {
+	case scene.Shape:
+		#partial switch shape in k {
+		case scene.Sphere:
+			sh.kind = .Sphere
+			sh.radius = shape.radius
+			return sh, true
+		case scene.Plane:
+			sh.kind = .Plane
+			return sh, true
+		case scene.Box:
+			sh.kind = .Box
+			sh.size = shape.size
+			return sh, true
+		}
+	}
+	return sh, false
+}
+
+// A ray in the shape's own space. The direction is not normalized, so t stays the world t.
+@(private)
+to_local :: proc(sh: Flat_Shape, r: Ray) -> Ray {
+	o := mul4(sh.inv_rot, r.origin - sh.center)
+	d := mul4(sh.inv_rot, r.dir)
+	return Ray{div3(o, sh.scale), div3(d, sh.scale)}
+}
+
+@(private)
+span_normals_sphere :: proc(sh: Flat_Shape, lr: Ray, t0, t1: f32) -> (Vec3, Vec3) {
+	p0 := lr.origin + lr.dir * t0
+	p1 := lr.origin + lr.dir * t1
+	n0 := normalize_or(mul4(sh.rot, div3(normalize_or(p0 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	n1 := normalize_or(mul4(sh.rot, div3(normalize_or(p1 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	return n0, n1
+}
+
+span_sphere :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	a := dot(lr.dir, lr.dir)
+	if a < 1e-12 do return {}
+	b := 2 * dot(lr.origin, lr.dir)
+	c := dot(lr.origin, lr.origin) - sh.radius * sh.radius
+	disc := b * b - 4 * a * c
+	if disc < 0 do return {}
+	sq := math.sqrt(disc)
+	t0 := (-b - sq) / (2 * a)
+	t1 := (-b + sq) / (2 * a)
+	if t1 < 0 do return {}
+	n0, n1 := span_normals_sphere(sh, lr, t0, t1)
+	return Span{t0 = t0, t1 = t1, n0 = n0, n1 = n1, ok = true}
+}
+
+@(private)
+span_normals_box :: proc(sh: Flat_Shape, axis: int, sign: f32) -> Vec3 {
+	n: Vec3
+	n[axis] = sign
+	return normalize_or(mul4(sh.rot, div3(n, sh.scale)), {0, 1, 0})
+}
+
+span_box :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	half := sh.size * 0.5
+	t_enter := f32(-1e30)
+	t_leave := f32(1e30)
+	enter_axis, exit_axis := 0, 0
+	enter_sign, exit_sign := f32(1), f32(1)
+
+	for i in 0 ..< 3 {
+		o := lr.origin[i]
+		d := lr.dir[i]
+		h := half[i]
+		if abs(d) < 1e-8 {
+			if abs(o) > h do return {}
+			continue
+		}
+		t1 := (-h - o) / d
+		t2 := (h - o) / d
+		if t1 > t2 {
+			t1, t2 = t2, t1
+		}
+		if t1 > t_enter {
+			t_enter = t1
+			enter_axis = i
+			enter_sign = -1 if d > 0 else 1
+		}
+		if t2 < t_leave {
+			t_leave = t2
+			exit_axis = i
+			exit_sign = 1 if d > 0 else -1
+		}
+		if t_enter > t_leave do return {}
+	}
+	if t_leave < 0 do return {}
+	return Span{
+		t0 = t_enter,
+		t1 = t_leave,
+		n0 = span_normals_box(sh, enter_axis, enter_sign),
+		n1 = span_normals_box(sh, exit_axis, exit_sign),
+		ok = true,
+	}
+}
+
+@(private)
+hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_sphere(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
+}
+
+span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
+	den := dot(r.dir, n)
+	if abs(den) < 1e-8 do return {}
+	t := dot(sh.center - r.origin, n) / den
+	return Plane_Span{t = t, enters = den < 0, ok = true}
+}
+
+@(private)
+hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	ps := span_plane(sh, r)
+	if !ps.ok || ps.t < t_min do return {}, false
+	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
+	if dot(n, r.dir) > 0 do n = -n
+	return Hit{t = ps.t, point = maths.ray_at(r, ps.t), normal = n, color = sh.color}, true
+}
+
+@(private)
+hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_box(sh, r)
+	if !sp.ok do return {}, false
+	if sp.t0 >= t_min {
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+	}
+	if sp.t1 >= t_min {
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+	}
+	return {}, false
+}
+
+@(private)
+hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	switch sh.kind {
+	case .Sphere: return hit_sphere(sh, r, t_min)
+	case .Plane:  return hit_plane(sh, r, t_min)
+	case .Box:    return hit_box(sh, r, t_min)
+	}
+	return {}, false
+}
+
+@(private)
+hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	best: Hit
+	found := false
+	for sh in fs.shapes {
+		h, ok := hit_flat(sh, r, t_min)
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
+		}
+	}
+	return best, found
+}
+
+// ---------------------------------------------------------------- lighting
+
+// A shadow ray leaves the surface a little above it; the offset grows with the hit distance.
+@(private)
+in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
+	if !fs.has_sun do return false
+	o := p + n * eps
+	for sh in fs.shapes {
+		h, ok := hit_flat(sh, Ray{o, fs.sun_dir}, 1e-4)
+		if ok && h.t < 1e30 do return true
+	}
+	return false
+}
+
+@(private)
+radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
+	h, ok := hit_copy(fs, r, 1e-4)
+	if !ok do return scene.sky_color(fs.sky, r.dir)
+	n := h.normal
+	if dot(n, r.dir) > 0 do n = -n
+
+	// Sky light as ambient: the sky in the surface's own direction, kept low.
+	lit := scene.sky_color(fs.sky, n) * 0.22
+
+	if fs.has_sun {
+		nl := dot(n, fs.sun_dir)
+		if nl > 0 {
+			eps := 0.0005 * (1 + h.t)
+			if !in_shadow(fs, h.point, n, eps) {
+				lit += fs.sun_color * nl
+			}
+		}
+	}
+	return h.color * lit
+}
+
+// ---------------------------------------------------------------- the read-only copy
+
+@(private)
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -> ^Snapshot {
+	snap := spare
+	if snap == nil {
+		snap = new(Snapshot)
+		snap.w = w
+		snap.h = h
+		snap.accum = make([]Vec3, w * h)
+		snap.partial = make([]Vec3, w * h)
+	} else {
+		// A spare avoids 5 MB of allocation when dragging restarts every frame. partial
+		// does not need clearing: start_pass copies accum over it before any worker runs.
+		mem.set(&snap.accum[0], 0, len(snap.accum) * size_of(Vec3))
+	}
+	snap.refs = 1
+	snap.edit = edit
+	snap.next_retired = nil
+
+	count := 0
+	for n in s.nodes {
+		if n.hidden do continue
+		_, ok := flat_shape(n, s)
+		if ok do count += 1
+	}
+	delete(snap.scene.shapes)
+	snap.scene.shapes = make([]Flat_Shape, count)
+	i := 0
+	for n in s.nodes {
+		if n.hidden do continue
+		sh, ok := flat_shape(n, s)
+		if !ok do continue
+		snap.scene.shapes[i] = sh
+		i += 1
+	}
+	snap.scene.has_sun = false
+	if len(s.lights) > 0 {
+		snap.scene.has_sun = true
+		snap.scene.sun_dir = maths.normalize(s.lights[0].dir)
+		snap.scene.sun_color = s.lights[0].color
+	}
+	snap.scene.sky = s.sky
+	snap.scene.camera = s.camera
+	return snap
+}
+
+@(private)
+free_snapshot :: proc(s: ^Snapshot) {
+	delete(s.scene.shapes)
+	delete(s.accum)
+	delete(s.partial)
+	free(s)
+}
+
+@(private)
+add_pass_blocks :: proc(r: ^Renderer, coarse: bool) {
+	if !coarse {
+		r.blocks[0] = 1
+		r.block_count = 1
+		return
+	}
+	maxdim := max(r.w, r.h)
+	first := min(128, max(1, maxdim / 4))
+	res := [4]int{first, max(1, maxdim / 4), max(1, maxdim / 2), maxdim}
+	last := 1 << 30
+	r.block_count = 0
+	for v in res {
+		if v <= 0 do continue
+		b := (maxdim + v - 1) / v
+		if b < 1 do b = 1
+		if b > last do continue
+		if r.block_count > 0 && r.blocks[r.block_count - 1] == b do continue
+		if r.block_count >= len(r.blocks) do break
+		r.blocks[r.block_count] = b
+		r.block_count += 1
+		last = b
+	}
+	if r.block_count == 0 {
+		r.blocks[0] = 1
+		r.block_count = 1
+	}
+}
+
+@(private)
+free_pass_jobs :: proc(r: ^Renderer) {
+	p := &r.retired_jobs
+	for p^ != nil {
+		if sync.atomic_load(&p^.refs) == 0 {
+			dead := p^
+			p^ = dead.next_retired
+			free(dead)
+		} else {
+			p = &p^.next_retired
+		}
+	}
+}
+
+// A new pass and its workers. The workers pull tiles from an atomic counter, so the
+// owner adds only one small task per worker, no matter how many tiles there are.
+@(private)
+start_pass :: proc(r: ^Renderer, index: int) {
+	block := 1
+	if index < r.block_count do block = r.blocks[index]
+	tx := (r.w + TILE - 1) / TILE
+	ty := (r.h + TILE - 1) / TILE
+
+	job := new(PassJob)
+	job.snap = r.snap
+	job.edit = r.snap.edit
+	job.live = r.edit_now
+	job.pass = index
+	job.block = block
+	job.seed = u64(index) if block > 1 else u64(r.full_samples)
+	job.total = tx * ty
+	job.refs = 1
+	r.pass_job = job
+
+	// A coarse look replaces the picture, and the first full pass starts from zero.
+	// Later full passes add to a copy of the completed picture; the end swaps, in O(1).
+	if len(r.snap.accum) > 0 {
+		if block > 1 || r.full_samples == 0 {
+			mem.set(&r.snap.partial[0], 0, len(r.snap.partial) * size_of(Vec3))
+		} else {
+			mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
+		}
+	}
+	for _ in 0 ..< r.workers {
+		sync.atomic_add(&job.refs, 1)
+		sync.atomic_add(&r.snap.refs, 1)
+		thread.pool_add_task(r.pool, context.allocator, pass_task, rawptr(job), index)
+	}
+	sync.atomic_sub(&job.refs, 1)   // the owner's reference
+}
+
+// ---------------------------------------------------------------- workers
+
+@(private)
+pass_task :: proc(task: thread.Task) {
+	job := cast(^PassJob)task.data
+	snap := job.snap
+	for sync.atomic_load(job.live) == job.edit {
+		i := sync.atomic_add(&job.next_tile, 1)
+		if i >= job.total do break
+		render_tile(job, snap, i)
+		sync.atomic_add(&job.tiles_done, 1)
+	}
+	sync.atomic_sub(&job.refs, 1)
+	sync.atomic_sub(&snap.refs, 1)
+}
+
+@(private)
+render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
+	fs := &snap.scene
+	aspect := f32(snap.w) / f32(snap.h)
+	tx := (snap.w + TILE - 1) / TILE
+	x0 := (index % tx) * TILE
+	y0 := (index / tx) * TILE
+	x1 := min(x0 + TILE, snap.w)
+	y1 := min(y0 + TILE, snap.h)
+	block := job.block
+	if block < 1 do block = 1
+
+	if block == 1 {
+		for y in y0 ..< y1 {
+			if sync.atomic_load(job.live) != job.edit do return
+			for x in x0 ..< x1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(x), u64(y)))
+				jx := f32(x) + maths.rng_f32(&rng)
+				jy := f32(y) + maths.rng_f32(&rng)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				snap.partial[y * snap.w + x] += radiance(fs, ray)
+			}
+		}
+		return
+	}
+
+	// A coarse look is one ray per block: every pixel of the block gets that colour.
+	by := (y0 / block) * block
+	for by < y1 {
+		if sync.atomic_load(job.live) != job.edit do return
+		bh := min(block, snap.h - by)
+		bx := (x0 / block) * block
+		for bx < x1 {
+			bw := min(block, snap.w - bx)
+			ry0 := max(y0, by)
+			ry1 := min(y1, by + bh)
+			rx0 := max(x0, bx)
+			rx1 := min(x1, bx + bw)
+			if rx0 < rx1 && ry0 < ry1 {
+				rng := maths.rng_seed(hash3(job.seed, u64(bx), u64(by)))
+				jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
+				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
+				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				c := radiance(fs, ray)
+				for yy in ry0 ..< ry1 {
+					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c
+				}
+			}
+			bx += block
+		}
+		by += block
+	}
+}
+
+// One ray against a live scene, for tests and future picking. It builds a tiny
+// read-only copy, so it follows the same hit and light code as the renderer.
+sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
+	snap := make_snapshot(1, 1, s, s.edit_count, nil)
+	defer free_snapshot(snap)
+	return radiance(&snap.scene, r)
+}
+
+// ---------------------------------------------------------------- the public surface
+
+make_renderer :: proc(w, h: int, coarse := true) -> Renderer {
+	r := Renderer{w = w, h = h}
+	r.workers = max(1, os.get_processor_core_count() - 1)
+	r.spare = new(Snapshot)
+	r.spare.w = w
+	r.spare.h = h
+	r.spare.accum = make([]Vec3, w * h)
+	r.spare.partial = make([]Vec3, w * h)
+	// Touch both buffers once here, not on the first frame inside step.
+	mem.set(&r.spare.accum[0], 0, len(r.spare.accum) * size_of(Vec3))
+	mem.set(&r.spare.partial[0], 0, len(r.spare.partial) * size_of(Vec3))
+	r.edit_now = new(u64)
+	r.pool = new(thread.Pool)
+	thread.pool_init(r.pool, context.allocator, r.workers)
+	thread.pool_start(r.pool)
+	add_pass_blocks(&r, coarse)
+	return r
+}
+
+destroy :: proc(r: ^Renderer) {
+	if r.edit_now != nil do sync.atomic_store(r.edit_now, ~u64(0))
+	if r.snap != nil {
+		sync.atomic_sub(&r.snap.refs, 1)
+		r.snap.next_retired = r.retired
+		r.retired = r.snap
+		r.snap = nil
+	}
+	if r.pool != nil {
+		thread.pool_finish(r.pool)
+		thread.pool_destroy(r.pool)
+		free(r.pool)
+		r.pool = nil
+	}
+	for r.retired != nil {
+		s := r.retired
+		r.retired = s.next_retired
+		free_snapshot(s)
+	}
+	for r.retired_jobs != nil {
+		j := r.retired_jobs
+		r.retired_jobs = j.next_retired
+		free(j)
+	}
+	if r.pass_job != nil {
+		free(r.pass_job)
+		r.pass_job = nil
+	}
+	if r.spare != nil {
+		free_snapshot(r.spare)
+		r.spare = nil
+	}
+	if r.edit_now != nil {
+		free(r.edit_now)
+		r.edit_now = nil
+	}
+}
+
+done :: proc(r: ^Renderer) -> bool {
+	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
+}
+
+// Completed tasks stay in the pool until popped; pop them so the list does not grow.
+@(private)
+collect_done :: proc(r: ^Renderer) {
+	for {
+		_, ok := thread.pool_pop_done(r.pool)
+		if !ok do break
+	}
+}
+
+@(private)
+free_retired :: proc(r: ^Renderer) {
+	p := &r.retired
+	for p^ != nil {
+		if sync.atomic_load(&p^.refs) == 0 {
+			dead := p^
+			p^ = dead.next_retired
+			if r.spare == nil && dead.w == r.w && dead.h == r.h {
+				r.spare = dead
+			} else {
+				free_snapshot(dead)
+			}
+		} else {
+			p = &p^.next_retired
+		}
+	}
+}
+
+// Call once a frame. Starts a new picture when the scene changed, collects what is
+// finished, and advances to the next pass. It hands out at most one task per worker.
 step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
+	if r.pool == nil do return false
+
+	changed := false
 	if !r.started || r.seen_edit != s.edit_count {
 		r.started = true
 		r.seen_edit = s.edit_count
 		r.passes = 0
-		for &p in r.accum do p = {}
-	}
-	if done(r) do return false
-	aspect := f32(r.w) / f32(r.h)
-	for y in 0 ..< r.h {
-		for x in 0 ..< r.w {
-			ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(r.w), (f32(y) + 0.5) / f32(r.h), aspect)
-			r.accum[y * r.w + x] += scene.sky_color(s.sky, ray.dir)
+		r.full_samples = 0
+
+		old := r.snap
+		sync.atomic_store(r.edit_now, s.edit_count)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare)
+		r.spare = nil
+		if old != nil {
+			sync.atomic_sub(&old.refs, 1)
+			old.next_retired = r.retired
+			r.retired = old
 		}
+		if r.pass_job != nil {
+			r.pass_job.next_retired = r.retired_jobs
+			r.retired_jobs = r.pass_job
+			r.pass_job = nil
+		}
+		start_pass(r, 0)
+		changed = true
 	}
-	r.passes += 1
-	return true
+
+	collect_done(r)
+	free_retired(r)
+	free_pass_jobs(r)
+
+	job := r.pass_job
+	if job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
+		r.snap.accum, r.snap.partial = r.snap.partial, r.snap.accum
+		if job.block > 1 {
+			r.passes = 1   // a coarse look replaces the previous one
+		} else {
+			r.full_samples += 1
+			r.passes = r.full_samples
+		}
+		job.next_retired = r.retired_jobs
+		r.retired_jobs = job
+		r.pass_job = nil
+		if r.full_samples < MAX_PASSES {
+			start_pass(r, job.pass + 1)
+		}
+		changed = true
+	}
+	return changed
 }
 
-// Write the picture so far as 0x00RRGGBB pixels.
+// Write what there is so far as 0x00RRGGBB pixels.
 resolve :: proc(r: ^Renderer, out: []u32) {
-	k := 1 / f32(max(r.passes, 1))
-	for p, i in r.accum do out[i] = maths.pack_rgb(p * k)
+	if r.snap == nil {
+		for &p in out do p = 0
+		return
+	}
+	n := min(len(out), len(r.snap.accum))
+	scale := 1 / f32(max(r.passes, 1))
+	for i in 0 ..< n {
+		out[i] = maths.pack_rgb(r.snap.accum[i] * scale)
+	}
 }

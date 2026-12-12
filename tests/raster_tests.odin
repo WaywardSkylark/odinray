@@ -92,6 +92,7 @@ the_viewport_clips_a_ground_at_the_near_plane :: proc(t: ^testing.T) {
 @(test)
 the_viewport_culls_rotated_plane_correctly :: proc(t: ^testing.T) {
 	s := scene.default_scene()
+	for n in s.nodes do delete(n.name)   // the scene owns its names; clear alone would leak them
 	clear(&s.nodes)
 	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.4, 0.2}})
 	id := scene.add_node(&s, "Rotated", scene.Shape(scene.Plane{}), {0, 1, 0}, mat)

@@ -18,7 +18,7 @@ import "src:ui"
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: modeler [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
@@ -48,7 +48,7 @@ main :: proc() {
 			use_trace = true
 		case "--shot", "--size":
 			if i + 1 >= len(args) {
-				fmt.eprintf("modeler: %s needs a value\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			if args[i] == "--shot" {
@@ -58,14 +58,14 @@ main :: proc() {
 				pw, okw := strconv.parse_int(parts[0])
 				ph, okh := strconv.parse_int(parts[1] if len(parts) == 2 else "")
 				if !okw || !okh || pw < 8 || ph < 8 || pw > 8192 || ph > 8192 {
-					fmt.eprintf("modeler: --size wants WxH between 8 and 8192, e.g. 640x360\n")
+					fmt.eprintf("odinray: --size wants WxH between 8 and 8192, e.g. 640x360\n")
 					os.exit(2)
 				}
 				w, h = pw, ph
 			}
 			i += 1
 		case:
-			fmt.eprintf("modeler: unknown option %s\n%s", args[i], USAGE)
+			fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
 			os.exit(2)
 		}
 	}
@@ -82,22 +82,24 @@ main :: proc() {
 	if shot != "" {   // no window: the self-test and the examples use this
 		pixels := view.color
 		if use_trace {
-			for !trace.done(&render) do trace.step(&render, &s)
+			for !trace.done(&render) {   // the workers do the tracing; this thread only waits
+				if !trace.step(&render, &s) do time.sleep(time.Millisecond)
+			}
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
 			raster.draw(&view, &s)
 		}
 		if !save_png(shot, pixels, w, h) {
-			fmt.eprintf("modeler: could not write %s\n", shot)
+			fmt.eprintf("odinray: could not write %s\n", shot)
 			os.exit(1)
 		}
 		return
 	}
 
-	win, ok := platform.open("modeler", w * 2, h * 2, w, h)
+	win, ok := platform.open("odinray", w * 2, h * 2, w, h)
 	if !ok {
-		fmt.eprintln("modeler: could not open a window")
+		fmt.eprintln("odinray: could not open a window")
 		os.exit(1)
 	}
 	defer platform.close(&win)
@@ -134,8 +136,8 @@ main :: proc() {
 		}
 		if input.save_png {
 			shots += 1
-			name := fmt.tprintf("modeler-%03d.png", shots)
-			if !save_png(name, pixels, w, h) do fmt.eprintf("modeler: could not write %s\n", name)
+			name := fmt.tprintf("odinray-%03d.png", shots)
+			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
 		if time.since(status_at) > 500 * time.Millisecond {
 			status_at = time.now()
