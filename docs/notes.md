@@ -36,6 +36,15 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: edits with undo
+
+- `src/scene/edits.odin`: `set_node` changes a node's transform, kind, material or hidden flag and
+  records one `Edit` (the node's values before and after). `undo` and `redo` walk the `History`.
+- While dragging, edits to the same node fold into the last step, so one drag is one undo.
+- Setting the values a node already has is not an edit and does not restart the render.
+- Not covered yet: renaming, adding, deleting or re-parenting a node. Node ids are positions in
+  the array until deletion exists. Nothing in the window uses this yet.
+
 ### 2026-12-12: the raytracer renders (lanturn, reviewed)
 
 - `trace.step` never traces on the calling thread. On a restart it makes a read-only copy of the

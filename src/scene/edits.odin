@@ -1,0 +1,123 @@
+// SPDX-License-Identifier: MIT
+// Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
+package scene
+
+// What an edit can change about a node. Its name and its place in the tree are not here yet.
+Node_Values :: struct {
+	xform:    Transform,
+	kind:     Node_Kind,
+	material: Material_ID,
+	hidden:   bool,
+}
+
+Edit :: struct {
+	node:          Node_ID,
+	before, after: Node_Values,
+}
+
+// Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
+History :: struct {
+	edits: [dynamic]Edit,
+	at:    int,
+}
+
+history_destroy :: proc(h: ^History) { delete(h.edits) }
+
+find_node :: proc(s: ^Scene, id: Node_ID) -> ^Node {
+	i := int(id) - 1   // ids are positions until nodes can be deleted
+	if i < 0 || i >= len(s.nodes) do return nil
+	return &s.nodes[i]
+}
+
+node_values :: proc(n: ^Node) -> Node_Values {
+	return {n.xform, n.kind, n.material, n.hidden}
+}
+
+// Node_Values holds unions and a slice, which Odin will not compare with ==.
+same_values :: proc(a, b: Node_Values) -> bool {
+	return a.xform == b.xform && a.material == b.material && a.hidden == b.hidden && same_kind(a.kind, b.kind)
+}
+
+@(private)
+same_kind :: proc(a, b: Node_Kind) -> bool {
+	switch ka in a {
+	case Shape:
+		kb, ok := b.(Shape)
+		return ok && same_shape(ka, kb)
+	case CSG_Op:
+		kb, ok := b.(CSG_Op)
+		return ok && ka == kb
+	case Group:
+		_, ok := b.(Group)
+		return ok
+	}
+	return b == nil
+}
+
+@(private)
+same_shape :: proc(a, b: Shape) -> bool {
+	switch sa in a {
+	case Sphere:
+		sb, ok := b.(Sphere)
+		return ok && sa == sb
+	case Box:
+		sb, ok := b.(Box)
+		return ok && sa == sb
+	case Cylinder:
+		sb, ok := b.(Cylinder)
+		return ok && sa == sb
+	case Torus:
+		sb, ok := b.(Torus)
+		return ok && sa == sb
+	case Plane:
+		_, ok := b.(Plane)
+		return ok
+	case Heightfield:   // the same samples, not equal ones: undo steps share terrain data
+		sb, ok := b.(Heightfield)
+		return ok && sa.res == sb.res && sa.size == sb.size && raw_data(sa.samples) == raw_data(sb.samples)
+	case Mesh_Ref:
+		sb, ok := b.(Mesh_Ref)
+		return ok && sa.path == sb.path
+	}
+	return b == nil
+}
+
+@(private)
+apply :: proc(s: ^Scene, id: Node_ID, v: Node_Values) {
+	n := find_node(s, id)
+	if n == nil do return
+	n.xform, n.kind, n.material, n.hidden = v.xform, v.kind, v.material, v.hidden
+	touch(s)
+}
+
+// Change a node and remember how to undo it. A new edit throws away whatever had been undone.
+// While `dragging`, edits to the same node fold into the last step, so one drag is one undo.
+set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging := false) -> bool {
+	n := find_node(s, id)
+	if n == nil do return false
+	before := node_values(n)
+	if same_values(before, v) do return true
+	resize(&h.edits, h.at)
+	if dragging && h.at > 0 && h.edits[h.at - 1].node == id {
+		h.edits[h.at - 1].after = v
+	} else {
+		append(&h.edits, Edit{id, before, v})
+		h.at += 1
+	}
+	apply(s, id, v)
+	return true
+}
+
+undo :: proc(s: ^Scene, h: ^History) -> bool {
+	if h.at == 0 do return false
+	h.at -= 1
+	apply(s, h.edits[h.at].node, h.edits[h.at].before)
+	return true
+}
+
+redo :: proc(s: ^Scene, h: ^History) -> bool {
+	if h.at >= len(h.edits) do return false
+	apply(s, h.edits[h.at].node, h.edits[h.at].after)
+	h.at += 1
+	return true
+}
