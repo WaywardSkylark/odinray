@@ -28,6 +28,7 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 	w.texture = sdl.CreateTexture(w.renderer, .XRGB8888, .STREAMING, c.int(fb_w), c.int(fb_h))
 	if w.texture == nil do return
 	sdl.SetTextureScaleMode(w.texture, .NEAREST)
+	sdl.SetRenderVSync(w.renderer, 1)   // one present per screen refresh: no spinning, no tearing
 	sdl.SetRenderLogicalPresentation(w.renderer, c.int(fb_w), c.int(fb_h), .LETTERBOX)
 	w.fb_w, w.fb_h = fb_w, fb_h
 	return w, true
@@ -74,3 +75,6 @@ present :: proc(w: ^Window, pixels: []u32) {
 }
 
 set_title :: proc(w: ^Window, title: cstring) { sdl.SetWindowTitle(w.window, title) }
+
+// Rest for a moment when there is nothing new to show, so an idle window uses no CPU.
+rest :: proc(ms: int) { sdl.DelayNS(u64(ms) * 1_000_000) }

@@ -8,6 +8,7 @@ import "core:image/png"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:time"
 import "src:platform"
 import "src:raster"
 import "src:scene"
@@ -102,6 +103,9 @@ main :: proc() {
 
 	rendering := false
 	shots := 0
+	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
+	draw_ms: f64                 // how long the last viewport draw took
+	title_at := time.now()
 	for {
 		input := platform.poll(&win)
 		if input.quit do break
@@ -111,19 +115,38 @@ main :: proc() {
 		if input.toggle_render do rendering = !rendering
 
 		pixels := view.color
+		changed := input.toggle_render
 		if rendering {
-			trace.step(&render, &s)
+			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
 			pixels = traced
-		} else {
+		} else if drawn_edit != s.edit_count || input.toggle_render {
+			start := time.now()
 			raster.draw(&view, &s)
+			draw_ms = time.duration_milliseconds(time.since(start))
+			drawn_edit = s.edit_count
+			changed = true
 		}
 		if input.save_png {
 			shots += 1
 			name := fmt.tprintf("modeler-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("modeler: could not write %s\n", name)
 		}
-		platform.present(&win, pixels)
+		if changed {
+			platform.present(&win, pixels)
+		} else {
+			platform.rest(8)
+		}
+		if time.since(title_at) > 500 * time.Millisecond {   // the status readout, until there is a status line
+			title_at = time.now()
+			status: string
+			switch {
+			case !rendering:           status = fmt.tprintf("modeler: viewport, %.1f ms a frame", draw_ms)
+			case trace.done(&render):  status = "modeler: render finished"
+			case:                      status = "modeler: rendering"
+			}
+			platform.set_title(&win, strings.clone_to_cstring(status, context.temp_allocator))
+		}
 		free_all(context.temp_allocator)
 	}
 }
