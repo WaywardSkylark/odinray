@@ -72,14 +72,14 @@ camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 0.1 0.2 0.3 horizon 0.4 0.5 0.6
 light sun dir 0 1 0 color 1 1 1
 material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
-node "Sphere" sphere 2
+node "Sphere" sphere radius 2
   position 1 2 3
   rotation 0 0 0 1
   scale 1 2 3
   material 0
-node "Box" box 1 2 3
-node "Cyl" cylinder 1 2
-node "Torus" torus 2 0.5
+node "Box" box size 1 2 3
+node "Cyl" cylinder radius 1 height 2
+node "Torus" torus major 2 minor 0.5
 node "Plane" plane
 node "Group" group
 node "Union" union
@@ -121,9 +121,9 @@ errors_name_their_line :: proc(t: ^testing.T) {
 	base := "odinray scene 1\ncamera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45\nsky top 1 1 1 horizon 1 1 1\n"
 	cases := []string{
 		strings.concatenate({base, "material color 1 0 0 roughness nan metal 0 ior 0 transmission 0 emission 0 0 0\n"}, context.temp_allocator),
-		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere nope\n"}, context.temp_allocator),
-		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  parent 2\n"}, context.temp_allocator),
-		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  material 9\n"}, context.temp_allocator),
+		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius nope\n"}, context.temp_allocator),
+		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius 1\n  parent 2\n"}, context.temp_allocator),
+		strings.concatenate({base, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius 1\n  material 9\n"}, context.temp_allocator),
 	}
 	for text in cases {
 		b: scene.Scene
@@ -141,7 +141,7 @@ camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 1 1 1 horizon 1 1 1
 future 1 2 3
 material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
-node "A" sphere 1
+node "A" sphere radius 1
   mystery 4
 `
 	b: scene.Scene
@@ -197,7 +197,7 @@ heightfield_is_written_as_a_skipped_comment :: proc(t: ^testing.T) {
 
 @(test)
 missing_or_newer_header_is_an_error :: proc(t: ^testing.T) {
-	texts := []string{"", "node \"A\" sphere 1\n", "odinray scene 2\n"}
+	texts := []string{"", "node \"A\" sphere radius 1\n", "odinray scene 2\n"}
 	for text in texts {
 		s: scene.Scene
 		ok, msg := scenefile.read(text, &s)
@@ -216,7 +216,7 @@ material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
 node "Bad" mystery 3
   position 9 9 9
   material 0
-node "Good" sphere 1
+node "Good" sphere radius 1
 `
 	s: scene.Scene
 	ok, msg := scenefile.read(text, &s)
@@ -232,7 +232,7 @@ indentation_decides_node_properties :: proc(t: ^testing.T) {
 camera target 0 1 0 yaw 0.6 pitch 0.35 distance 6 fov 45
 sky top 1 1 1 horizon 1 1 1
 material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
-node "A" sphere 1
+node "A" sphere radius 1
 material color 0 1 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
 `
 	s: scene.Scene
@@ -294,9 +294,9 @@ invalid_numbers_are_rejected_with_lines :: proc(t: ^testing.T) {
 		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 0 fov 45\n"}, context.temp_allocator),
 		strings.concatenate({head, "camera target 0 1 0 yaw 0 pitch 0 distance 6 fov 180\n"}, context.temp_allocator),
 		strings.concatenate({head, "light sun dir 0 0 0 color 1 1 1\n"}, context.temp_allocator),
-		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 0\n"}, context.temp_allocator),
-		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  scale 0 1 1\n"}, context.temp_allocator),
-		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere 1\n  rotation 0 0 0 0\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius 0\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius 1\n  scale 0 1 1\n"}, context.temp_allocator),
+		strings.concatenate({head, "material color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\nnode \"A\" sphere radius 1\n  rotation 0 0 0 0\n"}, context.temp_allocator),
 	}
 	for text in cases {
 		s: scene.Scene
@@ -318,4 +318,23 @@ read_touches_the_edit_counter :: proc(t: ^testing.T) {
 	testing.expect(t, ok && r.edit_count == 1, "a loaded scene asks the renderer to start again")
 	delete(msg)
 	scene.destroy(&r)
+}
+
+@(test)
+shape_keywords_are_required :: proc(t: ^testing.T) {
+	head := "odinray scene 1\nmaterial color 1 0 0 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0\n"
+	cases := []string{
+		strings.concatenate({head, "node \"A\" sphere 1\n"}, context.temp_allocator),
+		strings.concatenate({head, "node \"A\" box size 1 2\n"}, context.temp_allocator),
+		strings.concatenate({head, "node \"A\" cylinder radius 1 2\n"}, context.temp_allocator),
+		strings.concatenate({head, "node \"A\" torus major 2 0.5\n"}, context.temp_allocator),
+		strings.concatenate({head, "node \"A\" sphere radius 1 2\n"}, context.temp_allocator),
+	}
+	for text in cases {
+		s: scene.Scene
+		ok, msg := scenefile.read(text, &s)
+		testing.expect(t, !ok && strings.contains(msg, "line 3"), "a missing or extra shape keyword fails at line 3")
+		delete(msg)
+		scene.destroy(&s)
+	}
 }

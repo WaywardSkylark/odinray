@@ -125,20 +125,20 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
 	if is_shape {
 		switch sh in shape {
 		case scene.Sphere:
-			wstr(w, "sphere ")
+			wstr(w, "sphere radius ")
 			wfloat(w, sh.radius)
 		case scene.Box:
-			wstr(w, "box ")
+			wstr(w, "box size ")
 			wvec3(w, sh.size)
 		case scene.Cylinder:
-			wstr(w, "cylinder ")
+			wstr(w, "cylinder radius ")
 			wfloat(w, sh.radius)
-			wbyte(w, ' ')
+			wstr(w, " height ")
 			wfloat(w, sh.height)
 		case scene.Torus:
-			wstr(w, "torus ")
+			wstr(w, "torus major ")
 			wfloat(w, sh.major)
-			wbyte(w, ' ')
+			wstr(w, " minor ")
 			wfloat(w, sh.minor)
 		case scene.Plane: wstr(w, "plane")
 		case scene.Heightfield, scene.Mesh_Ref:
@@ -283,31 +283,31 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 	kind := r.fields[0]
 	switch kind {
 	case "sphere":
-		if !need(r, 2) do return false
-		v := num(r, 1)
+		if !need(r, 3) || !words(r, 1, "radius") { return false }
+		v := num(r, 2)
 		valid_positive(r, v, "sphere radius")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Shape(scene.Sphere{radius = v}), xform = scene.IDENTITY})
 	case "box":
-		if !need(r, 4) do return false
-		v := vec3(r, 1)
+		if !need(r, 5) || !words(r, 1, "size") { return false }
+		v := vec3(r, 2)
 		valid_positive(r, v.x, "box size")
 		valid_positive(r, v.y, "box size")
 		valid_positive(r, v.z, "box size")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Shape(scene.Box{size = v}), xform = scene.IDENTITY})
 	case "cylinder":
-		if !need(r, 3) do return false
-		a := num(r, 1)
-		h := num(r, 2)
+		if !need(r, 5) || !words(r, 1, "radius") || !words(r, 3, "height") { return false }
+		a := num(r, 2)
+		h := num(r, 4)
 		valid_positive(r, a, "cylinder radius")
 		valid_positive(r, h, "cylinder height")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Shape(scene.Cylinder{radius = a, height = h}), xform = scene.IDENTITY})
 	case "torus":
-		if !need(r, 3) do return false
-		a := num(r, 1)
-		b := num(r, 2)
+		if !need(r, 5) || !words(r, 1, "major") || !words(r, 3, "minor") { return false }
+		a := num(r, 2)
+		b := num(r, 4)
 		valid_positive(r, a, "torus major")
 		valid_positive(r, b, "torus minor")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
