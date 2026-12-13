@@ -271,3 +271,29 @@ long_labels_are_cut_at_the_widget :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, guards_intact(all, 100, 40), "long labels stay in the buffer")
 }
+
+@(test)
+two_lists_keep_their_own_scroll :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 70)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 70}
+	rows := []string{"a", "b", "c", "d", "e", "f"}
+	a, b := 0, 0
+	ctx.pointer = {x = 20, y = 15, wheel = -1}
+	_ = ui.list(&ctx, 1, 10, 10, 70, 20, rows, 0, &a)
+	_ = ui.list(&ctx, 2, 10, 40, 70, 20, rows, 0, &b)
+	testing.expect(t, a > 0 && b == 0, "each list has its own scroll offset")
+}
+
+@(test)
+drag_number_ignores_a_press_that_began_elsewhere :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	press_at(&ctx, 2, 2)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 3, -100, 100, 0.5)
+	ctx.pointer = {x = 20, y = 12, down = true}
+	v := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 3, -100, 100, 0.5)
+	testing.expect(t, v == 3, "an outside press does not start the drag")
+	release_at(&ctx, 20, 12)
+}
