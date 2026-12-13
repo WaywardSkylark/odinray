@@ -37,6 +37,20 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: scene files (knob, reviewed)
+
+- `src/scenefile`: `write`, `read`, `save`, `load`. Plain text, one thing per line, first line
+  `odinray scene 1`. Indented lines belong to the node above. Blank lines and `#` lines are ignored.
+- An unknown keyword or node kind is skipped and counted (so a newer file still opens); a known
+  line with a bad number, a wrong sub-keyword or extra fields is an error naming its line.
+  Sizes must be positive, scale non-zero, rotation and light direction non-zero (stored normalised).
+- Floats are written in the shortest form that reads back exactly. `read` fills a temporary scene
+  and only replaces yours when the whole file is good.
+- The caller owns the message `read` returns. Heightfield and Mesh_Ref nodes are not written yet.
+- `odinray SCENE` opens a file; `--save SCENE` writes one and exits.
+- Open: shape parameters are written without their keywords (`sphere 1`, not `sphere radius 1`);
+  sent back, so no example file is committed until that lands.
+
 ### 2026-12-12: edits with undo
 
 - `src/scene/edits.odin`: `set_node` changes a node's transform, kind, material or hidden flag and

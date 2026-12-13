@@ -1,0 +1,572 @@
+// SPDX-License-Identifier: MIT
+// The plain-text scene file: one thing per line, version 1.  The caller owns read's message.
+package scenefile
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "src:maths"
+import "src:scene"
+
+VERSION :: 1
+MAX_NODES :: 100000
+VEC_EPS :: 1e-6
+
+// Scene owns every node name (scene.destroy frees them); read uses context.allocator for names
+// and context.temp_allocator for its line/token scratch.  The returned message is owned by the
+// caller, who must delete it when it is not "".
+
+Writer :: struct { b: ^strings.Builder }
+
+wstr :: proc(w: Writer, s: string) { strings.write_string(w.b, s) }
+wbyte :: proc(w: Writer, c: byte) { strings.write_byte(w.b, c) }
+wfloat :: proc(w: Writer, v: f32) {
+	buf: [64]byte
+	r, ok := strconv.write_float(buf[:], f64(v), 'g', -1, 32, nil)
+	if ok { wstr(w, r) } else { wstr(w, "0") }
+}
+wvec3 :: proc(w: Writer, v: maths.Vec3) {
+	wfloat(w, v.x)
+	wbyte(w, ' ')
+	wfloat(w, v.y)
+	wbyte(w, ' ')
+	wfloat(w, v.z)
+}
+wkey :: proc(w: Writer, key: string) {
+	wstr(w, key)
+	wbyte(w, ' ')
+}
+wline :: proc(w: Writer) { wbyte(w, '\n') }
+
+write_escaped :: proc(w: Writer, name: string) {
+	for c in name {
+		switch c {
+		case '"': wstr(w, "\\\"")
+		case '\\': wstr(w, "\\\\")
+		case: strings.write_rune(w.b, c)
+		}
+	}
+}
+
+write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
+	b := strings.builder_make(allocator)
+	w := Writer{&b}
+	wstr(w, "odinray scene 1")
+	wline(w)
+	wkey(w, "camera target")
+	wvec3(w, s.camera.target)
+	wstr(w, " yaw ")
+	wfloat(w, s.camera.yaw)
+	wstr(w, " pitch ")
+	wfloat(w, s.camera.pitch)
+	wstr(w, " distance ")
+	wfloat(w, s.camera.distance)
+	wstr(w, " fov ")
+	wfloat(w, math.to_degrees_f32(s.camera.fov_y))
+	wline(w)
+	wkey(w, "sky top")
+	wvec3(w, s.sky.top)
+	wstr(w, " horizon ")
+	wvec3(w, s.sky.horizon)
+	wline(w)
+	for l in s.lights {
+		wkey(w, "light sun dir")
+		wvec3(w, l.dir)
+		wstr(w, " color ")
+		wvec3(w, l.color)
+		wline(w)
+	}
+	for m in s.materials {
+		wkey(w, "material color")
+		wvec3(w, m.color)
+		wstr(w, " roughness ")
+		wfloat(w, m.roughness)
+		wstr(w, " metal ")
+		wfloat(w, m.metal)
+		wstr(w, " ior ")
+		wfloat(w, m.ior)
+		wstr(w, " transmission ")
+		wfloat(w, m.transmission)
+		wstr(w, " emission ")
+		wvec3(w, m.emission)
+		wline(w)
+	}
+	// A skipped node has no written number; its children must point at 0.
+	mapping := make([]int, len(s.nodes) + 1)
+	defer delete(mapping)
+	written := 0
+	for node, i in s.nodes {
+		if heightfield, ok := node.kind.(scene.Shape).(scene.Heightfield); ok {
+			_ = heightfield
+			wstr(w, "# skipped Heightfield node")
+			wline(w)
+			continue
+		}
+		if mesh, ok := node.kind.(scene.Shape).(scene.Mesh_Ref); ok {
+			_ = mesh
+			wstr(w, "# skipped Mesh_Ref node")
+			wline(w)
+			continue
+		}
+		written += 1
+		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
+		write_node(w, node, mapping)
+	}
+	return strings.to_string(b)
+}
+
+write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
+	wstr(w, "node \"")
+	write_escaped(w, node.name)
+	wstr(w, "\" ")
+	shape, is_shape := node.kind.(scene.Shape)
+	if is_shape {
+		switch sh in shape {
+		case scene.Sphere:
+			wstr(w, "sphere ")
+			wfloat(w, sh.radius)
+		case scene.Box:
+			wstr(w, "box ")
+			wvec3(w, sh.size)
+		case scene.Cylinder:
+			wstr(w, "cylinder ")
+			wfloat(w, sh.radius)
+			wbyte(w, ' ')
+			wfloat(w, sh.height)
+		case scene.Torus:
+			wstr(w, "torus ")
+			wfloat(w, sh.major)
+			wbyte(w, ' ')
+			wfloat(w, sh.minor)
+		case scene.Plane: wstr(w, "plane")
+		case scene.Heightfield, scene.Mesh_Ref:
+		}
+	} else if op, is_op := node.kind.(scene.CSG_Op); is_op {
+		switch op {
+		case .Union: wstr(w, "union")
+		case .Difference: wstr(w, "difference")
+		case .Intersection: wstr(w, "intersection")
+		}
+	} else {
+		wstr(w, "group")
+	}
+	wline(w)
+	if node.parent != 0 && int(node.parent) < len(mapping) && mapping[int(node.parent)] > 0 {
+		wstr(w, "  parent ")
+		wfloat(w, f32(mapping[int(node.parent)]))
+		wline(w)
+	}
+	wstr(w, "  position ")
+	wvec3(w, node.xform.position)
+	wline(w)
+	q := node.xform.rotation
+	wstr(w, "  rotation ")
+	wfloat(w, q.x)
+	wbyte(w, ' ')
+	wfloat(w, q.y)
+	wbyte(w, ' ')
+	wfloat(w, q.z)
+	wbyte(w, ' ')
+	wfloat(w, q.w)
+	wline(w)
+	wstr(w, "  scale ")
+	wvec3(w, node.xform.scale)
+	wline(w)
+	wstr(w, "  material ")
+	wfloat(w, f32(node.material))
+	wline(w)
+	if node.hidden {
+		wstr(w, "  hidden")
+		wline(w)
+	}
+}
+
+Reader :: struct {
+	fields:        []string,
+	line:          int,
+	err:           string,
+	parent_line:   [dynamic]int,
+	material_line: [dynamic]int,
+}
+
+fail :: proc(r: ^Reader, msg: string) {
+	if r.err == "" do r.err = fmt.aprintf("line %d: %s", r.line, msg)
+}
+need :: proc(r: ^Reader, n: int) -> bool {
+	if r.err != "" do return false
+	if len(r.fields) != n {
+		fail(r, fmt.tprintf("expected %d fields, got %d", n, len(r.fields)))
+		return false
+	}
+	return true
+}
+num :: proc(r: ^Reader, i: int) -> f32 {
+	if r.err != "" || i >= len(r.fields) { return 0 }
+	v, ok := strconv.parse_f32(r.fields[i])
+	if !ok {
+		fail(r, fmt.tprintf("bad number \"%s\"", r.fields[i]))
+		return 0
+	}
+	if math.is_nan(v) || math.is_inf(v, 0) {
+		fail(r, "number is not finite")
+		return 0
+	}
+	return v
+}
+integer :: proc(r: ^Reader, i: int) -> int {
+	if r.err != "" || i >= len(r.fields) { return 0 }
+	v, ok := strconv.parse_int(r.fields[i])
+	if !ok {
+		fail(r, fmt.tprintf("bad integer \"%s\"", r.fields[i]))
+		return 0
+	}
+	return v
+}
+words :: proc(r: ^Reader, at: int, expected: ..string) -> bool {
+	if r.err != "" do return false
+	for word, k in expected {
+		if at + k >= len(r.fields) || r.fields[at + k] != word {
+			fail(r, fmt.tprintf("expected \"%s\"", word))
+			return false
+		}
+	}
+	return true
+}
+vec3 :: proc(r: ^Reader, at: int) -> maths.Vec3 {
+	return {num(r, at), num(r, at + 1), num(r, at + 2)}
+}
+
+read_name :: proc(line: string, start: int) -> (name: string, next: int, ok: bool) {
+	i := start
+	for i < len(line) && (line[i] == ' ' || line[i] == '\t') { i += 1 }
+	if i >= len(line) || line[i] != '"' { return "", i, false }
+	i += 1
+	b := strings.builder_make(context.allocator)
+	for i < len(line) {
+		c := line[i]
+		if c == '"' { return strings.to_string(b), i + 1, true }
+		if c == '\\' {
+			i += 1
+			if i >= len(line) do break
+			switch line[i] {
+			case '"': strings.write_byte(&b, '"')
+			case '\\': strings.write_byte(&b, '\\')
+			case: strings.write_byte(&b, line[i])
+			}
+			i += 1
+			continue
+		}
+		strings.write_byte(&b, c)
+		i += 1
+	}
+	delete(b.buf)
+	return "", i, false
+}
+
+valid_positive :: proc(r: ^Reader, v: f32, what: string) {
+	if r.err == "" && v <= 0 do fail(r, fmt.tprintf("%s must be positive", what))
+}
+valid_vector :: proc(r: ^Reader, v: maths.Vec3, what: string, normalize: bool) -> maths.Vec3 {
+	if r.err != "" do return v
+	l := maths.length(v)
+	if l < VEC_EPS {
+		fail(r, fmt.tprintf("%s must not be zero", what))
+		return v
+	}
+	if normalize && math.abs(l - 1) > 1e-6 do return maths.normalize(v)
+	return v
+}
+
+read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
+	kind := r.fields[0]
+	switch kind {
+	case "sphere":
+		if !need(r, 2) do return false
+		v := num(r, 1)
+		valid_positive(r, v, "sphere radius")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Sphere{radius = v}), xform = scene.IDENTITY})
+	case "box":
+		if !need(r, 4) do return false
+		v := vec3(r, 1)
+		valid_positive(r, v.x, "box size")
+		valid_positive(r, v.y, "box size")
+		valid_positive(r, v.z, "box size")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Box{size = v}), xform = scene.IDENTITY})
+	case "cylinder":
+		if !need(r, 3) do return false
+		a := num(r, 1)
+		h := num(r, 2)
+		valid_positive(r, a, "cylinder radius")
+		valid_positive(r, h, "cylinder height")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Cylinder{radius = a, height = h}), xform = scene.IDENTITY})
+	case "torus":
+		if !need(r, 3) do return false
+		a := num(r, 1)
+		b := num(r, 2)
+		valid_positive(r, a, "torus major")
+		valid_positive(r, b, "torus minor")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Torus{major = a, minor = b}), xform = scene.IDENTITY})
+	case "plane":
+		if !need(r, 1) do return false
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Plane{}), xform = scene.IDENTITY})
+	case "group":
+		if !need(r, 1) do return false
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Group{}, xform = scene.IDENTITY})
+	case "union", "difference", "intersection":
+		if !need(r, 1) do return false
+		op := scene.CSG_Op.Union
+		if kind == "difference" do op = .Difference
+		if kind == "intersection" do op = .Intersection
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = op, xform = scene.IDENTITY})
+	case:
+		return false
+	}
+	append(&r.parent_line, r.line)
+	append(&r.material_line, r.line)
+	return true
+}
+
+read_camera :: proc(r: ^Reader, s: ^scene.Scene) {
+	ok := need(r, 13)
+	ok = ok && words(r, 1, "target")
+	ok = ok && words(r, 5, "yaw")
+	ok = ok && words(r, 7, "pitch")
+	ok = ok && words(r, 9, "distance")
+	ok = ok && words(r, 11, "fov")
+	if !ok do return
+	target := vec3(r, 2)
+	yaw := num(r, 6)
+	pitch := num(r, 8)
+	distance := num(r, 10)
+	fov := num(r, 12)
+	if distance <= 0 do fail(r, "camera distance must be positive")
+	if fov < 1 || fov > 179 do fail(r, "camera fov must be between 1 and 179 degrees")
+	s.camera = scene.Camera{
+		target = target,
+		yaw = yaw,
+		pitch = pitch,
+		distance = distance,
+		fov_y = math.to_radians_f32(fov),
+	}
+}
+
+read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
+	ok := need(r, 9)
+	ok = ok && words(r, 1, "top")
+	ok = ok && words(r, 5, "horizon")
+	if !ok do return
+	s.sky = scene.Sky{top = vec3(r, 2), horizon = vec3(r, 6)}
+}
+
+read_light :: proc(r: ^Reader, s: ^scene.Scene) {
+	ok := need(r, 10)
+	ok = ok && words(r, 1, "sun")
+	ok = ok && words(r, 2, "dir")
+	ok = ok && words(r, 6, "color")
+	if !ok do return
+	dir := valid_vector(r, vec3(r, 3), "light dir", true)
+	append(&s.lights, scene.Light{dir = dir, color = vec3(r, 7)})
+}
+
+read_material :: proc(r: ^Reader, s: ^scene.Scene) {
+	ok := need(r, 17)
+	ok = ok && words(r, 1, "color")
+	ok = ok && words(r, 5, "roughness")
+	ok = ok && words(r, 7, "metal")
+	ok = ok && words(r, 9, "ior")
+	ok = ok && words(r, 11, "transmission")
+	ok = ok && words(r, 13, "emission")
+	if !ok do return
+	append(&s.materials, scene.Material{
+		color = vec3(r, 2),
+		roughness = num(r, 6),
+		metal = num(r, 8),
+		ior = num(r, 10),
+		transmission = num(r, 12),
+		emission = vec3(r, 14),
+	})
+}
+
+validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
+	for i in 0 ..< len(s.nodes) {
+		p := int(s.nodes[i].parent)
+		if p < 0 || p >= i + 1 {
+			r.line = r.parent_line[i]
+			fail(r, fmt.tprintf("parent %d is not an earlier node", p))
+			return
+		}
+		m := int(s.nodes[i].material)
+		if m < 0 || m >= len(s.materials) {
+			r.line = r.material_line[i]
+			fail(r, fmt.tprintf("material %d does not exist", m))
+			return
+		}
+	}
+}
+
+read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
+	lines := strings.split(text, "\n", context.temp_allocator)
+	first := -1
+	for raw, i in lines {
+		line := strings.trim_space(strings.trim_suffix(raw, "\r"))
+		if line != "" && line[0] != '#' {
+			first = i
+			break
+		}
+	}
+	if first < 0 { return false, fmt.aprintf("line 1: expected \"odinray scene 1\"") }
+	header := strings.trim_space(strings.trim_suffix(lines[first], "\r"))
+	if header != "odinray scene 1" {
+		if strings.has_prefix(header, "odinray scene ") {
+			version := strings.trim_space(header[len("odinray scene "):])
+			return false, fmt.aprintf("line %d: scene version %s is not supported (want 1)", first + 1, version)
+		}
+		return false, fmt.aprintf("line %d: expected \"odinray scene 1\"", first + 1)
+	}
+	tmp: scene.Scene
+	r := Reader{}
+	defer delete(r.parent_line)
+	defer delete(r.material_line)
+	current := -1
+	skipping := false
+	skipped := 0
+	for raw, i in lines {
+		if i <= first do continue
+		line := strings.trim_space(strings.trim_suffix(raw, "\r"))
+		if line == "" || line[0] == '#' do continue
+		indented := len(raw) > 0 && (raw[0] == ' ' || raw[0] == '\t')
+		fields := strings.fields(line, context.temp_allocator)
+		if len(fields) == 0 do continue
+		r.fields = fields
+		r.line = i + 1
+		if indented {
+			if skipping do continue
+			if current < 0 {
+				fail(&r, "indented line has no node above it")
+				break
+			}
+			if !read_property(&r, &tmp, current) {
+				skipped += 1
+			}
+			if r.err != "" do break
+			continue
+		}
+		skipping = false
+		key := fields[0]
+		switch key {
+		case "camera":
+			read_camera(&r, &tmp)
+		case "sky":
+			read_sky(&r, &tmp)
+		case "light":
+			read_light(&r, &tmp)
+		case "material":
+			read_material(&r, &tmp)
+		case "node":
+			if len(tmp.nodes) >= MAX_NODES {
+				fail(&r, fmt.tprintf("more than %d nodes", MAX_NODES))
+				break
+			}
+			name, next, name_ok := read_name(line, 4)
+			if !name_ok {
+				fail(&r, "node needs a quoted name")
+				break
+			}
+			rest := strings.trim_space(line[next:])
+			rf := strings.fields(rest, context.temp_allocator)
+			if len(rf) == 0 {
+				delete(name)
+				fail(&r, "node needs a kind")
+				break
+			}
+			r.fields = rf
+			if !read_node(&r, &tmp, name) {
+				delete(name)
+				// An unknown kind is not fatal: it and its indented lines are skipped.
+				if r.err == "" {
+					skipping = true
+					current = -1
+					skipped += 1
+				}
+				break
+			}
+			current = len(tmp.nodes) - 1
+		case:
+			skipped += 1
+		}
+		if r.err != "" do break
+	}
+	if r.err != "" {
+		scene.destroy(&tmp)
+		return false, r.err
+	}
+	validate_references(&r, &tmp)
+	if r.err != "" {
+		scene.destroy(&tmp)
+		return false, r.err
+	}
+	scene.touch(&tmp)
+	s^ = tmp
+	if skipped > 0 do return true, fmt.aprintf("skipped %d unknown line%s", skipped, skipped == 1 ? "" : "s")
+	return true, ""
+}
+
+read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
+	key := r.fields[0]
+	switch key {
+	case "parent":
+		if !need(r, 2) { return false }
+		s.nodes[current].parent = scene.Node_ID(integer(r, 1))
+	case "position":
+		if !need(r, 4) { return false }
+		s.nodes[current].xform.position = vec3(r, 1)
+	case "rotation":
+		if !need(r, 5) { return false }
+		q := quaternion(w = num(r, 4), x = num(r, 1), y = num(r, 2), z = num(r, 3))
+		l := math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+		if l < VEC_EPS {
+			fail(r, "rotation must not be zero")
+		} else {
+			s.nodes[current].xform.rotation = quaternion(w = q.w / l, x = q.x / l, y = q.y / l, z = q.z / l)
+		}
+	case "scale":
+		if !need(r, 4) { return false }
+		v := vec3(r, 1)
+		if v.x == 0 || v.y == 0 || v.z == 0 {
+			fail(r, "scale components must not be zero")
+		} else {
+			s.nodes[current].xform.scale = v
+		}
+	case "material":
+		if !need(r, 2) { return false }
+		s.nodes[current].material = scene.Material_ID(integer(r, 1))
+	case "hidden":
+		if !need(r, 1) { return false }
+		s.nodes[current].hidden = true
+	case:
+		return false
+	}
+	return true
+}
+
+save :: proc(path: string, s: ^scene.Scene) -> bool {
+	text := write(s)
+	defer delete(text)
+	return os.write_entire_file(path, transmute([]byte)text) == nil
+}
+
+load :: proc(path: string, s: ^scene.Scene) -> (ok: bool, message: string) {
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != nil do return false, fmt.aprintf("cannot read %s: %v", path, err)
+	defer delete(data)
+	return read(string(data), s)
+}

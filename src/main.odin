@@ -12,14 +12,17 @@ import "core:time"
 import "src:platform"
 import "src:raster"
 import "src:scene"
+import "src:scenefile"
 import "src:trace"
 import "src:ui"
 
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: odinray [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
+  SCENE            open this scene file instead of the first scene
+  --save SCENE     write the scene to this file and exit
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
@@ -38,7 +41,7 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot: string
+	shot, scene_path, save_path: string
 	use_trace := false
 	w, h := FB_W, FB_H
 	args := os.args[1:]
@@ -46,13 +49,15 @@ main :: proc() {
 		switch args[i] {
 		case "--trace":
 			use_trace = true
-		case "--shot", "--size":
+		case "--shot", "--size", "--save":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			if args[i] == "--shot" {
 				shot = args[i + 1]
+			} else if args[i] == "--save" {
+				save_path = args[i + 1]
 			} else {
 				parts := strings.split(args[i + 1], "x", context.temp_allocator)
 				pw, okw := strconv.parse_int(parts[0])
@@ -65,13 +70,34 @@ main :: proc() {
 			}
 			i += 1
 		case:
-			fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
-			os.exit(2)
+			if strings.has_prefix(args[i], "-") || scene_path != "" {
+				fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
+				os.exit(2)
+			}
+			scene_path = args[i]
 		}
 	}
 
-	s := scene.default_scene()
+	s: scene.Scene
+	if scene_path != "" {
+		ok, message := scenefile.load(scene_path, &s)
+		if !ok {
+			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+			os.exit(1)
+		}
+		if message != "" do fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+		delete(message)
+	} else {
+		s = scene.default_scene()
+	}
 	defer scene.destroy(&s)
+	if save_path != "" {
+		if !scenefile.save(save_path, &s) {
+			fmt.eprintf("odinray: could not write %s\n", save_path)
+			os.exit(1)
+		}
+		if shot == "" do return
+	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
 	render := trace.make_renderer(w, h)

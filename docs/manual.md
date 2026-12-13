@@ -24,5 +24,6 @@ or how the render is getting on. It is not part of a saved picture.
 
 ## From the command line
 
-- `./odinray --shot picture.png` draws the first scene to a PNG without opening a window.
+- `./odinray myscene.odinray` opens a scene file; `--save other.odinray` writes the scene to a file and exits.
+- `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).
