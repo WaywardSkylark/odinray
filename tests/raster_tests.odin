@@ -9,6 +9,7 @@ import "src:maths"
 import "src:raster"
 import "src:scene"
 import "src:scenefile"
+import "src:terrain"
 
 @(test)
 the_viewport_fills_its_target :: proc(t: ^testing.T) {
@@ -387,4 +388,52 @@ node "Box" box size 1.6 1.6 1.6
 		}
 	}
 	testing.expectf(t, n >= 3, "a corner-on box has three face shades (got %d)", n)
+}
+
+terrain_test_scene :: proc(res: int, size: maths.Vec3) -> scene.Scene {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0.5, 0}, yaw = 0.6, pitch = 0.45, distance = 7, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.3, 0.55, 0.3}})
+	samples := terrain.generate(res, 7, 0.5)
+	scene.add_node(&s, "Terrain", scene.Shape(scene.Heightfield{res = {res, res}, samples = samples, size = size}), {0, 0, 0}, mat)
+	return s
+}
+
+@(test)
+heightfield_draws_and_high_is_above_low :: proc(t: ^testing.T) {
+	s := terrain_test_scene(65, {8, 2, 8})
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	non_sky := 0
+	for p in v.color do if ((p >> 8) & 0xff) > ((p >> 16) & 0xff) + 10 do non_sky += 1
+	testing.expect(t, non_sky > 100, "the terrain covers some pixels")
+	hf := s.nodes[0].kind.(scene.Shape).(scene.Heightfield)
+	lo, hi := 0, 0
+	for h, i in hf.samples {
+		if h < hf.samples[lo] do lo = i
+		if h > hf.samples[hi] do hi = i
+	}
+	pix := proc(hf: scene.Heightfield, index: int) -> maths.Vec3 {
+		x := index % hf.res[0]
+		z := index / hf.res[0]
+		return {(f32(x) / f32(hf.res[0] - 1) - 0.5) * hf.size.x, hf.samples[index] * hf.size.y, (f32(z) / f32(hf.res[1] - 1) - 0.5) * hf.size.z}
+	}
+	_, y_hi, ok1 := project_point(s.camera, pix(hf, hi), v.w, v.h)
+	_, y_lo, ok2 := project_point(s.camera, pix(hf, lo), v.w, v.h)
+	testing.expect(t, ok1 && ok2 && y_hi < y_lo, "the highest sample is above the lowest on screen")
+}
+
+@(test)
+heightfield_513_is_capped :: proc(t: ^testing.T) {
+	s := terrain_test_scene(513, {10, 2, 10})
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 54)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, v.triangles_submitted > 0, "the 513 terrain draws")
+	testing.expect(t, v.triangles_submitted <= 20000, "the 513 terrain triangle count is capped")
 }
