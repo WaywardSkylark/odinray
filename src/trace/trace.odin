@@ -1317,7 +1317,8 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	if r.pool == nil do return false
 
 	changed := false
-	if !r.started || r.seen_edit != s.edit_count {
+	restarted := !r.started || r.seen_edit != s.edit_count
+	if restarted {
 		r.started = true
 		r.seen_edit = s.edit_count
 		r.passes = 0
@@ -1339,6 +1340,9 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		}
 		start_pass(r, 0)
 		changed = true
+		// A whole pass can finish between start_pass and the check below, so the call
+		// that restarts deliberately does not publish or advance a pass. The next step
+		// does; passes == 0 right after an edit is then guaranteed, not timing-dependent.
 	}
 
 	collect_done(r)
@@ -1346,7 +1350,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	free_pass_jobs(r)
 
 	job := r.pass_job
-	if job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
+	if !restarted && job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
 		r.snap.accum, r.snap.partial = r.snap.partial, r.snap.accum
 		if job.block > 1 {
 			r.passes = 1   // a coarse look replaces the previous one
