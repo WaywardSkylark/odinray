@@ -1144,3 +1144,26 @@ refine_draft_stops_after_draft_passes :: proc(t: ^testing.T) {
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expect(t, trace.samples(&r) == 8, "full phase still runs max_passes")
 }
+
+@(test)
+flat_scene_settles_before_max_passes :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	r := trace.make_renderer(64, 64, true, true, 64)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expectf(t, trace.samples(&r) < 64, "flat scene stopped at %d samples", trace.samples(&r))
+}
+
+@(test)
+lamp_noise_does_not_settle_too_early :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/materials.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "materials did not load: %s", msg)
+	r := trace.make_renderer(64, 64, true, true, 64)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expectf(t, trace.samples(&r) > 8, "lamp scene settled at only %d samples", trace.samples(&r))
+}
