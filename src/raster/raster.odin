@@ -4,6 +4,8 @@ package raster
 
 import "core:math"
 import "core:math/linalg"
+import "core:time"
+import "core:thread"
 import "src:maths"
 import "src:scene"
 
@@ -20,6 +22,13 @@ Target :: struct {
 	triangles_submitted: int,
 	triangles_drawn: int,
 	triangles_saved: int,
+	cache_sig: u64,
+	cache_count: int,
+	cache_ready: bool,
+}
+
+Profile :: struct {
+	sky, tessellate, fill, haze, outline: f64,
 }
 
 target_make :: proc(w, h: int) -> Target {
@@ -782,6 +791,81 @@ haze_factor :: proc(x: f32) -> f32 {
 	return HAZE_LUT[i] + (HAZE_LUT[j] - HAZE_LUT[i]) * (t - f32(i))
 }
 
+THREADS :: 3
+Sky_Job :: struct { t: ^Target, s: ^scene.Scene, cf: Camera_Frame, y0, y1: int }
+Haze_Job :: struct { t: ^Target, haze: f32, horizon: maths.Vec3, y0, y1: int }
+
+sky_worker :: proc(data: rawptr) {
+	job := cast(^Sky_Job)data
+	for ty := job.y0; ty < job.y1; ty += TILE {
+		for tx := 0; tx < job.t.w; tx += TILE {
+			x1 := min(tx + TILE, job.t.w)
+			y1 := min(ty + TILE, job.y1)
+			sky_tile(job.t, job.s, job.cf, tx, ty, x1, y1)
+		}
+	}
+}
+
+haze_worker :: proc(data: rawptr) {
+	job := cast(^Haze_Job)data
+	for y in job.y0 ..< job.y1 {
+		for x in 0 ..< job.t.w {
+			i := y * job.t.w + x
+			if job.t.ids[i] == 0 do continue
+			d := job.t.depth[i]
+			if d <= 0 do continue
+			f := haze_factor(job.haze / d)
+			p := job.t.color[i]
+			c := maths.Vec3{
+				srgb_to_linear(f32((p >> 16) & 0xff)) * (1 - f) + job.horizon.x * f,
+				srgb_to_linear(f32((p >> 8) & 0xff)) * (1 - f) + job.horizon.y * f,
+				srgb_to_linear(f32(p & 0xff)) * (1 - f) + job.horizon.z * f,
+			}
+			job.t.color[i] = maths.pack_rgb(c)
+		}
+	}
+}
+
+parallel_sky :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame) {
+	if t.h < 128 { sky_tile(t, s, cf, 0, 0, t.w, t.h); return }
+	jobs: [THREADS]Sky_Job
+	threads: [THREADS]^thread.Thread
+	for i in 0 ..< THREADS {
+		y0 := t.h * i / THREADS
+		y1 := t.h * (i + 1) / THREADS
+		jobs[i] = {t, s, cf, y0, y1}
+		threads[i] = thread.create_and_start_with_data(&jobs[i], sky_worker)
+	}
+	for i in 0 ..< THREADS do if threads[i] != nil do thread.destroy(threads[i])
+}
+
+parallel_haze :: proc(t: ^Target, haze: f32, horizon: maths.Vec3) {
+	if haze <= 0 do return
+	if t.h < 128 {
+		for p, i in t.color {
+			if t.ids[i] == 0 do continue
+			d := t.depth[i]
+			if d <= 0 do continue
+			f := haze_factor(haze / d)
+			c := maths.Vec3{
+				srgb_to_linear(f32((p >> 16) & 0xff)) * (1 - f) + horizon.x * f,
+				srgb_to_linear(f32((p >> 8) & 0xff)) * (1 - f) + horizon.y * f,
+				srgb_to_linear(f32(p & 0xff)) * (1 - f) + horizon.z * f,
+			}
+			t.color[i] = maths.pack_rgb(c)
+		}
+		return
+	}
+	jobs: [THREADS]Haze_Job
+	threads: [THREADS]^thread.Thread
+	for i in 0 ..< THREADS {
+		jobs[i] = {t, haze, horizon, t.h * i / THREADS, t.h * (i + 1) / THREADS}
+		threads[i] = thread.create_and_start_with_data(&jobs[i], haze_worker)
+	}
+	for i in 0 ..< THREADS do if threads[i] != nil do thread.destroy(threads[i])
+}
+
+
 hash_u64 :: proc(hash: u64, v: u64) -> u64 { return (hash ~ v) * 0x100000001B3 }
 
 draw_sun :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame) {
@@ -829,6 +913,70 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 		for v in s.lights[0].color do h = hash_u64(h, u64(transmute(u32)v))
 	}
 	return h
+}
+
+hu32 :: proc(h: u64, v: u32) -> u64 { return (h ~ u64(v)) * 0x100000001B3 }
+hf32 :: proc(h: u64, v: f32) -> u64 { return hu32(h, transmute(u32)v) }
+hvec :: proc(h: u64, v: maths.Vec3) -> u64 {
+	r := h
+	for c in v do r = hf32(r, c)
+	return r
+}
+hxf :: proc(h: u64, x: scene.Transform) -> u64 {
+	r := hvec(h, x.position)
+	r = hf32(r, x.rotation.x)
+	r = hf32(r, x.rotation.y)
+	r = hf32(r, x.rotation.z)
+	r = hf32(r, x.rotation.w)
+	return hvec(r, x.scale)
+}
+
+scene_signature :: proc(s: ^scene.Scene) -> u64 {
+	h: u64 = 1469598103934665603
+	for n in s.nodes {
+		h = hu32(h, u32(n.id))
+		h = hu32(h, u32(n.parent))
+		h = hu32(h, u32(n.hidden))
+		h = hu32(h, u32(n.material))
+		h = hxf(h, n.xform)
+		if shape, ok := n.kind.(scene.Shape); ok {
+			switch sh in shape {
+			case scene.Sphere: h = hu32(h, 1)
+			case scene.Box: h = hu32(h, 2)
+			case scene.Cylinder: h = hu32(h, 3)
+			case scene.Torus: h = hu32(h, 4)
+			case scene.Plane: h = hu32(h, 5)
+			case scene.Heightfield: h = hu32(h, 6)
+			case scene.Mesh_Ref: h = hu32(h, 7)
+			}
+			switch sh in shape {
+			case scene.Sphere: h = hf32(h, sh.radius)
+			case scene.Box: h = hvec(h, sh.size)
+			case scene.Cylinder: h = hf32(h, sh.radius); h = hf32(h, sh.height)
+			case scene.Torus: h = hf32(h, sh.major); h = hf32(h, sh.minor)
+			case scene.Plane:
+			case scene.Heightfield: h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size); h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
+			case scene.Mesh_Ref: h = hu32(h, u32(len(sh.path)))
+			}
+		}
+		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
+		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
+	}
+	for m in s.materials {
+		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
+		h = hf32(h, m.ior); h = hf32(h, m.transmission); h = hvec(h, m.emission)
+		h = hu32(h, u32(m.pattern.kind)); h = hvec(h, m.pattern.color_b); h = hvec(h, m.pattern.color_c)
+		h = hf32(h, m.pattern.scale); h = hf32(h, m.pattern.low)
+		h = hf32(h, m.pattern.high); h = hf32(h, m.pattern.slope)
+	}
+	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
+	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)
+	return h
+}
+
+scene_has_metal :: proc(s: ^scene.Scene) -> bool {
+	for m in s.materials do if m.metal > 0 do return true
+	return false
 }
 
 compose_xform :: proc(parent, child: scene.Transform) -> scene.Transform {
@@ -885,9 +1033,21 @@ tessellate_scene_node :: proc(
 	}
 }
 
-// Draw the scene as its camera sees it. The sky is filled in screen tiles (the unit a thread pool
-// can take later); the triangles are submitted once so a long ground edge is not revisited per tile.
+// Draw the scene as its camera sees it.  An optional profile records the phases; the cache keeps
+// world triangles across camera-only moves (vertex colours here do not depend on the eye).
 draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
+	draw_impl(t, s, selected, nil)
+}
+
+draw_profile :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) -> Profile {
+	p: Profile
+	draw_impl(t, s, selected, &p)
+	return p
+}
+
+draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile) {
+	t0: time.Tick
+	if profile != nil do t0 = time.tick_now()
 	sky_table_build(s)
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
@@ -895,13 +1055,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	key := camera_key(t, s)
 	if !t.sky_valid || key != t.sky_key {
 		cf := camera_frame(s.camera, aspect)
-		for ty := 0; ty < t.h; ty += TILE {
-			for tx := 0; tx < t.w; tx += TILE {
-				x1 := min(tx + TILE, t.w)
-				y1 := min(ty + TILE, t.h)
-				sky_tile(t, s, cf, tx, ty, x1, y1)
-			}
-		}
+		parallel_sky(t, s, cf)
 		draw_sun(t, s, cf)
 		copy(t.sky, t.color)
 		t.sky_key = key
@@ -909,17 +1063,36 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	} else {
 		copy(t.color, t.sky)
 	}
+	if profile != nil {
+		now := time.tick_now()
+		profile.sky = time.duration_milliseconds(time.tick_diff(t0, now))
+		t0 = now
+	}
 	for &d in t.depth do d = 1 / scene.FAR
 	for &id in t.ids do id = 0
-	needed := 0
-	for &n in s.nodes do needed += shape_triangles(&n)
-	ensure_triangles(t, needed)
+	sig := scene_signature(s)
+	reuse := t.cache_ready && t.cache_sig == sig && !scene_has_metal(s)
 	count := 0
-	t.triangles_saved = 0
-	for &n in s.nodes {
-		if n.parent == 0 do tessellate_scene_node(s, int(n.id) - 1, scene.IDENTITY, false, t, t.tris, &count)
+	if reuse {
+		count = t.cache_count
+	} else {
+		needed := 0
+		for &n in s.nodes do needed += shape_triangles(&n)
+		ensure_triangles(t, needed)
+		t.triangles_saved = 0
+		for &n in s.nodes {
+			if n.parent == 0 do tessellate_scene_node(s, int(n.id) - 1, scene.IDENTITY, false, t, t.tris, &count)
+		}
+		t.cache_sig = sig
+		t.cache_count = count
+		t.cache_ready = !scene_has_metal(s)
 	}
 	t.triangles_submitted = count
+	if profile != nil {
+		now := time.tick_now()
+		profile.tessellate = time.duration_milliseconds(time.tick_diff(t0, now))
+		t0 = now
+	}
 	t.triangles_drawn = 0
 	for i in 0 ..< count {
 		if !t.tris[i].ghost && !t.tris[i].transmissive do draw_triangle(t, vp, t.tris[i], s, view)
@@ -930,19 +1103,19 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	for i in 0 ..< count {
 		if t.tris[i].ghost do draw_triangle(t, vp, t.tris[i], s, view)
 	}
-	if s.sky.haze > 0 {
-		for p, i in t.color {
-			if t.ids[i] == 0 do continue
-			d := t.depth[i]
-			if d <= 0 do continue
-			f := haze_factor(s.sky.haze / d)
-			c := maths.Vec3{
-				srgb_to_linear(f32((p >> 16) & 0xff)) * (1 - f) + s.sky.horizon.x * f,
-				srgb_to_linear(f32((p >> 8) & 0xff)) * (1 - f) + s.sky.horizon.y * f,
-				srgb_to_linear(f32(p & 0xff)) * (1 - f) + s.sky.horizon.z * f,
-			}
-			t.color[i] = maths.pack_rgb(c)
-		}
+	if profile != nil {
+		now := time.tick_now()
+		profile.fill = time.duration_milliseconds(time.tick_diff(t0, now))
+		t0 = now
+	}
+	parallel_haze(t, s.sky.haze, s.sky.horizon)
+	if profile != nil {
+		now := time.tick_now()
+		profile.haze = time.duration_milliseconds(time.tick_diff(t0, now))
+		t0 = now
 	}
 	if selected != 0 do outline(t, selected, s)
+	if profile != nil {
+		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
+	}
 }
