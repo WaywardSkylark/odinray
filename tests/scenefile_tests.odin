@@ -8,6 +8,9 @@ import "core:testing"
 import "src:scene"
 import "src:scenefile"
 import "src:terrain"
+import "src:raster"
+import "src:trace"
+import "core:time"
 
 equal_transform :: proc(a, b: scene.Transform) -> bool {
 	return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale
@@ -385,29 +388,62 @@ atmosphere_and_patterns_round_trip :: proc(t: ^testing.T) {
 }
 
 @(test)
-new_example_scenes_round_trip :: proc(t: ^testing.T) {
-	names := [3]string{"hall", "lamp", "islands"}
-	for name in names {
-		path := strings.concatenate({"examples/", name, ".odinray"}, context.temp_allocator)
-		a: scene.Scene
-		ok, msg := scenefile.load(path, &a)
+every_example_loads_draws_traces_and_round_trips :: proc(t: ^testing.T) {
+	files, err := os.read_all_directory_by_path("examples", context.temp_allocator)
+	testing.expectf(t, err == nil, "examples/ is readable: %v", err)
+	if err != nil do return
+	defer delete(files)
+	count := 0
+	for fi in files {
+		if !strings.has_suffix(fi.name, ".odinray") do continue
+		count += 1
+		path := strings.concatenate({"examples/", fi.name}, context.temp_allocator)
+		loaded: scene.Scene
+		ok, msg := scenefile.load(path, &loaded)
 		testing.expectf(t, ok, "%s loads: %s", path, msg)
 		if msg != "" do delete(msg)
 		if !ok do continue
-		first := scenefile.write(&a)
+		// Normalise through a read so the on-disk raw quaternions compare equal after save/load.
+		source := scenefile.write(&loaded)
+		s: scene.Scene
+		ok_norm, msg_norm := scenefile.read(source, &s)
+		delete(source)
+		scene.destroy(&loaded)
+		testing.expectf(t, ok_norm, "%s normalises: %s", path, msg_norm)
+		if msg_norm != "" do delete(msg_norm)
+		if !ok_norm do continue
+		// Viewport.
+		v := raster.target_make(160, 90)
+		raster.draw(&v, &s)
+		raster.target_destroy(&v)
+		// Two small trace passes.
+		r := trace.make_renderer(64, 36)
+		for r.passes < 2 {
+			if !trace.step(&r, &s) do time.sleep(time.Millisecond)
+		}
+		pixels := make([]u32, 64 * 36)
+		trace.resolve(&r, pixels)
+		delete(pixels)
+		trace.destroy(&r)
+		// Save and reload equal.
+		first := scenefile.write(&s)
+		out := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-example-", fi.name}, context.temp_allocator)
+		testing.expectf(t, scenefile.save(out, &s), "%s saves", path)
 		b: scene.Scene
-		ok2, msg2 := scenefile.read(first, &b)
-		testing.expectf(t, ok2, "%s reads back: %s", path, msg2)
+		ok2, msg2 := scenefile.load(out, &b)
+		testing.expectf(t, ok2, "%s reloads: %s", path, msg2)
 		if msg2 != "" do delete(msg2)
 		if ok2 {
 			second := scenefile.write(&b)
-			testing.expectf(t, first == second, "%s round-trips without change", path)
+			testing.expectf(t, first == second, "%s saves and reloads equal", path)
 			delete(second)
 			scene.destroy(&b)
 		}
+		os.remove(out)
 		delete(first)
-		scene.destroy(&a)
+		scene.destroy(&s)
 	}
+	testing.expectf(t, count >= 10, "found %d example scenes", count)
 }
 
 @(test)
