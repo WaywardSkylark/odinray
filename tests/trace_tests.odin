@@ -1093,3 +1093,19 @@ draft_bilinear_uses_the_actual_trace_ratio :: proc(t: ^testing.T) {
 	// x=3 maps to 0.9 of the right trace pixel: (3.5*2/5 - 0.5) = 0.9.
 	testing.expectf(t, out[1 * 5 + 3] == maths.pack_rgb({0.9, 0, 0}), "odd-width bilinear blend is 0.9, got %08x", out[1 * 5 + 3])
 }
+
+@(test)
+refine_restarts_at_draft_after_an_edit :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 1 && r.refined, "full picture after refinement")
+	scene.orbit(&s, 0.1, 0, 1)
+	_ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 2 && r.w == 8 && r.h == 8, "an edit returns to the draft size")
+	testing.expect(t, !r.refined, "the edit clears refined")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 1 && r.refined, "it refined again after the edit")
+}
