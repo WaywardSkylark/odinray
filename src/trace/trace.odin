@@ -65,6 +65,7 @@ Height_Cache :: struct {
 	block_res:   [2]int,
 	block64_max: []f32,
 	block64_res: [2]int,
+	refs:        int,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -152,6 +153,7 @@ Snapshot :: struct {
 	accum:   []Vec3,   // completed passes, owned by the main thread
 	partial: []Vec3,   // the pass in flight, written only by workers
 	edit:    u64,      // the edit_count this copy was made from
+	height_cache: ^[dynamic]Height_Cache,
 
 	// The owner (step) holds one reference; every worker holds one more.
 	refs:         int,
@@ -177,7 +179,9 @@ PassJob :: struct {
 }
 
 Renderer :: struct {
-	w, h:        int,
+	w, h:        int,   // trace resolution
+	out_w, out_h: int,  // resolved resolution
+	scale:       int,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
 	max_passes:  int,
@@ -1142,6 +1146,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.refs = 1
 	snap.edit = edit
+	snap.height_cache = cache
 	snap.next_retired = nil
 	snap.scene.has_emitters = false
 	snap.scene.has_glass = false
@@ -1149,7 +1154,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.patterns)
 	snap.scene.patterns = make([]Material_Pattern, len(s.materials))
 	for m, i in s.materials do snap.scene.patterns[i] = m.pattern
-	free_heightfields(&snap.scene)
+	free_heightfields(&snap.scene, cache)
 
 	bounded := 0
 	plane_count := 0
@@ -1260,7 +1265,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
-	free_heightfields(&s.scene)
+	free_heightfields(&s.scene, s.height_cache)
 	delete(s.scene.patterns)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
@@ -1452,18 +1457,22 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false) -> Renderer {
-	r := Renderer{w = w, h = h}
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1) -> Renderer {
+	s := scale
+	if s != 2 && s != 4 do s = 1
+	tw := max(1, w / s)
+	th := max(1, h / s)
+	r := Renderer{w = tw, h = th, out_w = w, out_h = h, scale = s}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.use_bvh = bvh
 	r.max_passes = max_passes
 	r.seed = seed
 	r.diffuse_bounce = diffuse_bounce
 	r.spare = new(Snapshot)
-	r.spare.w = w
-	r.spare.h = h
-	r.spare.accum = make([]Vec3, w * h)
-	r.spare.partial = make([]Vec3, w * h)
+	r.spare.w = tw
+	r.spare.h = th
+	r.spare.accum = make([]Vec3, tw * th)
+	r.spare.partial = make([]Vec3, tw * th)
 	// Touch both buffers once here, not on the first frame inside step.
 	mem.set(&r.spare.accum[0], 0, len(r.spare.accum) * size_of(Vec3))
 	mem.set(&r.spare.partial[0], 0, len(r.spare.partial) * size_of(Vec3))
@@ -1612,9 +1621,14 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 		for &p in out do p = 0
 		return
 	}
-	n := min(len(out), len(r.snap.accum))
 	scale := 1 / f32(max(r.passes, 1))
-	for i in 0 ..< n {
-		out[i] = maths.pack_rgb(r.snap.accum[i] * scale)
+	tw, th := r.w, r.h
+	for y in 0 ..< r.out_h {
+		sy := min(y / r.scale, th - 1)
+		for x in 0 ..< r.out_w {
+			sx := min(x / r.scale, tw - 1)
+			out[y * r.out_w + x] = maths.pack_rgb(r.snap.accum[sy * tw + sx] * scale)
+		}
 	}
 }
+
