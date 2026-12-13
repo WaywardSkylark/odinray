@@ -114,6 +114,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22}
 		}
 		scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
+		shared := 0
+		for other in s.nodes do if other.material == n.material && !other.hidden do shared += 1
+		if shared > 1 && ui.button(c, 86, X, y + 122, W, 18, "Own copy") {
+			// The copy stays in the material list after an undo; unused materials cost nothing.
+			v := scene.node_values(n)
+			v.material = scene.add_material(s, m)
+			scene.set_node(s, history, n.id, v, false)
+		}
 	case panel_tab == 3:
 		// shortcut: sky edits are not undo steps; upgrade when History learns a sky edit.
 		k := s.sky
