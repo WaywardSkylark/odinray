@@ -12,14 +12,17 @@ import "core:time"
 import "src:platform"
 import "src:raster"
 import "src:scene"
+import "src:scenefile"
 import "src:trace"
 import "src:ui"
 
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: modeler [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
+  SCENE            open this scene file instead of the first scene
+  --save SCENE     write the scene to this file and exit
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
@@ -38,7 +41,7 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot: string
+	shot, scene_path, save_path: string
 	use_trace := false
 	w, h := FB_W, FB_H
 	args := os.args[1:]
@@ -46,32 +49,55 @@ main :: proc() {
 		switch args[i] {
 		case "--trace":
 			use_trace = true
-		case "--shot", "--size":
+		case "--shot", "--size", "--save":
 			if i + 1 >= len(args) {
-				fmt.eprintf("modeler: %s needs a value\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			if args[i] == "--shot" {
 				shot = args[i + 1]
+			} else if args[i] == "--save" {
+				save_path = args[i + 1]
 			} else {
 				parts := strings.split(args[i + 1], "x", context.temp_allocator)
 				pw, okw := strconv.parse_int(parts[0])
 				ph, okh := strconv.parse_int(parts[1] if len(parts) == 2 else "")
 				if !okw || !okh || pw < 8 || ph < 8 || pw > 8192 || ph > 8192 {
-					fmt.eprintf("modeler: --size wants WxH between 8 and 8192, e.g. 640x360\n")
+					fmt.eprintf("odinray: --size wants WxH between 8 and 8192, e.g. 640x360\n")
 					os.exit(2)
 				}
 				w, h = pw, ph
 			}
 			i += 1
 		case:
-			fmt.eprintf("modeler: unknown option %s\n%s", args[i], USAGE)
-			os.exit(2)
+			if strings.has_prefix(args[i], "-") || scene_path != "" {
+				fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
+				os.exit(2)
+			}
+			scene_path = args[i]
 		}
 	}
 
-	s := scene.default_scene()
+	s: scene.Scene
+	if scene_path != "" {
+		ok, message := scenefile.load(scene_path, &s)
+		if !ok {
+			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+			os.exit(1)
+		}
+		if message != "" do fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+		delete(message)
+	} else {
+		s = scene.default_scene()
+	}
 	defer scene.destroy(&s)
+	if save_path != "" {
+		if !scenefile.save(save_path, &s) {
+			fmt.eprintf("odinray: could not write %s\n", save_path)
+			os.exit(1)
+		}
+		if shot == "" do return
+	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
 	render := trace.make_renderer(w, h)
@@ -91,15 +117,15 @@ main :: proc() {
 			raster.draw(&view, &s)
 		}
 		if !save_png(shot, pixels, w, h) {
-			fmt.eprintf("modeler: could not write %s\n", shot)
+			fmt.eprintf("odinray: could not write %s\n", shot)
 			os.exit(1)
 		}
 		return
 	}
 
-	win, ok := platform.open("modeler", w * 2, h * 2, w, h)
+	win, ok := platform.open("odinray", w * 2, h * 2, w, h)
 	if !ok {
-		fmt.eprintln("modeler: could not open a window")
+		fmt.eprintln("odinray: could not open a window")
 		os.exit(1)
 	}
 	defer platform.close(&win)
@@ -136,8 +162,8 @@ main :: proc() {
 		}
 		if input.save_png {
 			shots += 1
-			name := fmt.tprintf("modeler-%03d.png", shots)
-			if !save_png(name, pixels, w, h) do fmt.eprintf("modeler: could not write %s\n", name)
+			name := fmt.tprintf("odinray-%03d.png", shots)
+			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
 		if time.since(status_at) > 500 * time.Millisecond {
 			status_at = time.now()

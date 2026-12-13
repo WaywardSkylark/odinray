@@ -1,6 +1,6 @@
 # Notes
 
-How modeler is built and why. Newest first under each heading. The plan this follows is the
+How odinray is built and why. Newest first under each heading. The plan this follows is the
 outline "3D modeler in Odin" (12 Dec 2026).
 
 ## Scope
@@ -14,7 +14,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Decisions
 
-- **Name:** "modeler" is a working title. It must not copy an existing product's name.
+- **Name:** odinray, chosen by the user on 2026-12-12. Until then the working title was
+  "modeler"; the first commits and log entries use it.
 - **Licence:** MIT, with an `SPDX-License-Identifier: MIT` line at the top of every source file.
 - **Compiler:** Odin `dev-2026-12`, pinned in `ODIN_VERSION`. `build.sh` stops if `odin version`
   doesn't contain that string. Upgrade on purpose, one release at a time, in a commit of its own.
@@ -35,6 +36,29 @@ scripting language in the scene file, import and export of other formats (OBJ an
   self-tests and example pictures never need a display.
 
 ## Log
+
+### 2026-12-12: scene files (knob, reviewed)
+
+- `src/scenefile`: `write`, `read`, `save`, `load`. Plain text, one thing per line, first line
+  `odinray scene 1`. Indented lines belong to the node above. Blank lines and `#` lines are ignored.
+- An unknown keyword or node kind is skipped and counted (so a newer file still opens); a known
+  line with a bad number, a wrong sub-keyword or extra fields is an error naming its line.
+  Sizes must be positive, scale non-zero, rotation and light direction non-zero (stored normalised).
+- Floats are written in the shortest form that reads back exactly. `read` fills a temporary scene
+  and only replaces yours when the whole file is good.
+- The caller owns the message `read` returns. Heightfield and Mesh_Ref nodes are not written yet.
+- `odinray SCENE` opens a file; `--save SCENE` writes one and exits.
+- Open: shape parameters are written without their keywords (`sphere 1`, not `sphere radius 1`);
+  sent back, so no example file is committed until that lands.
+
+### 2026-12-12: edits with undo
+
+- `src/scene/edits.odin`: `set_node` changes a node's transform, kind, material or hidden flag and
+  records one `Edit` (the node's values before and after). `undo` and `redo` walk the `History`.
+- While dragging, edits to the same node fold into the last step, so one drag is one undo.
+- Setting the values a node already has is not an edit and does not restart the render.
+- Not covered yet: renaming, adding, deleting or re-parenting a node. Node ids are positions in
+  the array until deletion exists. Nothing in the window uses this yet.
 
 ### 2026-12-12: the raytracer renders (lanturn, reviewed)
 

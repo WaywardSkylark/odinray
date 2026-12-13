@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds ./modeler, or runs the self-tests with: ./build.sh test
+# Builds ./odinray, or runs the self-tests with: ./build.sh test
 # Stops if the installed Odin is not the release pinned in ODIN_VERSION.
 set -e
 cd "$(dirname "$0")"
@@ -10,6 +10,6 @@ case "$have" in
     *) echo "build.sh: need Odin $want, found: ${have:-none}. Upgrade on purpose, in a commit of its own." >&2; exit 1 ;;
 esac
 if [ "$1" = test ]; then
-    exec odin test tests -collection:src=src -o:speed -out:modeler-tests
+    exec odin test tests -collection:src=src -o:speed -out:odinray-tests
 fi
-exec odin build src -collection:src=src -o:speed -out:modeler
+exec odin build src -collection:src=src -o:speed -out:odinray
