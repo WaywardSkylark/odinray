@@ -208,7 +208,13 @@ shade_node_local :: proc(
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	out := base * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	ambient := maths.Vec3{AMBIENT, AMBIENT, AMBIENT}
+	if _, is_hf := scene.as_heightfield(n^); is_hf {
+		slope := clamp(1 - abs(normal.y), 0, 1)
+		sky := (s.sky.top + s.sky.horizon) * 0.5
+		ambient = ambient * (1 - slope) + sky * (0.22 * slope)
+	}
+	out := base * (ambient + light_col * d)
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
 		half := maths.normalize(light + eye)
