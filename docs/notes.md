@@ -49,8 +49,11 @@ scripting language in the scene file, import and export of other formats (OBJ an
   heights are made again on load (res capped at 1025). `examples/hills.odinray`; a Terrain button.
 - Bug found on the way: `n.kind.(Shape).(Heightfield)` with `ok` still crashes when the node is a
   group, because only the last assertion is the checked one. Use `scene.as_heightfield`, or two steps.
-- Open: the raytracer does not draw terrain at all yet; the terrain looks ridged and ends in a
-  square slab; its colour in the viewport is paler than its material. With knob and lanturn.
+- Follow-up (terrain2, knob): quintic-smoothed noise in 5 octaves and a round island falloff; the
+  99th percentile slope between samples fell from 0.149 to 0.023 (res 257, roughness 0.5).
+  Triangles with all three heights at 0 are not drawn. A flat terrain is pixel-identical to the plane.
+  The pale colour was correct: 0.47 linear is about 0.71 on screen.
+- Open: the raytracer does not draw terrain yet (lanturn, after materials).
 
 ### 2026-12-13: Turn and Tilt
 

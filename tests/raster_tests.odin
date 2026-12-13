@@ -437,3 +437,50 @@ heightfield_513_is_capped :: proc(t: ^testing.T) {
 	testing.expect(t, v.triangles_submitted > 0, "the 513 terrain draws")
 	testing.expect(t, v.triangles_submitted <= 20000, "the 513 terrain triangle count is capped")
 }
+
+flat_shade_scene :: proc(hfield: bool) -> scene.Scene {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0.5, 0}, yaw = 0.6, pitch = 0.45, distance = 7, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.55, 0.4}), color = {1, 0.96, 0.88}})
+	mat := scene.add_material(&s, scene.Material{color = {0.47, 0.56, 0.36}, roughness = 1})
+	if hfield {
+		samples := make([]f32, 17 * 17)
+		for &v in samples do v = 0.2
+		scene.add_node(&s, "Flat", scene.Shape(scene.Heightfield{res = {17, 17}, samples = samples, size = {8, 2, 8}}), {0, 0, 0}, mat)
+	} else {
+		scene.add_node(&s, "Plane", scene.Shape(scene.Plane{}), {0, 0, 0}, mat)
+	}
+	return s
+}
+
+@(test)
+flat_terrain_has_the_plane_shade :: proc(t: ^testing.T) {
+	plane := flat_shade_scene(false)
+	defer scene.destroy(&plane)
+	field := flat_shade_scene(true)
+	defer scene.destroy(&field)
+	hf := field.nodes[0].kind.(scene.Shape).(scene.Heightfield)
+	defer delete(hf.samples)
+	a := raster.target_make(160, 90)
+	defer raster.target_destroy(&a)
+	b := raster.target_make(160, 90)
+	defer raster.target_destroy(&b)
+	raster.draw(&a, &plane)
+	raster.draw(&b, &field)
+	testing.expect(t, a.color[45 * 160 + 80] == b.color[45 * 160 + 80], "a flat terrain has exactly the plane's shade")
+}
+
+@(test)
+all_zero_heightfield_saves_triangles :: proc(t: ^testing.T) {
+	s := flat_shade_scene(true)
+	defer scene.destroy(&s)
+	hf := s.nodes[0].kind.(scene.Shape).(scene.Heightfield)
+	defer delete(hf.samples)
+	for &v in hf.samples do v = 0
+	v := raster.target_make(96, 54)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, v.triangles_submitted == 0, "no all-zero terrain triangle is submitted")
+	testing.expect(t, v.triangles_saved > 0, "the skipped triangles are counted")
+}
