@@ -54,6 +54,7 @@ World_Tri :: struct {
 	transmissive: bool,
 	pattern: scene.Pattern,
 	pattern_base: maths.Vec3,
+	pattern_pixel: bool,
 }
 
 MAX_POLY :: 8
@@ -66,6 +67,8 @@ SKY_TOP, SKY_HORIZON: maths.Vec3
 SKY_READY: bool
 SRGB_INV: [256]f32
 SRGB_INV_READY: bool
+HAZE_LUT: [1024]f32
+HAZE_LUT_READY: bool
 
 fast_inv_sqrt :: proc(x: f32) -> f32 {
 	// One Newton step from the usual bit trick; the sky is smooth enough for it.
@@ -180,11 +183,24 @@ value_noise3 :: proc(p: maths.Vec3) -> f32 {
 
 shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: maths.Vec3) -> maths.Vec3 {
 	i := int(n.material)
+	if i >= 0 && i < len(s.materials) {
+		m := s.materials[i]
+		if m.pattern.kind == .None && m.metal == 0 && maths.length(m.emission) < 1e-6 {
+			return shade(s, m.color, normal)
+		}
+	}
+	return shade_node_local(s, n, normal, point, world_to_local(n, point))
+}
+
+shade_node_local :: proc(
+	s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3,
+) -> maths.Vec3 {
+	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
 	m := s.materials[i]
 	if maths.length(m.emission) > 1e-6 do return m.emission
 	base := m.color
-	if m.pattern.kind != .None do base = pattern_color(m.color, m.pattern, world_to_local(n, point), normal)
+	if m.pattern.kind != .None do base = pattern_color(m.color, m.pattern, local, normal)
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -203,11 +219,11 @@ shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: m
 }
 
 flat_tri :: proc(a, b, c, normal, color: maths.Vec3, two_sided: bool) -> World_Tri {
-	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color}
+	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color, false}
 }
 
 smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
-	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}}
+	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}, false}
 }
 
 push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node) {
@@ -440,10 +456,14 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				n10 := local_normal(n, {-gx10, 1, -gz10})
 				n01 := local_normal(n, {-gx01, 1, -gz01})
 				n11 := local_normal(n, {-gx11, 1, -gz11})
-				c00 := shade_node(s, n, n00, p00)
-				c10 := shade_node(s, n, n10, p10)
-				c01 := shade_node(s, n, n01, p01)
-				c11 := shade_node(s, n, n11, p11)
+				l00 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+				l10 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+				l01 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+				l11 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+				c00 := shade_node_local(s, n, n00, p00, l00)
+				c10 := shade_node_local(s, n, n10, p10, l10)
+				c01 := shade_node_local(s, n, n01, p01, l01)
+				c11 := shade_node_local(s, n, n11, p11, l11)
 				if h00 == 0 && h10 == 0 && h11 == 0 {
 					t.triangles_saved += 1
 				} else {
@@ -468,6 +488,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		out[i].node = u32(n.id)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
+		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise
 	}
 }
 
@@ -503,15 +524,17 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, scene.camera_eye(s.camera) - tri.a) <= 0 do return
 	t.triangles_drawn += 1
 	node := &s.nodes[0]
-	for &n in s.nodes {
-		if n.id == scene.Node_ID(tri.node) { node = &n; break }
+	if tri.pattern.kind != .None {
+		for &n in s.nodes {
+			if n.id == scene.Node_ID(tri.node) { node = &n; break }
+		}
 	}
 	poly: [MAX_POLY]Tri_Vertex
 	n := 0
 	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
 	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
 	locals: [3]maths.Vec3
-	if tri.pattern.kind != .None {
+	if tri.pattern_pixel {
 		locals = {world_to_local(node, tri.a), world_to_local(node, tri.b), world_to_local(node, tri.c)}
 	}
 	for i in 0 ..< 3 {
@@ -541,13 +564,14 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	if n < 3 do return
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.normal, s)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node)
 	}
 }
 
 draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
-	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base, normal: maths.Vec3, s: ^scene.Scene,
+	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
+	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node,
 ) {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
@@ -608,7 +632,7 @@ draw_projected :: proc(
 			i := y * t.w + x
 			if ghost || iw > t.depth[i] {
 				if !ghost do t.depth[i] = iw
-				if pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise {
+				if pattern_pixel {
 					px := f32(x) + 0.5
 					w0 := ((pb.y - pc.y) * (px - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
 					w1 := ((pc.y - pa.y) * (px - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
@@ -729,7 +753,45 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 	}
 }
 
+haze_factor :: proc(x: f32) -> f32 {
+	if !HAZE_LUT_READY {
+		for i in 0 ..< len(HAZE_LUT) do HAZE_LUT[i] = 1 - math.exp(-f32(i) / f32(len(HAZE_LUT) - 1) * 8)
+		HAZE_LUT_READY = true
+	}
+	t := clamp(x, 0, 8) / 8 * f32(len(HAZE_LUT) - 1)
+	i := int(t)
+	j := min(i + 1, len(HAZE_LUT) - 1)
+	return HAZE_LUT[i] + (HAZE_LUT[j] - HAZE_LUT[i]) * (t - f32(i))
+}
+
 hash_u64 :: proc(hash: u64, v: u64) -> u64 { return (hash ~ v) * 0x100000001B3 }
+
+draw_sun :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame) {
+	if !s.sky.sun_disc || len(s.lights) == 0 do return
+	light := s.lights[0].dir
+	if maths.dot(light, cf.f) <= 1e-4 do return
+	u := (maths.dot(light, cf.r) / (maths.dot(light, cf.f) * cf.h * cf.aspect) + 1) * 0.5
+	v := (1 - maths.dot(light, cf.up) / (maths.dot(light, cf.f) * cf.h)) * 0.5
+	cx := u * f32(t.w)
+	cy := v * f32(t.h)
+	r := max(f32(1), math.tan(f32(0.02)) / cf.h * f32(t.h) * 0.5)
+	color := maths.pack_rgb(s.lights[0].color * 1.35)
+	y0 := max(int(cy - r), 0)
+	y1 := min(int(cy + r), t.h - 1)
+	x0 := max(int(cx - r), 0)
+	x1 := min(int(cx + r), t.w - 1)
+	for y in y0 ..= y1 {
+		for x in x0 ..= x1 {
+			dx := f32(x) + 0.5 - cx
+			dy := f32(y) + 0.5 - cy
+			if dx * dx + dy * dy <= r * r {
+				t.color[y * t.w + x] = color
+				t.depth[y * t.w + x] = 1 / scene.FAR
+				t.ids[y * t.w + x] = 0
+			}
+		}
+	}
+}
 
 camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 	h: u64 = 1469598103934665603
@@ -740,6 +802,14 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 	h = hash_u64(h, u64(transmute(u32)s.camera.fov_y))
 	for v in s.sky.top do h = hash_u64(h, u64(transmute(u32)v))
 	for v in s.sky.horizon do h = hash_u64(h, u64(transmute(u32)v))
+	h = hash_u64(h, u64(s.sky.sun_disc))
+	h = hash_u64(h, u64(transmute(u32)s.sky.sun_glow))
+	h = hash_u64(h, u64(transmute(u32)s.sky.horizon_glow))
+	h = hash_u64(h, u64(transmute(u32)s.sky.haze))
+	if len(s.lights) > 0 {
+		for v in s.lights[0].dir do h = hash_u64(h, u64(transmute(u32)v))
+		for v in s.lights[0].color do h = hash_u64(h, u64(transmute(u32)v))
+	}
 	return h
 }
 
@@ -814,6 +884,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 				sky_tile(t, s, cf, tx, ty, x1, y1)
 			}
 		}
+		draw_sun(t, s, cf)
 		copy(t.sky, t.color)
 		t.sky_key = key
 		t.sky_valid = true
@@ -843,10 +914,10 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	}
 	if s.sky.haze > 0 {
 		for p, i in t.color {
-			if t.ids[i] == 0 do continue   // sky keeps its own gradient, as in the tracer
+			if t.ids[i] == 0 do continue
 			d := t.depth[i]
 			if d <= 0 do continue
-			f := 1 - math.exp(-s.sky.haze / d)
+			f := haze_factor(s.sky.haze / d)
 			c := maths.Vec3{
 				srgb_to_linear(f32((p >> 16) & 0xff)) * (1 - f) + s.sky.horizon.x * f,
 				srgb_to_linear(f32((p >> 8) & 0xff)) * (1 - f) + s.sky.horizon.y * f,

@@ -10,6 +10,7 @@ import "src:raster"
 import "src:scene"
 import "src:scenefile"
 import "src:terrain"
+import "src:trace"
 
 @(test)
 the_viewport_fills_its_target :: proc(t: ^testing.T) {
@@ -653,4 +654,46 @@ haze_changes_only_when_enabled :: proc(t: ^testing.T) {
 	changed := 0
 	for p, i in va.color do if p != vb.color[i] do changed += 1
 	testing.expect(t, changed > 10, "haze fades the scene when enabled")
+}
+
+@(test)
+sun_disc_draws_in_the_sky :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.5, pitch = 0.2, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.2, 0.4, 0.8}, horizon = {0.8, 0.85, 0.9}}
+	append(&s.lights, scene.Light{dir = maths.normalize(s.camera.target - scene.camera_eye(s.camera)), color = {1, 0.9, 0.7}})
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	before := v.color[(45 * 160) + 80]
+	s.sky.sun_disc = true
+	raster.draw(&v, &s)
+	after := v.color[(45 * 160) + 80]
+	testing.expect(t, after != before, "the sun disc changes the sky centre")
+}
+
+@(test)
+checker_ground_matches_the_tracer_at_three_pixels :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.4, pitch = 0.6, distance = 7, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.3, 0.5, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	m := scene.Material{color = {0.8, 0.2, 0.2}, pattern = scene.Pattern{kind = .Checker, color_b = {0.2, 0.3, 0.8}, scale = 1}}
+	mat := scene.add_material(&s, m)
+	scene.add_node(&s, "Checker", scene.Shape(scene.Plane{}), {0, 0, 0}, mat)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	pixels := [3][2]int{{60, 70}, {80, 74}, {100, 78}}
+	for p in pixels {
+		ray := scene.camera_ray(s.camera, (f32(p[0]) + .5) / 160, (f32(p[1]) + .5) / 90, 160.0 / 90.0)
+		hit, ok := trace.hit_scene(&s, ray)
+		testing.expect(t, ok, "the tracer hits the checker ground")
+		tp := trace.Material_Pattern{kind = trace.Pattern_Kind(.Checker), color_b = m.pattern.color_b, scale = 1}
+		tr := maths.pack_rgb(trace.pattern_at(tp, m.color, hit.local, hit.normal))
+		got := v.color[p[1] * 160 + p[0]]
+		testing.expectf(t, ((tr >> 16) > (tr & 0xff)) == ((got >> 16) > (got & 0xff)), "checker side at %d,%d got %06x trace %06x", p[0], p[1], got, tr)
+	}
 }
