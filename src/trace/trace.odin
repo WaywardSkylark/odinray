@@ -185,6 +185,8 @@ Renderer :: struct {
 	base_scale:  int,
 	refine:      bool,
 	refined:     bool,
+	draft_passes: int,
+	draft_samples: int,
 	coarse:      bool,
 	preview:     []u32,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
@@ -1464,7 +1466,7 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
@@ -1476,6 +1478,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.seed = seed
 	r.diffuse_bounce = diffuse_bounce
 	r.refine = refine
+	r.draft_passes = max(1, draft_passes)
 	r.coarse = coarse
 	r.spare = new(Snapshot)
 	r.spare.w = tw
@@ -1659,18 +1662,20 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
-		if r.full_samples < r.max_passes {
+		draft_done := r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes)
+		if r.full_samples < r.max_passes && !draft_done {
 			start_pass(r, job.pass + 1)
 		}
 		changed = true
 	}
-	if r.refine && !r.refined && r.scale > 1 && r.full_samples >= r.max_passes && r.pass_job == nil {
+	if r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes) && r.pass_job == nil {
 		// Keep the draft visible until the first full-resolution pass lands.
 		if len(r.preview) != r.out_w * r.out_h {
 			delete(r.preview)
 			r.preview = make([]u32, r.out_w * r.out_h)
 		}
 		resolve(r, r.preview)
+		r.draft_samples = r.full_samples
 		r.refined = true
 		if r.spare != nil {
 			free_snapshot(r.spare)
