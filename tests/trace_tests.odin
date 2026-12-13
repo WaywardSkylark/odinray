@@ -1095,6 +1095,28 @@ draft_bilinear_uses_the_actual_trace_ratio :: proc(t: ^testing.T) {
 }
 
 @(test)
+refine_preview_is_the_draft_picture :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	draft := trace.make_renderer(16, 16, true, true, 1, 0, false, 2)
+	for !trace.done(&draft) do _ = trace.step(&draft, &s)
+	draft_pic := make([]u32, 16 * 16)
+	defer delete(draft_pic)
+	trace.resolve(&draft, draft_pic)
+	trace.destroy(&draft)
+
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	for !r.refined do _ = trace.step(&r, &s)
+	shown := make([]u32, 16 * 16)
+	defer delete(shown)
+	trace.resolve(&r, shown)
+	differ := 0
+	for p, i in draft_pic do if p != shown[i] do differ += 1
+	testing.expectf(t, differ == 0, "the refine preview equals the draft (%d pixels differ)", differ)
+}
+
+@(test)
 refine_restarts_at_draft_after_an_edit :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
