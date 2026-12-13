@@ -37,6 +37,14 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: every shape in the viewport (knob, reviewed)
+
+- Box, cylinder (24 sides, caps) and torus (24x12) are tessellated like the sphere. Against the
+  raytracer a box differs only within 2 pixels of its outline (knob's count: 110 pixels at 320x180).
+- knob measured 9 to 13 ms a frame for 50 mixed shapes at 640x360; triangle fill dominates.
+- Open: normals ignore non-uniform scale; the triangle buffer (32768) is allocated every draw and
+  silently drops triangles past its end. Sent back.
+
 ### 2026-12-12: select and move in the window
 
 - A press on a shape selects it (`trace.pick`, the raytracer's own hit code, planes excluded) and
@@ -59,8 +67,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
   and only replaces yours when the whole file is good.
 - The caller owns the message `read` returns. Heightfield and Mesh_Ref nodes are not written yet.
 - `odinray SCENE` opens a file; `--save SCENE` writes one and exits.
-- Open: shape parameters are written without their keywords (`sphere 1`, not `sphere radius 1`);
-  sent back, so no example file is committed until that lands.
+- Shape lines carry their keywords: `sphere radius 1`, `box size 1 2 3`,
+  `cylinder radius 1 height 2`, `torus major 2 minor 0.5`. `examples/shapes.odinray` has one of each.
 
 ### 2026-12-12: edits with undo
 
