@@ -29,6 +29,8 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	n := original_n
 	if dot(n, r.dir) > 0 do n = -n
 	eps := surface_offset(h.point)
+	sn := h.shadow_normal
+	if dot(sn, sn) < 1e-12 do sn = n
 
 	if h.transmission > 0 {
 		ior := max(h.ior, 1.001)
@@ -61,7 +63,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		sun := sun_sample(fs, sample)
 		nl := dot(n, sun)
 		if nl > 0 {
-			vis := shadow_vis(fs, h.point, n, eps, sun)
+			vis := shadow_vis(fs, h.point, sn, eps, sun)
 			lit += fs.sun_color * nl * vis
 		}
 	}
@@ -103,12 +105,14 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		original_n := h.normal
 		n := original_n
 		if dot(n, ray.dir) > 0 do n = -n
-		eps := surface_offset(h.point)
+		eps := max(surface_offset(h.point), h.shadow_eps)
+		sn := h.shadow_normal
+		if dot(sn, sn) < 1e-12 do sn = n
 		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
 			sun := sun_sample(fs, sample)
 			nl := dot(n, sun)
 			if nl > 0 {
-				vis := shadow_vis(fs, h.point, n, eps, sun)
+				vis := shadow_vis(fs, h.point, sn, eps, sun)
 				out += throughput * h.color * fs.sun_color * nl * vis
 			}
 		}
