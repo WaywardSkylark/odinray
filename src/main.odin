@@ -398,7 +398,7 @@ main :: proc() {
 			switch {
 			case !rendering:           mode = fmt.tprintf("viewport  %.1f ms", draw_ms)
 			case trace.done(&render):  mode = "render finished"
-			case:                      mode = "rendering..."
+			case:                      mode = fmt.tprintf("rendering %d%%", int(trace.progress(&render) * 100))
 			}
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
