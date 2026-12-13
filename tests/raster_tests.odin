@@ -283,3 +283,46 @@ the_horizon_is_straight :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, max_row >= min_row && max_row - min_row <= 1, "the ground/sky line is one straight row")
 }
+
+@(test)
+smooth_sphere_has_no_facet_steps_inside :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(320, 180)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	max_step := 0
+	for y in 2 ..< v.h - 2 {
+		for x in 2 ..< v.w - 2 {
+			p := v.color[y * v.w + x]
+			if ((p >> 16) & 0xff) <= ((p >> 8) & 0xff) + 10 do continue
+			all_warm := true
+			for dy in -2 ..= 2 do for dx in -2 ..= 2 {
+				q := v.color[(y + dy) * v.w + x + dx]
+				if ((q >> 16) & 0xff) <= ((q >> 8) & 0xff) + 10 do all_warm = false
+			}
+			if !all_warm do continue
+			dirs := [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+			for d in dirs {
+				nx, ny := d[0], d[1]
+				q := v.color[(y + ny) * v.w + x + nx]
+				d := abs(int((p >> 16) & 0xff) - int((q >> 16) & 0xff))
+				d = max(d, abs(int((p >> 8) & 0xff) - int((q >> 8) & 0xff)))
+				d = max(d, abs(int(p & 0xff) - int(q & 0xff)))
+				max_step = max(max_step, d)
+			}
+		}
+	}
+	testing.expectf(t, max_step <= 32, "smooth sphere neighbours differ by at most 32 (got %d)", max_step)
+}
+
+@(test)
+closed_shapes_cull_back_faces :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, v.triangles_submitted > 0, "there are triangles")
+	testing.expect(t, v.triangles_drawn < v.triangles_submitted, "some closed-shape triangles are culled")
+}
