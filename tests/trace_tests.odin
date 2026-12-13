@@ -632,3 +632,18 @@ node "Lamp" sphere radius 0.3
 	}
 	testing.expectf(t, near > far * 1.5, "lamp ground %v is brighter than far %v", near, far)
 }
+
+@(test)
+materials_lamp_lights_the_ground_next_to_it :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/materials.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "examples/materials.odinray did not load: %s", msg)
+	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+	near, far: f32
+	for i in 0 ..< 8 {
+		near += luma(trace.sample_seed(&s, scene.Ray{origin = {0, 2, 2.2}, dir = {0, -1, 0}}, u64(i)))
+		far += luma(trace.sample_seed(&s, scene.Ray{origin = {5, 2, 0}, dir = {0, -1, 0}}, u64(i)))
+	}
+	testing.expectf(t, near > far * 1.2, "materials lamp ground %.3f is brighter than far %.3f", near, far)
+}
