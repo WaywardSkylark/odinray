@@ -1621,6 +1621,7 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 		for &p in out do p = 0
 		return
 	}
+	if len(out) < r.out_w * r.out_h do return
 	scale := 1 / f32(max(r.passes, 1))
 	tw, th := r.w, r.h
 	for y in 0 ..< r.out_h {
