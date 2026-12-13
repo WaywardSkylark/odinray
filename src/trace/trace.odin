@@ -981,18 +981,6 @@ random_unit :: proc(rng: ^maths.Rng) -> Vec3 {
 }
 
 @(private)
-cosine_hemisphere :: proc(n: Vec3, rng: ^maths.Rng) -> Vec3 {
-	u := maths.rng_f32(rng)
-	v := maths.rng_f32(rng)
-	r := math.sqrt(u)
-	phi := 2 * math.PI * v
-	up := Vec3{0, 1, 0} if abs(n.y) < 0.999 else Vec3{1, 0, 0}
-	t := maths.normalize(maths.cross(up, n))
-	b := maths.cross(n, t)
-	return maths.normalize(t * (r * math.cos(phi)) + b * (r * math.sin(phi)) + n * math.sqrt(max(0, 1 - u)))
-}
-
-@(private)
 fresnel_schlick :: proc(cos_theta, f0: f32) -> f32 {
 	return f0 + (1 - f0) * math.pow(1 - clamp(cos_theta, 0, 1), 5)
 }
@@ -1096,8 +1084,9 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 
 			ray = Ray{h.point + n * eps, d}
 			throughput *= h.color
 		} else {
-			// The diffuse bounce is the four-direction cosine sky estimate above; stop
-			// here so a plain Lambert scene keeps the old picture's low noise.
+			// The diffuse sky estimate above is the bounce; stopping here keeps a plain
+			// Lambert scene at the old noise level instead of adding object-to-object
+			// colour bleeding that 64 samples cannot resolve cleanly.
 			break
 		}
 	}

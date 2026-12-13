@@ -385,3 +385,26 @@ sunny_torus_points_are_not_self_shadowed :: proc(t: ^testing.T) {
 		testing.expectf(t, l > 0.3, "sunny torus point %d is self-shadowed (luma %v)", i, l)
 	}
 }
+
+@(test)
+emission_is_visible_as_light :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	mat := scene.add_material(&s, scene.Material{emission = {2, 0.5, 0.2}})
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+	c := trace.sample(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	testing.expectf(t, c.r > 1.5 && c.r > c.b * 4, "emission comes back as light (%v)", c)
+}
+
+@(test)
+renderer_stops_at_the_requested_pass_count :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(32, 32, true, true, 3)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expectf(t, trace.samples(&r) == 3, "stopped after %d samples, wanted 3", trace.samples(&r))
+	testing.expect(t, trace.done(&r), "the renderer reports itself done")
+}
