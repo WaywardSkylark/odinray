@@ -877,34 +877,51 @@ hit_other :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 }
 
 @(private)
-hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	best: Hit
 	found := false
-	if fs.use_bvh {
-		best, found = hit_bvh(fs, r, t_min)
-	} else {
-		for sh in fs.shapes {
-			h: Hit
-			ok: bool
-			switch sh.kind {
-			case .Sphere: h, ok = hit_sphere(sh, r, t_min)
-			case .Plane:  h, ok = hit_plane(sh, r, t_min)
-			case .Box:    h, ok = hit_box(sh, r, t_min)
-			case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
-			}
-			if ok && (!found || h.t < best.t) {
-				best = h
-				found = true
-			}
+	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, t_min)
+		case .Plane:  h, ok = hit_plane(sh, r, t_min)
+		case .Box:    h, ok = hit_box(sh, r, t_min)
+		case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
+		}
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
 		}
 	}
-	if fs.use_bvh {
-		for sh in fs.planes {
-			h, ok := hit_flat(sh, r, t_min)
-			if ok && (!found || h.t < best.t) {
-				best = h
-				found = true
-			}
+	return best, found
+}
+
+@(private)
+shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
+		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
+		case .Box:    h, ok = hit_box(sh, r, 1e-4)
+		case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		}
+		if ok && h.t < 1e30 do return true
+	}
+	return false
+}
+
+@(private)
+hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if !fs.use_bvh do return hit_direct(fs, r, t_min)
+	best, found := hit_bvh(fs, r, t_min)
+	for sh in fs.planes {
+		h, ok := hit_flat(sh, r, t_min)
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
 		}
 	}
 	return best, found
@@ -917,26 +934,11 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
 	if !fs.has_sun do return false
 	r := Ray{p + n * eps, fs.sun_dir}
-	if fs.use_bvh {
-		if occluded_bvh(fs, r) do return true
-	} else {
-		for sh in fs.shapes {
-			h: Hit
-			ok: bool
-			switch sh.kind {
-			case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
-			case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
-			case .Box:    h, ok = hit_box(sh, r, 1e-4)
-			case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
-			}
-			if ok && h.t < 1e30 do return true
-		}
-	}
-	if fs.use_bvh {
-		for sh in fs.planes {
-			h, ok := hit_flat(sh, r, 1e-4)
-			if ok && h.t < 1e30 do return true
-		}
+	if !fs.use_bvh do return shadow_direct(fs, r)
+	if occluded_bvh(fs, r) do return true
+	for sh in fs.planes {
+		h, ok := hit_flat(sh, r, 1e-4)
+		if ok && h.t < 1e30 do return true
 	}
 	return false
 }
