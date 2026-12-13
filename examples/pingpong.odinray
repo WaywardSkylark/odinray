@@ -1,0 +1,76 @@
+odinray scene 1
+camera target -0.29 0.7 0.2 yaw 0.6 pitch 0.45 distance 3.7 fov 45
+sky top 0.35 0.55 0.9 horizon 0.8 0.87 0.95
+light sun dir 0.5 0.8 0.3 color 1 0.97 0.9
+material color 0.4 0.47 0.39 roughness 1 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.08 0.34 0.42 roughness 0.5 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.93 0.92 0.87 roughness 0.45 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.18 0.22 0.26 roughness 0.7 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.95 0.95 0.92 roughness 0.8 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.72 0.57 0.25 roughness 0.35 metal 0.7 ior 1.5 transmission 0 emission 0 0 0
+material color 0.82 0.24 0.2 roughness 0.6 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.74 0.56 0.34 roughness 0.65 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.18 0.52 0.36 roughness 0.6 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.16 0.18 0.2 roughness 0.7 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.96 0.76 0.28 roughness 0.4 metal 0 ior 1.5 transmission 0 emission 0 0 0
+node "Ground" plane
+  material 0
+node "Table Top" box size 2.4 0.08 1.4
+  position 0 0.76 0
+  material 1
+node "Leg Near Left" cylinder radius 0.05 height 0.72
+  position -1.05 0.36 0.58
+  material 3
+node "Leg Near Right" cylinder radius 0.05 height 0.72
+  position 1.05 0.36 0.58
+  material 3
+node "Leg Far Left" cylinder radius 0.05 height 0.72
+  position -1.05 0.36 -0.58
+  material 3
+node "Leg Far Right" cylinder radius 0.05 height 0.72
+  position 1.05 0.36 -0.58
+  material 3
+node "Rail Long Near" box size 2.4 0.012 0.035
+  position 0 0.806 0.6825
+  material 2
+node "Rail Long Far" box size 2.4 0.012 0.035
+  position 0 0.806 -0.6825
+  material 2
+node "Rail End Right" box size 0.035 0.012 1.33
+  position 1.1825 0.806 0
+  material 2
+node "Rail End Left" box size 0.035 0.012 1.33
+  position -1.1825 0.806 0
+  material 2
+node "Centre Line Right" box size 1.155 0.006 0.018
+  position 0.5875 0.803 0
+  material 2
+node "Centre Line Left" box size 1.155 0.006 0.018
+  position -0.5875 0.803 0
+  material 2
+node "Net" box size 0.012 0.15 1.2
+  position 0 0.876 0
+  material 4
+node "Net Post Near" cylinder radius 0.025 height 0.17
+  position 0 0.885 0.63
+  material 5
+node "Net Post Far" cylinder radius 0.025 height 0.17
+  position 0 0.885 -0.63
+  material 5
+node "Bat A Head" cylinder radius 0.16 height 0.04
+  position 0.78 0.82 -0.32
+  material 6
+node "Bat A Handle" cylinder radius 0.02 height 0.18
+  position 1.03 0.82 -0.32
+  rotation 0 0 -0.7071068 0.7071068
+  material 7
+node "Bat B Head" cylinder radius 0.16 height 0.04
+  position -0.78 0.82 0.32
+  material 8
+node "Bat B Handle" cylinder radius 0.02 height 0.18
+  position -1.03 0.82 0.32
+  rotation 0 0 0.7071068 0.7071068
+  material 9
+node "Ball" sphere radius 0.05
+  position 0.32 1.16 0.1
+  material 10

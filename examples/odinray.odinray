@@ -1,0 +1,94 @@
+# A still life for odinray: the sphere, box, cylinder and torus on a round plinth.
+odinray scene 1
+camera target -1.8 0.75 0 yaw 0.5 pitch 0.33 distance 12.5 fov 42
+sky top 0.30 0.48 0.78 horizon 0.78 0.85 0.92
+light sun dir 0.55 0.75 -0.35 color 1 0.97 0.9
+
+# 0 ground, 1 plinth side, 2 step, 3 sphere, 4 box, 5 cylinder,
+# 6 torus, 7 small spheres, 8 slab stack, 9 cup
+material color 0.54 0.51 0.46 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.16 0.22 0.23 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.26 0.33 0.34 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.86 0.36 0.28 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.23 0.43 0.76 roughness 0.65 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.88 0.66 0.18 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.30 0.66 0.43 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.72 0.34 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.80 0.75 0.64 roughness 0.8 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.72 0.38 0.53 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+
+node "Ground" plane
+  material 0
+node "Plinth" cylinder radius 3.8 height 0.5
+  position 0 0.25 0
+  material 1
+node "Step" cylinder radius 2.9 height 0.25
+  position 0 0.625 0
+  material 2
+
+node "Coral sphere" sphere radius 1
+  position -1.5 1.75 -0.2
+  material 3
+node "Blue box" box size 1.6 1.6 1.6
+  position 0.8 1.55 0.6
+  rotation 0 0.382683 0 0.92388
+  material 4
+node "Gold cylinder" cylinder radius 0.35 height 2
+  position -3.3 1.5 0.5
+  material 5
+node "Green torus" torus major 0.9 minor 0.28
+  position 2.5 1.93 -1.2
+  rotation 0.707107 0 0 0.707107
+  material 6
+
+node "Slab 1" box size 0.9 0.08 0.9
+  position -0.1 0.79 2.2
+  rotation 0 0.258819 0 0.965926
+  material 8
+node "Slab 2" box size 0.8 0.08 0.8
+  position -0.1 0.87 2.2
+  rotation 0 0.258819 0 0.965926
+  material 8
+node "Slab 3" box size 0.68 0.08 0.68
+  position -0.1 0.95 2.2
+  rotation 0 0.258819 0 0.965926
+  material 8
+node "Slab 4" box size 0.56 0.08 0.56
+  position -0.1 1.03 2.2
+  rotation 0 0.258819 0 0.965926
+  material 8
+
+node "Cup" cylinder radius 0.3 height 0.45
+  position 2.4 0.975 1.0
+  material 9
+
+node "Bead 1" sphere radius 0.12
+  position 4.3 0.12 0
+  material 7
+node "Bead 2" sphere radius 0.12
+  position 3.722 0.12 2.15
+  material 7
+node "Bead 3" sphere radius 0.12
+  position 1.329 0.12 4.089
+  material 7
+node "Bead 4" sphere radius 0.12
+  position -1.329 0.12 4.089
+  material 7
+node "Bead 5" sphere radius 0.12
+  position -3.722 0.12 2.15
+  material 7
+node "Bead 6" sphere radius 0.12
+  position -4.3 0.12 0
+  material 7
+node "Bead 7" sphere radius 0.12
+  position -3.722 0.12 -2.15
+  material 7
+node "Bead 8" sphere radius 0.12
+  position -1.329 0.12 -4.089
+  material 7
+node "Bead 9" sphere radius 0.12
+  position 1.329 0.12 -4.089
+  material 7
+node "Bead 10" sphere radius 0.12
+  position 3.722 0.12 -2.15
+  material 7

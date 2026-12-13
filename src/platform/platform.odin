@@ -24,6 +24,7 @@ Input :: struct {
 	released:      bool,   // the left button came up this frame
 	held:          bool,   // the left button is down
 	undo, redo:    bool,   // Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z
+	save_scene:    bool,   // Ctrl+S
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
 }
@@ -81,6 +82,7 @@ poll :: proc(w: ^Window) -> (input: Input) {
 				switch e.key.key {
 				case sdl.K_Z: if shift { input.redo = true } else { input.undo = true }
 				case sdl.K_Y: input.redo = true
+				case sdl.K_S: input.save_scene = true
 				}
 				continue
 			}

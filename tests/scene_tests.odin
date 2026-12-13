@@ -96,3 +96,19 @@ adding_and_removing_a_node_can_be_undone :: proc(t: ^testing.T) {
 	testing.expect(t, !scene.find_node(&s, id).hidden, "undoing the removal brings it back")
 	testing.expect(t, !scene.remove_node(&s, &h, 99), "a missing node cannot be removed")
 }
+
+@(test)
+saving_leaves_removed_nodes_out_and_renumbers :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	box := scene.add_node_step(&s, &h, "Box", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, 1)
+	scene.find_node(&s, box).parent = 2
+	scene.remove_node(&s, &h, 2)   // the sphere, which is the box's parent
+	kept := scene.without_removed(&s)
+	defer scene.destroy(&kept)
+	testing.expect(t, len(kept.nodes) == 2 && len(s.nodes) == 3, "two nodes are kept and the scene itself is untouched")
+	testing.expect(t, kept.nodes[1].name == "Box" && kept.nodes[1].id == 2, "the box moved up to id 2")
+	testing.expect(t, kept.nodes[1].parent == 0, "its removed parent became no parent")
+}

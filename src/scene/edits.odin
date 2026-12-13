@@ -2,6 +2,7 @@
 // Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
 package scene
 
+import "core:strings"
 import "src:maths"
 
 // What an edit can change about a node. Its name and its place in the tree are not here yet.
@@ -153,4 +154,23 @@ remove_node :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {
 	v := node_values(n)
 	v.hidden = true
 	return set_node(s, h, id, v)
+}
+
+// The scene as it should be saved: removed (hidden) nodes left out, ids and parents renumbered.
+// The result is a separate scene; free it with destroy.
+without_removed :: proc(s: ^Scene) -> Scene {
+	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
+	append(&out.materials, ..s.materials[:])
+	append(&out.lights, ..s.lights[:])
+	new_id := make([]Node_ID, len(s.nodes) + 1, context.temp_allocator)   // old id to new id; 0 is gone
+	for n in s.nodes {
+		if n.hidden do continue
+		kept := n
+		kept.id = Node_ID(len(out.nodes) + 1)
+		kept.name = strings.clone(n.name)
+		new_id[n.id] = kept.id
+		append(&out.nodes, kept)
+	}
+	for &n in out.nodes do n.parent = new_id[n.parent]   // a removed parent becomes "no parent"
+	return out
 }

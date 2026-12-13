@@ -37,6 +37,32 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: cylinder, torus and the BVH (lanturn, reviewed)
+
+- Cylinder (side and caps) and torus hits and spans. The torus solves its quartic in f64 with two
+  Newton steps per root: in f32 the roots were off by up to 0.018, which put hit points inside the
+  tube and speckled the surface with self-shadow. A torus span can be two pieces (`Torus_Span`).
+- BVH: a flat node array over the bounded shapes, built on the calling thread when the render copy
+  is made, only for 4 or more bounded shapes; planes stay in a short list. Traversal uses an
+  explicit stack. lanturn measured the build at 0.8 ms for 1000 spheres and 21 ms for 20000, and
+  2.3 passes a second at 640x360 with 1000 spheres against 0.1 without (not re-measured by me).
+- A render with and without the BVH is identical for 200 random spheres (test).
+- Shadow and bounce offsets scale with the hit point's distance from the origin (`surface_offset`).
+- Cost: the one-sphere scene takes about 12% more CPU than before (7.6 s to 8.5 s of CPU for 64
+  passes at 640x360, old and new binaries run in alternation). The five-way shape dispatch is the
+  suspect. Sent back as a lower priority.
+- `tests/ref/shapes-traced.png` is the raytraced reference for the shapes example (160x90).
+
+### 2026-12-13: saving from the window
+
+- Ctrl+S writes the scene to the path it was opened from, or `untitled.odinray`. The status line
+  says "saved NAME" (or "COULD NOT SAVE") for three seconds.
+- `scene.without_removed` builds the copy that is saved: hidden (removed) nodes are left out and
+  ids and parents renumbered, so the hide-instead-of-delete shortcut never reaches a file.
+- The panel has a Scale field: one number that multiplies all three axes.
+- Not checked: Ctrl+S itself has not been pressed by anyone; the copy and the writer are tested.
+- Missing: no "save as", no warning before quitting with unsaved changes, no rotation field.
+
 ### 2026-12-13: the panel
 
 - `draw_panel` in main: node list, X/Y/Z fields for the selection, Delete, and four Add buttons.
@@ -69,7 +95,7 @@ scripting language in the scene file, import and export of other formats (OBJ an
   compares it with `tests/ref/shapes-viewport.png`: at most 0.2% of pixels may differ by more than
   2 per channel. Checked that it fails when a sphere's radius changes (1512 pixels).
 - When a picture changes on purpose, look at it and regenerate the file (the command is at the top
-  of the test file). A raytraced reference comes once cylinder and torus are merged.
+  of the test file).
 
 ### 2026-12-12: every shape in the viewport (knob, reviewed)
 
