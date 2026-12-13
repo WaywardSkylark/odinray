@@ -2,6 +2,8 @@
 // Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
 package scene
 
+import "src:maths"
+
 // What an edit can change about a node. Its name and its place in the tree are not here yet.
 Node_Values :: struct {
 	xform:    Transform,
@@ -120,4 +122,13 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 	apply(s, h.edits[h.at].node, h.edits[h.at].after)
 	h.at += 1
 	return true
+}
+
+// Where a ray crosses the horizontal plane at height y: dragging slides a node across that plane.
+// Fails when the ray is nearly level with the plane or points away from it.
+ray_at_height :: proc(r: maths.Ray, y: f32) -> (point: Vec3, ok: bool) {
+	if abs(r.dir.y) < 0.02 do return
+	t := (y - r.origin.y) / r.dir.y
+	if t <= 0 do return
+	return maths.ray_at(r, t), true
 }

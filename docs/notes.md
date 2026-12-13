@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: select and move in the window
+
+- A press on a shape selects it (`trace.pick`, the raytracer's own hit code, planes excluded) and
+  starts a move; a press anywhere else orbits as before. The grabbed point stays under the pointer,
+  sliding on the horizontal plane at the height it was grabbed (`scene.ray_at_height`).
+- One drag is one undo step. Ctrl+Z, Ctrl+Y / Ctrl+Shift+Z. Moving while rendering restarts the render.
+- Mouse events are converted to framebuffer pixels in `platform.poll`, so orbit speed no longer
+  depends on the window's size.
+- Not checked: nobody has dragged anything by hand yet. Tests cover picking, the drag plane and undo.
+- Missing: no way to move up and down, rotate or scale; the marker is a square at the node's centre.
+
 ### 2026-12-12: scene files (knob, reviewed)
 
 - `src/scenefile`: `write`, `read`, `save`, `load`. Plain text, one thing per line, first line

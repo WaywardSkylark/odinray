@@ -10,6 +10,8 @@ Window :: struct {
 	renderer:   ^sdl.Renderer,
 	texture:    ^sdl.Texture,
 	fb_w, fb_h: int,
+	mouse_x, mouse_y: f32,   // the pointer, remembered between frames
+	held:       bool,        // the left button is down
 }
 
 // What happened since the last frame, already turned into what the program cares about.
@@ -17,6 +19,10 @@ Input :: struct {
 	quit:          bool,
 	drag_x, drag_y: f32,   // mouse movement with the left button held, in window pixels
 	wheel:         f32,    // positive is away from you
+	mouse_x, mouse_y: f32, // where the pointer is, in framebuffer pixels
+	pressed:       bool,   // the left button went down this frame
+	held:          bool,   // the left button is down
+	undo, redo:    bool,   // Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
 }
@@ -44,18 +50,36 @@ close :: proc(w: ^Window) {
 poll :: proc(w: ^Window) -> (input: Input) {
 	e: sdl.Event
 	for sdl.PollEvent(&e) {
+		sdl.ConvertEventToRenderCoordinates(w.renderer, &e)   // mouse events in framebuffer pixels
 		#partial switch e.type {
 		case .QUIT:
 			input.quit = true
 		case .MOUSE_MOTION:
+			w.mouse_x, w.mouse_y = e.motion.x, e.motion.y
 			if .LEFT in e.motion.state {
 				input.drag_x += e.motion.xrel
 				input.drag_y += e.motion.yrel
 			}
+		case .MOUSE_BUTTON_DOWN:
+			if e.button.button == sdl.BUTTON_LEFT {
+				w.mouse_x, w.mouse_y = e.button.x, e.button.y
+				w.held = true
+				input.pressed = true
+			}
+		case .MOUSE_BUTTON_UP:
+			if e.button.button == sdl.BUTTON_LEFT do w.held = false
 		case .MOUSE_WHEEL:
 			input.wheel += e.wheel.y
 		case .KEY_DOWN:
 			if e.key.repeat do continue
+			if e.key.mod & sdl.KMOD_CTRL != {} {
+				shift := e.key.mod & sdl.KMOD_SHIFT != {}
+				switch e.key.key {
+				case sdl.K_Z: if shift { input.redo = true } else { input.undo = true }
+				case sdl.K_Y: input.redo = true
+				}
+				continue
+			}
 			switch e.key.key {
 			case sdl.K_ESCAPE: input.quit = true
 			case sdl.K_R:      input.toggle_render = true
@@ -63,6 +87,7 @@ poll :: proc(w: ^Window) -> (input: Input) {
 			}
 		}
 	}
+	input.mouse_x, input.mouse_y, input.held = w.mouse_x, w.mouse_y, w.held
 	return
 }
 

@@ -1,0 +1,21 @@
+// SPDX-License-Identifier: MIT
+// Which node is under a ray: the window uses this to select with a click.
+package trace
+
+import "src:scene"
+
+// The nearest visible node the ray hits, and where. Planes are not picked, so a click on the
+// ground selects nothing. Returns id 0 when nothing is hit.
+pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
+	nearest := f32(1e30)
+	for n in s.nodes {
+		if n.hidden do continue
+		sh, ok := flat_shape(n, s)
+		if !ok || sh.kind == .Plane do continue
+		h, hit := hit_flat(sh, r, 1e-4)
+		if hit && h.t < nearest {
+			nearest, id, point = h.t, n.id, h.point
+		}
+	}
+	return
+}

@@ -11,6 +11,7 @@ import "core:strings"
 import "core:time"
 import "src:platform"
 import "src:raster"
+import "src:maths"
 import "src:scene"
 import "src:scenefile"
 import "src:trace"
@@ -27,6 +28,20 @@ USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--si
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
 `
+
+// A small hollow square over a point in the scene: it marks the selected node.
+draw_marker :: proc(screen: []u32, w, h: int, c: scene.Camera, at: maths.Vec3) {
+	clip := scene.camera_proj(c, f32(w) / f32(h)) * scene.camera_view(c) * [4]f32{at.x, at.y, at.z, 1}
+	if clip.w <= 0 do return   // behind the camera
+	x := int((clip.x / clip.w * 0.5 + 0.5) * f32(w))
+	y := int((0.5 - clip.y / clip.w * 0.5) * f32(h))
+	R :: 5
+	COLOR :: 0xFFE040
+	ui.fill_rect(screen, w, h, x - R, y - R, 2 * R + 1, 1, COLOR)
+	ui.fill_rect(screen, w, h, x - R, y + R, 2 * R + 1, 1, COLOR)
+	ui.fill_rect(screen, w, h, x - R, y - R, 1, 2 * R + 1, COLOR)
+	ui.fill_rect(screen, w, h, x + R, y - R, 1, 2 * R + 1, COLOR)
+}
 
 save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 	img := image.Image{width = w, height = h, channels = 3, depth = 8}
@@ -136,19 +151,55 @@ main :: proc() {
 	draw_ms: f64                 // how long the last viewport draw took
 	status_at: time.Time         // zero, so the first frame writes the status
 	status: string
-	status_buf: [64]u8
+	status_buf: [128]u8
+	history: scene.History       // undo steps
+	defer scene.history_destroy(&history)
+	selected: scene.Node_ID      // 0 is nothing
+	grabbing := false            // the left button went down on the selected node and is still down
+	grab_moved := false          // this grab has already made its undo step
+	grab_y: f32                  // the height the node was grabbed at
+	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	for {
 		input := platform.poll(&win)
 		if input.quit do break
-		if input.drag_x != 0 || input.drag_y != 0 || input.wheel != 0 {
-			scene.orbit(&s, -input.drag_x * 0.008, input.drag_y * 0.008, 1 - input.wheel * 0.1)
-		}
+		changed := input.toggle_render
 		if input.toggle_render do rendering = !rendering
+		if input.undo do scene.undo(&s, &history)
+		if input.redo do scene.redo(&s, &history)
+
+		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
+		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
+		if input.pressed {
+			id, point := trace.pick(&s, mouse_ray)
+			if id != selected {
+				selected = id
+				status_at = {}
+			}
+			grabbing = id != 0
+			if grabbing {
+				grab_y = point.y
+				grab_offset = scene.find_node(&s, id).xform.position - point
+				grab_moved = false
+			}
+		}
+		if !input.held do grabbing = false
+		dragged := input.drag_x != 0 || input.drag_y != 0
+		if grabbing && dragged {
+			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
+			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
+				v := scene.node_values(scene.find_node(&s, selected))
+				v.xform.position = p + grab_offset
+				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
+				grab_moved = true
+			}
+		} else if dragged && !grabbing {
+			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
+		}
+		if input.wheel != 0 do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
 		pixels := view.color
-		changed := input.toggle_render
 		if rendering {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
@@ -167,15 +218,22 @@ main :: proc() {
 		}
 		if time.since(status_at) > 500 * time.Millisecond {
 			status_at = time.now()
+			mode: string
 			switch {
-			case !rendering:           status = fmt.bprintf(status_buf[:], "viewport  %.1f ms", draw_ms)
-			case trace.done(&render):  status = "render finished"
-			case:                      status = "rendering..."
+			case !rendering:           mode = fmt.tprintf("viewport  %.1f ms", draw_ms)
+			case trace.done(&render):  mode = "render finished"
+			case:                      mode = "rendering..."
+			}
+			if n := scene.find_node(&s, selected); n != nil {
+				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move", mode, n.name)
+			} else {
+				status = fmt.bprintf(status_buf[:], "%s", mode)
 			}
 			changed = true
 		}
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
+			if n := scene.find_node(&s, selected); n != nil do draw_marker(screen, w, h, s.camera, n.xform.position)
 			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
 			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
 			platform.present(&win, screen)

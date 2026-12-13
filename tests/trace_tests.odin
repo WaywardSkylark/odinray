@@ -198,3 +198,16 @@ spans_cover_inside_and_plane_leave :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(up.t - 1) < 1e-4, "plane crossing at 1, got %v", up.t)
 	testing.expect(t, !up.enters, "the upward ray leaves the half-space")
 }
+
+@(test)
+a_click_picks_the_sphere_and_not_the_ground_or_sky :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	id, point := trace.pick(&s, scene.camera_ray(s.camera, 0.5, 0.5, 16.0 / 9.0))
+	testing.expect(t, id == 2, "the middle of the picture is the sphere")
+	testing.expect(t, abs(maths.length(point - maths.Vec3{0, 1, 0}) - 1) < 1e-3, "the picked point is on its surface")
+	id, _ = trace.pick(&s, scene.camera_ray(s.camera, 0.5, 0.95, 16.0 / 9.0))
+	testing.expect(t, id == 0, "the ground is not picked")
+	id, _ = trace.pick(&s, scene.camera_ray(s.camera, 0.5, 0.01, 16.0 / 9.0))
+	testing.expect(t, id == 0, "the sky is not picked")
+}

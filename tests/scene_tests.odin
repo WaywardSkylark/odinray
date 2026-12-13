@@ -69,3 +69,13 @@ a_drag_is_one_undo_step_and_a_new_edit_drops_the_redo :: proc(t: ^testing.T) {
 	scene.set_node(&s, &h, ball, v)
 	testing.expect(t, s.edit_count == same && len(h.edits) == 1, "setting the same values is not an edit")
 }
+
+@(test)
+a_drag_ray_lands_on_the_plane_at_the_grabbed_height :: proc(t: ^testing.T) {
+	p, ok := scene.ray_at_height({{0, 5, 0}, maths.normalize(maths.Vec3{1, -1, 0})}, 1)
+	testing.expect(t, ok && abs(p.x - 4) < 1e-4 && abs(p.y - 1) < 1e-4 && p.z == 0, "down and across lands 4 along")
+	_, ok = scene.ray_at_height({{0, 5, 0}, {0, 1, 0}}, 1)
+	testing.expect(t, !ok, "a ray going up never reaches a plane below it")
+	_, ok = scene.ray_at_height({{0, 5, 0}, {1, 0, 0}}, 1)
+	testing.expect(t, !ok, "a level ray never reaches it either")
+}
