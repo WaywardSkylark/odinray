@@ -126,12 +126,14 @@ hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	t_max_x := (bx - p.x) / lr.dir.x + start if abs(lr.dir.x) > 1e-12 else f32(1e30)
 	t_max_z := (bz - p.z) / lr.dir.z + start if abs(lr.dir.z) > 1e-12 else f32(1e30)
 	t_cur := start
+	last_bx, last_bz := -1, -1
 
 	for ix >= 0 && ix < nx && iz >= 0 && iz < nz {
 		if len(hf.block_max) > 0 {
 			bx := ix / HF_BLOCK
 			bz := iz / HF_BLOCK
-			if bx >= 0 && bx < hf.block_res[0] && bz >= 0 && bz < hf.block_res[1] {
+			if (bx != last_bx || bz != last_bz) && bx >= 0 && bx < hf.block_res[0] && bz >= 0 && bz < hf.block_res[1] {
+				last_bx, last_bz = bx, bz
 				bm := hf.block_max[bz * hf.block_res[0] + bx]
 				bxw := -half_x + f32((bx + 1) * HF_BLOCK) * dx if step_x > 0 else -half_x + f32(bx * HF_BLOCK) * dx
 				bzw := -half_z + f32((bz + 1) * HF_BLOCK) * dz if step_z > 0 else -half_z + f32(bz * HF_BLOCK) * dz
@@ -219,6 +221,7 @@ own_heightfields :: proc(fs: ^Flat_Scene) {
 own_heightfield :: proc(sh: ^Flat_Shape) {
 	if sh.kind != .Heightfield do return
 	if sh.hf.samples == nil do return
+	if len(sh.hf.samples) < sh.hf.res[0] * sh.hf.res[1] do return
 	cp := make([]f32, len(sh.hf.samples))
 	copy(cp, sh.hf.samples)
 	sh.hf.samples = cp
@@ -257,8 +260,8 @@ build_heightfield_blocks :: proc(hf: ^Heightfield_Flat) {
 	for bz in 0 ..< nz {
 		for bx in 0 ..< nx {
 			m := f32(0)
-			for z in bz * HF_BLOCK ..< min((bz + 1) * HF_BLOCK, hf.res[1]) {
-				for x in bx * HF_BLOCK ..< min((bx + 1) * HF_BLOCK, hf.res[0]) {
+			for z in bz * HF_BLOCK ..< min((bz + 1) * HF_BLOCK, hf.res[1] - 1) + 1 {
+				for x in bx * HF_BLOCK ..< min((bx + 1) * HF_BLOCK, hf.res[0] - 1) + 1 {
 					m = max(m, hf.samples[z * hf.res[0] + x] * hf.size.y)
 				}
 			}

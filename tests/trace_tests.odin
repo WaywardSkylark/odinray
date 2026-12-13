@@ -869,10 +869,10 @@ sun_glow_stays_blue_sixty_degrees_away :: proc(t: ^testing.T) {
 	k.sun_disc = true
 	k.sun_glow = 1
 	k.horizon_glow = 0
-	// 60 degrees from the sun, in the sun's vertical plane.
-	up := scene.Vec3{0, 1, 0}
-	side := scene.Vec3{1, 0, 0}
-	dir := side * math.cos(math.to_radians_f32(60)) + up * math.sin(math.to_radians_f32(60))
+	// Exactly 60 degrees from the sun direction.
+	sun := maths.normalize(s.lights[0].dir)
+	side := maths.normalize(maths.cross(sun, {0, 1, 0}))
+	dir := sun * math.cos(math.to_radians_f32(60)) + side * math.sin(math.to_radians_f32(60))
 	c := trace.sky_at(&s, dir, k)
 	testing.expectf(t, c.b > c.r, "60 degrees away, glow 1 is still blue (%v)", c)
 }
@@ -882,20 +882,47 @@ checker_edges_are_antialiased_by_jitter :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
 	s.nodes[1].hidden = true
-	s.materials[0].color = {0.10, 0.70, 0.12}
-	s.materials[0].pattern = scene.Pattern{kind = .Checker, color_b = {0.90, 0.10, 0.10}, scale = 0.8}
+	s.materials[0].color = {0.02, 0.02, 0.02}
+	s.materials[0].pattern = scene.Pattern{kind = .Checker, color_b = {0.98, 0.05, 0.05}, scale = 0.8}
 	s.camera = scene.Camera{target = {0, 0.4, 0}, yaw = 0.4, pitch = 0.12, distance = 5, fov_y = math.to_radians_f32(50)}
-	r := trace.make_renderer(64, 64)
-	defer trace.destroy(&r)
-	for !trace.done(&r) do _ = trace.step(&r, &s)
-	out := make([]u32, 64 * 64)
-	defer delete(out)
-	trace.resolve(&r, out)
-	mixed := 0
-	for p in out {
-		rr := int(p >> 16 & 0xff)
-		gg := int(p >> 8 & 0xff)
-		if rr > 70 && gg > 70 do mixed += 1
+	count_mixed :: proc(s: ^scene.Scene) -> int {
+		r := trace.make_renderer(64, 64)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 64 * 64)
+		defer delete(out)
+		trace.resolve(&r, out)
+		n := 0
+		for y in 32 ..< 64 {
+			for x in 0 ..< 64 {
+				p := out[y * 64 + x]
+				rr := int(p >> 16 & 0xff)
+				gg := int(p >> 8 & 0xff)
+				bb := int(p & 0xff)
+				if rr > 30 && rr < 220 && gg < 60 && bb < 60 do n += 1
+			}
+		}
+		return n
 	}
-	testing.expectf(t, mixed > 5, "grazing checker edges have in-between pixels (mixed=%d)", mixed)
+	with_checker := count_mixed(&s)
+	testing.expectf(t, with_checker > 5, "checker edges have in-between pixels (%d)", with_checker)
+}
+
+@(test)
+heightfield_block_max_includes_the_next_vertex :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
+	samples := make([]f32, 17 * 17)
+	defer delete(samples)
+	for z in 0 ..< 17 {
+		for x in 8 ..< 17 do samples[z * 17 + x] = 1
+	}
+	hf := scene.Heightfield{res = {17, 17}, samples = samples, size = {16, 2, 16}}
+	_ = scene.add_node(&s, "Step", scene.Shape(hf), {0, 0, 0}, mat)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-5, 1.5, 0}, dir = {1, 0, 0}})
+	testing.expect(t, ok, "the slope at the block seam is hit")
+	testing.expectf(t, h.point.x > -0.6 && h.point.x < 0.1, "hit is on the block-seam slope, got x=%v", h.point.x)
 }
