@@ -484,3 +484,110 @@ all_zero_heightfield_saves_triangles :: proc(t: ^testing.T) {
 	testing.expect(t, v.triangles_submitted == 0, "no all-zero terrain triangle is submitted")
 	testing.expect(t, v.triangles_saved > 0, "the skipped triangles are counted")
 }
+
+simple_material_scene :: proc(m: scene.Material) -> scene.Scene {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, m)
+	scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, mat)
+	return s
+}
+
+@(test)
+csg_child_honours_the_op_transform :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}})
+	defer scene.destroy(&s)
+	// Turn the root sphere into a child of a difference node at x=2.
+	s.nodes[0].parent = 2
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {2, 0, 0}, 0)
+	s.nodes[0].parent = op
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	x, y, ok := project_point(s.camera, {2, 1, 0}, v.w, v.h)
+	testing.expect(t, ok && v.color[y * v.w + x] != maths.pack_rgb(scene.sky_color(s.sky, scene.camera_ray(s.camera, (f32(x)+.5)/f32(v.w), (f32(y)+.5)/f32(v.h), f32(v.w)/f32(v.h)).dir)), "the child follows the op transform")
+}
+
+@(test)
+difference_draws_a_dark_checker_ghost :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}})
+	defer scene.destroy(&s)
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
+	s.nodes[0].parent = op
+	m := scene.add_material(&s, scene.Material{color = {0.2, 0.3, 0.9}})
+	box := scene.add_node(&s, "Ghost", scene.Shape(scene.Box{size = {1.4, 1.4, 1.4}}), {0, 1, 0}, m)
+	s.nodes[int(box)-1].parent = op
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	even, odd := 0, 0
+	for p, i in v.color {
+		b := int(p & 0xff)
+		if b > int((p >> 16) & 0xff) + 20 {
+			if (i % v.w + i / v.w) % 2 == 0 do even += 1
+			else do odd += 1
+		}
+	}
+	testing.expect(t, even > 20 && odd == 0, "the subtracted child is a checkerboard ghost")
+}
+
+@(test)
+emissive_material_is_full_brightness :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.2, 0.2, 0.2}, emission = {1, 0.4, 0.2}})
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	x, y, ok := project_point(s.camera, {0, 1, 0}, v.w, v.h)
+	testing.expect(t, ok && v.color[y * v.w + x] == maths.pack_rgb({1, 0.4, 0.2}), "emission is unshaded")
+}
+
+@(test)
+transmissive_material_is_a_checkerboard :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}, transmission = 1})
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	even, odd := 0, 0
+	for p, i in v.color {
+		if ((p >> 16) & 0xff) > ((p >> 8) & 0xff) + 20 {
+			if (i % v.w + i / v.w) % 2 == 0 do even += 1
+			else do odd += 1
+		}
+	}
+	testing.expect(t, even > 20 && odd == 0, "a transmissive surface only paints one checker phase")
+}
+
+@(test)
+metal_adds_a_highlight :: proc(t: ^testing.T) {
+	a := simple_material_scene(scene.Material{color = {0.4, 0.4, 0.5}, metal = 1})
+	defer scene.destroy(&a)
+	b := simple_material_scene(scene.Material{color = {0.4, 0.4, 0.5}})
+	defer scene.destroy(&b)
+	va := raster.target_make(160, 90)
+	defer raster.target_destroy(&va)
+	vb := raster.target_make(160, 90)
+	defer raster.target_destroy(&vb)
+	raster.draw(&va, &a)
+	raster.draw(&vb, &b)
+	changed := 0
+	for p, i in va.color do if p != vb.color[i] do changed += 1
+	testing.expect(t, changed > 10, "metal changes the shaded pixels")
+}
+
+@(test)
+selecting_an_op_outlines_its_children :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}})
+	defer scene.destroy(&s)
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {2, 0, 0}, 0)
+	s.nodes[0].parent = op
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, op)
+	n := 0
+	for p in v.color do if p == 0x00FFE040 do n += 1
+	testing.expect(t, n > 10, "selecting the op outlines the child")
+}
