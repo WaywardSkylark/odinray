@@ -1340,3 +1340,16 @@ lamp_samples_keep_the_mean_within_two_percent :: proc(t: ^testing.T) {
 	four := render_mean(&s, 4)
 	testing.expectf(t, abs(four - one) / max(one, 1e-6) < 0.02, "lamp mean changed from %v to %v", one, four)
 }
+
+@(test)
+quality_presets_have_the_expected_options :: proc(t: ^testing.T) {
+	scale, refine, passes, lamps, diffuse := trace.quality_options(.Draft)
+	testing.expect(t, scale == 2 && !refine && passes == 16 && lamps == 1 && !diffuse, "draft preset")
+	scale, refine, passes, lamps, diffuse = trace.quality_options(.Normal)
+	testing.expect(t, scale == 1 && !refine && passes == trace.MAX_PASSES && lamps == 1 && !diffuse, "normal preset")
+	scale, refine, passes, lamps, diffuse = trace.quality_options(.Fine)
+	testing.expect(t, scale == 1 && !refine && passes == 128 && lamps == 4 && !diffuse, "fine preset")
+	r := trace.make_renderer_quality(16, 16, .Draft)
+	defer trace.destroy(&r)
+	testing.expect(t, r.scale == 2 && r.max_passes == 16 && r.lamp_samples == 1 && !r.diffuse_bounce, "quality renderer fields")
+}

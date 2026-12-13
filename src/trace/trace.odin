@@ -1484,6 +1484,22 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
+Quality :: enum { Draft, Normal, Fine }
+
+quality_options :: proc(q: Quality) -> (scale: int, refine: bool, max_passes: int, lamp_samples: int, diffuse_bounce: bool) {
+	switch q {
+	case .Draft:  return 2, false, 16, 1, false
+	case .Normal: return 1, false, MAX_PASSES, 1, false
+	case .Fine:   return 1, false, 128, 4, false
+	}
+	return 1, false, MAX_PASSES, 1, false
+}
+
+make_renderer_quality :: proc(w, h: int, q: Quality) -> Renderer {
+	scale, refine, passes, lamps, diffuse := quality_options(q)
+	return make_renderer(w, h, true, true, passes, 0, diffuse, scale, refine, 4, true, lamps)
+}
+
 make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true, lamp_samples := 1) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
