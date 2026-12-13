@@ -710,3 +710,43 @@ cached_camera_move_is_byte_identical :: proc(t: ^testing.T) {
 	raster.draw(&b, &s, 0)
 	for p, i in a.color do testing.expect(t, p == b.color[i], "cached camera move matches a fresh draw")
 }
+
+@(test)
+the_viewport_draws_a_cone :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Cone{radius = 1, height = 4}))
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	centre, sky, _, _, ok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, ok && centre != sky, "the cone centre is not sky")
+	testing.expect(t, outside_is_sky(&s, &v, 1.4), "just outside the cone is sky")
+}
+
+@(test)
+cone_pattern_and_selection_draw :: proc(t: ^testing.T) {
+	s := scene.Scene{
+		camera = scene.Camera{target = {0, 1, 0}, yaw = 0.5, pitch = 0.35, distance = 7, fov_y = math.to_radians_f32(45)},
+		sky = scene.Sky{top = {0.3, 0.5, 0.9}, horizon = {0.8, 0.87, 0.95}},
+	}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	m := scene.Material{color = {0.8, 0.2, 0.2}, pattern = scene.Pattern{kind = .Checker, color_b = {0.2, 0.3, 0.8}, scale = 1}}
+	mat := scene.add_material(&s, m)
+	id := scene.add_node(&s, "Cone", scene.Shape(scene.Cone{radius = 1.2, height = 2.4}), {0, 1.2, 0}, mat)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	red, blue := 0, 0
+	for p in v.color {
+		r, b := (p >> 16) & 0xff, p & 0xff
+		if r > b + 30 do red += 1
+		if b > r + 30 do blue += 1
+	}
+	testing.expect(t, red > 10 && blue > 10, "both checker colours appear on the cone")
+	raster.draw(&v, &s, id)
+	outline := 0
+	for p in v.color do if p == 0x00FFE040 do outline += 1
+	testing.expect(t, outline > 0, "selecting the cone draws its outline")
+}
+
