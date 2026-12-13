@@ -926,3 +926,15 @@ heightfield_block_max_includes_the_next_vertex :: proc(t: ^testing.T) {
 	testing.expect(t, ok, "the slope at the block seam is hit")
 	testing.expectf(t, h.point.x > -0.6 && h.point.x < 0.1, "hit is on the block-seam slope, got x=%v", h.point.x)
 }
+
+@(test)
+haze_fades_a_plain_diffuse_hit :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := scene.camera_ray(s.camera, 0.5, 0.5, 16.0 / 9.0)
+	clear := trace.sample(&s, r)
+	s.sky.haze = 0.5
+	scene.touch(&s)
+	hazy := trace.sample(&s, r)
+	testing.expect(t, abs(hazy.x - clear.x) + abs(hazy.y - clear.y) + abs(hazy.z - clear.z) > 0.05)
+}

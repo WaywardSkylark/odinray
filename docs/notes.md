@@ -37,6 +37,16 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: sun disc in the viewport; the raytracer's haze was missing on matte surfaces
+
+knob's raster7: the viewport draws the sun disc where the raytracer does, a test checks the
+viewport checker against the raytracer's pattern at three pixels, and haze uses a lookup table.
+Hills is still 21 ms a frame at 640x360 (target of 16 ms missed; haze costs about 8 ms).
+
+Comparing the two pictures showed the viewport was right and the raytracer wrong: the diffuse
+branch of `trace_path` returned without haze, so haze only touched glass, metal and lamps. Fixed
+by the lead with a test (`haze_fades_a_plain_diffuse_hit`). Hills renders hazier now.
+
 ### 2026-12-13: the renderer reads its look from the scene; faster terrain (lanturn, reviewed by picture)
 
 The raytracer's snapshot now takes sun, glow, haze and patterns straight from the scene, so an

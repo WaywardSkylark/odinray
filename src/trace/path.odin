@@ -79,7 +79,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		bounce := cosine_dir(n, u1, u2)
 		out += h.color * trace_path(fs, Ray{h.point + n * eps, bounce}, rng, sample, depth + 1, false)
 	}
-	return out
+	return apply_haze(fs, out, h.t)
 }
 
 // The old iterative loop is still the fastest path for scenes with no glass and no
