@@ -640,6 +640,17 @@ draw_projected :: proc(
 					w0 /= wa; w1 /= wb
 					w2 := (1 - w0 * wa - w1 * wb) / wc
 					local := (la * w0 + lb * w1 + lc * w2) / (w0 + w1 + w2)
+					if shape, ok := node_ptr.kind.(scene.Shape); ok {
+						if _, is_plane := shape.(scene.Plane); is_plane {
+							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
+							n := local_normal(node_ptr, {0, 1, 0})
+							d2 := maths.dot(ray.dir, n)
+							if math.abs(d2) > 1e-8 {
+								tt := maths.dot(node_ptr.xform.position - ray.origin, n) / d2
+								local = world_to_local(node_ptr, ray.origin + ray.dir * tt)
+							}
+						}
+					}
 					pcol := pattern_color(pattern_base, pattern, local, normal)
 					t.color[i] = maths.pack_rgb(shade(s, pcol, normal))
 				} else if col0 == col1 && col1 == col2 {
