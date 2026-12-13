@@ -51,16 +51,20 @@ Heightfield_Flat :: struct {
 	res:       [2]int,
 	samples:   []f32,
 	size:      Vec3,
-	block_max: []f32,
-	block_res: [2]int,
+	block_max:   []f32,
+	block_res:   [2]int,
+	block64_max: []f32,
+	block64_res: [2]int,
 }
 
 Height_Cache :: struct {
 	samples:   rawptr,
 	len:       int,
 	hash:      u64,
-	block_max: []f32,
-	block_res: [2]int,
+	block_max:   []f32,
+	block_res:   [2]int,
+	block64_max: []f32,
+	block64_res: [2]int,
 }
 
 AABB :: struct { min, max: Vec3 }
