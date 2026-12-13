@@ -1318,3 +1318,25 @@ lamp_in_a_boolean_scene_lights_the_table :: proc(t: ^testing.T) {
 	for seed in 0 ..< 32 do dark += trace.sample_seed(&s, ray, u64(seed))
 	testing.expectf(t, lit.r > dark.r * 1.1, "the lamp adds light through the boolean scene (%v vs %v)", lit, dark)
 }
+
+@(test)
+lamp_samples_keep_the_mean_within_two_percent :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/lamp.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "lamp example did not load: %s", msg)
+	render_mean :: proc(s: ^scene.Scene, samples: int) -> f32 {
+		r := trace.make_renderer(64, 64, true, true, 8, 0, false, 1, false, 4, false, samples)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 64 * 64)
+		defer delete(out)
+		trace.resolve(&r, out)
+		sum := f32(0)
+		for p in out do sum += 0.2126 * f32(p >> 16 & 0xff) + 0.7152 * f32(p >> 8 & 0xff) + 0.0722 * f32(p & 0xff)
+		return sum / f32(len(out))
+	}
+	one := render_mean(&s, 1)
+	four := render_mean(&s, 4)
+	testing.expectf(t, abs(four - one) / max(one, 1e-6) < 0.02, "lamp mean changed from %v to %v", one, four)
+}

@@ -11,7 +11,14 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 	for sh in fs.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do count += 1
 	for n in fs.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do count += 1
 	if count == 0 do return {}
+	samples := max(1, fs.lamp_samples)
+	out := Vec3{}
+	for _ in 0 ..< samples do out += direct_emitter_one(fs, p, n, rng, count)
+	return out / f32(samples)
+}
 
+@(private)
+direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: int) -> Vec3 {
 	pick := int(maths.rng_f32(rng) * f32(count))
 	if pick >= count do pick = count - 1
 	index := 0
