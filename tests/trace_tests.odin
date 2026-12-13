@@ -11,16 +11,17 @@ import "src:trace"
 
 @(private)
 flat :: proc(kind: trace.Shape_Kind, center: scene.Vec3) -> trace.Flat_Shape {
-	return trace.Flat_Shape{
+	sh := trace.Flat_Shape{
 		kind = kind,
 		center = center,
-		radius = 1,
-		size = {2, 2, 2},
+		params = {1, 0, 0},
 		scale = {1, 1, 1},
 		rot = quaternion(w = 1, x = 0, y = 0, z = 0),
 		inv_rot = quaternion(w = 1, x = 0, y = 0, z = 0),
 		color = {1, 1, 1},
 	}
+	if kind == .Box do sh.params = {2, 2, 2}
+	return sh
 }
 
 @(test)
@@ -203,8 +204,7 @@ spans_cover_inside_and_plane_leave :: proc(t: ^testing.T) {
 @(test)
 cylinder_side_cap_and_inside_spans :: proc(t: ^testing.T) {
 	cyl := flat(.Cylinder, {0, 0, 0})
-	cyl.radius = 1
-	cyl.height = 2
+	cyl.params = {1, 2, 0}
 
 	side := trace.span_cylinder(cyl, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
 	testing.expect(t, side.ok, "the side is hit")
@@ -229,23 +229,22 @@ cylinder_side_cap_and_inside_spans :: proc(t: ^testing.T) {
 @(test)
 torus_has_two_pieces_through_the_tube_and_none_through_the_hole :: proc(t: ^testing.T) {
 	tor := flat(.Torus, {0, 0, 0})
-	tor.major = 1
-	tor.minor = 0.3
+	tor.params = {1, 0.3, 0}
 
 	sp := trace.span_torus(tor, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
-	testing.expect(t, sp.ok, "the torus tube is hit")
-	testing.expectf(t, abs(sp.t0 - 3.7) < 1e-3, "outer entry at 3.7, got %v", sp.t0)
-	testing.expectf(t, abs(sp.t1 - 4.3) < 1e-3, "inner exit at 4.3, got %v", sp.t1)
-	testing.expect(t, sp.has_second, "the far side of the ring is a second span")
-	testing.expectf(t, abs(sp.t0b - 5.7) < 1e-3, "far entry at 5.7, got %v", sp.t0b)
-	testing.expectf(t, abs(sp.t1b - 6.3) < 1e-3, "far exit at 6.3, got %v", sp.t1b)
+	testing.expect(t, sp.a.ok, "the torus tube is hit")
+	testing.expectf(t, abs(sp.a.t0 - 3.7) < 1e-3, "outer entry at 3.7, got %v", sp.a.t0)
+	testing.expectf(t, abs(sp.a.t1 - 4.3) < 1e-3, "inner exit at 4.3, got %v", sp.a.t1)
+	testing.expect(t, sp.two, "the far side of the ring is a second span")
+	testing.expectf(t, abs(sp.b.t0 - 5.7) < 1e-3, "far entry at 5.7, got %v", sp.b.t0)
+	testing.expectf(t, abs(sp.b.t1 - 6.3) < 1e-3, "far exit at 6.3, got %v", sp.b.t1)
 
 	hole := trace.span_torus(tor, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}})
-	testing.expect(t, !hole.ok, "a ray down the axis passes through the hole")
+	testing.expect(t, !hole.a.ok, "a ray down the axis passes through the hole")
 
 	grazing := trace.span_torus(tor, scene.Ray{origin = {5, 0.3, 0}, dir = {-1, 0, 0}})
-	testing.expect(t, grazing.ok, "a grazing ray touches the outer tube")
-	testing.expectf(t, abs(grazing.t0 - 4) < 0.05, "grazing contact near 4, got %v", grazing.t0)
+	testing.expect(t, grazing.a.ok, "a grazing ray touches the outer tube")
+	testing.expectf(t, abs(grazing.a.t0 - 4) < 0.05, "grazing contact near 4, got %v", grazing.a.t0)
 }
 
 @(test)
@@ -346,4 +345,25 @@ surface_offsets_stay_small_far_from_the_origin :: proc(t: ^testing.T) {
 	testing.expectf(t, near >= 1e-4, "near offset is not zero (%v)", near)
 	testing.expectf(t, far > near, "offset grows with distance (%v > %v)", far, near)
 	testing.expectf(t, far < 0.005, "far offset is smaller than the 0.01 test sphere (%v)", far)
+}
+
+@(test)
+sunny_torus_points_are_not_self_shadowed :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.7, 0.4}})
+	_ = scene.add_node(&s, "Torus", scene.Shape(scene.Torus{major = 1, minor = 0.35}), {0, 0, 0}, mat)
+
+	// The top of the tube is directly sunlit. A self-shadowing hit (from a root that
+	// is not on the surface) makes these pixels ambient-only and much darker.
+	for i in 0 ..< 24 {
+		u := f32(i) / 24 * 2 * math.PI
+		p := scene.Vec3{math.cos(u), 0.35, math.sin(u)}
+		n := scene.Vec3{0, 1, 0}
+		c := trace.sample(&s, scene.Ray{origin = p + n * 2, dir = -n})
+		l := c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+		testing.expectf(t, l > 0.3, "sunny torus point %d is self-shadowed (luma %v)", i, l)
+	}
 }
