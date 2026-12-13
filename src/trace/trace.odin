@@ -1507,6 +1507,7 @@ destroy :: proc(r: ^Renderer) {
 		free_snapshot(r.spare)
 		r.spare = nil
 	}
+	free_height_cache(&r.height_cache)
 	if r.edit_now != nil {
 		free(r.edit_now)
 		r.edit_now = nil

@@ -315,7 +315,10 @@ hash_samples :: proc(samples: []f32) -> u64 {
 
 @(private)
 free_height_cache :: proc(cache: ^[dynamic]Height_Cache) {
-	for c in cache^ do delete(c.block_max)
+	for c in cache^ {
+		delete(c.block_max)
+		delete(c.block64_max)
+	}
 	delete(cache^)
 	cache^ = nil
 }
