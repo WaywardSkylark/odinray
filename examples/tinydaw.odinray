@@ -1,0 +1,137 @@
+odinray scene 1
+camera target -0.54 0.3 0.26 yaw 0.45 pitch 0.75 distance 6.6 fov 45
+sky top 0.30 0.50 0.88 horizon 0.82 0.87 0.94
+light sun dir 0.45 0.85 0.35 color 1 0.96 0.88
+material color 0.36 0.40 0.39 roughness 1 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.13 0.24 0.27 roughness 0.5 metal 0.05 ior 1.5 transmission 0 emission 0 0 0
+material color 0.72 0.70 0.63 roughness 0.8 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.86 0.83 0.74 roughness 0.45 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.07 0.08 0.10 roughness 0.35 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.82 0.28 0.22 roughness 0.55 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.90 0.58 0.18 roughness 0.55 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.13 0.56 0.52 roughness 0.55 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.22 0.40 0.72 roughness 0.55 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.80 0.60 0.28 roughness 0.3 metal 0.6 ior 1.5 transmission 0 emission 0 0 0
+material color 0.50 0.52 0.54 roughness 0.3 metal 0.7 ior 1.5 transmission 0 emission 0 0 0
+material color 0.08 0.09 0.10 roughness 0.9 metal 0 ior 1.5 transmission 0 emission 0 0 0
+material color 0.62 0.44 0.24 roughness 0.4 metal 0.4 ior 1.5 transmission 0 emission 0 0 0
+material color 0.10 0.12 0.13 roughness 0.65 metal 0.15 ior 1.5 transmission 0 emission 0 0 0
+node "Ground" plane
+  material 0
+node "Body" box size 4.8 0.38 2.8
+  position 0 0.19 0
+  material 1
+node "Deck" box size 4.56 0.06 2.44
+  position 0 0.40 0
+  material 2
+node "Rear Trim" box size 4.56 0.10 0.08
+  position 0 0.46 -1.18
+  material 13
+node "Left Cheek" box size 0.10 0.10 2.44
+  position -2.34 0.42 0
+  material 12
+node "Right Cheek" box size 0.10 0.10 2.44
+  position 2.34 0.42 0
+  material 12
+node "Front Trim" box size 4.40 0.07 0.10
+  position 0 0.405 1.30
+  material 12
+node "White Key 1" box size 0.50 0.10 0.62
+  position -1.62 0.48 0.85
+  material 3
+node "White Key 2" box size 0.50 0.10 0.62
+  position -1.08 0.48 0.85
+  material 3
+node "White Key 3" box size 0.50 0.10 0.62
+  position -0.54 0.48 0.85
+  material 3
+node "White Key 4" box size 0.50 0.10 0.62
+  position 0 0.48 0.85
+  material 3
+node "White Key 5" box size 0.50 0.10 0.62
+  position 0.54 0.48 0.85
+  material 3
+node "White Key 6" box size 0.50 0.10 0.62
+  position 1.08 0.48 0.85
+  material 3
+node "White Key 7" box size 0.50 0.10 0.62
+  position 1.62 0.48 0.85
+  material 3
+node "Black Key 1" box size 0.28 0.10 0.40
+  position -1.35 0.58 0.75
+  material 4
+node "Black Key 2" box size 0.28 0.10 0.40
+  position -0.81 0.58 0.75
+  material 4
+node "Black Key 3" box size 0.28 0.10 0.40
+  position 0.27 0.58 0.75
+  material 4
+node "Black Key 4" box size 0.28 0.10 0.40
+  position 0.81 0.58 0.75
+  material 4
+node "Black Key 5" box size 0.28 0.10 0.40
+  position 1.35 0.58 0.75
+  material 4
+node "Pad 1" box size 0.26 0.07 0.26
+  position -1.58 0.465 -0.98
+  material 7
+node "Pad 2" box size 0.26 0.07 0.26
+  position -1.28 0.465 -0.98
+  material 7
+node "Pad 3" box size 0.26 0.07 0.26
+  position -0.98 0.465 -0.98
+  material 7
+node "Pad 4" box size 0.26 0.07 0.26
+  position -0.68 0.465 -0.98
+  material 7
+node "Pad 5" box size 0.26 0.07 0.26
+  position -1.58 0.465 -0.68
+  material 8
+node "Pad 6" box size 0.26 0.07 0.26
+  position -1.28 0.465 -0.68
+  material 8
+node "Pad 7" box size 0.26 0.07 0.26
+  position -0.98 0.465 -0.68
+  material 8
+node "Pad 8" box size 0.26 0.07 0.26
+  position -0.68 0.465 -0.68
+  material 8
+node "Pad 9" box size 0.26 0.07 0.26
+  position -1.58 0.465 -0.38
+  material 6
+node "Pad 10" box size 0.26 0.07 0.26
+  position -1.28 0.465 -0.38
+  material 6
+node "Pad 11" box size 0.26 0.07 0.26
+  position -0.98 0.465 -0.38
+  material 6
+node "Pad 12" box size 0.26 0.07 0.26
+  position -0.68 0.465 -0.38
+  material 6
+node "Pad 13" box size 0.26 0.07 0.26
+  position -1.58 0.465 -0.08
+  material 5
+node "Pad 14" box size 0.26 0.07 0.26
+  position -1.28 0.465 -0.08
+  material 5
+node "Pad 15" box size 0.26 0.07 0.26
+  position -0.98 0.465 -0.08
+  material 5
+node "Pad 16" box size 0.26 0.07 0.26
+  position -0.68 0.465 -0.08
+  material 5
+node "Knob 1" cylinder radius 0.13 height 0.12
+  position 0.35 0.49 -0.85
+  material 9
+node "Knob 2" cylinder radius 0.13 height 0.12
+  position 0.95 0.49 -0.85
+  material 9
+node "Knob 3" cylinder radius 0.13 height 0.12
+  position 1.55 0.49 -0.85
+  material 9
+node "Speaker Ring" torus major 0.26 minor 0.05
+  position 1.75 0.48 0.22
+  material 10
+node "Speaker Cone" cylinder radius 0.20 height 0.08
+  position 1.75 0.47 0.22
+  material 11
