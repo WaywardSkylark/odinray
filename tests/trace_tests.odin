@@ -1303,3 +1303,18 @@ emissive_cone_lights_the_ground :: proc(t: ^testing.T) {
 	dark /= 32
 	testing.expectf(t, lit.r > dark.r + 0.02 && lit.r > lit.b, "the cone lights the ground (%v vs %v)", lit, dark)
 }
+
+@(test)
+lamp_in_a_boolean_scene_lights_the_table :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/lamp.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "lamp example did not load: %s", msg)
+	ray := scene.Ray{origin = {-0.7, 1.3, -0.18}, dir = {0, -1, 0}}
+	lit: scene.Vec3
+	for seed in 0 ..< 32 do lit += trace.sample_seed(&s, ray, u64(seed))
+	for i in 1 ..< 7 do s.nodes[i].hidden = true
+	dark: scene.Vec3
+	for seed in 0 ..< 32 do dark += trace.sample_seed(&s, ray, u64(seed))
+	testing.expectf(t, lit.r > dark.r * 1.1, "the lamp adds light through the boolean scene (%v vs %v)", lit, dark)
+}
