@@ -20,6 +20,27 @@ TILE :: 32
 // A picture stops here by itself, so an idle scene does not keep the CPU busy.
 MAX_PASSES :: 64
 
+// Procedural material patterns: checked in the shape's own space.
+Pattern_Kind :: enum u8 { None, Checker, Stripes, Noise, Terrain }
+Material_Pattern :: struct {
+	kind:    Pattern_Kind,
+	color_b: Vec3,
+	color_c: Vec3,
+	scale:   f32,
+	low:     f32,
+	high:    f32,
+	slope:   f32,
+}
+
+// Atmosphere knobs, defaulting to the old picture exactly.
+Atmosphere :: struct {
+	sun_disc:      bool,
+	sun_radius:    f32,
+	sun_glow:      f32,
+	horizon_glow:  f32,
+	haze_density:  f32,
+}
+
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
 Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus, Heightfield }
 
@@ -35,6 +56,9 @@ Flat_Shape :: struct {
 	inv_rot: quaternion128,
 	color:   Vec3,
 	emission: Vec3,
+	local:   Vec3,
+	mat:     int,
+	pattern: Material_Pattern,
 	roughness, metal, ior, transmission: f32,
 }
 
@@ -82,6 +106,8 @@ Flat_Scene :: struct {
 	has_emitters: bool,
 	diffuse_bounce: bool,
 	has_glass: bool,
+	atmosphere: Atmosphere,
+	patterns: []Material_Pattern,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
@@ -95,6 +121,9 @@ Hit :: struct {
 	normal:  Vec3,
 	color:   Vec3,
 	emission: Vec3,
+	local:   Vec3,
+	mat:     int,
+	pattern: Material_Pattern,
 	roughness, metal, ior, transmission: f32,
 }
 
@@ -155,6 +184,8 @@ Renderer :: struct {
 	seed:        u64,
 	diffuse_bounce: bool,
 	has_glass: bool,
+	atmosphere: Atmosphere,
+	patterns: []Material_Pattern,
 	seen_edit:   u64,
 	started:     bool,
 
@@ -428,6 +459,7 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 	sh.rot = linalg.normalize(xform.rotation)
 	sh.inv_rot = conj(sh.rot)
 	mi := int(n.material)
+	sh.mat = mi
 	if mi >= 0 && mi < len(s.materials) {
 		m := s.materials[mi]
 		sh.color = m.color
@@ -578,7 +610,7 @@ hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	t := (-b - sq) / (2 * a)
 	if t < t_min do t = (-b + sq) / (2 * a)
 	if t < t_min do return {}, false
-	return Hit{t = t, point = maths.ray_at(r, t), normal = sphere_normal_at(sh, lr, t), color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+	return Hit{t = t, point = maths.ray_at(r, t), normal = sphere_normal_at(sh, lr, t), color = sh.color, emission = sh.emission, local = lr.origin + lr.dir * t, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
@@ -597,7 +629,7 @@ hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	t := dot(sh.center - r.origin, n) / den
 	if t < t_min do return {}, false
 	if den > 0 do n = -n
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, local = to_local(sh, Ray{r.origin, r.dir}).origin + to_local(sh, Ray{r.origin, r.dir}).dir * t, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 @(private)
@@ -641,7 +673,8 @@ hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	n_local: Vec3
 	n_local[axis] = sign
 	n := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), {0, 1, 0})
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+	lr2 := to_local(sh, r)
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, local = lr2.origin + lr2.dir * t, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 span_cylinder :: proc(sh: Flat_Shape, r: Ray) -> Span {
@@ -698,13 +731,14 @@ span_cylinder :: proc(sh: Flat_Shape, r: Ray) -> Span {
 
 @(private)
 hit_cylinder :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	lr := to_local(sh, r)
 	sp := span_cylinder(sh, r)
 	if !sp.ok do return {}, false
 	if sp.t0 >= t_min {
-		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color, emission = sh.emission, local = lr.origin + lr.dir * sp.t0, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 	}
 	if sp.t1 >= t_min {
-		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color, emission = sh.emission, local = lr.origin + lr.dir * sp.t1, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 	}
 	return {}, false
 }
@@ -893,6 +927,7 @@ span_torus :: proc(sh: Flat_Shape, r: Ray) -> Torus_Span {
 
 @(private)
 hit_torus :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	lr := to_local(sh, r)
 	tsp := span_torus(sh, r)
 	if !tsp.a.ok do return {}, false
 	best := f32(1e30)
@@ -914,7 +949,7 @@ hit_torus :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 	}
 	if best >= 1e29 do return {}, false
-	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
+	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color, emission = sh.emission, local = lr.origin + lr.dir * best, pattern = sh.pattern, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 @(private)
@@ -1069,7 +1104,7 @@ sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
 	for k in 0 ..< 4 {
 		phi := math.PI * 0.5 * f32(k) + math.PI * 0.25
 		d := maths.normalize(t * (r * math.cos(phi)) + b * (r * math.sin(phi)) + n * z)
-		sum += scene.sky_color(fs.sky, d)
+		sum += sky_color_at(fs, d)
 	}
 	return sum * (SKY_GAIN / 4)
 }
@@ -1080,7 +1115,20 @@ sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
 // ---------------------------------------------------------------- the read-only copy
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool) -> ^Snapshot {
+apply_patterns :: proc(fs: ^Flat_Scene) {
+	for &sh in fs.shapes {
+		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
+	}
+	for &sh in fs.planes {
+		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
+	}
+	for &n in fs.nodes {
+		if n.op == .Leaf && n.shape.mat >= 0 && n.shape.mat < len(fs.patterns) do n.shape.pattern = fs.patterns[n.shape.mat]
+	}
+}
+
+@(private)
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, atmosphere: Atmosphere, patterns: []Material_Pattern) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1099,6 +1147,10 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.scene.has_emitters = false
 	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
+	snap.scene.atmosphere = atmosphere
+	delete(snap.scene.patterns)
+	snap.scene.patterns = make([]Material_Pattern, len(patterns))
+	copy(snap.scene.patterns, patterns)
 	free_heightfields(&snap.scene)
 
 	bounded := 0
@@ -1160,6 +1212,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			if n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0 do snap.scene.has_emitters = true
 			if n.shape.transmission > 0 do snap.scene.has_glass = true
 		}
+		apply_patterns(&snap.scene)
 		own_heightfields(&snap.scene)
 		return snap
 	}
@@ -1202,6 +1255,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
 		if sh.transmission > 0 do snap.scene.has_glass = true
 	}
+	apply_patterns(&snap.scene)
 	own_heightfields(&snap.scene)
 	return snap
 }
@@ -1209,6 +1263,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene)
+	delete(s.scene.patterns)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
 	delete(s.scene.bvh)
@@ -1377,13 +1432,13 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, {}, nil)
 	defer free_snapshot(snap)
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
 sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false, {}, nil)
 	defer free_snapshot(snap)
 	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
@@ -1394,6 +1449,15 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 }
 
 // ---------------------------------------------------------------- the public surface
+
+// Set these before the first step; the renderer copies them into each snapshot.
+set_atmosphere :: proc(r: ^Renderer, a: Atmosphere) { r.atmosphere = a }
+
+set_patterns :: proc(r: ^Renderer, patterns: []Material_Pattern) {
+	delete(r.patterns)
+	r.patterns = make([]Material_Pattern, len(patterns))
+	copy(r.patterns, patterns)
+}
 
 make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false) -> Renderer {
 	r := Renderer{w = w, h = h}
@@ -1450,6 +1514,7 @@ destroy :: proc(r: ^Renderer) {
 		free_snapshot(r.spare)
 		r.spare = nil
 	}
+	delete(r.patterns)
 	if r.edit_now != nil {
 		free(r.edit_now)
 		r.edit_now = nil
@@ -1505,7 +1570,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, r.atmosphere, r.patterns)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)

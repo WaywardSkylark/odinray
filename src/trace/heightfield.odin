@@ -160,7 +160,8 @@ hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 			}
 			nw := normalize_or(mul4(sh.rot, div3(nl, sh.scale)), {0, 1, 0})
 			return Hit{t = ht, point = maths.ray_at(r, ht), normal = nw, color = sh.color,
-				emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior,
+				emission = sh.emission, local = lr.origin + lr.dir * ht, pattern = sh.pattern,
+				roughness = sh.roughness, metal = sh.metal, ior = sh.ior,
 				transmission = sh.transmission}, true
 		}
 		if t_max_x < t_max_z {
