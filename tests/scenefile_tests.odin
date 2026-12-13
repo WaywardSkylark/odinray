@@ -382,3 +382,29 @@ atmosphere_and_patterns_round_trip :: proc(t: ^testing.T) {
 	defer delete(text2)
 	testing.expect(t, !strings.contains(text2, "atmosphere") && !strings.contains(text2, "pattern"), "a plain scene writes neither line")
 }
+
+@(test)
+new_example_scenes_round_trip :: proc(t: ^testing.T) {
+	names := [3]string{"hall", "lamp", "islands"}
+	for name in names {
+		path := strings.concatenate({"examples/", name, ".odinray"}, context.temp_allocator)
+		a: scene.Scene
+		ok, msg := scenefile.load(path, &a)
+		testing.expectf(t, ok, "%s loads: %s", path, msg)
+		if msg != "" do delete(msg)
+		if !ok do continue
+		first := scenefile.write(&a)
+		b: scene.Scene
+		ok2, msg2 := scenefile.read(first, &b)
+		testing.expectf(t, ok2, "%s reads back: %s", path, msg2)
+		if msg2 != "" do delete(msg2)
+		if ok2 {
+			second := scenefile.write(&b)
+			testing.expectf(t, first == second, "%s round-trips without change", path)
+			delete(second)
+			scene.destroy(&b)
+		}
+		delete(first)
+		scene.destroy(&a)
+	}
+}
