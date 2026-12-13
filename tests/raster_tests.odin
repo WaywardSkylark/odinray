@@ -233,7 +233,7 @@ selection_outline_is_one_pixel_and_optional :: proc(t: ^testing.T) {
 	plain := make([]u32, len(v.color))
 	defer delete(plain)
 	copy(plain, v.color)
-	raster.draw(&v, &s, 1)
+	raster.draw(&v, &s, 2)
 	bright := u32(0x00FFE040)
 	n := 0
 	for p, i in v.color {
