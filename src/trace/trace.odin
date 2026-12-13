@@ -208,40 +208,36 @@ aabb_union :: proc(a, b: AABB) -> AABB {
 	}
 }
 
-// An in-place quicksort with the shape array explicit, so the build needs no closure
-// and no allocation. Equal keys may swap; the BVH does not care.
+// Partition around a median, not a full sort: the build only needs a balanced split.
 @(private)
-sort_by_axis :: proc(order: []int, shapes: []Flat_Shape, axis: int) {
-	if len(order) < 2 do return
-	if len(order) < 16 {
-		for i in 1 ..< len(order) {
-			j := i
-			for j > 0 && shapes[order[j - 1]].center[axis] > shapes[order[j]].center[axis] {
-				order[j - 1], order[j] = order[j], order[j - 1]
+select_median :: proc(order: []int, centroids: []Vec3, axis, k: int) {
+	lo, hi := 0, len(order) - 1
+	for lo < hi {
+		pivot := centroids[order[(lo + hi) / 2]][axis]
+		i, j := lo, hi
+		for i <= j {
+			for i <= hi && centroids[order[i]][axis] < pivot do i += 1
+			for j >= lo && centroids[order[j]][axis] > pivot do j -= 1
+			if i <= j {
+				order[i], order[j] = order[j], order[i]
+				i += 1
 				j -= 1
 			}
 		}
-		return
-	}
-	pivot := shapes[order[len(order) / 2]].center[axis]
-	i, j := 0, len(order) - 1
-	for i <= j {
-		for shapes[order[i]].center[axis] < pivot do i += 1
-		for shapes[order[j]].center[axis] > pivot do j -= 1
-		if i <= j {
-			order[i], order[j] = order[j], order[i]
-			i += 1
-			j -= 1
+		if k <= j {
+			hi = j
+		} else if k >= i {
+			lo = i
+		} else {
+			return
 		}
 	}
-	if j > 0 do sort_by_axis(order[:j + 1], shapes, axis)
-	if i < len(order) - 1 do sort_by_axis(order[i:], shapes, axis)
 }
 
 @(private)
-build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
-	bounds := shape_bounds(shapes[order[start]])
-	for k in start + 1 ..< end do bounds = aabb_union(bounds, shape_bounds(shapes[order[k]]))
+build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, centroids: []Vec3, boxes: []AABB, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
+	bounds := boxes[order[start]]
+	for k in start + 1 ..< end do bounds = aabb_union(bounds, boxes[order[k]])
 	self := len(nodes^)
 	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = end - start})
 	if end - start <= 4 do return self
@@ -250,10 +246,10 @@ build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, start, end: int, node
 	axis := 0
 	if size.y > size.x do axis = 1
 	if size.z > size[axis] do axis = 2
-	sort_by_axis(order[start:end], shapes, axis)
 	mid := start + (end - start) / 2
-	left := build_bvh_node(shapes, order, start, mid, nodes)
-	right := build_bvh_node(shapes, order, mid, end, nodes)
+	select_median(order[start:end], centroids, axis, mid - start)
+	left := build_bvh_node(shapes, order, centroids, boxes, start, mid, nodes)
+	right := build_bvh_node(shapes, order, centroids, boxes, mid, end, nodes)
 	nodes^[self].left = left
 	nodes^[self].right = right
 	nodes^[self].count = 0
@@ -264,9 +260,17 @@ build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, start, end: int, node
 build_bvh :: proc(shapes: []Flat_Shape) -> (nodes: []BVH_Node, order: []int) {
 	if len(shapes) == 0 do return
 	order = make([]int, len(shapes))
-	for i in 0 ..< len(shapes) do order[i] = i
+	centroids := make([]Vec3, len(shapes))
+	boxes := make([]AABB, len(shapes))
+	for i in 0 ..< len(shapes) {
+		order[i] = i
+		centroids[i] = shapes[i].center
+		boxes[i] = shape_bounds(shapes[i])
+	}
 	dyn: [dynamic]BVH_Node
-	_ = build_bvh_node(shapes, order, 0, len(shapes), &dyn)
+	_ = build_bvh_node(shapes, order, centroids, boxes, 0, len(shapes), &dyn)
+	delete(centroids)
+	delete(boxes)
 	nodes = dyn[:]
 	return
 }
@@ -1018,6 +1022,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	if use_bvh {
 		snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
 	}
+
 	snap.scene.has_sun = false
 	if len(s.lights) > 0 {
 		snap.scene.has_sun = true
