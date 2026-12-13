@@ -27,12 +27,12 @@ Material_Pattern :: scene.Pattern
 
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus, Heightfield }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Cone, Torus, Heightfield }
 
 Flat_Shape :: struct {
 	kind:   Shape_Kind,
 	center: Vec3,
-	// Sphere: x = radius. Box: full width/height/depth. Cylinder: x = radius,
+	// Sphere: x = radius. Box: full width/height/depth. Cylinder/Cone: x = radius,
 	// y = height. Torus: x = major radius, y = tube radius.
 	params: Vec3,
 	hf:     Heightfield_Flat,
@@ -269,7 +269,7 @@ shape_bounds :: proc(sh: Flat_Shape) -> AABB {
 	half: Vec3
 	switch sh.kind {
 	case .Box:      half = sh.params * 0.5
-	case .Cylinder: half = {sh.params.x, sh.params.y * 0.5, sh.params.x}
+	case .Cylinder, .Cone: half = {sh.params.x, sh.params.y * 0.5, sh.params.x}
 	case .Torus:    half = {sh.params.x + sh.params.y, sh.params.y, sh.params.x + sh.params.y}
 	case .Sphere:   half = {sh.params.x, sh.params.x, sh.params.x}
 	case .Plane:    return {}
@@ -509,6 +509,11 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 			return sh, true
 		case scene.Cylinder:
 			sh.kind = .Cylinder
+			sh.params.x = shape.radius
+			sh.params.y = shape.height
+			return sh, true
+		case scene.Cone:
+			sh.kind = .Cone
 			sh.params.x = shape.radius
 			sh.params.y = shape.height
 			return sh, true
@@ -984,6 +989,7 @@ hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 @(private)
 hit_other :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	if sh.kind == .Cylinder do return hit_cylinder(sh, r, t_min)
+	if sh.kind == .Cone do return hit_cone(sh, r, t_min)
 	if sh.kind == .Torus do return hit_torus(sh, r, t_min)
 	return {}, false
 }
@@ -999,7 +1005,7 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		case .Sphere: h, ok = hit_sphere(sh, r, t_min)
 		case .Plane:  h, ok = hit_plane(sh, r, t_min)
 		case .Box:    h, ok = hit_box(sh, r, t_min)
-		case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
+		case .Cylinder, .Cone, .Torus: h, ok = hit_other(sh, r, t_min)
 		case .Heightfield: h, ok = hit_heightfield(sh, r, t_min)
 		}
 		if ok && (!found || h.t < best.t) {
@@ -1019,7 +1025,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
 		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
 		case .Box:    h, ok = hit_box(sh, r, 1e-4)
-		case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		case .Cylinder, .Cone, .Torus: h, ok = hit_other(sh, r, 1e-4)
 		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
 		}
 		if ok && h.t < 1e30 do return true
