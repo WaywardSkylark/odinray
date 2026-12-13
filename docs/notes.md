@@ -37,6 +37,20 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: patterns, terrain colours and haze in the viewport (knob, reviewed by picture)
+
+The viewport now shows what the raytracer shows: terrain is coloured grass, rock and snow per
+vertex; checker, stripes and noise are worked out per pixel; haze fades far things to the horizon
+colour using the depth buffer. Hills costs 21 ms a frame at 640x360, up from 13 ms (knob's
+measurement); the other examples are unchanged.
+
+The lead fixed one fault on review: the ground checker came out as noise because the pattern
+position was blended straight across the screen. It is now divided by depth at each corner
+(perspective-correct), and it follows the same corner swap as the colours.
+
+Not done: the sun disc and glow are not drawn in the viewport. Far checker edges on the endless
+ground are slightly ragged (f32 on a very large quad).
+
 ### 2026-12-13: atmosphere and patterns (lanturn's renderer side, the lead's scene side)
 
 - trace8 (lanturn, reviewed): a sun disc with glow, a brighter horizon on the sun's side, distance
