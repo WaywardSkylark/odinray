@@ -143,14 +143,15 @@ list_clicks_scrolls_and_clips :: proc(t: ^testing.T) {
 	defer delete(all)
 	ctx := ui.Context{framebuffer = c, w = 100, h = 60}
 	rows := []string{"One", "Two", "Three", "Four", "Five", "Six"}
+	scroll := 0
 	press_at(&ctx, 20, 15)
-	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll)
 	release_at(&ctx, 20, 15)
-	testing.expect(t, ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0) == 0, "first visible row")
+	testing.expect(t, ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll) == 0, "first visible row")
 	// Wheel inside scrolls the taller list.
 	ctx.pointer = {x = 20, y = 15, wheel = -2}
-	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
-	testing.expect(t, ctx.scroll > 0, "the wheel scrolls")
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll)
+	testing.expect(t, scroll > 0, "the wheel scrolls")
 	testing.expect(t, guards_intact(all, 100, 60), "the list cannot write outside the buffer")
 	for y in 0 ..< 60 {
 		for x in 0 ..< 100 {

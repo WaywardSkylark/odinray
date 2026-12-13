@@ -19,7 +19,6 @@ Context :: struct {
 	active:      int,
 	changed:     bool,
 	over:        bool,
-	scroll:      int,   // the one list's scroll offset
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -171,7 +170,7 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	return on
 }
 
-list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, clip: ^Rect = nil) -> int {
+list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, scroll: ^int, clip: ^Rect = nil) -> int {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return -1
@@ -181,7 +180,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 		if c.pointer.wheel != 0 {
 			content := len(rows) * ROW_H
 			if content > h {
-				c.scroll = clamp(c.scroll - c.pointer.wheel * ROW_H, 0, content - h)
+				scroll^ = clamp(scroll^ - c.pointer.wheel * ROW_H, 0, content - h)
 				c.changed = true
 			}
 		}
@@ -191,7 +190,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 	if c.pointer.released && c.active == id {
 		c.active = 0
 		if hit {
-			clicked = (c.pointer.y - y + c.scroll) / ROW_H
+			clicked = (c.pointer.y - y + scroll^) / ROW_H
 			if clicked < 0 || clicked >= len(rows) do clicked = -1
 			if clicked >= 0 do c.changed = true
 		}
@@ -199,7 +198,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
 	draw_border(c, r, r, COLORS.border)
 	for text, i in rows {
-		ry := r.y + i * ROW_H - c.scroll
+		ry := r.y + i * ROW_H - scroll^
 		if ry + ROW_H <= r.y || ry >= r.y + r.h do continue
 		if i == selected do fill_at(c, r, r.x + 1, ry, r.w - 2, ROW_H, COLORS.pressed)
 		text_at(c, r, r.x + PAD, ry + 2, text, COLORS.text)
@@ -236,7 +235,8 @@ demo :: proc(fb: []u32, w, h: int) {
 	c := Context{framebuffer = fb, w = w, h = h}
 	panel(&c, 8, 8, 196, h - 16, "Shapes")
 	names := []string{"Sphere", "Box", "Cylinder", "Torus", "Plane", "Group"}
-	_ = list(&c, 1, 14, 30, 184, 70, names, 2)
+	scroll := 0
+	_ = list(&c, 1, 14, 30, 184, 70, names, 2, &scroll)
 	label(&c, 14, 108, "Position", true)
 	_ = number_field(&c, 10, 14, 120, 184, 22, "X", 0, -10, 10, 0.5)
 	_ = number_field(&c, 20, 14, 146, 184, 22, "Y", 1, -10, 10, 0.5)
