@@ -1604,6 +1604,17 @@ settle_check :: proc(r: ^Renderer) -> bool {
 	return differ * 1000 < len(cur.samples)
 }
 
+progress :: proc(r: ^Renderer) -> f32 {
+	if r.settled do return 1
+	if r.refine && r.base_scale > 1 {
+		if !r.refined {
+			return 0.5 * min(1, f32(r.full_samples) / f32(r.draft_passes))
+		}
+		return 0.5 + 0.5 * min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+	}
+	return min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+}
+
 done :: proc(r: ^Renderer) -> bool {
 	if r.refine && !r.refined && r.scale > 1 do return false
 	return r.started && (r.settled || r.full_samples >= r.max_passes) && r.pass_job == nil

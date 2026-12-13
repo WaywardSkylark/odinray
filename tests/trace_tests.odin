@@ -1154,6 +1154,7 @@ flat_scene_settles_before_max_passes :: proc(t: ^testing.T) {
 	defer trace.destroy(&r)
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expectf(t, trace.samples(&r) < 64, "flat scene stopped at %d samples", trace.samples(&r))
+	testing.expectf(t, abs(trace.progress(&r) - 1) < 1e-6, "settled progress is 1")
 }
 
 @(test)
@@ -1166,4 +1167,23 @@ lamp_noise_does_not_settle_too_early :: proc(t: ^testing.T) {
 	defer trace.destroy(&r)
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expectf(t, trace.samples(&r) > 8, "lamp scene settled at only %d samples", trace.samples(&r))
+}
+
+@(test)
+progress_covers_draft_and_full_phases :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 4, 0, false, 2, true, 2, false)
+	defer trace.destroy(&r)
+	testing.expect(t, trace.progress(&r) == 0, "progress starts at 0")
+	prev := f32(0)
+	for !r.refined {
+		_ = trace.step(&r, &s)
+		p := trace.progress(&r)
+		testing.expectf(t, p >= prev && p <= 0.5 + 1e-6, "draft progress is monotone: %v then %v", prev, p)
+		prev = p
+	}
+	testing.expectf(t, abs(trace.progress(&r) - 0.5) < 1e-6, "draft end is 0.5")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, trace.progress(&r) == 1, "finished progress is 1")
 }
