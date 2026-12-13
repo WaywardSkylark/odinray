@@ -21,6 +21,7 @@ Context :: struct {
 	over:        bool,
 	drag_x:      int,
 	drag_value:  f32,
+	open_id:     int,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -263,4 +264,9 @@ demo :: proc(fb: []u32, w, h: int) {
 	_ = button(&c, 40, 14, 290, 86, 22, "Add")
 	_ = button(&c, 50, 108, 290, 86, 22, "Delete")
 	_ = toggle(&c, 60, 14, 318, 120, 18, "Grid", true)
+	panel(&c, 220, 8, 180, 140, "Options")
+	choices := []string{"Sphere", "Box", "Cylinder", "Torus"}
+	_ = dropdown(&c, 90, 232, 30, 156, 22, choices, 0)
+	_ = confirm(&c, 100, 232, 62, 156, 22, "Apply", "Cancel")
+	label(&c, 232, 94, "Dropdown and confirm", true)
 }

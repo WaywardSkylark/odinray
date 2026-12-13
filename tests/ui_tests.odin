@@ -352,3 +352,52 @@ tabs_return_the_clicked_index :: proc(t: ^testing.T) {
 	release_at(&ctx, 5 + 170 / 3, 10)
 	testing.expect(t, ui.tabs(&ctx, 20, 5, 5, 170, names, 0) == 1, "the clicked tab is returned")
 }
+
+@(test)
+dropdown_opens_and_chooses_a_row :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 100)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 100}
+	names := []string{"One", "Two", "Three"}
+	press_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	release_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	testing.expect(t, ctx.open_id == 7, "the closed control opens")
+	// The list starts at y=23; row 1 is y=34.
+	press_at(&ctx, 20, 23 + ui.ROW_H + 2)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	release_at(&ctx, 20, 23 + ui.ROW_H + 2)
+	testing.expect(t, ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0) == 1, "the chosen row is returned")
+	testing.expect(t, ctx.open_id == 0, "choosing closes the list")
+}
+
+@(test)
+dropdown_closes_on_an_outside_press :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 100)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 100}
+	names := []string{"One", "Two"}
+	press_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
+	release_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
+	press_at(&ctx, 100, 80)
+	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
+	testing.expect(t, ctx.open_id == 0, "an outside press closes the list")
+}
+
+@(test)
+confirm_reports_yes_or_no :: proc(t: ^testing.T) {
+	all, c := canvas_make(160, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 160, h = 40}
+	press_at(&ctx, 20, 12)
+	_ = ui.confirm(&ctx, 10, 5, 5, 150, 22, "Yes", "No")
+	release_at(&ctx, 20, 12)
+	testing.expect(t, ui.confirm(&ctx, 10, 5, 5, 150, 22, "Yes", "No"), "Yes returns true")
+	press_at(&ctx, 120, 12)
+	_ = ui.confirm(&ctx, 10, 5, 5, 150, 22, "Yes", "No")
+	release_at(&ctx, 120, 12)
+	testing.expect(t, !ui.confirm(&ctx, 10, 5, 5, 150, 22, "Yes", "No"), "No returns false")
+}
