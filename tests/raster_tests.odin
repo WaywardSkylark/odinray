@@ -827,3 +827,28 @@ selecting_a_child_outlines_its_own_ghost :: proc(t: ^testing.T) {
 	testing.expect(t, n > 10, "selecting a child outlines that child's ghost")
 }
 
+
+@(test)
+a_glowing_shape_tints_a_nearby_surface :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.2, 0.3, 0.5}, horizon = {0.5, 0.5, 0.55}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {0.2, 0.2, 0.2}})
+	floor := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}})
+	glow := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, emission = {1, 0.5, 0.2}})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+	scene.add_node(&s, "Glow", scene.Shape(scene.Sphere{radius = 0.3}), {0, 1.2, 0}, glow)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	x, y, ok := project_point(s.camera, {0.8, 0, 0.8}, v.w, v.h)
+	testing.expect(t, ok, "the lit floor point projects")
+	lit := v.color[y * v.w + x]
+	for &m in s.materials do if m.emission.x > 0 do m.emission = {0, 0, 0}
+	scene.touch(&s)
+	raster.draw(&v, &s)
+	unlit := v.color[y * v.w + x]
+	testing.expect(t, lit != unlit, "the glowing shape tints the floor")
+	testing.expect(t, ((lit >> 16) & 0xff) > ((unlit >> 16) & 0xff), "the tint is warm")
+}

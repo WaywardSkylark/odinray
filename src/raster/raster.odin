@@ -69,6 +69,10 @@ World_Tri :: struct {
 MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
+POINT_LIGHTS: [4]Point_Light
+POINT_COUNT: int
+
+Point_Light :: struct { pos, color: maths.Vec3 }
 
 // The sky is a smooth gradient: 512 steps of it, rebuilt when the sky colours change.
 SKY_LUT: [512]u32
@@ -126,6 +130,10 @@ local_normal :: proc(n: ^scene.Node, v: maths.Vec3) -> maths.Vec3 {
 }
 
 shade :: proc(s: ^scene.Scene, color, normal: maths.Vec3) -> maths.Vec3 {
+	return shade_point(s, color, normal, {0, 0, 0})
+}
+
+shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.Vec3 {
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -133,7 +141,41 @@ shade :: proc(s: ^scene.Scene, color, normal: maths.Vec3) -> maths.Vec3 {
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	return color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	out := color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	for i in 0 ..< POINT_COUNT {
+		p := POINT_LIGHTS[i]
+		v := p.pos - point
+		d2 := maths.dot(v, v)
+		if d2 < 1e-6 do continue
+		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
+		out += color * p.color * (nl * 0.6 / (1 + 0.35 * d2))
+	}
+	return out
+}
+
+collect_point_lights :: proc(s: ^scene.Scene) {
+	POINT_COUNT = 0
+	for n in s.nodes {
+		if n.hidden do continue
+		i := int(n.material)
+		if i < 0 || i >= len(s.materials) do continue
+		e := s.materials[i].emission
+		if maths.length(e) < 1e-6 do continue
+		xf := n.xform
+		cur := n
+		for _ in 0 ..< len(s.nodes) {
+			if cur.parent == 0 do break
+			parent: ^scene.Node
+			for pi in 0 ..< len(s.nodes) do if s.nodes[pi].id == cur.parent { parent = &s.nodes[pi]; break }
+			if parent == nil do break
+			xf = compose_xform(parent.xform, xf)
+			cur = parent^
+		}
+		if POINT_COUNT < len(POINT_LIGHTS) {
+			POINT_LIGHTS[POINT_COUNT] = {xf.position, e}
+			POINT_COUNT += 1
+		}
+	}
 }
 
 world_to_local :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {
@@ -195,7 +237,7 @@ shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: m
 	if i >= 0 && i < len(s.materials) {
 		m := s.materials[i]
 		if m.pattern.kind == .None && m.metal == 0 && maths.length(m.emission) < 1e-6 {
-			return shade(s, m.color, normal)
+			return shade_point(s, m.color, normal, point)
 		}
 	}
 	return shade_node_local(s, n, normal, point, world_to_local(n, point))
@@ -224,6 +266,14 @@ shade_node_local :: proc(
 		ambient = ambient * (1 - slope) + sky * (0.22 * slope)
 	}
 	out := base * (ambient + light_col * d)
+	for pi in 0 ..< POINT_COUNT {
+		pl := POINT_LIGHTS[pi]
+		v := pl.pos - point
+		d2 := maths.dot(v, v)
+		if d2 < 1e-6 do continue
+		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
+		out += base * pl.color * (nl * 0.6 / (1 + 0.35 * d2))
+	}
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
 		half := maths.normalize(light + eye)
@@ -675,6 +725,7 @@ draw_projected :: proc(
 					w0 /= wa; w1 /= wb
 					w2 := (1 - w0 * wa - w1 * wb) / wc
 					local := (la * w0 + lb * w1 + lc * w2) / (w0 + w1 + w2)
+					point := (a.p * w0 + b.p * w1 + c.p * w2) / (w0 + w1 + w2)
 					if shape, ok := node_ptr.kind.(scene.Shape); ok {
 						if _, is_plane := shape.(scene.Plane); is_plane {
 							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
@@ -688,7 +739,7 @@ draw_projected :: proc(
 						}
 					}
 					pcol := pattern_color(pattern_base, pattern, local, normal)
-					t.color[i] = maths.pack_rgb(shade(s, pcol, normal))
+					t.color[i] = maths.pack_rgb(shade_point(s, pcol, normal, point))
 				} else if col0 == col1 && col1 == col2 {
 					t.color[i] = col0
 				} else {
@@ -1089,6 +1140,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	for &d in t.depth do d = 1 / scene.FAR
 	for &id in t.ids do id = 0
+	collect_point_lights(s)
 	sig := scene_signature(s)
 	reuse := t.cache_ready && t.cache_sig == sig && !scene_has_metal(s)
 	count := 0
