@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: early stop, progress, three new examples
+
+lanturn's trace15: a render stops once the picture four passes earlier is the same on a sparse
+grid (hills stops at 41 of 64 passes, 35% sooner; the lead found 311 of 230400 pixels more than
+2 levels from the full render). `progress(r)` feeds a percentage in the status line.
+knob's examples2: `hall` (checker floor, columns, glass and metal, low sun), `lamp` (a striped
+boolean mug and a glowing lamp) and `islands` (three terrains over water). Reviewed by picture
+and merged without changes. Trace times at 480x270 here: 10.9 s, 5.3 s, 9.0 s.
+
+Not done: the lamp scene is lit mostly by the sky, not the lamp.
+
 ### 2026-12-13: short drafts; hazy scenes are fast again (lanturn's trace13 and trace14)
 
 With refine on, every edit restarts at draft scale, the draft stops after `draft_passes` (4) and

@@ -1,0 +1,114 @@
+odinray scene 1
+camera target 0 0.95 0.05 yaw 0.45 pitch 0.36 distance 2.9 fov 45
+sky top 0.05 0.08 0.15 horizon 0.27 0.22 0.19
+atmosphere sun 0 glow 0.12 horizon 0.16 haze 0.001
+light sun dir 0.35 0.45 0.45 color 0.10 0.085 0.07
+material color 0.60 0.42 0.24 roughness 0.8 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.56 0.43 0.24 roughness 0.35 metal 1 ior 0 transmission 0 emission 0 0 0
+material color 1 0.82 0.55 roughness 0.4 metal 0 ior 0 transmission 0 emission 1 0.60 0.28
+material color 0.88 0.83 0.72 roughness 0.55 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.62 0.18 0.12 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.20 0.14 0.10 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+pattern 0 noise color 0.92 0.66 0.40 scale 4.5
+pattern 3 stripes color 0.66 0.22 0.16 scale 0.09
+node "Table" box size 3.8 0.18 2.1
+  position 0 0.69 0
+  material 0
+node "Lamp" group
+  position -1.05 0.78 -0.18
+node "Lamp Base" cylinder radius 0.32 height 0.07
+  parent 2
+  position 0 0.035 0
+  material 1
+node "Lamp Stem" cylinder radius 0.06 height 0.44
+  parent 2
+  position 0 0.29 0
+  material 1
+node "Lamp Shade" cylinder radius 0.31 height 0.40
+  parent 2
+  position 0 0.71 0
+  material 2
+node "Lamp Rim Low" torus major 0.305 minor 0.012
+  parent 2
+  position 0 0.51 0
+  material 1
+node "Lamp Rim High" torus major 0.305 minor 0.012
+  parent 2
+  position 0 0.91 0
+  material 1
+node "Mug" difference
+  position 0.62 0.78 0.10
+  rotation 0 -0.1987 0 0.9801
+node "Mug Outer" cylinder radius 0.36 height 0.84
+  parent 8
+  position 0 0.42 0
+  material 3
+node "Mug Bore" cylinder radius 0.25 height 0.88
+  parent 8
+  position 0 0.52 0
+  material 5
+node "Mug Trim" group
+  position 0.62 0.78 0.10
+  rotation 0 -0.1987 0 0.9801
+node "Mug Rim" torus major 0.357 minor 0.012
+  parent 11
+  position 0 0.84 0
+  material 4
+node "Mug Stripe 1" box size 0.085 0.66 0.014
+  parent 11
+  position -0.1119 0.42 -0.3443
+  rotation 0 -0.9877 0 0.1564
+  material 4
+node "Mug Stripe 2" box size 0.085 0.66 0.014
+  parent 11
+  position -0.2929 0.42 -0.2128
+  rotation 0 -0.8910 0 0.4540
+  material 4
+node "Mug Stripe 3" box size 0.085 0.66 0.014
+  parent 11
+  position -0.3620 0.42 0.0000
+  rotation 0 -0.7071 0 0.7071
+  material 4
+node "Mug Stripe 4" box size 0.085 0.66 0.014
+  parent 11
+  position -0.2929 0.42 0.2128
+  rotation 0 -0.4540 0 0.8910
+  material 4
+node "Mug Stripe 5" box size 0.085 0.66 0.014
+  parent 11
+  position -0.1119 0.42 0.3443
+  rotation 0 -0.1564 0 0.9877
+  material 4
+node "Mug Stripe 6" box size 0.085 0.66 0.014
+  parent 11
+  position 0.1119 0.42 0.3443
+  rotation 0 0.1564 0 0.9877
+  material 4
+node "Mug Stripe 7" box size 0.085 0.66 0.014
+  parent 11
+  position 0.2929 0.42 0.2128
+  rotation 0 0.4540 0 0.8910
+  material 4
+node "Mug Stripe 8" box size 0.085 0.66 0.014
+  parent 11
+  position 0.3620 0.42 0.0000
+  rotation 0 0.7071 0 0.7071
+  material 4
+node "Mug Stripe 9" box size 0.085 0.66 0.014
+  parent 11
+  position 0.2929 0.42 -0.2128
+  rotation 0 0.8910 0 0.4540
+  material 4
+node "Mug Stripe 10" box size 0.085 0.66 0.014
+  parent 11
+  position 0.1119 0.42 -0.3443
+  rotation 0 0.9877 0 0.1564
+  material 4
+node "Mug Handle Mount" group
+  position 0.62 0.78 0.10
+  rotation 0 -0.1987 0 0.9801
+node "Mug Handle" torus major 0.16 minor 0.030
+  parent 23
+  position 0.40 0.42 0
+  rotation 0.7071 0 0 0.7071
+  material 4
