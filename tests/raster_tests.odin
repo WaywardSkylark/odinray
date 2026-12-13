@@ -591,3 +591,66 @@ selecting_an_op_outlines_its_children :: proc(t: ^testing.T) {
 	for p in v.color do if p == 0x00FFE040 do n += 1
 	testing.expect(t, n > 10, "selecting the op outlines the child")
 }
+
+@(test)
+checker_plane_is_evaluated_per_pixel :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	m := scene.Material{color = {0.8, 0.2, 0.2}, pattern = scene.Pattern{kind = .Checker, color_b = {0.2, 0.3, 0.8}, scale = 1}}
+	mat := scene.add_material(&s, m)
+	scene.add_node(&s, "Checker", scene.Shape(scene.Plane{}), {0, 1, 0}, mat)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	different := 0
+	for y in 10 ..< 80 do for x in 10 ..< 150 {
+		if v.color[y * 160 + x] != v.color[y * 160 + x + 1] do different += 1
+	}
+	testing.expect(t, different > 50, "a checker is evaluated per pixel, not per vertex")
+}
+
+@(test)
+terrain_pattern_puts_snow_high_and_green_low :: proc(t: ^testing.T) {
+	low := terrain_test_scene(17, {8, 2, 8})
+	defer scene.destroy(&low)
+	high := terrain_test_scene(17, {8, 2, 8})
+	defer scene.destroy(&high)
+	for &m in low.materials do m.pattern = scene.Pattern{kind = .Terrain, color_b = {0.42, 0.4, 0.38}, color_c = {0.95, 0.95, 0.97}, low = 0, high = 1, slope = 0.22}
+	for &m in high.materials do m.pattern = scene.Pattern{kind = .Terrain, color_b = {0.42, 0.4, 0.38}, color_c = {0.95, 0.95, 0.97}, low = 0, high = 1, slope = 0.22}
+	for &v in low.nodes[0].kind.(scene.Shape).(scene.Heightfield).samples do v = 0.1
+	for &v in high.nodes[0].kind.(scene.Shape).(scene.Heightfield).samples do v = 0.9
+	lv := raster.target_make(96, 54)
+	defer raster.target_destroy(&lv)
+	hv := raster.target_make(96, 54)
+	defer raster.target_destroy(&hv)
+	raster.draw(&lv, &low)
+	raster.draw(&hv, &high)
+	lp := lv.color[27 * 96 + 48]
+	hp := hv.color[27 * 96 + 48]
+	testing.expect(t, ((hp >> 8) & 0xff) > ((lp >> 8) & 0xff) + 20, "the high flat terrain is snowier than the low flat one")
+}
+
+@(test)
+haze_changes_only_when_enabled :: proc(t: ^testing.T) {
+	a := scene.default_scene()
+	defer scene.destroy(&a)
+	a.sky.haze = 0
+	va := raster.target_make(96, 54)
+	defer raster.target_destroy(&va)
+	vb := raster.target_make(96, 54)
+	defer raster.target_destroy(&vb)
+	raster.draw(&va, &a)
+	raster.draw(&vb, &a)
+	for p, i in va.color do testing.expect(t, p == vb.color[i], "haze 0 is pixel-identical")
+	before := make([]u32, len(va.color))
+	defer delete(before)
+	copy(before, va.color)
+	a.sky.haze = 0.05
+	raster.draw(&vb, &a)
+	changed := 0
+	for p, i in va.color do if p != vb.color[i] do changed += 1
+	testing.expect(t, changed > 10, "haze fades the scene when enabled")
+}

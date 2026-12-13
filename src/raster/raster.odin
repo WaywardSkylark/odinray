@@ -43,7 +43,7 @@ target_destroy :: proc(t: ^Target) {
 }
 
 Vec2 :: [2]f32
-Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3 }
+Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3, local: maths.Vec3 }
 World_Tri :: struct {
 	a, b, c: maths.Vec3,
 	normal:  maths.Vec3,
@@ -52,6 +52,8 @@ World_Tri :: struct {
 	node: u32,
 	ghost: bool,
 	transmissive: bool,
+	pattern: scene.Pattern,
+	pattern_base: maths.Vec3,
 }
 
 MAX_POLY :: 8
@@ -62,6 +64,8 @@ AMBIENT :: 0.16
 SKY_LUT: [512]u32
 SKY_TOP, SKY_HORIZON: maths.Vec3
 SKY_READY: bool
+SRGB_INV: [256]f32
+SRGB_INV_READY: bool
 
 fast_inv_sqrt :: proc(x: f32) -> f32 {
 	// One Newton step from the usual bit trick; the sky is smooth enough for it.
@@ -69,6 +73,17 @@ fast_inv_sqrt :: proc(x: f32) -> f32 {
 	i = 0x5f3759df - (i >> 1)
 	y := transmute(f32)i
 	return y * (1.5 - 0.5 * x * y * y)
+}
+
+srgb_to_linear :: proc(v: f32) -> f32 {
+	if !SRGB_INV_READY {
+		for i in 0 ..< 256 {
+			c := f32(i) / 255
+			SRGB_INV[i] = c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+		}
+		SRGB_INV_READY = true
+	}
+	return SRGB_INV[int(clamp(v, 0, 255) + 0.5)]
 }
 
 sky_table_build :: proc(s: ^scene.Scene) {
@@ -109,11 +124,67 @@ shade :: proc(s: ^scene.Scene, color, normal: maths.Vec3) -> maths.Vec3 {
 	return color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
 }
 
+world_to_local :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {
+	q := n.xform.rotation
+	inv := quaternion(w = q.w, x = -q.x, y = -q.y, z = -q.z)
+	v := linalg.quaternion_mul_vector3(inv, p - n.xform.position)
+	return v / n.xform.scale
+}
+
+pattern_color :: proc(base: maths.Vec3, p: scene.Pattern, local, normal: maths.Vec3) -> maths.Vec3 {
+	if p.kind == .None do return base
+	scale := p.scale if p.scale > 0 else 1
+	switch p.kind {
+	case .Checker:
+		i := int(math.floor(local.x / scale)) + int(math.floor(local.y / scale)) + int(math.floor(local.z / scale))
+		return p.color_b if i & 1 != 0 else base
+	case .Stripes:
+		return p.color_b if int(math.floor(local.x / scale)) & 1 != 0 else base
+	case .Noise:
+		return base + (p.color_b - base) * value_noise3(local / scale)
+	case .Terrain:
+		high := p.high if p.high > p.low else p.low + 1
+		height := clamp((local.y - p.low) / (high - p.low), 0, 1)
+		slope := clamp((1 - abs(normal.y) - p.slope) * 4, 0, 1)
+		c := base + (p.color_b - base) * slope
+		return c + (p.color_c - c) * height
+	case .None:
+	}
+	return base
+}
+
+hash3 :: proc(x, y, z: int) -> u32 {
+	h := u64(x + 4096) * 0x9E3779B97F4A7C15 ~ u64(y + 4096) * 0xC2B2AE3D27D4EB4F ~ u64(z + 4096)
+	h ~= h >> 30; h *= 0xBF58476D1CE4E5B9; h ~= h >> 27; h *= 0x94D049BB133111EB; h ~= h >> 31
+	return u32(h >> 32)
+}
+
+value_noise3 :: proc(p: maths.Vec3) -> f32 {
+	x := math.floor(p.x); y := math.floor(p.y); z := math.floor(p.z)
+	fx := p.x - x; fy := p.y - y; fz := p.z - z
+	ix, iy, iz := int(x), int(y), int(z)
+	u := fx * fx * (3 - 2 * fx); v := fy * fy * (3 - 2 * fy); w := fz * fz * (3 - 2 * fz)
+	c000 := f32(hash3(ix, iy, iz) & 0xffffff) / f32(0xffffff)
+	c100 := f32(hash3(ix+1, iy, iz) & 0xffffff) / f32(0xffffff)
+	c010 := f32(hash3(ix, iy+1, iz) & 0xffffff) / f32(0xffffff)
+	c110 := f32(hash3(ix+1, iy+1, iz) & 0xffffff) / f32(0xffffff)
+	c001 := f32(hash3(ix, iy, iz+1) & 0xffffff) / f32(0xffffff)
+	c101 := f32(hash3(ix+1, iy, iz+1) & 0xffffff) / f32(0xffffff)
+	c011 := f32(hash3(ix, iy+1, iz+1) & 0xffffff) / f32(0xffffff)
+	c111 := f32(hash3(ix+1, iy+1, iz+1) & 0xffffff) / f32(0xffffff)
+	x00 := c000 + (c100-c000)*u; x10 := c010 + (c110-c010)*u
+	x01 := c001 + (c101-c001)*u; x11 := c011 + (c111-c011)*u
+	y0 := x00 + (x10-x00)*v; y1 := x01 + (x11-x01)*v
+	return y0 + (y1-y0)*w
+}
+
 shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: maths.Vec3) -> maths.Vec3 {
 	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
 	m := s.materials[i]
 	if maths.length(m.emission) > 1e-6 do return m.emission
+	base := m.color
+	if m.pattern.kind != .None do base = pattern_color(m.color, m.pattern, world_to_local(n, point), normal)
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -121,7 +192,7 @@ shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: m
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	out := m.color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	out := base * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
 		half := maths.normalize(light + eye)
@@ -132,11 +203,11 @@ shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: m
 }
 
 flat_tri :: proc(a, b, c, normal, color: maths.Vec3, two_sided: bool) -> World_Tri {
-	return {a, b, c, normal, color, color, color, two_sided, 0, false, false}
+	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color}
 }
 
 smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
-	return {a, b, c, normal, c0, c1, c2, false, 0, false, false}
+	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}}
 }
 
 push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node) {
@@ -387,7 +458,17 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		}
 	case scene.Mesh_Ref:
 	}
-	for i in start ..< count^ do out[i].node = u32(n.id)
+	pattern: scene.Pattern
+	base := material_color(s, n.material)
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
+		pattern = s.materials[int(n.material)].pattern
+		base = s.materials[int(n.material)].color
+	}
+	for i in start ..< count^ {
+		out[i].node = u32(n.id)
+		out[i].pattern = pattern
+		out[i].pattern_base = base
+	}
 }
 
 // Local shape point -> world. Rotation is a quaternion, then scale, then position.
@@ -421,28 +502,38 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	// Closed shapes are culled before touching the clipper or any pixel.
 	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, scene.camera_eye(s.camera) - tri.a) <= 0 do return
 	t.triangles_drawn += 1
+	node := &s.nodes[0]
+	for &n in s.nodes {
+		if n.id == scene.Node_ID(tri.node) { node = &n; break }
+	}
 	poly: [MAX_POLY]Tri_Vertex
 	n := 0
 	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
 	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
+	locals: [3]maths.Vec3
+	if tri.pattern.kind != .None {
+		locals = {world_to_local(node, tri.a), world_to_local(node, tri.b), world_to_local(node, tri.c)}
+	}
 	for i in 0 ..< 3 {
 		a := pts[i]
 		b := pts[(i + 1) % 3]
 		ca := cols[i]
 		cb := cols[(i + 1) % 3]
+		la := locals[i]
+		lb := locals[(i + 1) % 3]
 		va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 		vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 		ain := va.z <= -scene.NEAR
 		bin := vb.z <= -scene.NEAR
 		if ain {
-			poly[n] = Tri_Vertex{a, -va.z, ca}
+			poly[n] = Tri_Vertex{a, -va.z, ca, la}
 			n += 1
 			if n >= MAX_POLY do return
 		}
 		if ain != bin {
 			k := (-scene.NEAR - va.z) / (vb.z - va.z)
 			p := a + (b - a) * k
-			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k}
+			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k}
 			n += 1
 			if n >= MAX_POLY do return
 		}
@@ -450,11 +541,14 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	if n < 3 do return
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.normal, s)
 	}
 }
 
-draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32, ghost, transmissive: bool) {
+draw_projected :: proc(
+	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
+	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base, normal: maths.Vec3, s: ^scene.Scene,
+) {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
 	pc, wc, okc := project(vp, c.p, t.w, t.h)
@@ -512,7 +606,15 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u3
 			i := y * t.w + x
 			if ghost || iw > t.depth[i] {
 				if !ghost do t.depth[i] = iw
-				if col0 == col1 && col1 == col2 {
+				if pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise {
+					px := f32(x) + 0.5
+					w0 := ((pb.y - pc.y) * (px - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
+					w1 := ((pc.y - pa.y) * (px - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
+					w2 := 1 - w0 - w1
+					local := a.local * w0 + b.local * w1 + c.local * w2
+					pcol := pattern_color(pattern_base, pattern, local, normal)
+					t.color[i] = maths.pack_rgb(shade(s, pcol, normal))
+				} else if col0 == col1 && col1 == col2 {
 					t.color[i] = col0
 				} else {
 					px := f32(x) + 0.5
@@ -734,6 +836,20 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	}
 	for i in 0 ..< count {
 		if t.tris[i].ghost do draw_triangle(t, vp, t.tris[i], s, view)
+	}
+	if s.sky.haze > 0 {
+		for p, i in t.color {
+			if t.ids[i] == 0 do continue   // sky keeps its own gradient, as in the tracer
+			d := t.depth[i]
+			if d <= 0 do continue
+			f := 1 - math.exp(-s.sky.haze / d)
+			c := maths.Vec3{
+				srgb_to_linear(f32((p >> 16) & 0xff)) * (1 - f) + s.sky.horizon.x * f,
+				srgb_to_linear(f32((p >> 8) & 0xff)) * (1 - f) + s.sky.horizon.y * f,
+				srgb_to_linear(f32(p & 0xff)) * (1 - f) + s.sky.horizon.z * f,
+			}
+			t.color[i] = maths.pack_rgb(c)
+		}
 	}
 	if selected != 0 do outline(t, selected, s)
 }
