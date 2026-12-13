@@ -31,7 +31,7 @@ Vec2 :: [2]f32
 Tri_Vertex :: struct { p: maths.Vec3, w: f32 }
 World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, two_sided: bool }
 
-MAX_TRIS :: 4096
+MAX_TRIS :: 32768
 MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
@@ -60,14 +60,34 @@ sky_table_build :: proc(s: ^scene.Scene) {
 	}
 }
 
-add_tri :: proc(out: ^[MAX_TRIS]World_Tri, count: ^int, tri: World_Tri) {
-	if count^ >= MAX_TRIS do return
+add_tri :: proc(out: []World_Tri, count: ^int, tri: World_Tri) {
+	if count^ >= len(out) do return
 	out[count^] = tri
 	count^ += 1
 }
 
-// One tessellation procedure per shape; adding Box etc. means another case here and nothing else.
-tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_Tri, count: ^int) {
+local_normal :: proc(n: ^scene.Node, v: maths.Vec3) -> maths.Vec3 {
+	return maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, v))
+}
+
+push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3) {
+	add_tri(out, count, World_Tri{a, b, c, normal, color, false})
+	add_tri(out, count, World_Tri{a, c, d, normal, color, false})
+}
+
+push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3) {
+	centre := local_point(n, {0, y, 0}, 1)
+	prev := local_point(n, {radius, y, 0}, 1)
+	for i in 1 ..= 24 {
+		angle := math.PI * 2 * f32(i) / 24
+		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
+		add_tri(out, count, World_Tri{centre, prev, next, normal, color, false})
+		prev = next
+	}
+}
+
+// One tessellation procedure per shape; adding a shape means another case here and nothing else.
+tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count: ^int) {
 	if n.hidden do return
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return
@@ -102,7 +122,63 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: ^[MAX_TRIS]World_T
 		pn := maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, maths.Vec3{0, 1, 0}))
 		add_tri(out, count, World_Tri{v00, v10, v01, pn, material_color(s, n.material), true})
 		add_tri(out, count, World_Tri{v01, v10, v11, pn, material_color(s, n.material), true})
-	case scene.Box, scene.Cylinder, scene.Torus, scene.Heightfield, scene.Mesh_Ref:
+	case scene.Box:
+		h := sh.size * 0.5
+		x0 := local_point(n, {-h.x, -h.y, -h.z}, 1)
+		x1 := local_point(n, { h.x, -h.y, -h.z}, 1)
+		x2 := local_point(n, { h.x,  h.y, -h.z}, 1)
+		x3 := local_point(n, {-h.x,  h.y, -h.z}, 1)
+		x4 := local_point(n, {-h.x, -h.y,  h.z}, 1)
+		x5 := local_point(n, { h.x, -h.y,  h.z}, 1)
+		x6 := local_point(n, { h.x,  h.y,  h.z}, 1)
+		x7 := local_point(n, {-h.x,  h.y,  h.z}, 1)
+		col := material_color(s, n.material)
+		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col)
+		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col)
+		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col)
+		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col)
+		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col)
+		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col)
+	case scene.Cylinder:
+		col := material_color(s, n.material)
+		top := local_normal(n, {0, 1, 0})
+		bottom := local_normal(n, {0, -1, 0})
+		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col)
+		for i in 0 ..< 24 {
+			a0 := math.PI * 2 * f32(i) / 24
+			a1 := math.PI * 2 * f32(i + 1) / 24
+			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			p10 := local_point(n, {sh.radius * math.cos(a0),  sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p11 := local_point(n, {sh.radius * math.cos(a1),  sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			mid := (a0 + a1) * 0.5
+			nrm := local_normal(n, {math.cos(mid), 0, math.sin(mid)})
+			push_quad(out, count, p00, p01, p11, p10, nrm, col)
+		}
+	case scene.Torus:
+		col := material_color(s, n.material)
+		for j in 0 ..< 24 {
+			u0 := math.PI * 2 * f32(j) / 24
+			u1 := math.PI * 2 * f32(j + 1) / 24
+			for i in 0 ..< 12 {
+				v0 := math.PI * 2 * f32(i) / 12
+				v1 := math.PI * 2 * f32(i + 1) / 12
+				r0 := sh.major + sh.minor * math.cos(v0)
+				r1 := sh.major + sh.minor * math.cos(v1)
+				y0 := sh.minor * math.sin(v0)
+				y1 := sh.minor * math.sin(v1)
+				p00 := local_point(n, {r0 * math.cos(u0), y0, r0 * math.sin(u0)}, 1)
+				p01 := local_point(n, {r1 * math.cos(u0), y1, r1 * math.sin(u0)}, 1)
+				p10 := local_point(n, {r0 * math.cos(u1), y0, r0 * math.sin(u1)}, 1)
+				p11 := local_point(n, {r1 * math.cos(u1), y1, r1 * math.sin(u1)}, 1)
+				vm := (v0 + v1) * 0.5
+				um := (u0 + u1) * 0.5
+				nrm := local_normal(n, {math.cos(vm) * math.cos(um), math.sin(vm), math.cos(vm) * math.sin(um)})
+				push_quad(out, count, p00, p01, p11, p10, nrm, col)
+			}
+		}
+	case scene.Heightfield, scene.Mesh_Ref:
 	}
 }
 
@@ -306,8 +382,9 @@ draw :: proc(t: ^Target, s: ^scene.Scene) {
 		copy(t.color, t.sky)
 	}
 	for &d in t.depth do d = 1 / scene.FAR
-	tris: [MAX_TRIS]World_Tri
+	tris := make([]World_Tri, MAX_TRIS)
+	defer delete(tris)
 	count := 0
-	for &n in s.nodes do tessellate_node(s, &n, &tris, &count)
+	for &n in s.nodes do tessellate_node(s, &n, tris, &count)
 	for i in 0 ..< count do draw_triangle(t, vp, tris[i], s, view)
 }

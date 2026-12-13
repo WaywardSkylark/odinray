@@ -135,3 +135,77 @@ six_spheres_fit_without_overrunning_tessellation :: proc(t: ^testing.T) {
 	raster.draw(&v, &s)
 	testing.expect(t, v.color[0] != 0, "many spheres return a picture")
 }
+
+shape_scene :: proc(kind: scene.Shape) -> scene.Scene {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.9, 0.2, 0.15}})
+	scene.add_node(&s, "Shape", kind, {0, 1, 0}, mat)
+	return s
+}
+
+shape_centre_and_sky :: proc(s: ^scene.Scene, v: ^raster.Target) -> (centre: u32, sky: u32, x, y: int, ok: bool) {
+	x, y, ok = project_point(s.camera, {0, 1, 0}, v.w, v.h)
+	if !ok do return
+	centre = v.color[y * v.w + x]
+	ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(v.w), (f32(y) + 0.5) / f32(v.h), f32(v.w) / f32(v.h))
+	sky = maths.pack_rgb(scene.sky_color(s.sky, ray.dir))
+	return
+}
+
+outside_is_sky :: proc(s: ^scene.Scene, v: ^raster.Target, distance: f32) -> bool {
+	f := maths.normalize(s.camera.target - scene.camera_eye(s.camera))
+	right := maths.normalize(maths.cross(f, {0, 1, 0}))
+	x, y, ok := project_point(s.camera, {0, 1, 0} + right * distance, v.w, v.h)
+	if !ok || x < 0 || x >= v.w || y < 0 || y >= v.h do return false
+	ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(v.w), (f32(y) + 0.5) / f32(v.h), f32(v.w) / f32(v.h))
+	return v.color[y * v.w + x] == maths.pack_rgb(scene.sky_color(s.sky, ray.dir))
+}
+
+@(test)
+the_viewport_draws_a_box :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Box{size = {2, 2, 2}}))
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	centre, sky, x, y, ok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, ok && centre != sky, "the box centre is not sky")
+	if ok do testing.expect(t, ((centre >> 16) & 0xff) > ((centre >> 8) & 0xff), "the centre has the box colour")
+	_ = x
+	_ = y
+	testing.expect(t, outside_is_sky(&s, &v, 2.0), "just outside the box is sky")
+}
+
+@(test)
+the_viewport_draws_a_cylinder :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Cylinder{radius = 1, height = 2}))
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	centre, sky, _, _, ok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, ok && centre != sky, "the cylinder centre is not sky")
+	testing.expect(t, outside_is_sky(&s, &v, 1.4), "just outside the cylinder is sky")
+}
+
+@(test)
+the_viewport_draws_a_torus_and_its_hole :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Torus{major = 1.5, minor = 0.4}))
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	warm := 0
+	for p in v.color {
+		if ((p >> 16) & 0xff) > ((p >> 8) & 0xff) + 20 do warm += 1
+	}
+	testing.expect(t, warm > 50, "the torus body is visible")
+	testing.expect(t, outside_is_sky(&s, &v, 2.15), "just outside the torus is sky")
+	s.camera.pitch = 1.45
+	raster.draw(&v, &s)
+	hole, hole_sky, _, _, hok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, hok && hole == hole_sky, "the torus hole shows sky from above")
+}
