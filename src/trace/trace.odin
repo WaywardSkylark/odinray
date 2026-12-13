@@ -21,7 +21,7 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus, Heightfield }
 
 Flat_Shape :: struct {
 	kind:   Shape_Kind,
@@ -29,12 +29,19 @@ Flat_Shape :: struct {
 	// Sphere: x = radius. Box: full width/height/depth. Cylinder: x = radius,
 	// y = height. Torus: x = major radius, y = tube radius.
 	params: Vec3,
+	hf:     Heightfield_Flat,
 	scale:  Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
 	color:   Vec3,
 	emission: Vec3,
 	roughness, metal, ior, transmission: f32,
+}
+
+Heightfield_Flat :: struct {
+	res:     [2]int,
+	samples: []f32,
+	size:    Vec3,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -47,7 +54,22 @@ BVH_Node :: struct {
 	start, count: int,
 }
 
+// A flat CSG tree. A leaf has op == .Leaf and one shape; an op node has children.
+Flat_Node :: struct {
+	op:       CSG_Kind,
+	shape:    Flat_Shape,
+	children: [8]int,
+	child_count: int,
+	bounds:   AABB,
+	infinite: bool,
+}
+
+CSG_Kind :: enum u8 { Leaf, Union, Difference, Intersection }
+
 Flat_Scene :: struct {
+	nodes:     []Flat_Node,
+	roots:     []int,
+	has_csg:   bool,   // when true, nodes/roots are the picture and shapes is empty
 	shapes:    []Flat_Shape,   // bounded shapes, in BVH leaves when bvh is on
 	planes:    []Flat_Shape,   // unbounded: tested directly
 	bvh:       []BVH_Node,
@@ -191,6 +213,7 @@ shape_bounds :: proc(sh: Flat_Shape) -> AABB {
 	case .Torus:    half = {sh.params.x + sh.params.y, sh.params.y, sh.params.x + sh.params.y}
 	case .Sphere:   half = {sh.params.x, sh.params.x, sh.params.x}
 	case .Plane:    return {}
+	case .Heightfield: return heightfield_bounds(sh)
 	}
 	lo := Vec3{1e30, 1e30, 1e30}
 	hi := Vec3{-1e30, -1e30, -1e30}
@@ -386,10 +409,15 @@ hash3 :: proc(a, b, c: u64) -> u64 {
 // The node's shape in world space. Only Sphere and Plane are in this milestone.
 @(private)
 flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
+	return flat_shape_x(n, n.xform, s)
+}
+
+@(private)
+flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> (Flat_Shape, bool) {
 	sh: Flat_Shape
-	sh.center = n.xform.position
-	sh.scale = safe_scale(n.xform.scale)
-	sh.rot = linalg.normalize(n.xform.rotation)
+	sh.center = xform.position
+	sh.scale = safe_scale(xform.scale)
+	sh.rot = linalg.normalize(xform.rotation)
 	sh.inv_rot = conj(sh.rot)
 	mi := int(n.material)
 	if mi >= 0 && mi < len(s.materials) {
@@ -427,6 +455,13 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 			sh.kind = .Torus
 			sh.params.x = shape.major
 			sh.params.y = shape.minor
+			return sh, true
+		case scene.Heightfield:
+			sh.kind = .Heightfield
+			sh.hf.res = shape.res
+			sh.hf.samples = shape.samples
+			sh.hf.size = shape.size
+			sh.params = shape.size
 			return sh, true
 		}
 	}
@@ -901,6 +936,7 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		case .Plane:  h, ok = hit_plane(sh, r, t_min)
 		case .Box:    h, ok = hit_box(sh, r, t_min)
 		case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, t_min)
 		}
 		if ok && (!found || h.t < best.t) {
 			best = h
@@ -920,6 +956,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
 		case .Box:    h, ok = hit_box(sh, r, 1e-4)
 		case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
 		}
 		if ok && h.t < 1e30 do return true
 	}
@@ -928,6 +965,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 
 @(private)
 hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if fs.has_csg do return csg_hit(fs, r, t_min)
 	if !fs.use_bvh do return hit_direct(fs, r, t_min)
 	best, found := hit_bvh(fs, r, t_min)
 	for sh in fs.planes {
@@ -947,6 +985,10 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> bool {
 	if !fs.has_sun do return false
 	r := Ray{p + n * eps, dir}
+	if fs.has_csg {
+		_, ok := csg_hit(fs, r, 1e-4)
+		return ok
+	}
 	if !fs.use_bvh do return shadow_direct(fs, r)
 	if occluded_bvh(fs, r) do return true
 	for sh in fs.planes {
@@ -1055,6 +1097,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 
 
 		if h.transmission <= 0 && h.metal <= 0 {
 			radiance += throughput * h.color * sky_diffuse(fs, n)
+			radiance += throughput * h.color * direct_emitters(fs, h.point, n, rng)
 		}
 
 		if h.transmission > 0 {
@@ -1112,6 +1155,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.refs = 1
 	snap.edit = edit
 	snap.next_retired = nil
+	free_heightfields(&snap.scene)
 
 	bounded := 0
 	plane_count := 0
@@ -1132,6 +1176,32 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.planes)
 	delete(snap.scene.bvh)
 	delete(snap.scene.order)
+	delete(snap.scene.nodes)
+	delete(snap.scene.roots)
+	snap.scene.nodes = nil
+	snap.scene.roots = nil
+	snap.scene.has_csg = false
+	csg_nodes, csg_roots := build_csg(s)
+	if len(csg_nodes) > 0 {
+		snap.scene.nodes = csg_nodes
+		snap.scene.roots = csg_roots
+		snap.scene.has_csg = true
+		snap.scene.use_bvh = false
+		snap.scene.shapes = nil
+		snap.scene.planes = nil
+		snap.scene.bvh = nil
+		snap.scene.order = nil
+		snap.scene.has_sun = false
+		if len(s.lights) > 0 {
+			snap.scene.has_sun = true
+			snap.scene.sun_dir = maths.normalize(s.lights[0].dir)
+			snap.scene.sun_color = s.lights[0].color
+		}
+		snap.scene.sky = s.sky
+		snap.scene.camera = s.camera
+		own_heightfields(&snap.scene)
+		return snap
+	}
 	if eff_bvh {
 		snap.scene.shapes = make([]Flat_Shape, bounded)
 		snap.scene.planes = make([]Flat_Shape, plane_count)
@@ -1163,15 +1233,19 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.scene.sky = s.sky
 	snap.scene.camera = s.camera
+	own_heightfields(&snap.scene)
 	return snap
 }
 
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
+	free_heightfields(&s.scene)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
 	delete(s.scene.bvh)
 	delete(s.scene.order)
+	delete(s.scene.nodes)
+	delete(s.scene.roots)
 	delete(s.accum)
 	delete(s.partial)
 	free(s)
@@ -1330,11 +1404,21 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
-sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
+hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true)
+	defer free_snapshot(snap)
+	return hit_copy(&snap.scene, r, 1e-4)
+}
+
+sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
-	rng := maths.rng_seed(0)
+	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
+}
+
+sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
+	return sample_seed(s, r, 0)
 }
 
 // ---------------------------------------------------------------- the public surface

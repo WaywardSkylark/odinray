@@ -37,6 +37,23 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: booleans, terrain and lamps in the raytracer (lanturn, reviewed by picture)
+
+- Booleans: a node whose kind is a `CSG_Op` combines the nodes that name it as `parent`, in scene
+  order (difference: the first minus the rest); ops nest; the op's transform applies to its
+  children. Evaluated on spans (`src/trace/csg.odin`): half-open, shared faces to the left operand,
+  a cut face takes the subtracted child's material with its normal flipped. Planes are half-spaces.
+  `examples/booleans.odinray`: a bowl, a rounded cube, a pipe.
+- The interim version cast no shadows and took 16.9 s for that scene; the merged one shadows
+  correctly and takes 9.3 s (measured here, 640x360, 64 passes). Each CSG root has a box test but
+  roots are not in the BVH yet, so many boolean objects will be slow.
+- Terrain: a 2D walk over the grid cells along the ray, two triangles per cell, normals matching
+  the viewport's. `examples/hills.odinray` takes 13.2 s.
+- Lamps: each diffuse hit also samples one emissive sphere directly. The ground near the lamp in
+  the materials example is lit now, with bright speckles close to it at 64 passes.
+- Not done: booleans in the viewport (it draws the children whole), in the panel, or with terrain
+  as an operand; emitters other than spheres are only found by chance bounces.
+
 ### 2026-12-13: materials (lanturn, reviewed by picture; its report had not arrived)
 
 - The renderer is a small path tracer: diffuse bounces, metal blurred by roughness, glass with
@@ -65,7 +82,7 @@ scripting language in the scene file, import and export of other formats (OBJ an
   99th percentile slope between samples fell from 0.149 to 0.023 (res 257, roughness 0.5).
   Triangles with all three heights at 0 are not drawn. A flat terrain is pixel-identical to the plane.
   The pale colour was correct: 0.47 linear is about 0.71 on screen.
-- Open: the raytracer does not draw terrain yet (lanturn, after materials).
+- The raytracer draws terrain since trace5 (below).
 
 ### 2026-12-13: Turn and Tilt
 
