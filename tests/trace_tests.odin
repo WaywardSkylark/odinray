@@ -591,3 +591,44 @@ node "Bite" sphere radius 0.55
 	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
 	testing.expectf(t, luma(shadow) < luma(open) * 0.9, "CSG shadow %v is darker than open ground %v", luma(shadow), luma(open))
 }
+
+@(test)
+heightfield_ray_hits_a_sample_height_and_a_valley_is_empty :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
+	samples := []f32{0, 0, 0, 1, 0, 1, 0, 0, 0}
+	hf := scene.Heightfield{res = {3, 3}, samples = samples, size = {2, 1, 2}}
+	_ = scene.add_node(&s, "Hill", scene.Shape(hf), {0, 0, 0}, mat)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-1, 5, 0}, dir = {0, -1, 0}})
+	testing.expect(t, ok, "the top sample is hit")
+	testing.expectf(t, abs(h.t - 4) < 1e-4, "top at y=1 gives t=4, got %v", h.t)
+
+	_, miss := trace.hit_scene(&s, scene.Ray{origin = {0, 0.1, -5}, dir = {0, 0, 1}})
+	testing.expect(t, !miss, "a horizontal ray through the valley misses")
+}
+
+@(test)
+a_lamp_brightens_the_ground_next_to_it :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0.8 0 yaw 0.6 pitch 0.35 distance 8 fov 45
+sky top 0.2 0.3 0.5 horizon 0.5 0.55 0.6
+light sun dir 0.4 0.8 0.3 color 0.1 0.1 0.1
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 0.9 0.7 roughness 0.5 metal 0 ior 0 transmission 0 emission 8 6 3
+node "Ground" plane
+  material 0
+node "Lamp" sphere radius 0.3
+  position 0 1 0
+  material 1`)
+	defer scene.destroy(&s)
+	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+	near, far: f32
+	for i in 0 ..< 16 {
+		near += luma(trace.sample_seed(&s, scene.Ray{origin = {0.5, 2, 0}, dir = {0, -1, 0}}, u64(i)))
+		far += luma(trace.sample_seed(&s, scene.Ray{origin = {5, 2, 0}, dir = {0, -1, 0}}, u64(i)))
+	}
+	testing.expectf(t, near > far * 1.5, "lamp ground %v is brighter than far %v", near, far)
+}

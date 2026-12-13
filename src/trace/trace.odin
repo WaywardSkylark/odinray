@@ -21,7 +21,7 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus, Heightfield }
 
 Flat_Shape :: struct {
 	kind:   Shape_Kind,
@@ -29,12 +29,19 @@ Flat_Shape :: struct {
 	// Sphere: x = radius. Box: full width/height/depth. Cylinder: x = radius,
 	// y = height. Torus: x = major radius, y = tube radius.
 	params: Vec3,
+	hf:     Heightfield_Flat,
 	scale:  Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
 	color:   Vec3,
 	emission: Vec3,
 	roughness, metal, ior, transmission: f32,
+}
+
+Heightfield_Flat :: struct {
+	res:     [2]int,
+	samples: []f32,
+	size:    Vec3,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -206,6 +213,7 @@ shape_bounds :: proc(sh: Flat_Shape) -> AABB {
 	case .Torus:    half = {sh.params.x + sh.params.y, sh.params.y, sh.params.x + sh.params.y}
 	case .Sphere:   half = {sh.params.x, sh.params.x, sh.params.x}
 	case .Plane:    return {}
+	case .Heightfield: return heightfield_bounds(sh)
 	}
 	lo := Vec3{1e30, 1e30, 1e30}
 	hi := Vec3{-1e30, -1e30, -1e30}
@@ -447,6 +455,13 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 			sh.kind = .Torus
 			sh.params.x = shape.major
 			sh.params.y = shape.minor
+			return sh, true
+		case scene.Heightfield:
+			sh.kind = .Heightfield
+			sh.hf.res = shape.res
+			sh.hf.samples = shape.samples
+			sh.hf.size = shape.size
+			sh.params = shape.size
 			return sh, true
 		}
 	}
@@ -921,6 +936,7 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		case .Plane:  h, ok = hit_plane(sh, r, t_min)
 		case .Box:    h, ok = hit_box(sh, r, t_min)
 		case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, t_min)
 		}
 		if ok && (!found || h.t < best.t) {
 			best = h
@@ -940,6 +956,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
 		case .Box:    h, ok = hit_box(sh, r, 1e-4)
 		case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
 		}
 		if ok && h.t < 1e30 do return true
 	}
@@ -1080,6 +1097,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 
 
 		if h.transmission <= 0 && h.metal <= 0 {
 			radiance += throughput * h.color * sky_diffuse(fs, n)
+			radiance += throughput * h.color * direct_emitters(fs, h.point, n, rng)
 		}
 
 		if h.transmission > 0 {
@@ -1137,6 +1155,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.refs = 1
 	snap.edit = edit
 	snap.next_retired = nil
+	free_heightfields(&snap.scene)
 
 	bounded := 0
 	plane_count := 0
@@ -1180,6 +1199,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		}
 		snap.scene.sky = s.sky
 		snap.scene.camera = s.camera
+		own_heightfields(&snap.scene)
 		return snap
 	}
 	if eff_bvh {
@@ -1213,11 +1233,13 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.scene.sky = s.sky
 	snap.scene.camera = s.camera
+	own_heightfields(&snap.scene)
 	return snap
 }
 
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
+	free_heightfields(&s.scene)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
 	delete(s.scene.bvh)
@@ -1388,11 +1410,15 @@ hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
-sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
+sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
-	rng := maths.rng_seed(0)
+	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
+}
+
+sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
+	return sample_seed(s, r, 0)
 }
 
 // ---------------------------------------------------------------- the public surface

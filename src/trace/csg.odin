@@ -85,7 +85,7 @@ leaf_ray_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
 		sp := span_torus(sh, r)
 		if sp.a.ok do set_add(&set, Csg_Piece{t0 = sp.a.t0, t1 = sp.a.t1, n0 = sp.a.n0, n1 = sp.a.n1, s0 = index, s1 = index})
 		if sp.two do set_add(&set, Csg_Piece{t0 = sp.b.t0, t1 = sp.b.t1, n0 = sp.b.n0, n1 = sp.b.n1, s0 = index, s1 = index})
-	case .Plane:
+	case .Plane, .Heightfield:
 	}
 	return set
 }

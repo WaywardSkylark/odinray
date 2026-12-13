@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: MIT
+// Ray/heightfield: a 2D DDA over the grid cells, two triangles per cell, smooth normals.
+package trace
+
+import "core:math"
+import "core:math/linalg"
+import "src:maths"
+import "src:scene"
+
+@(private)
+hf_height :: proc(hf: Heightfield_Flat, ix, iz: int) -> f32 {
+	x := clamp(ix, 0, hf.res[0] - 1)
+	z := clamp(iz, 0, hf.res[1] - 1)
+	return hf.samples[z * hf.res[0] + x] * hf.size.y
+}
+
+@(private)
+hf_slope :: proc(hf: Heightfield_Flat, ix, iz: int, dx, dz: f32) -> (f32, f32) {
+	gx, gz: f32
+	if ix <= 0 {
+		gx = (hf_height(hf, 1, iz) - hf_height(hf, 0, iz)) / dx
+	} else if ix >= hf.res[0] - 1 {
+		gx = (hf_height(hf, hf.res[0] - 1, iz) - hf_height(hf, hf.res[0] - 2, iz)) / dx
+	} else {
+		gx = (hf_height(hf, ix + 1, iz) - hf_height(hf, ix - 1, iz)) / (2 * dx)
+	}
+	if iz <= 0 {
+		gz = (hf_height(hf, ix, 1) - hf_height(hf, ix, 0)) / dz
+	} else if iz >= hf.res[1] - 1 {
+		gz = (hf_height(hf, ix, hf.res[1] - 1) - hf_height(hf, ix, hf.res[1] - 2)) / dz
+	} else {
+		gz = (hf_height(hf, ix, iz + 1) - hf_height(hf, ix, iz - 1)) / (2 * dz)
+	}
+	return gx, gz
+}
+
+@(private)
+hf_local_normal :: proc(hf: Heightfield_Flat, ix, iz: int, dx, dz: f32) -> Vec3 {
+	gx, gz := hf_slope(hf, ix, iz, dx, dz)
+	return Vec3{-gx, 1, -gz}
+}
+
+@(private)
+tri_hit :: proc(o, d, a, b, c: Vec3) -> (t, u, v: f32, ok: bool) {
+	e1 := b - a
+	e2 := c - a
+	h := maths.cross(d, e2)
+	det := dot(e1, h)
+	if abs(det) < 1e-9 do return
+	f := 1 / det
+	s := o - a
+	u = f * dot(s, h)
+	if u < 0 || u > 1 do return
+	q := maths.cross(s, e1)
+	v = f * dot(d, q)
+	if v < 0 || u + v > 1 do return
+	t = f * dot(e2, q)
+	return t, u, v, t > 1e-4
+}
+
+@(private)
+heightfield_bounds :: proc(sh: Flat_Shape) -> AABB {
+	h := sh.params * 0.5
+	lo := Vec3{1e30, 1e30, 1e30}
+	hi := Vec3{-1e30, -1e30, -1e30}
+	xs := [2]f32{-1, 1}
+	ys := [2]f32{0, 1}
+	for sx in xs {
+		for sy in ys {
+			for sz in xs {
+				p := mul4(sh.rot, Vec3{h.x * sx, h.y * sy, h.z * sz} * sh.scale) + sh.center
+				lo = {min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)}
+				hi = {max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)}
+			}
+		}
+	}
+	return AABB{lo, hi}
+}
+
+@(private)
+hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	hf := sh.hf
+	resx, resz := hf.res[0], hf.res[1]
+	if resx < 2 || resz < 2 || len(hf.samples) < resx * resz do return {}, false
+	lr := to_local(sh, r)
+	half_x := hf.size.x * 0.5
+	half_z := hf.size.z * 0.5
+
+	box_lo := Vec3{-half_x, 0, -half_z}
+	box_hi := Vec3{half_x, hf.size.y, half_z}
+	t0, t1 := f32(1e-4), f32(1e30)
+	for i in 0 ..< 3 {
+		o := lr.origin[i]
+		d := lr.dir[i]
+		lo := box_lo[i]
+		hi := box_hi[i]
+		if abs(d) < 1e-12 {
+			if o < lo || o > hi do return {}, false
+			continue
+		}
+		ta := (lo - o) / d
+		tb := (hi - o) / d
+		if ta > tb do ta, tb = tb, ta
+		t0 = max(t0, ta)
+		t1 = min(t1, tb)
+		if t0 > t1 do return {}, false
+	}
+	if t1 < t_min do return {}, false
+	start := max(t0, t_min)
+	p := lr.origin + lr.dir * start
+
+	dx := hf.size.x / f32(resx - 1)
+	dz := hf.size.z / f32(resz - 1)
+	nx, nz := resx - 1, resz - 1
+	ix := clamp(int(math.floor((p.x + half_x) / dx)), 0, nx - 1)
+	iz := clamp(int(math.floor((p.z + half_z) / dz)), 0, nz - 1)
+
+	step_x := 1 if lr.dir.x >= 0 else -1
+	step_z := 1 if lr.dir.z >= 0 else -1
+	t_delta_x := abs(dx / lr.dir.x) if abs(lr.dir.x) > 1e-12 else f32(1e30)
+	t_delta_z := abs(dz / lr.dir.z) if abs(lr.dir.z) > 1e-12 else f32(1e30)
+	bx := -half_x + f32(ix + (1 if step_x > 0 else 0)) * dx
+	bz := -half_z + f32(iz + (1 if step_z > 0 else 0)) * dz
+	t_max_x := (bx - p.x) / lr.dir.x + start if abs(lr.dir.x) > 1e-12 else f32(1e30)
+	t_max_z := (bz - p.z) / lr.dir.z + start if abs(lr.dir.z) > 1e-12 else f32(1e30)
+
+	for ix >= 0 && ix < nx && iz >= 0 && iz < nz {
+		x0 := -half_x + f32(ix) * dx
+		x1 := x0 + dx
+		z0 := -half_z + f32(iz) * dz
+		z1 := z0 + dz
+		h00 := hf_height(hf, ix, iz)
+		h10 := hf_height(hf, ix + 1, iz)
+		h01 := hf_height(hf, ix, iz + 1)
+		h11 := hf_height(hf, ix + 1, iz + 1)
+		p00 := Vec3{x0, h00, z0}
+		p10 := Vec3{x1, h10, z0}
+		p11 := Vec3{x1, h11, z1}
+		p01 := Vec3{x0, h01, z1}
+
+		ht, ok := f32(0), false
+		tri, u, v: f32
+		u, v = 0, 0
+		if a, ua, va, oka := tri_hit(lr.origin, lr.dir, p00, p10, p11); oka {
+			ht, tri, u, v, ok = a, 0, ua, va, true
+		}
+		if a, ua, va, oka := tri_hit(lr.origin, lr.dir, p00, p11, p01); oka && (!ok || a < ht) {
+			ht, tri, u, v, ok = a, 1, ua, va, true
+		}
+		if ok && ht >= t_min {
+			n00 := hf_local_normal(hf, ix, iz, dx, dz)
+			n10 := hf_local_normal(hf, ix + 1, iz, dx, dz)
+			n11 := hf_local_normal(hf, ix + 1, iz + 1, dx, dz)
+			n01 := hf_local_normal(hf, ix, iz + 1, dx, dz)
+			nl: Vec3
+			if tri == 0 {
+				nl = n00 * (1 - u - v) + n10 * u + n11 * v
+			} else {
+				nl = n00 * (1 - u - v) + n11 * u + n01 * v
+			}
+			nw := normalize_or(mul4(sh.rot, div3(nl, sh.scale)), {0, 1, 0})
+			return Hit{t = ht, point = maths.ray_at(r, ht), normal = nw, color = sh.color,
+				emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior,
+				transmission = sh.transmission}, true
+		}
+		if t_max_x < t_max_z {
+			ix += step_x
+			t_max_x += t_delta_x
+		} else {
+			iz += step_z
+			t_max_z += t_delta_z
+		}
+		if min(t_max_x, t_max_z) > t1 do break
+	}
+	return {}, false
+}
+
+
+@(private)
+own_heightfields :: proc(fs: ^Flat_Scene) {
+	for &sh in fs.shapes do own_heightfield(&sh)
+	for &sh in fs.planes do own_heightfield(&sh)
+	for &n in fs.nodes do own_heightfield(&n.shape)
+}
+
+@(private)
+own_heightfield :: proc(sh: ^Flat_Shape) {
+	if sh.kind != .Heightfield do return
+	if sh.hf.samples == nil do return
+	cp := make([]f32, len(sh.hf.samples))
+	copy(cp, sh.hf.samples)
+	sh.hf.samples = cp
+}
+
+@(private)
+free_heightfields :: proc(fs: ^Flat_Scene) {
+	for &sh in fs.shapes do if sh.kind == .Heightfield do delete(sh.hf.samples)
+	for &sh in fs.planes do if sh.kind == .Heightfield do delete(sh.hf.samples)
+	for &n in fs.nodes do if n.op == .Leaf && n.shape.kind == .Heightfield do delete(n.shape.hf.samples)
+}
