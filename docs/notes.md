@@ -37,6 +37,13 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: Turn and Tilt
+
+- Two drag fields rotate the selection about the world's upright axis (Turn) and the world's X
+  axis (Tilt). Each drag multiplies a small rotation onto the node's quaternion; the numbers shown
+  come from Euler angles and can jump near straight-up, but the shape does not.
+- Not checked by hand. No field for the third axis and no rotate handle in the viewport.
+
 ### 2026-12-13: example models; smooth shading in the viewport
 
 - `examples/tinydaw.odinray` and `examples/pingpong.odinray` (knob), `examples/odinray.odinray`

@@ -3,6 +3,8 @@
 package main
 
 import "core:fmt"
+import "core:math/linalg"
+import "core:math"
 import "core:image"
 import "core:image/png"
 import "core:os"
@@ -66,16 +68,27 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			was := v.xform.scale.y
 			now := ui.drag_number(c, 34, X, 206, W, 18, "Scale", was, 0.05, 100, 0.01)
 			if now != was do v.xform.scale *= now / was
+			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
+			// change on top of the rotation, so the angles shown may jump but the shape never does.
+			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
+			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
+			if now := ui.drag_number(c, 36, X, 226, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+			}
+			if now := ui.drag_number(c, 38, X, 246, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+				v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+			}
+			v.xform.rotation = linalg.normalize(v.xform.rotation)
 		}
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		if ui.button(c, 40, X, 228, W, 18, "Delete") {
+		if ui.button(c, 40, X, 268, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
 		}
 	}
 
-	ui.label(c, X, 254, "Add", true)
+	ui.label(c, X, 292, "Add", true)
 	Choice :: struct { label, name: string, kind: scene.Shape }
 	choices := [4]Choice{
 		{"Sphere", "Sphere", scene.Sphere{radius = 1}},
@@ -85,7 +98,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	for ch, i in choices {
 		half := (W - 2) / 2
-		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 266 + (i / 2) * 20, half, 18, ch.label) {
+		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 303 + (i / 2) * 20, half, 18, ch.label) {
 			// New shapes appear where the camera is looking, resting on the ground.
 			at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
 			palette := PALETTE

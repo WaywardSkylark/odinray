@@ -26,6 +26,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Delete | remove the selected shape (Ctrl+Z brings it back) |
 | Sphere, Box, Cylinder, Torus under Add | add that shape where the camera is looking |
 | Drag left or right on Scale | make the selected shape smaller or larger |
+| Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
