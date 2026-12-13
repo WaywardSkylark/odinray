@@ -758,3 +758,24 @@ node "Extra" sphere radius 0.5
 	testing.expectf(t, abs(h.t - 2.5) < 1e-4, "rotated+scaled extra sphere starts at x=2.5 (t=2.5), got %v", h.t)
 	testing.expectf(t, h.color.b > h.color.r, "the extra sphere is the nearest surface")
 }
+
+@(test)
+csg_child_can_be_rotated :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 2 yaw 0.5 pitch 0.3 distance 8 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "One" union
+  material 0
+node "Box" box size 1 1 1
+  parent 1
+  position 0 0 2
+  rotation 0 0.382683 0 0.92388
+  material 1`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok, "the rotated child is hit")
+	testing.expectf(t, abs(h.t - 2.292893) < 1e-3, "rotated box near face at t=2.293, got %v", h.t)
+}
