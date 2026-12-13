@@ -599,7 +599,8 @@ heightfield_ray_hits_a_sample_height_and_a_valley_is_empty :: proc(t: ^testing.T
 	s.nodes[0].hidden = true
 	s.nodes[1].hidden = true
 	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
-	samples := []f32{0, 0, 0, 1, 0, 1, 0, 0, 0}
+	samples := make([]f32, 9)
+	copy(samples, []f32{0, 0, 0, 1, 0, 1, 0, 0, 0})
 	hf := scene.Heightfield{res = {3, 3}, samples = samples, size = {2, 1, 2}}
 	_ = scene.add_node(&s, "Hill", scene.Shape(hf), {0, 0, 0}, mat)
 	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-1, 5, 0}, dir = {0, -1, 0}})
@@ -916,7 +917,6 @@ heightfield_block_max_includes_the_next_vertex :: proc(t: ^testing.T) {
 	s.nodes[1].hidden = true
 	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
 	samples := make([]f32, 17 * 17)
-	defer delete(samples)
 	for z in 0 ..< 17 {
 		for x in 8 ..< 17 do samples[z * 17 + x] = 1
 	}
