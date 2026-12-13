@@ -1,7 +1,7 @@
 odinray scene 1
 camera target 0 2.2 0 yaw 0.7 pitch 0.2 distance 36 fov 45
 sky top 0.22 0.42 0.82 horizon 0.86 0.88 0.92
-atmosphere sun 1 glow 0.15 horizon 0.1 haze 0.008
+atmosphere sun 1 glow 0.15 horizon 0.1 haze 0.003
 light sun dir 0.75 0.45 -0.2 color 1 0.94 0.84
 material color 0.16 0.3 0.42 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
 material color 0.3 0.45 0.22 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
