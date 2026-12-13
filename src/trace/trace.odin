@@ -1490,8 +1490,10 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	add_pass_blocks(&r, coarse)
 	if s > 1 {
 		r.bx0 = make([]int, w); r.bx1 = make([]int, w); r.bwx = make([]f32, w)
+		ratio_x := f32(tw) / f32(w)
+		ratio_y := f32(th) / f32(h)
 		for x in 0 ..< w {
-			fx := (f32(x) + 0.5) / f32(s) - 0.5
+			fx := (f32(x) + 0.5) * ratio_x - 0.5
 			x0 := clamp(int(math.floor(fx)), 0, tw - 1)
 			r.bx0[x] = x0
 			r.bx1[x] = min(x0 + 1, tw - 1)
@@ -1499,7 +1501,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 		}
 		r.by0 = make([]int, h); r.by1 = make([]int, h); r.bwy = make([]f32, h)
 		for y in 0 ..< h {
-			fy := (f32(y) + 0.5) / f32(s) - 0.5
+			fy := (f32(y) + 0.5) * ratio_y - 0.5
 			y0 := clamp(int(math.floor(fy)), 0, th - 1)
 			r.by0[y] = y0
 			r.by1[y] = min(y0 + 1, th - 1)
