@@ -750,3 +750,20 @@ cone_pattern_and_selection_draw :: proc(t: ^testing.T) {
 	testing.expect(t, outline > 0, "selecting the cone draws its outline")
 }
 
+
+@(test)
+shapes_scene_copy_with_a_cone_draws :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/shapes.odinray", &s)
+	defer delete(msg)
+	testing.expect(t, ok, "the shapes example loads")
+	if !ok do return
+	defer scene.destroy(&s)
+	id := scene.add_node(&s, "Cone", scene.Shape(scene.Cone{radius = 0.8, height = 2}), {0, 1, 0}, 2)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	centre, sky, _, _, pok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, pok && centre != sky, "the added cone is visible in the copied shapes scene")
+	testing.expect(t, int(id) > 0, "the cone is a scene node")
+}
