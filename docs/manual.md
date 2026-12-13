@@ -13,12 +13,12 @@ three seconds, and starts again whenever you move the camera. There is no editin
 
 | Do this | To |
 | --- | --- |
-| Drag with the left button | turn the camera around the scene |
+| Drag on the ground or sky | turn the camera around the scene |
 | Mouse wheel | move the camera in or out |
 | R | switch between the fast viewport and the raytraced picture |
-| click a shape | select it: its name shows in the status line and a yellow square marks it |
-| drag a selected shape | slide it across the ground, at the height you grabbed it |
-| click the ground or sky | select nothing |
+| Click a shape | select it: its name shows in the status line and a yellow square marks it |
+| Drag a shape | slide it across the ground, at the height you grabbed it |
+| Click the ground or sky | select nothing |
 | Ctrl+Z | undo a move |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
