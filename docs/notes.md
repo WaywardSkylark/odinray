@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: tabs and a material editor in the panel
+
+- ui3 (knob, reviewed from the branch): `slider`, `swatch`, `color_field` (linear values, shown
+  through the sRGB curve) and `tabs`, in `src/ui/fields.odin`.
+- The panel's lower half has three tabs: Shape (position, scale, turn, tilt, delete), Look (colour,
+  roughness, metal, glass, glow) and Add. Glow sets emission to colour times the slider; turning
+  Glass up gives the material an ior of 1.5 if it had none.
+- Material edits are NOT undo steps (History only knows node values) and shapes sharing a material
+  change together. Both are owed.
+- `--panel --tab1` / `--tab2` picture the other tabs headlessly.
+
 ### 2026-12-13: clean lamps and glass (lanturn, reviewed by picture)
 
 - Lamps are sampled by solid angle (a cone that always hits the sphere), so nothing blows up near
