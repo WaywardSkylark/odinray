@@ -243,3 +243,31 @@ drag_number_uses_distance_from_press :: proc(t: ^testing.T) {
 	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
 	testing.expect(t, value == 5, "release ends the drag")
 }
+
+@(test)
+long_labels_are_cut_at_the_widget :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 40}
+	name := "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMN"
+	scroll := 0
+	rows := []string{name}
+	_ = ui.list(&ctx, 9, 10, 5, 60, 20, rows, 0, &scroll)
+	for y in 0 ..< 40 {
+		for x in 0 ..< 100 {
+			if x < 10 || x >= 70 || y < 5 || y >= 25 {
+				testing.expectf(t, c[y * 100 + x] == 0, "list text stays in the list at %d,%d", x, y)
+			}
+		}
+	}
+	for &p in c do p = 0
+	_ = ui.button(&ctx, 10, 10, 28, 60, 10, name)
+	for y in 0 ..< 40 {
+		for x in 0 ..< 100 {
+			if x < 10 || x >= 70 || y < 28 || y >= 38 {
+				testing.expectf(t, c[y * 100 + x] == 0, "button text stays in the button at %d,%d", x, y)
+			}
+		}
+	}
+	testing.expect(t, guards_intact(all, 100, 40), "long labels stay in the buffer")
+}
