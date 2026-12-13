@@ -32,6 +32,8 @@ USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--si
 
 PANEL_W :: 150
 
+list_scroll: int   // how far the Scene list is scrolled
+
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
 draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
@@ -50,16 +52,17 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		append(&names, n.name)
 		append(&ids, n.id)
 	}
-	if clicked := ui.list(c, 1, X, 18, W, 110, names[:], row); clicked >= 0 do selected = ids[clicked]
+	if clicked := ui.list(c, 1, X, 18, W, 110, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
 
 	if n := scene.find_node(s, selected); n != nil && !n.hidden {
-		ui.label(c, X, 134, "Position", true)
+		ui.label(c, X, 134, "Position (drag)", true)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.number_field(c, 10, X, 146, W, 18, "X", p.x, -1000, 1000, 0.25)
-		p.y = ui.number_field(c, 20, X, 166, W, 18, "Y", p.y, -1000, 1000, 0.25)
-		p.z = ui.number_field(c, 30, X, 186, W, 18, "Z", p.z, -1000, 1000, 0.25)
-		scene.set_node(s, history, selected, v)   // does nothing when no field changed
+		p.x = ui.drag_number(c, 10, X, 146, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, 166, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, 186, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
+		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		if ui.button(c, 40, X, 210, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0

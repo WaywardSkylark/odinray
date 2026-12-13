@@ -47,6 +47,9 @@ scripting language in the scene file, import and export of other formats (OBJ an
   only hidden (ids stay array positions), so removed nodes are still written to scene files as
   hidden nodes. Real deletion is owed before the window can save.
 - Each added shape gets a new material from a five-colour palette.
+- Kit follow-up (ui2, knob): lists take the caller's scroll offset; text is clipped in one call
+  (`draw_text_clipped`); `drag_number` changes a value by dragging sideways. X/Y/Z use it, and one
+  drag of a field is one undo step.
 - `--shot X.png --panel` draws the panel into a headless picture, for checking the layout.
 
 ### 2026-12-13: interface kit (knob, reviewed)

@@ -22,7 +22,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Ctrl+Z | undo a move |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | Click a name in the Scene list | select that shape |
-| - and + beside X, Y, Z | move the selected shape a quarter unit |
+| Drag left or right on X, Y or Z | move the selected shape along that axis |
 | Delete | remove the selected shape (Ctrl+Z brings it back) |
 | Sphere, Box, Cylinder, Torus under Add | add that shape where the camera is looking |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |

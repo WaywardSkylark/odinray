@@ -143,14 +143,15 @@ list_clicks_scrolls_and_clips :: proc(t: ^testing.T) {
 	defer delete(all)
 	ctx := ui.Context{framebuffer = c, w = 100, h = 60}
 	rows := []string{"One", "Two", "Three", "Four", "Five", "Six"}
+	scroll := 0
 	press_at(&ctx, 20, 15)
-	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll)
 	release_at(&ctx, 20, 15)
-	testing.expect(t, ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0) == 0, "first visible row")
+	testing.expect(t, ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll) == 0, "first visible row")
 	// Wheel inside scrolls the taller list.
 	ctx.pointer = {x = 20, y = 15, wheel = -2}
-	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
-	testing.expect(t, ctx.scroll > 0, "the wheel scrolls")
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0, &scroll)
+	testing.expect(t, scroll > 0, "the wheel scrolls")
 	testing.expect(t, guards_intact(all, 100, 60), "the list cannot write outside the buffer")
 	for y in 0 ..< 60 {
 		for x in 0 ..< 100 {
@@ -204,4 +205,95 @@ demo_draws_and_stays_in_the_buffer :: proc(t: ^testing.T) {
 	lit := 0
 	for p in c do if p != 0 do lit += 1
 	testing.expect(t, lit > 1000, "the demo draws a real interface")
+}
+
+@(test)
+clipped_text_can_be_black_and_stays_inside :: proc(t: ^testing.T) {
+	all, c := canvas_make(40, 20)
+	defer delete(all)
+	for &p in c do p = 0x00808080
+	clip := ui.Rect{5, 4, 20, 9}
+	ui.draw_text_clipped(c, 40, 20, 4, 3, "Black", 0x000000, clip)
+	inside, outside := 0, 0
+	for p, i in c {
+		x, y := i % 40, i / 40
+		in_clip := x >= 5 && x < 25 && y >= 4 && y < 13
+		if p == 0 && in_clip do inside += 1
+		if p == 0 && !in_clip do outside += 1
+	}
+	testing.expect(t, inside > 0, "black glyph pixels are written")
+	testing.expect(t, outside == 0, "clipped text never leaves its clip")
+	testing.expect(t, guards_intact(all, 40, 20), "text stays in the framebuffer")
+}
+
+@(test)
+drag_number_uses_distance_from_press :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	value: f32
+	press_at(&ctx, 10, 12)
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	ctx.pointer = {x = 20, y = 12, down = true}
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	testing.expect(t, value == 5, "ten pixels right is ten times per-pixel")
+	release_at(&ctx, 20, 12)
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	ctx.pointer = {x = 30, y = 12, down = true}
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	testing.expect(t, value == 5, "release ends the drag")
+}
+
+@(test)
+long_labels_are_cut_at_the_widget :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 40}
+	name := "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMN"
+	scroll := 0
+	rows := []string{name}
+	_ = ui.list(&ctx, 9, 10, 5, 60, 20, rows, 0, &scroll)
+	for y in 0 ..< 40 {
+		for x in 0 ..< 100 {
+			if x < 10 || x >= 70 || y < 5 || y >= 25 {
+				testing.expectf(t, c[y * 100 + x] == 0, "list text stays in the list at %d,%d", x, y)
+			}
+		}
+	}
+	for &p in c do p = 0
+	_ = ui.button(&ctx, 10, 10, 28, 60, 10, name)
+	for y in 0 ..< 40 {
+		for x in 0 ..< 100 {
+			if x < 10 || x >= 70 || y < 28 || y >= 38 {
+				testing.expectf(t, c[y * 100 + x] == 0, "button text stays in the button at %d,%d", x, y)
+			}
+		}
+	}
+	testing.expect(t, guards_intact(all, 100, 40), "long labels stay in the buffer")
+}
+
+@(test)
+two_lists_keep_their_own_scroll :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 70)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 70}
+	rows := []string{"a", "b", "c", "d", "e", "f"}
+	a, b := 0, 0
+	ctx.pointer = {x = 20, y = 15, wheel = -1}
+	_ = ui.list(&ctx, 1, 10, 10, 70, 20, rows, 0, &a)
+	_ = ui.list(&ctx, 2, 10, 40, 70, 20, rows, 0, &b)
+	testing.expect(t, a > 0 && b == 0, "each list has its own scroll offset")
+}
+
+@(test)
+drag_number_ignores_a_press_that_began_elsewhere :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	press_at(&ctx, 2, 2)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 3, -100, 100, 0.5)
+	ctx.pointer = {x = 20, y = 12, down = true}
+	v := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 3, -100, 100, 0.5)
+	testing.expect(t, v == 3, "an outside press does not start the drag")
+	release_at(&ctx, 20, 12)
 }

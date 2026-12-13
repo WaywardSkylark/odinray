@@ -19,7 +19,8 @@ Context :: struct {
 	active:      int,
 	changed:     bool,
 	over:        bool,
-	scroll:      int,   // the one list's scroll offset
+	drag_x:      int,
+	drag_value:  f32,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -71,23 +72,7 @@ fill_at :: proc(c: ^Context, clip: Rect, x, y, w, h: int, color: u32) {
 }
 
 text_at :: proc(c: ^Context, clip: Rect, x, y: int, text: string, color: u32) {
-	cx := x
-	for r in text {
-		cell: [GLYPH_W * GLYPH_H]u32
-		ch := u8(r)
-		if r > 255 do ch = '?'
-		s := [1]u8{ch}
-		draw_text(cell[:], GLYPH_W, GLYPH_H, 0, 0, string(s[:]), color)
-		for py in 0 ..< GLYPH_H {
-			for px in 0 ..< GLYPH_W {
-				p := cell[py * GLYPH_W + px]
-				if p == 0 do continue
-				at := intersect(clip, {cx + px, y + py, 1, 1})
-				if at.w > 0 do c.framebuffer[at.y * c.w + at.x] = p
-			}
-		}
-		cx += GLYPH_W
-	}
+	draw_text_clipped(c.framebuffer, c.w, c.h, x, y, text, color, clip)
 }
 
 draw_border :: proc(c: ^Context, clip: Rect, r: Rect, color: u32) {
@@ -171,7 +156,7 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	return on
 }
 
-list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, clip: ^Rect = nil) -> int {
+list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, scroll: ^int, clip: ^Rect = nil) -> int {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return -1
@@ -181,7 +166,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 		if c.pointer.wheel != 0 {
 			content := len(rows) * ROW_H
 			if content > h {
-				c.scroll = clamp(c.scroll - c.pointer.wheel * ROW_H, 0, content - h)
+				scroll^ = clamp(scroll^ - c.pointer.wheel * ROW_H, 0, content - h)
 				c.changed = true
 			}
 		}
@@ -191,7 +176,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 	if c.pointer.released && c.active == id {
 		c.active = 0
 		if hit {
-			clicked = (c.pointer.y - y + c.scroll) / ROW_H
+			clicked = (c.pointer.y - y + scroll^) / ROW_H
 			if clicked < 0 || clicked >= len(rows) do clicked = -1
 			if clicked >= 0 do c.changed = true
 		}
@@ -199,7 +184,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, cl
 	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
 	draw_border(c, r, r, COLORS.border)
 	for text, i in rows {
-		ry := r.y + i * ROW_H - c.scroll
+		ry := r.y + i * ROW_H - scroll^
 		if ry + ROW_H <= r.y || ry >= r.y + r.h do continue
 		if i == selected do fill_at(c, r, r.x + 1, ry, r.w - 2, ROW_H, COLORS.pressed)
 		text_at(c, r, r.x + PAD, ry + 2, text, COLORS.text)
@@ -232,11 +217,42 @@ number_field :: proc(
 	return v
 }
 
+drag_number :: proc(
+	c: ^Context, id, x, y, w, h: int, name: string,
+	value, min_v, max_v, per_pixel: f32, clip: ^Rect = nil,
+) -> f32 {
+	cr := clip_rect(c, clip)
+	r := intersect(cr, {x, y, w, h})
+	if r.w <= 0 || r.h <= 0 do return value
+	hit := inside(r, c.pointer.x, c.pointer.y)
+	if hit do c.over = true
+	if c.pointer.pressed && hit {
+		c.active = id
+		c.drag_x = c.pointer.x
+		c.drag_value = value
+		c.changed = true
+	}
+	v := value
+	if c.active == id && c.pointer.down {
+		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
+	}
+	if c.pointer.released && c.active == id do c.active = 0
+	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
+	border := COLORS.border
+	if c.active == id && c.pointer.down do border = COLORS.accent
+	draw_border(c, r, r, border)
+	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
+	num := fmt.tprintf("%.3g", v)
+	text_at(c, r, r.x + 62, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
+	return v
+}
+
 demo :: proc(fb: []u32, w, h: int) {
 	c := Context{framebuffer = fb, w = w, h = h}
 	panel(&c, 8, 8, 196, h - 16, "Shapes")
 	names := []string{"Sphere", "Box", "Cylinder", "Torus", "Plane", "Group"}
-	_ = list(&c, 1, 14, 30, 184, 70, names, 2)
+	scroll := 0
+	_ = list(&c, 1, 14, 30, 184, 70, names, 2, &scroll)
 	label(&c, 14, 108, "Position", true)
 	_ = number_field(&c, 10, 14, 120, 184, 22, "X", 0, -10, 10, 0.5)
 	_ = number_field(&c, 20, 14, 146, 184, 22, "Y", 1, -10, 10, 0.5)
