@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: reflections in glass, any shape as a lamp (lanturn, reviewed by picture)
+
+- Glass traces both its reflected and its refracted path, so it reflects the scene, not only sky.
+- Boxes, cylinders and tori that glow are sampled directly by surface area, like the sphere lamp.
+- One optional diffuse bounce (colour bleeding): `make_renderer(..., diffuse_bounce := false)`.
+  Off by default: lanturn measured about double the time and far more noise at 64 passes
+  (seed-to-seed difference 0.05 to 0.8 on the shapes example). Not offered in the window.
+- Booleans under a rotated, non-uniformly scaled op node, and with a rotated child, are tested.
+- `src/trace` passes `odin check -target:windows_amd64`; nobody has built or run it on Windows.
+- Times here: materials 11.3 s, the odinray example 9.3 s (640x360, 64 passes, machine under load).
+
 ### 2026-12-13: the viewport hints at booleans and materials (knob, reviewed by picture)
 
 - Parent transforms are composed, so children of a moved boolean are drawn where they are.

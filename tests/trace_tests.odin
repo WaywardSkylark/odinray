@@ -689,3 +689,93 @@ glass_casts_a_tinted_shadow_not_a_solid_one :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, gs > os * 1.2, "glass shadow %.3f is lighter than opaque %.3f", gs, os)
 }
+
+@(test)
+glass_reflects_a_red_sphere :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	glass := scene.add_material(&s, scene.Material{color = {1, 1, 1}, transmission = 1, ior = 1.5})
+	red := scene.add_material(&s, scene.Material{color = {0.9, 0.05, 0.02}})
+	_ = scene.add_node(&s, "Glass", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, glass)
+	_ = scene.add_node(&s, "Red", scene.Shape(scene.Sphere{radius = 0.5}), {2, 0, 2}, red)
+	ray := scene.Ray{origin = {3, 0, 3}, dir = maths.normalize(scene.Vec3{-1, 0, -1})}
+	c := trace.sample_seed(&s, ray, 0)
+	for i in 1 ..< 8 {
+		c += trace.sample_seed(&s, ray, u64(i))
+	}
+	testing.expectf(t, c.r > c.g * 1.5 && c.r > c.b * 1.5, "glass reflection is red (%v)", c)
+}
+
+@(test)
+glowing_box_lights_the_ground :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0.8 0 yaw 0.6 pitch 0.35 distance 8 fov 45
+sky top 0.1 0.15 0.25 horizon 0.25 0.3 0.35
+light sun dir 0.4 0.8 0.3 color 0.05 0.05 0.05
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 0.8 0.5 roughness 0.5 metal 0 ior 0 transmission 0 emission 8 5 2
+node "Ground" plane
+  material 0
+node "Lamp" box size 0.5 0.5 0.5
+  position 0 0.6 0
+  rotation 0 0.382683 0 0.92388
+  material 1`)
+	defer scene.destroy(&s)
+	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+	near, far: f32
+	for i in 0 ..< 16 {
+		near += luma(trace.sample_seed(&s, scene.Ray{origin = {0, 2, 0}, dir = {0, -1, 0}}, u64(i)))
+		far += luma(trace.sample_seed(&s, scene.Ray{origin = {5, 2, 0}, dir = {0, -1, 0}}, u64(i)))
+	}
+	testing.expectf(t, near > far * 1.5, "glowing box ground %.3f is brighter than far %.3f", near, far)
+}
+
+@(test)
+csg_op_transform_rotates_and_scales_children :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 8 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.55 0.85 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Both" union
+  rotation 0 0.707107 0 0.707107
+  scale 2 1 1
+  material 0
+node "Ball" sphere radius 1
+  parent 1
+  material 1
+node "Extra" sphere radius 0.5
+  parent 1
+  position 0 0 2
+  material 2`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ok, "the transformed CSG is hit")
+	testing.expectf(t, abs(h.t - 2.5) < 1e-4, "rotated+scaled extra sphere starts at x=2.5 (t=2.5), got %v", h.t)
+	testing.expectf(t, h.color.b > h.color.r, "the extra sphere is the nearest surface")
+}
+
+@(test)
+csg_child_can_be_rotated :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 2 yaw 0.5 pitch 0.3 distance 8 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "One" union
+  material 0
+node "Box" box size 1 1 1
+  parent 1
+  position 0 0 2
+  rotation 0 0.382683 0 0.92388
+  material 1`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok, "the rotated child is hit")
+	testing.expectf(t, abs(h.t - 2.292893) < 1e-3, "rotated box near face at t=2.293, got %v", h.t)
+}
