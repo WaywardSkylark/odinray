@@ -9,6 +9,7 @@ import "src:maths"
 direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 	count := 0
 	for sh in fs.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do count += 1
+	for n in fs.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do count += 1
 	if count == 0 do return {}
 
 	pick := int(maths.rng_f32(rng) * f32(count))
@@ -16,6 +17,17 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 	index := 0
 	sh: Flat_Shape
 	for candidate in fs.shapes {
+		if candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0 {
+			if index == pick {
+				sh = candidate
+				break
+			}
+			index += 1
+		}
+	}
+	for n in fs.nodes {
+		if n.op != .Leaf do continue
+		candidate := n.shape
 		if candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0 {
 			if index == pick {
 				sh = candidate
@@ -159,6 +171,12 @@ emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Fl
 	}
 	for sh in fs.planes {
 		h, ok := hit_flat(sh, Ray{o, d}, 1e-4)
+		if ok && h.t < distance - 1e-4 do return true
+	}
+	for n in fs.nodes {
+		if n.op != .Leaf do continue
+		if same_emitter(n.shape, emitter) do continue
+		h, ok := hit_flat(n.shape, Ray{o, d}, 1e-4)
 		if ok && h.t < distance - 1e-4 do return true
 	}
 	return false

@@ -1236,3 +1236,70 @@ node "Bite" sphere radius 0.4
 	testing.expect(t, ok, "a cone boolean is hit")
 	testing.expectf(t, abs(h.point.x - 0.5) < 1e-3, "the boolean entry is on the cone side, got x=%v", h.point.x)
 }
+
+@(test)
+csg_scene_keeps_top_level_ground_pattern :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+pattern 0 checker color 0.2 0.2 0.22 scale 1
+node "Ground" plane
+  material 0
+node "Cut" difference
+node "Ball" sphere radius 1
+  parent 2
+  material 1
+node "Bite" sphere radius 0.4
+  parent 2
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {5, 5, 5}, dir = {0, -1, 0}})
+	testing.expect(t, ok, "the patterned ground is hit")
+	testing.expectf(t, h.pattern.kind == .Checker, "the top-level ground keeps its checker, got %v", h.pattern.kind)
+}
+
+@(test)
+csg_child_keeps_its_pattern :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+pattern 1 checker color 0.1 0.1 0.1 scale 0.5
+node "Cut" difference
+node "Ball" sphere radius 1
+  parent 1
+  material 0
+node "Bite" sphere radius 0.4
+  parent 1
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-0.5, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, ok, "the boolean cut surface is hit")
+	testing.expectf(t, h.pattern.kind == .Checker, "the boolean child keeps its checker, got %v", h.pattern.kind)
+}
+
+@(test)
+emissive_cone_lights_the_ground :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.lights[0].color = {0, 0, 0}
+	mat := scene.add_material(&s, scene.Material{emission = {4, 1, 0.4}})
+	cone := scene.add_node(&s, "Lamp Cone", scene.Shape(scene.Cone{radius = 0.7, height = 1.4}), {0, 1.5, 0}, mat)
+	ray := scene.Ray{origin = {2, 2, 2}, dir = maths.normalize({-1, -1, -1})}
+	lit: scene.Vec3
+	for seed in 0 ..< 32 do lit += trace.sample_seed(&s, ray, u64(seed))
+	lit /= 32
+	s.nodes[cone - 1].hidden = true
+	dark: scene.Vec3
+	for seed in 0 ..< 32 do dark += trace.sample_seed(&s, ray, u64(seed))
+	dark /= 32
+	testing.expectf(t, lit.r > dark.r + 0.02 && lit.r > lit.b, "the cone lights the ground (%v vs %v)", lit, dark)
+}
