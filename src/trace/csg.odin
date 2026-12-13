@@ -189,6 +189,7 @@ csg_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
 	if node.child_count == 0 do return {}
 	acc := csg_set(fs, node.children[0], r)
 	for k in 1 ..< node.child_count {
+		if !fs.nodes[node.children[k]].infinite && !aabb_hit(fs.nodes[node.children[k]].bounds, r, INF) do continue
 		child := csg_set(fs, node.children[k], r)
 		switch node.op {
 		case .Union:        acc = union_sets(acc, child)
@@ -206,6 +207,7 @@ csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	best_n: Vec3
 	shape_index := -1
 	for root in fs.roots {
+		if !fs.nodes[root].infinite && !aabb_hit(fs.nodes[root].bounds, r, INF) do continue
 		set := csg_set(fs, root, r)
 		for i in 0 ..< set.count {
 			p := set.pieces[i]

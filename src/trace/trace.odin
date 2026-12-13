@@ -968,6 +968,10 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> bool {
 	if !fs.has_sun do return false
 	r := Ray{p + n * eps, dir}
+	if fs.has_csg {
+		_, ok := csg_hit(fs, r, 1e-4)
+		return ok
+	}
 	if !fs.use_bvh do return shadow_direct(fs, r)
 	if occluded_bvh(fs, r) do return true
 	for sh in fs.planes {

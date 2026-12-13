@@ -563,3 +563,31 @@ node "Extra" sphere radius 0.5
 	testing.expect(t, ok, "the three-level CSG tree is hit")
 	testing.expectf(t, abs(h.t - 3.3) < 1e-4, "the extra sphere starts at 3.3, got %v", h.t)
 }
+
+@(test)
+csg_object_casts_a_shadow :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 1 0 yaw 0.6 pitch 0.35 distance 8 fov 45
+sky top 0.30 0.50 0.80 horizon 0.85 0.88 0.90
+light sun dir 0.45 0.80 0.30 color 1 0.97 0.90
+material color 0.52 0.50 0.46 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.82 0.35 0.26 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.24 0.55 0.82 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Ground" plane
+  material 0
+node "Bowl" difference
+  material 0
+node "Ball" sphere radius 1
+  parent 2
+  position 0 1 0
+  material 1
+node "Bite" sphere radius 0.55
+  parent 2
+  position 0.55 1.2 0.2
+  material 2`)
+	defer scene.destroy(&s)
+	shadow := trace.sample(&s, scene.Ray{origin = {-0.56, 0.001, -0.38}, dir = {0, 1, 0}})
+	open := trace.sample(&s, scene.Ray{origin = {3, 0.001, 0}, dir = {0, 1, 0}})
+	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+	testing.expectf(t, luma(shadow) < luma(open) * 0.9, "CSG shadow %v is darker than open ground %v", luma(shadow), luma(open))
+}
