@@ -24,10 +24,70 @@ USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--si
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
+  --panel          with --shot: draw the interface over the picture
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
 `
+
+PANEL_W :: 150
+
+// The left panel: the list of nodes, the selected node's position, and add and delete.
+// Returns the selection, which a click in the list or on Add or Delete changes.
+draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
+	selected := selected
+	X :: 4
+	W :: PANEL_W - 2 * X
+	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene")
+
+	// Removed nodes are hidden ones, so the list leaves them out.
+	names := make([dynamic]string, context.temp_allocator)
+	ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+	row := -1
+	for n in s.nodes {
+		if n.hidden do continue
+		if n.id == selected do row = len(names)
+		append(&names, n.name)
+		append(&ids, n.id)
+	}
+	if clicked := ui.list(c, 1, X, 18, W, 110, names[:], row); clicked >= 0 do selected = ids[clicked]
+
+	if n := scene.find_node(s, selected); n != nil && !n.hidden {
+		ui.label(c, X, 134, "Position", true)
+		v := scene.node_values(n)
+		p := &v.xform.position
+		p.x = ui.number_field(c, 10, X, 146, W, 18, "X", p.x, -1000, 1000, 0.25)
+		p.y = ui.number_field(c, 20, X, 166, W, 18, "Y", p.y, -1000, 1000, 0.25)
+		p.z = ui.number_field(c, 30, X, 186, W, 18, "Z", p.z, -1000, 1000, 0.25)
+		scene.set_node(s, history, selected, v)   // does nothing when no field changed
+		if ui.button(c, 40, X, 210, W, 18, "Delete") {
+			scene.remove_node(s, history, selected)
+			selected = 0
+		}
+	}
+
+	ui.label(c, X, 238, "Add", true)
+	Choice :: struct { label, name: string, kind: scene.Shape }
+	choices := [4]Choice{
+		{"Sphere", "Sphere", scene.Sphere{radius = 1}},
+		{"Box", "Box", scene.Box{size = {1.5, 1.5, 1.5}}},
+		{"Cylinder", "Cylinder", scene.Cylinder{radius = 0.7, height = 2}},
+		{"Torus", "Torus", scene.Torus{major = 1, minor = 0.35}},
+	}
+	for ch, i in choices {
+		half := (W - 2) / 2
+		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 250 + (i / 2) * 20, half, 18, ch.label) {
+			// New shapes appear where the camera is looking, resting on the ground.
+			at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
+			palette := PALETTE
+			material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
+			selected = scene.add_node_step(s, history, ch.name, ch.kind, at, material)
+		}
+	}
+	return selected
+}
+
+PALETTE :: [5]maths.Vec3{{0.85, 0.3, 0.25}, {0.25, 0.45, 0.85}, {0.9, 0.75, 0.2}, {0.3, 0.75, 0.4}, {0.7, 0.4, 0.8}}
 
 // A small hollow square over a point in the scene: it marks the selected node.
 draw_marker :: proc(screen: []u32, w, h: int, c: scene.Camera, at: maths.Vec3) {
@@ -58,12 +118,15 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 main :: proc() {
 	shot, scene_path, save_path: string
 	use_trace := false
+	with_panel := false
 	w, h := FB_W, FB_H
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "--trace":
 			use_trace = true
+		case "--panel":
+			with_panel = true
 		case "--shot", "--size", "--save":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
@@ -131,6 +194,13 @@ main :: proc() {
 		} else {
 			raster.draw(&view, &s)
 		}
+		if with_panel {   // the interface as it would look with the second node selected
+			c := ui.Context{framebuffer = pixels, w = w, h = h, pointer = {x = -1, y = -1}}
+			h: scene.History
+			defer scene.history_destroy(&h)
+			if !use_trace do raster.draw(&view, &s, 2)
+			draw_panel(&c, &s, &h, 2)
+		}
 		if !save_png(shot, pixels, w, h) {
 			fmt.eprintf("odinray: could not write %s\n", shot)
 			os.exit(1)
@@ -155,6 +225,9 @@ main :: proc() {
 	history: scene.History       // undo steps
 	defer scene.history_destroy(&history)
 	selected: scene.Node_ID      // 0 is nothing
+	panel := ui.Context{w = w, h = h}
+	panel_drag := false          // the current drag began on the panel
+	last_x, last_y: f32          // where the pointer was last frame
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
 	grabbing := false            // the left button went down on the selected node and is still down
 	grab_moved := false          // this grab has already made its undo step
@@ -172,7 +245,8 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		if input.pressed {
+		over_panel := int(input.mouse_x) < PANEL_W
+		if input.pressed && !over_panel {
 			id, point := trace.pick(&s, mouse_ray)
 			if id != selected {
 				selected = id
@@ -185,6 +259,7 @@ main :: proc() {
 				grab_moved = false
 			}
 		}
+		if input.pressed do panel_drag = over_panel   // a drag that starts on the panel stays the panel's
 		if !input.held do grabbing = false
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if grabbing && dragged {
@@ -195,10 +270,10 @@ main :: proc() {
 				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
 				grab_moved = true
 			}
-		} else if dragged && !grabbing {
+		} else if dragged && !grabbing && !panel_drag {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
-		if input.wheel != 0 do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
+		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
 		pixels := view.color
 		if rendering {
@@ -233,12 +308,21 @@ main :: proc() {
 			}
 			changed = true
 		}
+		if input.mouse_x != last_x || input.mouse_y != last_y || input.pressed || input.released || input.wheel != 0 {
+			last_x, last_y = input.mouse_x, input.mouse_y
+			changed = true   // the panel shows hover and presses
+		}
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, n.xform.position)
 			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
 			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
+			panel.framebuffer = screen
+			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}
+			was := selected
+			selected = draw_panel(&panel, &s, &history, selected)
+			if selected != was do status_at = {}
 			platform.present(&win, screen)
 		} else {
 			platform.rest(8)

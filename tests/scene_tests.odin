@@ -79,3 +79,20 @@ a_drag_ray_lands_on_the_plane_at_the_grabbed_height :: proc(t: ^testing.T) {
 	_, ok = scene.ray_at_height({{0, 5, 0}, {1, 0, 0}}, 1)
 	testing.expect(t, !ok, "a level ray never reaches it either")
 }
+
+@(test)
+adding_and_removing_a_node_can_be_undone :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id := scene.add_node_step(&s, &h, "Box", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, 1)
+	testing.expect(t, id == 3 && !scene.find_node(&s, id).hidden, "the new node is there")
+	scene.undo(&s, &h)
+	testing.expect(t, scene.find_node(&s, id).hidden, "undoing the add hides it")
+	scene.redo(&s, &h)
+	testing.expect(t, scene.remove_node(&s, &h, id) && scene.find_node(&s, id).hidden, "removing hides it")
+	scene.undo(&s, &h)
+	testing.expect(t, !scene.find_node(&s, id).hidden, "undoing the removal brings it back")
+	testing.expect(t, !scene.remove_node(&s, &h, 99), "a missing node cannot be removed")
+}

@@ -21,6 +21,7 @@ Input :: struct {
 	wheel:         f32,    // positive is away from you
 	mouse_x, mouse_y: f32, // where the pointer is, in framebuffer pixels
 	pressed:       bool,   // the left button went down this frame
+	released:      bool,   // the left button came up this frame
 	held:          bool,   // the left button is down
 	undo, redo:    bool,   // Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z
 	toggle_render: bool,   // R
@@ -67,7 +68,10 @@ poll :: proc(w: ^Window) -> (input: Input) {
 				input.pressed = true
 			}
 		case .MOUSE_BUTTON_UP:
-			if e.button.button == sdl.BUTTON_LEFT do w.held = false
+			if e.button.button == sdl.BUTTON_LEFT {
+				w.held = false
+				input.released = true
+			}
 		case .MOUSE_WHEEL:
 			input.wheel += e.wheel.y
 		case .KEY_DOWN:

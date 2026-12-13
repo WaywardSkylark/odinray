@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: the panel
+
+- `draw_panel` in main: node list, X/Y/Z fields for the selection, Delete, and four Add buttons.
+  It is drawn on the `screen` copy every presented frame; any pointer movement presents a frame.
+- The pointer over the panel (x < PANEL_W) never picks, orbits or zooms; a drag that starts on the
+  panel stays the panel's.
+- `scene.add_node_step` and `scene.remove_node`: both are undo steps. Shortcut: a removed node is
+  only hidden (ids stay array positions), so removed nodes are still written to scene files as
+  hidden nodes. Real deletion is owed before the window can save.
+- Each added shape gets a new material from a five-colour palette.
+- `--shot X.png --panel` draws the panel into a headless picture, for checking the layout.
+
 ### 2026-12-13: interface kit (knob, reviewed)
 
 - `src/ui/kit.odin`: immediate-mode widgets drawn straight into the framebuffer: `panel`, `label`,

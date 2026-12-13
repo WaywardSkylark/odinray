@@ -21,6 +21,10 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Click the ground or sky | select nothing |
 | Ctrl+Z | undo a move |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
+| Click a name in the Scene list | select that shape |
+| - and + beside X, Y, Z | move the selected shape a quarter unit |
+| Delete | remove the selected shape (Ctrl+Z brings it back) |
+| Sphere, Box, Cylinder, Torus under Add | add that shape where the camera is looking |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
 
@@ -30,5 +34,6 @@ or how the render is getting on. It is not part of a saved picture.
 ## From the command line
 
 - `./odinray myscene.odinray` opens a scene file; `--save other.odinray` writes the scene to a file and exits.
+- Add `--panel` to `--shot` to include the interface in the picture.
 - `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).

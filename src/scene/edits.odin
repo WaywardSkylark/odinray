@@ -132,3 +132,25 @@ ray_at_height :: proc(r: maths.Ray, y: f32) -> (point: Vec3, ok: bool) {
 	if t <= 0 do return
 	return maths.ray_at(r, t), true
 }
+
+// Add a node as one undo step: undoing it hides the node, redoing shows it again.
+add_node_step :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, position: Vec3, material: Material_ID) -> Node_ID {
+	id := add_node(s, name, kind, position, material)
+	after := node_values(find_node(s, id))
+	before := after
+	before.hidden = true
+	resize(&h.edits, h.at)
+	append(&h.edits, Edit{id, before, after})
+	h.at += 1
+	return id
+}
+
+// shortcut: a removed node is only hidden, so ids stay positions and undo is a plain value edit;
+// upgrade to real deletion when scenes are saved from the window or get large.
+remove_node :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {
+	n := find_node(s, id)
+	if n == nil do return false
+	v := node_values(n)
+	v.hidden = true
+	return set_node(s, h, id, v)
+}
