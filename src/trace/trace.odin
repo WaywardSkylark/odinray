@@ -931,6 +931,13 @@ in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
 	return false
 }
 
+// A shadow ray starts this far above the surface. It follows the coordinate size,
+// because f32 loses precision far from the origin, but stays small enough for a
+// one-centimetre object at x = 5000.
+surface_offset :: proc(p: Vec3) -> f32 {
+	return 0.0001 + 0.0000005 * max(abs(p.x), max(abs(p.y), abs(p.z)))
+}
+
 @(private)
 radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 	h, ok := hit_copy(fs, r, 1e-4)
@@ -947,7 +954,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 			// Scale the offset with the coordinate size, not the ray length: f32 loses
 			// precision far from the origin, while a t-scaled offset would skip a small
 			// object seen from far away.
-			eps := 0.0001 + 0.0000005 * max(abs(h.point.x), max(abs(h.point.y), abs(h.point.z)))
+			eps := surface_offset(h.point)
 			if !in_shadow(fs, h.point, n, eps) {
 				lit += fs.sun_color * nl
 			}

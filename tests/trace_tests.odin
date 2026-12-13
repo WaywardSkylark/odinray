@@ -338,3 +338,12 @@ bvh_bounds_cover_box_cylinder_and_torus :: proc(t: ^testing.T) {
 	for p, i in a do if p != b[i] do differ += 1
 	testing.expectf(t, differ == 0, "BVH bounds for box/cylinder/torus differ on %d pixels", differ)
 }
+
+@(test)
+surface_offsets_stay_small_far_from_the_origin :: proc(t: ^testing.T) {
+	near := trace.surface_offset({0, 0, 0})
+	far := trace.surface_offset({5000, 0, 0})
+	testing.expectf(t, near >= 1e-4, "near offset is not zero (%v)", near)
+	testing.expectf(t, far > near, "offset grows with distance (%v > %v)", far, near)
+	testing.expectf(t, far < 0.005, "far offset is smaller than the 0.01 test sphere (%v)", far)
+}
