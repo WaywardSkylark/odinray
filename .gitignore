@@ -4,3 +4,4 @@ odinray-tests
 !docs/*.png
 *.bin
 .claude/
+!tests/ref/*.png

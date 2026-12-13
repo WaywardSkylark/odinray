@@ -37,6 +37,14 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-12: reference pictures
+
+- `tests/reference_tests.odin` draws `examples/shapes.odinray` in the viewport at 320x180 and
+  compares it with `tests/ref/shapes-viewport.png`: at most 0.2% of pixels may differ by more than
+  2 per channel. Checked that it fails when a sphere's radius changes (1512 pixels).
+- When a picture changes on purpose, look at it and regenerate the file (the command is at the top
+  of the test file). A raytraced reference comes once cylinder and torus are merged.
+
 ### 2026-12-12: every shape in the viewport (knob, reviewed)
 
 - Box, cylinder (24 sides, caps) and torus (24x12) are tessellated like the sphere. Against the
