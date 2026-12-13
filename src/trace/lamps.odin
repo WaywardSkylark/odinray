@@ -8,7 +8,7 @@ import "src:maths"
 @(private)
 direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 	count := 0
-	for sh in fs.shapes do if sh.kind == .Sphere && (sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0) do count += 1
+	for sh in fs.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do count += 1
 	if count == 0 do return {}
 
 	pick := int(maths.rng_f32(rng) * f32(count))
@@ -16,7 +16,7 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 	index := 0
 	sh: Flat_Shape
 	for candidate in fs.shapes {
-		if candidate.kind == .Sphere && (candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0) {
+		if candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0 {
 			if index == pick {
 				sh = candidate
 				break
@@ -25,36 +25,115 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 		}
 	}
 
-	to := sh.center - p
-	d2 := dot(to, to)
-	radius := sh.params.x * max(abs(sh.scale.x), max(abs(sh.scale.y), abs(sh.scale.z)))
-	if d2 <= radius * radius * 1.0001 do return {}
-	d := math.sqrt(d2)
-	axis := to / d
-	cos_alpha := math.sqrt(max(0, 1 - (radius * radius) / d2))
-	// Uniform solid-angle sample of the sphere's visible cone. This removes the
-	// 1/d^2 fireflies of the old area-point estimator; the cone always hits the lamp.
-	u := maths.rng_f32(rng)
-	phi := 2 * math.PI * maths.rng_f32(rng)
-	cos_theta := 1 - u * (1 - cos_alpha)
-	sin_theta := math.sqrt(max(0, 1 - cos_theta * cos_theta))
-	up := Vec3{0, 1, 0} if abs(axis.y) < 0.999 else Vec3{1, 0, 0}
-	t := maths.normalize(maths.cross(up, axis))
-	b := maths.cross(axis, t)
-	dir := maths.normalize(axis * cos_theta + t * (sin_theta * math.cos(phi)) + b * (sin_theta * math.sin(phi)))
-	cos_s := dot(n, dir)
-	if cos_s <= 0 do return {}
-	eps := surface_offset(p)
-	if emitter_occluded(fs, p + n * eps, dir, max(0, d - radius), sh) do return {}
+	if sh.kind == .Sphere {
+		to := sh.center - p
+		d2 := dot(to, to)
+		radius := sh.params.x * max(abs(sh.scale.x), max(abs(sh.scale.y), abs(sh.scale.z)))
+		if d2 <= radius * radius * 1.0001 do return {}
+		d := math.sqrt(d2)
+		axis := to / d
+		cos_alpha := math.sqrt(max(0, 1 - (radius * radius) / d2))
+		u := maths.rng_f32(rng)
+		phi := 2 * math.PI * maths.rng_f32(rng)
+		cos_theta := 1 - u * (1 - cos_alpha)
+		sin_theta := math.sqrt(max(0, 1 - cos_theta * cos_theta))
+		up := Vec3{0, 1, 0} if abs(axis.y) < 0.999 else Vec3{1, 0, 0}
+		t := maths.normalize(maths.cross(up, axis))
+		b := maths.cross(axis, t)
+		dir := maths.normalize(axis * cos_theta + t * (sin_theta * math.cos(phi)) + b * (sin_theta * math.sin(phi)))
+		cos_s := dot(n, dir)
+		if cos_s <= 0 do return {}
+		if emitter_occluded(fs, p + n * surface_offset(p), dir, max(0, d - radius), sh) do return {}
+		return sh.emission * (cos_s * 2 * math.PI * (1 - cos_alpha) / math.PI * f32(count))
+	}
 
-	solid_angle := 2 * math.PI * (1 - cos_alpha)
-	return sh.emission * (cos_s * solid_angle / math.PI * f32(count))
+	hit, area, ok := emitter_surface(sh, rng)
+	if !ok do return {}
+	to := hit.point - p
+	d2 := dot(to, to)
+	if d2 < 1e-8 do return {}
+	d := math.sqrt(d2)
+	dir := to / d
+	cos_s := dot(n, dir)
+	cos_l := dot(hit.normal, -dir)
+	if cos_s <= 0 || cos_l <= 0 do return {}
+	if emitter_occluded(fs, p + n * surface_offset(p), dir, d, sh) do return {}
+	return sh.emission * (area * cos_s * cos_l / (math.PI * d2) * f32(count))
+
+}
+
+@(private)
+emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32, ok: bool) {
+	local: Vec3
+	normal: Vec3
+	switch sh.kind {
+	case .Box:
+		h := sh.params * 0.5
+		a: [3]f32 = {4 * h.y * h.z, 4 * h.x * h.z, 4 * h.x * h.y}
+		total := a[0] + a[1] + a[2]
+		pick := maths.rng_f32(rng) * total
+		axis := 0
+		if pick > a[0] do axis = 1
+		if pick > a[0] + a[1] do axis = 2
+		sign := 1 if maths.rng_f32(rng) < 0.5 else -1
+		local = Vec3{
+			(maths.rng_f32(rng) * 2 - 1) * h.x,
+			(maths.rng_f32(rng) * 2 - 1) * h.y,
+			(maths.rng_f32(rng) * 2 - 1) * h.z,
+		}
+		local[axis] = h[axis] * f32(sign)
+		normal[axis] = f32(sign)
+		area = 4 * h[(axis + 1) % 3] * h[(axis + 2) % 3]
+	case .Cylinder:
+		r := sh.params.x
+		h := sh.params.y
+		side := 2 * math.PI * r * h
+		caps := 2 * math.PI * r * r
+		if maths.rng_f32(rng) * (side + caps) < side {
+			a := maths.rng_f32(rng) * 2 * math.PI
+			local = Vec3{r * math.cos(a), (maths.rng_f32(rng) - 0.5) * h, r * math.sin(a)}
+			normal = Vec3{math.cos(a), 0, math.sin(a)}
+			area = side
+		} else {
+			up := 1 if maths.rng_f32(rng) < 0.5 else -1
+			a := maths.rng_f32(rng) * 2 * math.PI
+			rr := r * math.sqrt(maths.rng_f32(rng))
+			local = Vec3{rr * math.cos(a), f32(up) * h * 0.5, rr * math.sin(a)}
+			normal = Vec3{0, f32(up), 0}
+			area = math.PI * r * r
+		}
+	case .Torus:
+		R := sh.params.x
+		r := sh.params.y
+		a := maths.rng_f32(rng) * 2 * math.PI
+		v := (maths.rng_f32(rng) * 2 - 1) * math.PI
+		// Rejection makes the u,v samples area-uniform on the tube.
+		for _ in 0 ..< 8 {
+			if maths.rng_f32(rng) * (R + r) <= R + r * math.cos(v) do break
+			v = (maths.rng_f32(rng) * 2 - 1) * math.PI
+		}
+		rad := R + r * math.cos(v)
+		local = Vec3{rad * math.cos(a), r * math.sin(v), rad * math.sin(a)}
+		normal = Vec3{math.cos(v) * math.cos(a), math.sin(v), math.cos(v) * math.sin(a)}
+		area = 4 * math.PI * math.PI * R * r
+	case .Sphere, .Plane, .Heightfield:
+		return {}, 0, false
+	}
+	hit.point = sh.center + mul4(sh.rot, local * sh.scale)
+	hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
+	area *= abs(sh.scale.x * sh.scale.y * sh.scale.z)
+	return hit, area, true
+}
+
+@(private)
+same_emitter :: proc(a, b: Flat_Shape) -> bool {
+	return a.kind == b.kind && a.center == b.center && a.params == b.params && a.scale == b.scale
 }
 
 @(private)
 emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Flat_Shape) -> bool {
 	for sh in fs.shapes {
-		if sh.center == emitter.center && sh.params.x == emitter.params.x do continue
+		if same_emitter(sh, emitter) do continue
 		h, ok := hit_flat(sh, Ray{o, d}, 1e-4)
 		if ok && h.t < distance - 1e-4 do return true
 	}

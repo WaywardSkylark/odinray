@@ -80,6 +80,7 @@ Flat_Scene :: struct {
 	use_bvh:   bool,
 	has_sun:   bool,
 	has_emitters: bool,
+	diffuse_bounce: bool,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
@@ -151,6 +152,7 @@ Renderer :: struct {
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
 	max_passes:  int,
 	seed:        u64,
+	diffuse_bounce: bool,
 	seen_edit:   u64,
 	started:     bool,
 
@@ -1072,84 +1074,11 @@ sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
 
 // Returns the radiance along one camera ray. Recursion is capped by MAX_BOUNCES;
 // there is no Russian roulette yet.
-@(private)
-radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
-	throughput := Vec3{1, 1, 1}
-	radiance := Vec3{}
-	ray := r
-
-	for _ in 0 ..< MAX_BOUNCES {
-		h, ok := hit_copy(fs, ray, 1e-4)
-		if !ok {
-			radiance += throughput * scene.sky_color(fs.sky, ray.dir)
-			break
-		}
-		radiance += throughput * h.emission
-		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
-			// Emission is a light; a path that reaches it contributes and stops here.
-			break
-		}
-
-		original_n := h.normal
-		n := original_n
-		if dot(n, ray.dir) > 0 do n = -n
-		eps := surface_offset(h.point)
-
-		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
-			sun := sun_sample(fs, sample)
-			nl := dot(n, sun)
-			if nl > 0 {
-				vis := shadow_vis(fs, h.point, n, eps, sun)
-				radiance += throughput * h.color * fs.sun_color * nl * vis
-			}
-		}
-
-		if h.transmission <= 0 && h.metal <= 0 {
-			radiance += throughput * h.color * sky_diffuse(fs, n)
-			if fs.has_emitters do radiance += throughput * h.color * direct_emitters(fs, h.point, n, rng)
-		}
-
-		if h.transmission > 0 {
-			ior := max(h.ior, 1.001)
-			inside := dot(original_n, ray.dir) > 0
-			eta := (1 / ior) if !inside else ior
-			cos_i := clamp(-dot(ray.dir, n), 0, 1)
-			f0 := ((1 - ior) / (1 + ior)) * ((1 - ior) / (1 + ior))
-			F := fresnel_schlick(cos_i, f0)
-			// Split Fresnel deterministically: the reflected share is approximated by
-			// the sky in that direction, and the transmitted path carries the rest.
-			radiance += throughput * h.color * scene.sky_color(fs.sky, reflected(ray.dir, n)) * F
-			k := 1 - eta * eta * (1 - cos_i * cos_i)
-			if k < 0 {
-				ray = Ray{h.point + n * eps, maths.normalize(reflected(ray.dir, n))}
-				throughput *= h.color
-			} else {
-				t := eta * ray.dir + n * (eta * cos_i - math.sqrt(k))
-				ray = Ray{h.point - n * eps, maths.normalize(t)}
-				throughput *= h.color * (1 - F)
-			}
-		} else if h.metal > 0 {
-			d := reflected(ray.dir, n)
-			if h.roughness > 0 {
-				d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
-				if dot(d, n) <= 0 do d = reflected(ray.dir, n)
-			}
-			ray = Ray{h.point + n * eps, d}
-			throughput *= h.color
-		} else {
-			// The diffuse sky estimate above is the bounce; stopping here keeps a plain
-			// Lambert scene at the old noise level instead of adding object-to-object
-			// colour bleeding that 64 samples cannot resolve cleanly.
-			break
-		}
-	}
-	return radiance
-}
 
 // ---------------------------------------------------------------- the read-only copy
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1166,6 +1095,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.edit = edit
 	snap.next_retired = nil
 	snap.scene.has_emitters = false
+	snap.scene.diffuse_bounce = diffuse_bounce
 	free_heightfields(&snap.scene)
 
 	bounded := 0
@@ -1434,13 +1364,13 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false)
 	defer free_snapshot(snap)
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
 sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false)
 	defer free_snapshot(snap)
 	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
@@ -1452,12 +1382,13 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.use_bvh = bvh
 	r.max_passes = max_passes
 	r.seed = seed
+	r.diffuse_bounce = diffuse_bounce
 	r.spare = new(Snapshot)
 	r.spare.w = w
 	r.spare.h = h
@@ -1561,7 +1492,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)
