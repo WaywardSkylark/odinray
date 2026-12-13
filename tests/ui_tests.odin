@@ -225,3 +225,21 @@ clipped_text_can_be_black_and_stays_inside :: proc(t: ^testing.T) {
 	testing.expect(t, outside == 0, "clipped text never leaves its clip")
 	testing.expect(t, guards_intact(all, 40, 20), "text stays in the framebuffer")
 }
+
+@(test)
+drag_number_uses_distance_from_press :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	value: f32
+	press_at(&ctx, 10, 12)
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	ctx.pointer = {x = 20, y = 12, down = true}
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	testing.expect(t, value == 5, "ten pixels right is ten times per-pixel")
+	release_at(&ctx, 20, 12)
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	ctx.pointer = {x = 30, y = 12, down = true}
+	value = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", value, -100, 100, 0.5)
+	testing.expect(t, value == 5, "release ends the drag")
+}

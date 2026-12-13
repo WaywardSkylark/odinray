@@ -19,6 +19,8 @@ Context :: struct {
 	active:      int,
 	changed:     bool,
 	over:        bool,
+	drag_x:      int,
+	drag_value:  f32,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -212,6 +214,36 @@ number_field :: proc(
 	}
 	text := fmt.tprintf("%.3g", v)
 	text_at(c, r, r.x + 62, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
+	return v
+}
+
+drag_number :: proc(
+	c: ^Context, id, x, y, w, h: int, name: string,
+	value, min_v, max_v, per_pixel: f32, clip: ^Rect = nil,
+) -> f32 {
+	cr := clip_rect(c, clip)
+	r := intersect(cr, {x, y, w, h})
+	if r.w <= 0 || r.h <= 0 do return value
+	hit := inside(r, c.pointer.x, c.pointer.y)
+	if hit do c.over = true
+	if c.pointer.pressed && hit {
+		c.active = id
+		c.drag_x = c.pointer.x
+		c.drag_value = value
+		c.changed = true
+	}
+	v := value
+	if c.active == id && c.pointer.down {
+		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
+	}
+	if c.pointer.released && c.active == id do c.active = 0
+	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
+	border := COLORS.border
+	if c.active == id && c.pointer.down do border = COLORS.accent
+	draw_border(c, r, r, border)
+	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
+	num := fmt.tprintf("%.3g", v)
+	text_at(c, r, r.x + 62, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
 	return v
 }
 
