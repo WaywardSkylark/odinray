@@ -257,8 +257,10 @@ csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	for root in fs.csg_direct do csg_consider(fs, root, r, t_min, &best, &best_n, &shape_index)
 	if shape_index < 0 do return {}, false
 	sh := fs.nodes[shape_index].shape
+	lr := to_local(sh, r)
 	return Hit{
 		t = best, point = maths.ray_at(r, best), normal = best_n,
+		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		color = sh.color, emission = sh.emission,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
 	}, true
