@@ -37,6 +37,16 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: saving from the window
+
+- Ctrl+S writes the scene to the path it was opened from, or `untitled.odinray`. The status line
+  says "saved NAME" (or "COULD NOT SAVE") for three seconds.
+- `scene.without_removed` builds the copy that is saved: hidden (removed) nodes are left out and
+  ids and parents renumbered, so the hide-instead-of-delete shortcut never reaches a file.
+- The panel has a Scale field: one number that multiplies all three axes.
+- Not checked: Ctrl+S itself has not been pressed by anyone; the copy and the writer are tested.
+- Missing: no "save as", no warning before quitting with unsaved changes, no rotation field.
+
 ### 2026-12-13: the panel
 
 - `draw_panel` in main: node list, X/Y/Z fields for the selection, Delete, and four Add buttons.

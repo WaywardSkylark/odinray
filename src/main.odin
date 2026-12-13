@@ -61,15 +61,21 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		p.x = ui.drag_number(c, 10, X, 146, W, 18, "X", p.x, -1000, 1000, 0.02)
 		p.y = ui.drag_number(c, 20, X, 166, W, 18, "Y", p.y, -1000, 1000, 0.02)
 		p.z = ui.drag_number(c, 30, X, 186, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		if _, is_plane := n.kind.(scene.Shape).(scene.Plane); !is_plane {
+			// One number for all three axes; a shape stretched in a file keeps its proportions.
+			was := v.xform.scale.y
+			now := ui.drag_number(c, 34, X, 206, W, 18, "Scale", was, 0.05, 100, 0.01)
+			if now != was do v.xform.scale *= now / was
+		}
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		if ui.button(c, 40, X, 210, W, 18, "Delete") {
+		if ui.button(c, 40, X, 228, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
 		}
 	}
 
-	ui.label(c, X, 238, "Add", true)
+	ui.label(c, X, 254, "Add", true)
 	Choice :: struct { label, name: string, kind: scene.Shape }
 	choices := [4]Choice{
 		{"Sphere", "Sphere", scene.Sphere{radius = 1}},
@@ -79,7 +85,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	for ch, i in choices {
 		half := (W - 2) / 2
-		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 250 + (i / 2) * 20, half, 18, ch.label) {
+		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 266 + (i / 2) * 20, half, 18, ch.label) {
 			// New shapes appear where the camera is looking, resting on the ground.
 			at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
 			palette := PALETTE
@@ -227,6 +233,9 @@ main :: proc() {
 	status_buf: [128]u8
 	history: scene.History       // undo steps
 	defer scene.history_destroy(&history)
+	notice: string               // shown in the status line for a few seconds, e.g. after saving
+	notice_buf: [160]u8
+	notice_until: time.Time
 	selected: scene.Node_ID      // 0 is nothing
 	panel := ui.Context{w = w, h = h}
 	panel_drag := false          // the current drag began on the panel
@@ -244,6 +253,15 @@ main :: proc() {
 		changed := input.toggle_render
 		if input.toggle_render do rendering = !rendering
 		if input.undo do scene.undo(&s, &history)
+		if input.save_scene {
+			if scene_path == "" do scene_path = "untitled.odinray"
+			kept := scene.without_removed(&s)
+			saved := scenefile.save(scene_path, &kept)
+			scene.destroy(&kept)
+			notice = fmt.bprintf(notice_buf[:], "%s %s", "saved" if saved else "COULD NOT SAVE", scene_path)
+			notice_until = time.time_add(time.now(), 3 * time.Second)
+			status_at = {}
+		}
 		if input.redo do scene.redo(&s, &history)
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
@@ -304,7 +322,9 @@ main :: proc() {
 			case trace.done(&render):  mode = "render finished"
 			case:                      mode = "rendering..."
 			}
-			if n := scene.find_node(&s, selected); n != nil {
+			if time.diff(time.now(), notice_until) > 0 {
+				status = notice
+			} else if n := scene.find_node(&s, selected); n != nil {
 				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move", mode, n.name)
 			} else {
 				status = fmt.bprintf(status_buf[:], "%s", mode)
