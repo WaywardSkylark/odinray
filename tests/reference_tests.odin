@@ -9,6 +9,8 @@ import "core:testing"
 import "src:raster"
 import "src:scene"
 import "src:scenefile"
+import "src:trace"
+import "core:time"
 
 // How many pixels differ from the reference by more than `slack` in any channel.
 @(private = "file")
@@ -40,4 +42,26 @@ the_viewport_still_draws_the_shapes_example_the_same :: proc(t: ^testing.T) {
 	raster.draw(&view, &s)
 	off := pixels_off(t, view.color, W, H, "tests/ref/shapes-viewport.png", 2)
 	testing.expectf(t, off <= W * H / 500, "%d pixels differ from tests/ref/shapes-viewport.png", off)
+}
+
+@(test)
+the_raytracer_still_renders_the_shapes_example_the_same :: proc(t: ^testing.T) {
+	// Regenerate with: ./odinray examples/shapes.odinray --shot tests/ref/shapes-traced.png --trace --size 160x90
+	s: scene.Scene
+	ok, message := scenefile.load("examples/shapes.odinray", &s)
+	defer delete(message)
+	if !testing.expect(t, ok, message) do return
+	defer scene.destroy(&s)
+	W :: 160
+	H :: 90
+	r := trace.make_renderer(W, H)
+	defer trace.destroy(&r)
+	for !trace.done(&r) {
+		if !trace.step(&r, &s) do time.sleep(time.Millisecond)
+	}
+	pixels := make([]u32, W * H)
+	defer delete(pixels)
+	trace.resolve(&r, pixels)
+	off := pixels_off(t, pixels, W, H, "tests/ref/shapes-traced.png", 2)
+	testing.expectf(t, off <= W * H / 500, "%d pixels differ from tests/ref/shapes-traced.png", off)
 }

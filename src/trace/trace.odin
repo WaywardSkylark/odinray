@@ -21,21 +21,36 @@ TILE :: 32
 MAX_PASSES :: 64
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus }
 
 Flat_Shape :: struct {
-	kind:    Shape_Kind,
-	center:  Vec3,
-	radius:  f32,
-	size:    Vec3,   // Box: full width, height, depth in its own space
-	scale:   Vec3,
+	kind:   Shape_Kind,
+	center: Vec3,
+	// Sphere: x = radius. Box: full width/height/depth. Cylinder: x = radius,
+	// y = height. Torus: x = major radius, y = tube radius.
+	params: Vec3,
+	scale:  Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
 	color:   Vec3,
 }
 
+AABB :: struct { min, max: Vec3 }
+
+// A flat BVH: a leaf has left = right = -1 and points into `order`; an inner node
+// has the two child indices. Workers read it, nobody writes it after the build.
+BVH_Node :: struct {
+	min, max:     Vec3,
+	left, right:  int,
+	start, count: int,
+}
+
 Flat_Scene :: struct {
-	shapes:    []Flat_Shape,
+	shapes:    []Flat_Shape,   // bounded shapes, in BVH leaves when bvh is on
+	planes:    []Flat_Shape,   // unbounded: tested directly
+	bvh:       []BVH_Node,
+	order:     []int,
+	use_bvh:   bool,
 	has_sun:   bool,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
@@ -57,6 +72,13 @@ Span :: struct {
 	t0, t1: f32,
 	n0, n1: Vec3,
 	ok:     bool,
+}
+
+// A torus can be two separate pieces along one ray; keeping that out of Span means
+// the sphere, box and plane hit paths do not carry or zero the extra normals.
+Torus_Span :: struct {
+	a, b: Span,
+	two:  bool,
 }
 
 // A plane is a half-space: one crossing, and whether the ray goes into the solid.
@@ -114,6 +136,7 @@ Renderer :: struct {
 	// Block sizes of the first passes: 128-ish, quarter, half, full.
 	blocks:      [8]int,
 	block_count: int,
+	use_bvh:     bool,
 }
 
 // ---------------------------------------------------------------- small helpers
@@ -146,6 +169,196 @@ safe_scale :: proc(s: Vec3) -> Vec3 {
 		s.y if abs(s.y) > eps else 1,
 		s.z if abs(s.z) > eps else 1,
 	}
+}
+
+@(private)
+shape_bounds :: proc(sh: Flat_Shape) -> AABB {
+	if sh.kind == .Sphere {
+		r := sh.params.x * Vec3{abs(sh.scale.x), abs(sh.scale.y), abs(sh.scale.z)}
+		return AABB{sh.center - r, sh.center + r}
+	}
+	half: Vec3
+	switch sh.kind {
+	case .Box:      half = sh.params * 0.5
+	case .Cylinder: half = {sh.params.x, sh.params.y * 0.5, sh.params.x}
+	case .Torus:    half = {sh.params.x + sh.params.y, sh.params.y, sh.params.x + sh.params.y}
+	case .Sphere:   half = {sh.params.x, sh.params.x, sh.params.x}
+	case .Plane:    return {}
+	}
+	lo := Vec3{1e30, 1e30, 1e30}
+	hi := Vec3{-1e30, -1e30, -1e30}
+	signs := [2]f32{-1, 1}
+	for sx in signs {
+		for sy in signs {
+			for sz in signs {
+				p := mul4(sh.rot, Vec3{half.x * sx, half.y * sy, half.z * sz} * sh.scale) + sh.center
+				lo = {min(lo.x, p.x), min(lo.y, p.y), min(lo.z, p.z)}
+				hi = {max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)}
+			}
+		}
+	}
+	return AABB{lo, hi}
+}
+
+@(private)
+aabb_union :: proc(a, b: AABB) -> AABB {
+	return AABB{
+		{min(a.min.x, b.min.x), min(a.min.y, b.min.y), min(a.min.z, b.min.z)},
+		{max(a.max.x, b.max.x), max(a.max.y, b.max.y), max(a.max.z, b.max.z)},
+	}
+}
+
+// Partition around a median, not a full sort: the build only needs a balanced split.
+@(private)
+select_median :: proc(order: []int, centroids: []Vec3, axis, k: int) {
+	lo, hi := 0, len(order) - 1
+	for lo < hi {
+		pivot := centroids[order[(lo + hi) / 2]][axis]
+		i, j := lo, hi
+		for i <= j {
+			for i <= hi && centroids[order[i]][axis] < pivot do i += 1
+			for j >= lo && centroids[order[j]][axis] > pivot do j -= 1
+			if i <= j {
+				order[i], order[j] = order[j], order[i]
+				i += 1
+				j -= 1
+			}
+		}
+		if k <= j {
+			hi = j
+		} else if k >= i {
+			lo = i
+		} else {
+			return
+		}
+	}
+}
+
+@(private)
+build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, centroids: []Vec3, boxes: []AABB, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
+	bounds := boxes[order[start]]
+	for k in start + 1 ..< end do bounds = aabb_union(bounds, boxes[order[k]])
+	self := len(nodes^)
+	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = end - start})
+	if end - start <= 4 do return self
+
+	size := bounds.max - bounds.min
+	axis := 0
+	if size.y > size.x do axis = 1
+	if size.z > size[axis] do axis = 2
+	mid := start + (end - start) / 2
+	select_median(order[start:end], centroids, axis, mid - start)
+	left := build_bvh_node(shapes, order, centroids, boxes, start, mid, nodes)
+	right := build_bvh_node(shapes, order, centroids, boxes, mid, end, nodes)
+	nodes^[self].left = left
+	nodes^[self].right = right
+	nodes^[self].count = 0
+	return self
+}
+
+@(private)
+build_bvh :: proc(shapes: []Flat_Shape) -> (nodes: []BVH_Node, order: []int) {
+	if len(shapes) == 0 do return
+	order = make([]int, len(shapes))
+	centroids := make([]Vec3, len(shapes))
+	boxes := make([]AABB, len(shapes))
+	for i in 0 ..< len(shapes) {
+		order[i] = i
+		centroids[i] = shapes[i].center
+		boxes[i] = shape_bounds(shapes[i])
+	}
+	dyn: [dynamic]BVH_Node
+	_ = build_bvh_node(shapes, order, centroids, boxes, 0, len(shapes), &dyn)
+	delete(centroids)
+	delete(boxes)
+	nodes = dyn[:]
+	return
+}
+
+@(private)
+aabb_hit :: proc(b: AABB, r: Ray, t_max: f32) -> bool {
+	t0 := f32(1e-4)
+	t1 := t_max
+	for i in 0 ..< 3 {
+		o := r.origin[i]
+		d := r.dir[i]
+		if abs(d) < 1e-12 {
+			if o < b.min[i] || o > b.max[i] do return false
+			continue
+		}
+		inv := 1 / d
+		ta := (b.min[i] - o) * inv
+		tb := (b.max[i] - o) * inv
+		if ta > tb {
+			ta, tb = tb, ta
+		}
+		t0 = max(t0, ta)
+		t1 = min(t1, tb)
+		if t0 > t1 do return false
+	}
+	return true
+}
+
+@(private)
+hit_bvh :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if len(fs.bvh) == 0 do return {}, false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	best: Hit
+	found := false
+	best_t := f32(1e30)
+	for sp > 0 {
+		sp -= 1
+		ni := stack[sp]
+		node := fs.bvh[ni]
+		if !aabb_hit(AABB{node.min, node.max}, r, best_t) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				h, ok := hit_flat(fs.shapes[fs.order[k]], r, t_min)
+				if ok && h.t < best_t {
+					best = h
+					best_t = h.t
+					found = true
+				}
+			}
+		} else {
+			if sp + 2 <= len(stack) {
+				stack[sp] = node.left
+				sp += 1
+				stack[sp] = node.right
+				sp += 1
+			}
+		}
+	}
+	return best, found
+}
+
+@(private)
+occluded_bvh :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	if len(fs.bvh) == 0 do return false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	for sp > 0 {
+		sp -= 1
+		node := fs.bvh[stack[sp]]
+		if !aabb_hit(AABB{node.min, node.max}, r, 1e30) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				_, ok := hit_flat(fs.shapes[fs.order[k]], r, 1e-4)
+				if ok do return true
+			}
+		} else if sp + 2 <= len(stack) {
+			stack[sp] = node.left
+			sp += 1
+			stack[sp] = node.right
+			sp += 1
+		}
+	}
+	return false
 }
 
 // A stable hash for one block of one pass: the jitter does not depend on tile order.
@@ -183,14 +396,24 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 		#partial switch shape in k {
 		case scene.Sphere:
 			sh.kind = .Sphere
-			sh.radius = shape.radius
+			sh.params.x = shape.radius
 			return sh, true
 		case scene.Plane:
 			sh.kind = .Plane
 			return sh, true
 		case scene.Box:
 			sh.kind = .Box
-			sh.size = shape.size
+			sh.params = shape.size
+			return sh, true
+		case scene.Cylinder:
+			sh.kind = .Cylinder
+			sh.params.x = shape.radius
+			sh.params.y = shape.height
+			return sh, true
+		case scene.Torus:
+			sh.kind = .Torus
+			sh.params.x = shape.major
+			sh.params.y = shape.minor
 			return sh, true
 		}
 	}
@@ -206,11 +429,17 @@ to_local :: proc(sh: Flat_Shape, r: Ray) -> Ray {
 }
 
 @(private)
+sphere_normal_at :: proc(sh: Flat_Shape, lr: Ray, t: f32) -> Vec3 {
+	p := lr.origin + lr.dir * t
+	return normalize_or(mul4(sh.rot, div3(normalize_or(p / sh.params.x, {0, 1, 0}), sh.scale)), {0, 1, 0})
+}
+
+@(private)
 span_normals_sphere :: proc(sh: Flat_Shape, lr: Ray, t0, t1: f32) -> (Vec3, Vec3) {
 	p0 := lr.origin + lr.dir * t0
 	p1 := lr.origin + lr.dir * t1
-	n0 := normalize_or(mul4(sh.rot, div3(normalize_or(p0 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
-	n1 := normalize_or(mul4(sh.rot, div3(normalize_or(p1 / sh.radius, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	n0 := normalize_or(mul4(sh.rot, div3(normalize_or(p0 / sh.params.x, {0, 1, 0}), sh.scale)), {0, 1, 0})
+	n1 := normalize_or(mul4(sh.rot, div3(normalize_or(p1 / sh.params.x, {0, 1, 0}), sh.scale)), {0, 1, 0})
 	return n0, n1
 }
 
@@ -219,7 +448,7 @@ span_sphere :: proc(sh: Flat_Shape, r: Ray) -> Span {
 	a := dot(lr.dir, lr.dir)
 	if a < 1e-12 do return {}
 	b := 2 * dot(lr.origin, lr.dir)
-	c := dot(lr.origin, lr.origin) - sh.radius * sh.radius
+	c := dot(lr.origin, lr.origin) - sh.params.x * sh.params.x
 	disc := b * b - 4 * a * c
 	if disc < 0 do return {}
 	sq := math.sqrt(disc)
@@ -239,7 +468,7 @@ span_normals_box :: proc(sh: Flat_Shape, axis: int, sign: f32) -> Vec3 {
 
 span_box :: proc(sh: Flat_Shape, r: Ray) -> Span {
 	lr := to_local(sh, r)
-	half := sh.size * 0.5
+	half := sh.params * 0.5
 	t_enter := f32(-1e30)
 	t_leave := f32(1e30)
 	enter_axis, exit_axis := 0, 0
@@ -282,15 +511,18 @@ span_box :: proc(sh: Flat_Shape, r: Ray) -> Span {
 
 @(private)
 hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	sp := span_sphere(sh, r)
-	if !sp.ok do return {}, false
-	if sp.t0 >= t_min {
-		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
-	}
-	if sp.t1 >= t_min {
-		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
-	}
-	return {}, false
+	lr := to_local(sh, r)
+	a := dot(lr.dir, lr.dir)
+	if a < 1e-12 do return {}, false
+	b := 2 * dot(lr.origin, lr.dir)
+	c := dot(lr.origin, lr.origin) - sh.params.x * sh.params.x
+	disc := b * b - 4 * a * c
+	if disc < 0 do return {}, false
+	sq := math.sqrt(disc)
+	t := (-b - sq) / (2 * a)
+	if t < t_min do t = (-b + sq) / (2 * a)
+	if t < t_min do return {}, false
+	return Hit{t = t, point = maths.ray_at(r, t), normal = sphere_normal_at(sh, lr, t), color = sh.color}, true
 }
 
 span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
@@ -303,16 +535,114 @@ span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
 
 @(private)
 hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	ps := span_plane(sh, r)
-	if !ps.ok || ps.t < t_min do return {}, false
 	n := normalize_or(mul4(sh.rot, {0, 1, 0}), {0, 1, 0})
-	if dot(n, r.dir) > 0 do n = -n
-	return Hit{t = ps.t, point = maths.ray_at(r, ps.t), normal = n, color = sh.color}, true
+	den := dot(r.dir, n)
+	if abs(den) < 1e-8 do return {}, false
+	t := dot(sh.center - r.origin, n) / den
+	if t < t_min do return {}, false
+	if den > 0 do n = -n
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
 }
 
 @(private)
 hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	sp := span_box(sh, r)
+	lr := to_local(sh, r)
+	half := sh.params * 0.5
+	t_enter := f32(-1e30)
+	t_leave := f32(1e30)
+	enter_axis, exit_axis := 0, 0
+	enter_sign, exit_sign := f32(1), f32(1)
+	for i in 0 ..< 3 {
+		o := lr.origin[i]
+		d := lr.dir[i]
+		h := half[i]
+		if abs(d) < 1e-8 {
+			if abs(o) > h do return {}, false
+			continue
+		}
+		t1 := (-h - o) / d
+		t2 := (h - o) / d
+		if t1 > t2 do t1, t2 = t2, t1
+		if t1 > t_enter {
+			t_enter = t1
+			enter_axis = i
+			enter_sign = -1 if d > 0 else 1
+		}
+		if t2 < t_leave {
+			t_leave = t2
+			exit_axis = i
+			exit_sign = 1 if d > 0 else -1
+		}
+		if t_enter > t_leave do return {}, false
+	}
+	t := t_enter
+	axis, sign := enter_axis, enter_sign
+	if t < t_min {
+		t = t_leave
+		axis, sign = exit_axis, exit_sign
+	}
+	if t < t_min do return {}, false
+	n_local: Vec3
+	n_local[axis] = sign
+	n := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), {0, 1, 0})
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
+}
+
+span_cylinder :: proc(sh: Flat_Shape, r: Ray) -> Span {
+	lr := to_local(sh, r)
+	rr := sh.params.x * sh.params.x
+	half := sh.params.y * 0.5
+
+	a := lr.dir.x * lr.dir.x + lr.dir.z * lr.dir.z
+	b := 2 * (lr.origin.x * lr.dir.x + lr.origin.z * lr.dir.z)
+	c := lr.origin.x * lr.origin.x + lr.origin.z * lr.origin.z - rr
+	side0, side1 := f32(-1e30), f32(1e30)
+	if a < 1e-12 {
+		if c > 0 do return {}
+	} else {
+		disc := b * b - 4 * a * c
+		if disc < 0 do return {}
+		sq := math.sqrt(disc)
+		side0 = (-b - sq) / (2 * a)
+		side1 = (-b + sq) / (2 * a)
+	}
+
+	cap0, cap1 := f32(-1e30), f32(1e30)
+	if abs(lr.dir.y) < 1e-12 {
+		if abs(lr.origin.y) > half do return {}
+	} else {
+		cap0 = (-half - lr.origin.y) / lr.dir.y
+		cap1 = (half - lr.origin.y) / lr.dir.y
+		if cap0 > cap1 {
+			cap0, cap1 = cap1, cap0
+		}
+	}
+
+	t0 := max(side0, cap0)
+	t1 := min(side1, cap1)
+	if t0 > t1 || t1 < 0 do return {}
+
+	on_cap0 := abs(t0 - cap0) < 1e-4
+	on_cap1 := abs(t1 - cap1) < 1e-4
+	n0, n1: Vec3
+	if on_cap0 {
+		n0 = normalize_or(mul4(sh.rot, div3(Vec3{0, -1 if lr.dir.y > 0 else 1, 0}, sh.scale)), {0, 1, 0})
+	} else {
+		p := lr.origin + lr.dir * t0
+		n0 = normalize_or(mul4(sh.rot, div3(normalize_or({p.x, 0, p.z}, {1, 0, 0}) / sh.params.x, sh.scale)), {1, 0, 0})
+	}
+	if on_cap1 {
+		n1 = normalize_or(mul4(sh.rot, div3(Vec3{0, 1 if lr.dir.y > 0 else -1, 0}, sh.scale)), {0, 1, 0})
+	} else {
+		p := lr.origin + lr.dir * t1
+		n1 = normalize_or(mul4(sh.rot, div3(normalize_or({p.x, 0, p.z}, {1, 0, 0}) / sh.params.x, sh.scale)), {1, 0, 0})
+	}
+	return Span{t0 = t0, t1 = t1, n0 = n0, n1 = n1, ok = true}
+}
+
+@(private)
+hit_cylinder :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	sp := span_cylinder(sh, r)
 	if !sp.ok do return {}, false
 	if sp.t0 >= t_min {
 		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
@@ -324,20 +654,270 @@ hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 }
 
 @(private)
-hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	switch sh.kind {
-	case .Sphere: return hit_sphere(sh, r, t_min)
-	case .Plane:  return hit_plane(sh, r, t_min)
-	case .Box:    return hit_box(sh, r, t_min)
+cubic_largest_real :: proc(a, b, c, d: f64) -> f64 {
+	if abs(a) < 1e-18 {
+		if abs(b) < 1e-18 do return 0
+		disc := c * c - 4 * b * d
+		if disc < 0 do return -c / (2 * b)
+		sq := math.sqrt(disc)
+		return max((-c - sq) / (2 * b), (-c + sq) / (2 * b))
 	}
+	p := b / a
+	q := c / a
+	r := d / a
+	A := q - p * p / 3
+	B := 2 * p * p * p / 27 - p * q / 3 + r
+	shift := -p / 3
+	if abs(A) < 1e-18 do return math.cbrt(-B) + shift
+	disc := B * B / 4 + A * A * A / 27
+	if disc > 0 {
+		sq := math.sqrt(disc)
+		return math.cbrt(-B / 2 + sq) + math.cbrt(-B / 2 - sq) + shift
+	}
+	m := 2 * math.sqrt(-A / 3)
+	theta := math.acos(clamp(3 * B / (A * m), -1, 1)) / 3
+	best := f64(-1e300)
+	for k in 0 ..< 3 {
+		y := m * math.cos(theta - 2 * math.PI * f64(k) / 3) + shift
+		if y > best do best = y
+	}
+	return best
+}
+
+// Ferrari's closed form in f64. Double roots (torus grazing rays) fall out of the
+// quadratics' zero discriminants instead of needing a sign change.
+quartic_roots :: proc(a, b, c, d, e: f64, out: ^[4]f32) -> int {
+	if abs(a) < 1e-18 do return 0
+	A := b / a
+	B := c / a
+	C := d / a
+	D := e / a
+	p := B - 3 * A * A / 8
+	q := C - A * B / 2 + A * A * A / 8
+	r := D - A * C / 4 + A * A * B / 16 - 3 * A * A * A * A / 256
+	shift := -A / 4
+
+	roots: [4]f64
+	n := 0
+	add :: proc(roots: ^[4]f64, n: ^int, x: f64) {
+		if n^ < 4 {
+			roots^[n^] = x
+			n^ += 1
+		}
+	}
+	add_quad :: proc(roots: ^[4]f64, n: ^int, b1, c1: f64) {
+		disc := b1 * b1 - 4 * c1
+		if disc < -1e-9 * (1 + abs(b1) + abs(c1)) do return
+		sq := math.sqrt(max(disc, 0))
+		add(roots, n, (-b1 - sq) / 2)
+		add(roots, n, (-b1 + sq) / 2)
+	}
+	if abs(q) < 1e-12 {
+		disc := p * p - 4 * r
+		if disc < 0 do return 0
+		sq := math.sqrt(disc)
+		y0 := (-p - sq) / 2
+		y1 := (-p + sq) / 2
+		if y0 >= 0 {
+			s := math.sqrt(y0)
+			add(&roots, &n, -s)
+			add(&roots, &n, s)
+		}
+		if y1 >= 0 && abs(y1 - y0) > 1e-12 {
+			s := math.sqrt(y1)
+			add(&roots, &n, -s)
+			add(&roots, &n, s)
+		}
+	} else {
+		y := cubic_largest_real(1, -p, -4 * r, 4 * p * r - q * q)
+		R2 := y - p
+		if R2 < 0 do return 0
+		R := math.sqrt(R2)
+		if R < 1e-12 do return 0
+		add_quad(&roots, &n, R, y / 2 - q / (2 * R))
+		add_quad(&roots, &n, -R, y / 2 + q / (2 * R))
+	}
+	for i in 0 ..< n do roots[i] += shift
+	for i in 0 ..< n {
+		t := roots[i]
+		// The seed is only approximate; Newton removes its cancellation error.
+		for _ in 0 ..< 2 {
+			f := (((t + A) * t + B) * t + C) * t + D
+			fp := ((4 * t + 3 * A) * t + 2 * B) * t + C
+			if abs(fp) < 1e-12 do break
+			dt := f / fp
+			t -= dt
+			if abs(dt) < 1e-12 do break
+		}
+		roots[i] = t
+	}
+	// sort
+	for i in 1 ..< n {
+		j := i
+		for j > 0 && roots[j - 1] > roots[j] {
+			roots[j - 1], roots[j] = roots[j], roots[j - 1]
+			j -= 1
+		}
+	}
+	// dedupe to f32 precision
+	m := 0
+	for i in 0 ..< n {
+		if m == 0 || abs(roots[i] - roots[m - 1]) > 1e-6 * (1 + abs(roots[i])) {
+			roots[m] = roots[i]
+			m += 1
+		}
+	}
+	for i in 0 ..< m do out^[i] = f32(roots[i])
+	return m
+}
+
+@(private)
+torus_normal :: proc(sh: Flat_Shape, p: Vec3) -> Vec3 {
+	s := dot(p, p) + sh.params.x * sh.params.x - sh.params.y * sh.params.y
+	g := p * (4 * s) - Vec3{8 * sh.params.x * sh.params.x * p.x, 0, 8 * sh.params.x * sh.params.x * p.z}
+	return normalize_or(mul4(sh.rot, div3(g, sh.scale)), {0, 1, 0})
+}
+
+span_torus :: proc(sh: Flat_Shape, r: Ray) -> Torus_Span {
+	lr := to_local(sh, r)
+	R := f64(sh.params.x)
+	r2 := f64(sh.params.y) * f64(sh.params.y)
+	K := R * R - r2
+	ox, oy, oz := f64(lr.origin.x), f64(lr.origin.y), f64(lr.origin.z)
+	dx, dy, dz := f64(lr.dir.x), f64(lr.dir.y), f64(lr.dir.z)
+	G := dx * dx + dy * dy + dz * dz
+	H := 2 * (ox * dx + oy * dy + oz * dz)
+	O := ox * ox + oy * oy + oz * oz
+	dxz := dx * dx + dz * dz
+	oxz := ox * dx + oz * dz
+	pxz := ox * ox + oz * oz
+
+	a := G * G
+	b := 2 * G * H
+	c := H * H + 2 * G * (O + K) - 4 * R * R * dxz
+	d := 2 * H * (O + K) - 8 * R * R * oxz
+	e := (O + K) * (O + K) - 4 * R * R * pxz
+
+	roots: [4]f32
+	n := quartic_roots(a, b, c, d, e, &roots)
+	if n == 0 do return {}
+
+	// Pair the roots; the tube is inside where F < 0.
+	pieces: [2]Span
+	count := 0
+	for i := 0; i + 1 < n; i += 2 {
+		t0 := roots[i]
+		t1 := roots[i + 1]
+		mid := f64((t0 + t1) / 2)
+		g := G * mid * mid + H * mid + O
+		mx := ox + dx * mid
+		mz := oz + dz * mid
+		fm := (g + K) * (g + K) - 4 * R * R * (mx * mx + mz * mz)
+		if fm > 0 do continue
+		if t1 < 0 do continue
+		p0 := lr.origin + lr.dir * t0
+		p1 := lr.origin + lr.dir * t1
+		pieces[count] = Span{t0 = t0, t1 = t1, n0 = torus_normal(sh, p0), n1 = torus_normal(sh, p1), ok = true}
+		count += 1
+		if count == 2 do break
+	}
+	// A tangent ray leaves double roots with F > 0 between them: keep each as a
+	// zero-width touch, so grazing rays still shade.
+	if count == 0 {
+		for i in 0 ..< min(n, 2) {
+			p := lr.origin + lr.dir * roots[i]
+			nrm := torus_normal(sh, p)
+			pieces[count] = Span{t0 = roots[i], t1 = roots[i], n0 = nrm, n1 = nrm, ok = true}
+			count += 1
+		}
+	}
+	if count == 0 do return {}
+	return Torus_Span{a = pieces[0], b = pieces[1], two = count == 2}
+}
+
+@(private)
+hit_torus :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	tsp := span_torus(sh, r)
+	if !tsp.a.ok do return {}, false
+	best := f32(1e30)
+	norm: Vec3
+	if tsp.a.t0 >= t_min {
+		best = tsp.a.t0
+		norm = tsp.a.n0
+	} else if tsp.a.t1 >= t_min {
+		best = tsp.a.t1
+		norm = tsp.a.n1
+	}
+	if tsp.two {
+		if tsp.b.t0 >= t_min && tsp.b.t0 < best {
+			best = tsp.b.t0
+			norm = tsp.b.n0
+		} else if tsp.b.t0 < t_min && tsp.b.t1 >= t_min && tsp.b.t1 < best {
+			best = tsp.b.t1
+			norm = tsp.b.n1
+		}
+	}
+	if best >= 1e29 do return {}, false
+	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color}, true
+}
+
+@(private)
+hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	if sh.kind == .Sphere do return hit_sphere(sh, r, t_min)
+	if sh.kind == .Plane do return hit_plane(sh, r, t_min)
+	if sh.kind == .Box do return hit_box(sh, r, t_min)
+	return hit_other(sh, r, t_min)
+}
+
+@(private)
+hit_other :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	if sh.kind == .Cylinder do return hit_cylinder(sh, r, t_min)
+	if sh.kind == .Torus do return hit_torus(sh, r, t_min)
 	return {}, false
 }
 
 @(private)
-hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	best: Hit
 	found := false
 	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, t_min)
+		case .Plane:  h, ok = hit_plane(sh, r, t_min)
+		case .Box:    h, ok = hit_box(sh, r, t_min)
+		case .Cylinder, .Torus: h, ok = hit_other(sh, r, t_min)
+		}
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
+		}
+	}
+	return best, found
+}
+
+@(private)
+shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
+		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
+		case .Box:    h, ok = hit_box(sh, r, 1e-4)
+		case .Cylinder, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		}
+		if ok && h.t < 1e30 do return true
+	}
+	return false
+}
+
+@(private)
+hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if !fs.use_bvh do return hit_direct(fs, r, t_min)
+	best, found := hit_bvh(fs, r, t_min)
+	for sh in fs.planes {
 		h, ok := hit_flat(sh, r, t_min)
 		if ok && (!found || h.t < best.t) {
 			best = h
@@ -353,12 +933,21 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 @(private)
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
 	if !fs.has_sun do return false
-	o := p + n * eps
-	for sh in fs.shapes {
-		h, ok := hit_flat(sh, Ray{o, fs.sun_dir}, 1e-4)
+	r := Ray{p + n * eps, fs.sun_dir}
+	if !fs.use_bvh do return shadow_direct(fs, r)
+	if occluded_bvh(fs, r) do return true
+	for sh in fs.planes {
+		h, ok := hit_flat(sh, r, 1e-4)
 		if ok && h.t < 1e30 do return true
 	}
 	return false
+}
+
+// A shadow ray starts this far above the surface. It follows the coordinate size,
+// because f32 loses precision far from the origin, but stays small enough for a
+// one-centimetre object at x = 5000.
+surface_offset :: proc(p: Vec3) -> f32 {
+	return 0.0001 + 0.0000005 * max(abs(p.x), max(abs(p.y), abs(p.z)))
 }
 
 @(private)
@@ -374,7 +963,10 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 	if fs.has_sun {
 		nl := dot(n, fs.sun_dir)
 		if nl > 0 {
-			eps := 0.0005 * (1 + h.t)
+			// Scale the offset with the coordinate size, not the ray length: f32 loses
+			// precision far from the origin, while a t-scaled offset would skip a small
+			// object seen from far away.
+			eps := #force_inline surface_offset(h.point)
 			if !in_shadow(fs, h.point, n, eps) {
 				lit += fs.sun_color * nl
 			}
@@ -386,7 +978,7 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
 // ---------------------------------------------------------------- the read-only copy
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -403,21 +995,47 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 	snap.edit = edit
 	snap.next_retired = nil
 
-	count := 0
-	for n in s.nodes {
-		if n.hidden do continue
-		_, ok := flat_shape(n, s)
-		if ok do count += 1
-	}
-	delete(snap.scene.shapes)
-	snap.scene.shapes = make([]Flat_Shape, count)
-	i := 0
+	bounded := 0
+	plane_count := 0
 	for n in s.nodes {
 		if n.hidden do continue
 		sh, ok := flat_shape(n, s)
 		if !ok do continue
-		snap.scene.shapes[i] = sh
-		i += 1
+		if sh.kind == .Plane {
+			plane_count += 1
+		} else {
+			bounded += 1
+		}
+	}
+	// Small scenes are faster with a direct loop, and the brute-force benchmark
+	// wants the same shape list as the pre-BVH path.
+	eff_bvh := use_bvh && bounded >= 4
+	delete(snap.scene.shapes)
+	delete(snap.scene.planes)
+	delete(snap.scene.bvh)
+	delete(snap.scene.order)
+	if eff_bvh {
+		snap.scene.shapes = make([]Flat_Shape, bounded)
+		snap.scene.planes = make([]Flat_Shape, plane_count)
+	} else {
+		snap.scene.shapes = make([]Flat_Shape, bounded + plane_count)
+	}
+	i, pi := 0, 0
+	for n in s.nodes {
+		if n.hidden do continue
+		sh, ok := flat_shape(n, s)
+		if !ok do continue
+		if sh.kind == .Plane && eff_bvh {
+			snap.scene.planes[pi] = sh
+			pi += 1
+		} else {
+			snap.scene.shapes[i] = sh
+			i += 1
+		}
+	}
+	snap.scene.use_bvh = eff_bvh
+	if eff_bvh {
+		snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
 	}
 	snap.scene.has_sun = false
 	if len(s.lights) > 0 {
@@ -433,6 +1051,9 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot) -
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.shapes)
+	delete(s.scene.planes)
+	delete(s.scene.bvh)
+	delete(s.scene.order)
 	delete(s.accum)
 	delete(s.partial)
 	free(s)
@@ -591,16 +1212,17 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
 	return radiance(&snap.scene, r)
 }
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
+	r.use_bvh = bvh
 	r.spare = new(Snapshot)
 	r.spare.w = w
 	r.spare.h = h
@@ -655,6 +1277,9 @@ destroy :: proc(r: ^Renderer) {
 	}
 }
 
+// How many full-resolution samples are in the picture (the coarse looks are not counted).
+samples :: proc(r: ^Renderer) -> int { return r.full_samples }
+
 done :: proc(r: ^Renderer) -> bool {
 	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
 }
@@ -700,7 +1325,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)
