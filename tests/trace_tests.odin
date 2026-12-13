@@ -821,8 +821,14 @@ terrain_pattern_has_low_rock_and_high_colours :: proc(t: ^testing.T) {
 sun_disc_and_haze_are_optional :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
-	off := trace.Atmosphere{}
-	on := trace.Atmosphere{sun_disc = true, sun_radius = 0.05, sun_glow = 1, horizon_glow = 0.3, haze_density = 0.01}
+	off := s.sky
+	off.sun_disc = false
+	off.haze = 0
+	on := s.sky
+	on.sun_disc = true
+	on.sun_glow = 1
+	on.horizon_glow = 0.3
+	on.haze = 0.01
 	plain := trace.sky_at(&s, s.lights[0].dir, off)
 	bright := trace.sky_at(&s, s.lights[0].dir, on)
 	testing.expectf(t, bright.r + bright.g + bright.b > plain.r + plain.g + plain.b + 1, "sun disc brightens the sky")
@@ -840,11 +846,7 @@ renderer_pattern_table_paints_a_checker :: proc(t: ^testing.T) {
 	s.materials[0].color = {0.10, 0.75, 0.20}
 	r := trace.make_renderer(32, 32)
 	defer trace.destroy(&r)
-	patterns := []trace.Material_Pattern{
-		{kind = .Checker, color_b = {0.9, 0.1, 0.1}, scale = 0.8},
-		{},
-	}
-	trace.set_patterns(&r, patterns)
+	s.materials[0].pattern = scene.Pattern{kind = .Checker, color_b = {0.9, 0.1, 0.1}, scale = 0.8}
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	out := make([]u32, 32 * 32)
 	defer delete(out)
@@ -857,4 +859,43 @@ renderer_pattern_table_paints_a_checker :: proc(t: ^testing.T) {
 		if gg > rr + 10 do green += 1
 	}
 	testing.expectf(t, red > 20 && green > 20, "checker shows both colours (red=%d green=%d)", red, green)
+}
+
+@(test)
+sun_glow_stays_blue_sixty_degrees_away :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	k := s.sky
+	k.sun_disc = true
+	k.sun_glow = 1
+	k.horizon_glow = 0
+	// 60 degrees from the sun, in the sun's vertical plane.
+	up := scene.Vec3{0, 1, 0}
+	side := scene.Vec3{1, 0, 0}
+	dir := side * math.cos(math.to_radians_f32(60)) + up * math.sin(math.to_radians_f32(60))
+	c := trace.sky_at(&s, dir, k)
+	testing.expectf(t, c.b > c.r, "60 degrees away, glow 1 is still blue (%v)", c)
+}
+
+@(test)
+checker_edges_are_antialiased_by_jitter :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.materials[0].color = {0.10, 0.70, 0.12}
+	s.materials[0].pattern = scene.Pattern{kind = .Checker, color_b = {0.90, 0.10, 0.10}, scale = 0.8}
+	s.camera = scene.Camera{target = {0, 0.4, 0}, yaw = 0.4, pitch = 0.12, distance = 5, fov_y = math.to_radians_f32(50)}
+	r := trace.make_renderer(64, 64)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 64 * 64)
+	defer delete(out)
+	trace.resolve(&r, out)
+	mixed := 0
+	for p in out {
+		rr := int(p >> 16 & 0xff)
+		gg := int(p >> 8 & 0xff)
+		if rr > 70 && gg > 70 do mixed += 1
+	}
+	testing.expectf(t, mixed > 5, "grazing checker edges have in-between pixels (mixed=%d)", mixed)
 }
