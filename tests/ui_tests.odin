@@ -206,3 +206,22 @@ demo_draws_and_stays_in_the_buffer :: proc(t: ^testing.T) {
 	for p in c do if p != 0 do lit += 1
 	testing.expect(t, lit > 1000, "the demo draws a real interface")
 }
+
+@(test)
+clipped_text_can_be_black_and_stays_inside :: proc(t: ^testing.T) {
+	all, c := canvas_make(40, 20)
+	defer delete(all)
+	for &p in c do p = 0x00808080
+	clip := ui.Rect{5, 4, 20, 9}
+	ui.draw_text_clipped(c, 40, 20, 4, 3, "Black", 0x000000, clip)
+	inside, outside := 0, 0
+	for p, i in c {
+		x, y := i % 40, i / 40
+		in_clip := x >= 5 && x < 25 && y >= 4 && y < 13
+		if p == 0 && in_clip do inside += 1
+		if p == 0 && !in_clip do outside += 1
+	}
+	testing.expect(t, inside > 0, "black glyph pixels are written")
+	testing.expect(t, outside == 0, "clipped text never leaves its clip")
+	testing.expect(t, guards_intact(all, 40, 20), "text stays in the framebuffer")
+}

@@ -137,6 +137,41 @@ draw_text :: proc(pixels: []u32, w, h: int, x, y: int, text: string, color: u32,
 	}
 }
 
+
+// Same glyphs as draw_text, but every pixel is clipped to `clip` and the framebuffer.  Unlike
+// drawing to a scratch cell this can write black text and costs no per-character copy.
+draw_text_clipped :: proc(
+	pixels: []u32, w, h: int, x, y: int, text: string, color: u32,
+	clip: Rect, scale := 1,
+) {
+	if w <= 0 || h <= 0 do return
+	font := FONT
+	x0 := max(clip.x, 0)
+	y0 := max(clip.y, 0)
+	x1 := min(clip.x + clip.w, w)
+	y1 := min(clip.y + clip.h, h, len(pixels) / w)
+	if x1 <= x0 || y1 <= y0 do return
+	cx := x
+	for r in text {
+		rows := BOX
+		if r >= FIRST && r < FIRST + len(font) do rows = font[int(r) - FIRST]
+		for bits, row in rows {
+			for col in 0 ..< 5 {
+				if bits & (0b10000 >> uint(col)) == 0 do continue
+				px := cx + col * scale
+				py := y + row * scale
+				if px < x0 || px + scale > x1 || py < y0 || py + scale > y1 do continue
+				for sy in 0 ..< scale {
+					for sx in 0 ..< scale {
+						pixels[(py + sy) * w + px + sx] = color
+					}
+				}
+			}
+		}
+		cx += GLYPH_W * scale
+	}
+}
+
 // Counts characters, not bytes, to match what draw_text advances by.
 text_width :: proc(text: string, scale := 1) -> int {
 	n := 0

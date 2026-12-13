@@ -70,23 +70,7 @@ fill_at :: proc(c: ^Context, clip: Rect, x, y, w, h: int, color: u32) {
 }
 
 text_at :: proc(c: ^Context, clip: Rect, x, y: int, text: string, color: u32) {
-	cx := x
-	for r in text {
-		cell: [GLYPH_W * GLYPH_H]u32
-		ch := u8(r)
-		if r > 255 do ch = '?'
-		s := [1]u8{ch}
-		draw_text(cell[:], GLYPH_W, GLYPH_H, 0, 0, string(s[:]), color)
-		for py in 0 ..< GLYPH_H {
-			for px in 0 ..< GLYPH_W {
-				p := cell[py * GLYPH_W + px]
-				if p == 0 do continue
-				at := intersect(clip, {cx + px, y + py, 1, 1})
-				if at.w > 0 do c.framebuffer[at.y * c.w + at.x] = p
-			}
-		}
-		cx += GLYPH_W
-	}
+	draw_text_clipped(c.framebuffer, c.w, c.h, x, y, text, color, clip)
 }
 
 draw_border :: proc(c: ^Context, clip: Rect, r: Rect, color: u32) {
