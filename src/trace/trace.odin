@@ -182,6 +182,9 @@ Renderer :: struct {
 	w, h:        int,   // trace resolution
 	out_w, out_h: int,  // resolved resolution
 	scale:       int,
+	refine:      bool,
+	refined:     bool,
+	coarse:      bool,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
 	max_passes:  int,
@@ -1459,7 +1462,7 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
@@ -1470,6 +1473,8 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.max_passes = max_passes
 	r.seed = seed
 	r.diffuse_bounce = diffuse_bounce
+	r.refine = refine
+	r.coarse = coarse
 	r.spare = new(Snapshot)
 	r.spare.w = tw
 	r.spare.h = th
@@ -1549,6 +1554,7 @@ destroy :: proc(r: ^Renderer) {
 samples :: proc(r: ^Renderer) -> int { return r.full_samples }
 
 done :: proc(r: ^Renderer) -> bool {
+	if r.refine && !r.refined && r.scale > 1 do return false
 	return r.started && r.full_samples >= r.max_passes && r.pass_job == nil
 }
 
@@ -1633,6 +1639,22 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 			start_pass(r, job.pass + 1)
 		}
 		changed = true
+	}
+	if r.refine && !r.refined && r.scale > 1 && r.full_samples >= r.max_passes && r.pass_job == nil {
+		// The scaled draft is done; throw it away and start the full-size picture.
+		r.refined = true
+		if r.spare != nil {
+			free_snapshot(r.spare)
+			r.spare = nil
+		}
+		r.w = r.out_w
+		r.h = r.out_h
+		r.scale = 1
+		r.passes = 0
+		r.full_samples = 0
+		r.started = false
+		add_pass_blocks(r, r.coarse)
+		return step(r, s)
 	}
 	return changed
 }

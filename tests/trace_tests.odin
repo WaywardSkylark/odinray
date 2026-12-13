@@ -1043,3 +1043,16 @@ height_cache_is_bounded_when_terrains_change :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, len(r.height_cache) <= 4, "height cache grew to %d entries", len(r.height_cache))
 }
+
+@(test)
+draft_can_refine_to_full_size :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	testing.expect(t, r.w == 8 && r.h == 8, "starts at half resolution")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.refined, "the draft refined")
+	testing.expect(t, r.scale == 1 && r.w == 16 && r.h == 16, "refined at full resolution")
+	testing.expect(t, trace.samples(&r) == 1, "the full picture starts from zero and takes one sample")
+}
