@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: cones (the lead's scene side, knob's viewport, lanturn's raytracer)
+
+`scene.Cone{radius, height}` (base at -height/2, apex at +height/2), saved as
+`cone radius R height H`, drawn in the viewport, raytraced with spans for booleans and area
+sampling as a lamp, and added from a Cone button. Reviewed by picture: upright, tipped, glowing
+and with a sphere cut out of it.
+
+Found while testing: in the raytracer, a scene that contains any boolean loses all its
+patterns (ground checker, stripes, noise); the viewport shows them. Older than the cone work
+(the lamp example's noise table is plain for the same reason). With lanturn.
+
 ### 2026-12-13: early stop, progress, three new examples
 
 lanturn's trace15: a render stops once the picture four passes earlier is the same on a sparse

@@ -24,7 +24,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Click a name in the Scene list | select that shape |
 | Drag left or right on X, Y or Z | move the selected shape along that axis |
 | Delete | remove the selected shape (Ctrl+Z brings it back) |
-| Sphere, Box, Cylinder, Torus on the Add tab | add that shape where the camera is looking |
+| Sphere, Box, Cylinder, Torus, Cone on the Add tab | add that shape where the camera is looking |
 | Terrain | add a landscape |
 | Drag left or right on Scale | make the selected shape smaller or larger |
 | Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |

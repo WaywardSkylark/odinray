@@ -102,6 +102,26 @@ emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32
 			normal = Vec3{0, f32(up), 0}
 			area = math.PI * r * r
 		}
+	case .Cone:
+		R := sh.params.x
+		h := sh.params.y
+		slant := math.sqrt(R * R + h * h)
+		side := math.PI * R * slant
+		base := math.PI * R * R
+		if maths.rng_f32(rng) * (side + base) < side {
+			// Area-uniform on the side: radius grows as sqrt(u).
+			u := math.sqrt(maths.rng_f32(rng))
+			a := maths.rng_f32(rng) * 2 * math.PI
+			local = Vec3{R * u * math.cos(a), h * 0.5 - h * u, R * u * math.sin(a)}
+			normal = Vec3{math.cos(a), R / h, math.sin(a)}
+			area = side
+		} else {
+			a := maths.rng_f32(rng) * 2 * math.PI
+			rr := R * math.sqrt(maths.rng_f32(rng))
+			local = Vec3{rr * math.cos(a), -h * 0.5, rr * math.sin(a)}
+			normal = {0, -1, 0}
+			area = base
+		}
 	case .Torus:
 		R := sh.params.x
 		r := sh.params.y

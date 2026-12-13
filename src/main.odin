@@ -135,11 +135,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		}
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
-		choices := [4]Choice{
+		choices := [5]Choice{
 			{"Sphere", "Sphere", scene.Sphere{radius = 1}},
 			{"Box", "Box", scene.Box{size = {1.5, 1.5, 1.5}}},
 			{"Cylinder", "Cylinder", scene.Cylinder{radius = 0.7, height = 2}},
 			{"Torus", "Torus", scene.Torus{major = 1, minor = 0.35}},
+			{"Cone", "Cone", scene.Cone{radius = 0.8, height = 2}},
 		}
 		for ch, i in choices {
 			half := (W - 2) / 2
@@ -151,7 +152,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				selected = scene.add_node_step(s, history, ch.name, ch.kind, at, material)
 			}
 		}
-		if ui.button(c, 58, X, 180, W, 18, "Terrain") {
+		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
 			hf.samples = terrain.generate(hf.res[0], hf.seed, hf.roughness)

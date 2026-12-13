@@ -1187,3 +1187,52 @@ progress_covers_draft_and_full_phases :: proc(t: ^testing.T) {
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expect(t, trace.progress(&r) == 1, "finished progress is 1")
 }
+
+@(test)
+cone_hits_side_cap_and_apex :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.8 0.5 0.2 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cone" cone radius 1 height 2
+  material 0`)
+	defer scene.destroy(&s)
+
+	side, side_ok := trace.hit_scene(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, side_ok, "the cone side is hit")
+	testing.expectf(t, abs(side.t - 1.5) < 1e-4, "side hit at t=1.5, got %v", side.t)
+	testing.expectf(t, abs(side.normal.x - 0.8944272) < 1e-4 && abs(side.normal.y - 0.4472136) < 1e-4, "side normal points out: %v", side.normal)
+
+	base, base_ok := trace.hit_scene(&s, scene.Ray{origin = {0, -2, 0}, dir = {0, 1, 0}})
+	testing.expect(t, base_ok, "the base cap is hit")
+	testing.expectf(t, abs(base.t - 1) < 1e-4, "base hit at t=1, got %v", base.t)
+	testing.expectf(t, base.normal.y < -0.99, "base normal points down: %v", base.normal)
+
+	apex, apex_ok := trace.hit_scene(&s, scene.Ray{origin = {0, 2, 0}, dir = {0, -1, 0}})
+	testing.expect(t, apex_ok, "an apex ray is hit")
+	testing.expectf(t, abs(apex.t - 1) < 1e-3, "apex hit at t=1, got %v", apex.t)
+	testing.expectf(t, abs(apex.point.y - 1) < 1e-3, "apex is at y=1")
+}
+
+@(test)
+cone_works_in_a_boolean :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cut" difference
+node "Cone" cone radius 1 height 2
+  parent 1
+  material 0
+node "Bite" sphere radius 0.4
+  parent 1
+  position 0 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ok, "a cone boolean is hit")
+	testing.expectf(t, abs(h.point.x - 0.5) < 1e-3, "the boolean entry is on the cone side, got x=%v", h.point.x)
+}
