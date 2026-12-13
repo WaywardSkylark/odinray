@@ -4,18 +4,18 @@ camera target -1.8 0.75 0 yaw 0.5 pitch 0.33 distance 12.5 fov 42
 sky top 0.30 0.48 0.78 horizon 0.78 0.85 0.92
 light sun dir 0.55 0.75 -0.35 color 1 0.97 0.9
 
-# 0 ground, 1 plinth side, 2 step, 3 sphere, 4 box, 5 cylinder,
-# 6 torus, 7 small spheres, 8 slab stack, 9 cup
+# 0 ground, 1 plinth stone, 2 step stone, 3 sphere metal, 4 box and bite,
+# 5 cylinder, 6 torus glass, 7 beads glow, 8 slab stack, 9 cup
 material color 0.54 0.51 0.46 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.16 0.22 0.23 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.26 0.33 0.34 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.86 0.36 0.28 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.60 0.57 0.51 roughness 0.42 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.42 0.40 0.37 roughness 0.5 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.92 0.93 0.95 roughness 0.04 metal 1 ior 0 transmission 0 emission 0 0 0
 material color 0.23 0.43 0.76 roughness 0.65 metal 0 ior 0 transmission 0 emission 0 0 0
 material color 0.88 0.66 0.18 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.30 0.66 0.43 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.85 0.72 0.34 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.86 0.97 0.90 roughness 0.05 metal 0 ior 1.5 transmission 1 emission 0 0 0
+material color 0.95 0.78 0.42 roughness 0.45 metal 0 ior 0 transmission 0 emission 1.1 0.8 0.3
 material color 0.80 0.75 0.64 roughness 0.8 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 0.72 0.38 0.53 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.88 0.86 0.80 roughness 0.3 metal 0 ior 0 transmission 0 emission 0 0 0
 
 node "Ground" plane
   material 0
@@ -29,9 +29,16 @@ node "Step" cylinder radius 2.9 height 0.25
 node "Coral sphere" sphere radius 1
   position -1.5 1.75 -0.2
   material 3
+node "Bitten box" difference
+  position 0 0 0
 node "Blue box" box size 1.6 1.6 1.6
+  parent 5
   position 0.8 1.55 0.6
   rotation 0 0.382683 0 0.92388
+  material 4
+node "Bite" sphere radius 0.6
+  parent 5
+  position 0.8 2.35 1.731
   material 4
 node "Gold cylinder" cylinder radius 0.35 height 2
   position -3.3 1.5 0.5
@@ -58,8 +65,15 @@ node "Slab 4" box size 0.56 0.08 0.56
   rotation 0 0.258819 0 0.965926
   material 8
 
-node "Cup" cylinder radius 0.3 height 0.45
+node "Cup" difference
+  position 0 0 0
+node "Cup outer" cylinder radius 0.3 height 0.45
+  parent 14
   position 2.4 0.975 1.0
+  material 9
+node "Cup hollow" cylinder radius 0.24 height 0.55
+  parent 14
+  position 2.4 1.095 1.0
   material 9
 
 node "Bead 1" sphere radius 0.12
