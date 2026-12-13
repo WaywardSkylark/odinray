@@ -105,7 +105,6 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		m.emission = m.color * glow
 		if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
 		if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 80, W, 18, "Size", m.pattern.scale, 0.05, 4)
-		// The dropdown is drawn last and has nothing under it: its open list is not layered.
 		kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 100, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain"}, int(m.pattern.kind)))
 		if kind != m.pattern.kind {
 			m.pattern.kind = kind
@@ -153,6 +152,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case:
 		ui.label(c, X, 140, "Click a shape", true)
 	}
+	ui.dropdown_overlay(c)   // open lists draw over everything else
 	return selected
 }
 

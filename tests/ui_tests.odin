@@ -363,17 +363,20 @@ dropdown_opens_and_chooses_a_row :: proc(t: ^testing.T) {
 	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
 	release_at(&ctx, 20, 12)
 	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	ui.dropdown_overlay(&ctx)
 	testing.expect(t, ctx.open_id == 7, "the closed control opens")
-	// The list starts at y=23; row 1 is y=34.
 	press_at(&ctx, 20, 23 + ui.ROW_H + 2)
 	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	ui.dropdown_overlay(&ctx)
 	release_at(&ctx, 20, 23 + ui.ROW_H + 2)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	ui.dropdown_overlay(&ctx)
 	testing.expect(t, ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0) == 1, "the chosen row is returned")
 	testing.expect(t, ctx.open_id == 0, "choosing closes the list")
 }
 
 @(test)
-dropdown_closes_on_an_outside_press :: proc(t: ^testing.T) {
+dropdown_closes_on_an_inside_control_press :: proc(t: ^testing.T) {
 	all, c := canvas_make(140, 100)
 	defer delete(all)
 	ctx := ui.Context{framebuffer = c, w = 140, h = 100}
@@ -382,10 +385,36 @@ dropdown_closes_on_an_outside_press :: proc(t: ^testing.T) {
 	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
 	release_at(&ctx, 20, 12)
 	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
-	press_at(&ctx, 100, 80)
+	ui.dropdown_overlay(&ctx)
+	press_at(&ctx, 20, 12)
 	_ = ui.dropdown(&ctx, 9, 5, 5, 120, 18, names, 0)
-	testing.expect(t, ctx.open_id == 0, "an outside press closes the list")
+	ui.dropdown_overlay(&ctx)
+	testing.expect(t, ctx.open_id == 0, "pressing the control closes the list")
 }
+
+@(test)
+open_dropdown_blocks_a_widget_declared_after_it :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 100)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 100}
+	names := []string{"One", "Two"}
+	press_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	release_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	ui.dropdown_overlay(&ctx)
+	press_at(&ctx, 20, 23 + 2)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	clicked := ui.button(&ctx, 20, 5, 23, 120, 11, "Under")
+	ui.dropdown_overlay(&ctx)
+	release_at(&ctx, 20, 23 + 2)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0)
+	clicked = clicked || ui.button(&ctx, 20, 5, 23, 120, 11, "Under")
+	ui.dropdown_overlay(&ctx)
+	testing.expect(t, !clicked, "the dropdown takes the click")
+	testing.expect(t, ui.dropdown(&ctx, 7, 5, 5, 120, 18, names, 0) == 0, "the dropdown row is chosen")
+}
+
 
 @(test)
 confirm_reports_yes_or_no :: proc(t: ^testing.T) {

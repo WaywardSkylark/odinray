@@ -12,6 +12,18 @@ Pointer :: struct {
 	wheel:    int,
 }
 
+MAX_DROPDOWN_ROWS :: 16
+
+Overlay :: struct {
+	active:  bool,
+	id:      int,
+	rect:    Rect,
+	clip:    Rect,
+	names:   [MAX_DROPDOWN_ROWS]string,
+	count:   int,
+	current: int,
+}
+
 Context :: struct {
 	framebuffer: []u32,
 	w, h:        int,
@@ -22,6 +34,10 @@ Context :: struct {
 	drag_x:      int,
 	drag_value:  f32,
 	open_id:     int,
+	modal:       bool,
+	overlay:     Overlay,
+	pending_id:  int,
+	pending_choice: int,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -104,14 +120,15 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return false
-	hit := inside(r, c.pointer.x, c.pointer.y)
+	blocked := c.modal
+	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
-	if c.pointer.pressed && hit {
+	if !blocked do if c.pointer.pressed && hit {
 		c.active = id
 		c.changed = true
 	}
 	fired := false
-	if c.pointer.released && c.active == id {
+	if !blocked do if c.pointer.released && c.active == id {
 		c.active = 0
 		if hit {
 			fired = true
@@ -132,14 +149,15 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return on
-	hit := inside(r, c.pointer.x, c.pointer.y)
+	blocked := c.modal
+	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
-	if c.pointer.pressed && hit {
+	if !blocked do if c.pointer.pressed && hit {
 		c.active = id
 		c.changed = true
 	}
 	changed := false
-	if c.pointer.released && c.active == id {
+	if !blocked do if c.pointer.released && c.active == id {
 		c.active = 0
 		if hit {
 			changed = true
@@ -161,7 +179,8 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, sc
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return -1
-	hit := inside(r, c.pointer.x, c.pointer.y)
+	blocked := c.modal
+	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit {
 		c.over = true
 		if c.pointer.wheel != 0 {
@@ -172,9 +191,9 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, sc
 			}
 		}
 	}
-	if c.pointer.pressed && hit do c.active = id
+	if !blocked do if c.pointer.pressed && hit do c.active = id
 	clicked := -1
-	if c.pointer.released && c.active == id {
+	if !blocked do if c.pointer.released && c.active == id {
 		c.active = 0
 		if hit {
 			clicked = (c.pointer.y - y + scroll^) / ROW_H
@@ -225,19 +244,20 @@ drag_number :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	hit := inside(r, c.pointer.x, c.pointer.y)
+	blocked := c.modal
+	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
-	if c.pointer.pressed && hit {
+	if !blocked do if c.pointer.pressed && hit {
 		c.active = id
 		c.drag_x = c.pointer.x
 		c.drag_value = value
 		c.changed = true
 	}
 	v := value
-	if c.active == id && c.pointer.down {
+	if !blocked && c.active == id && c.pointer.down {
 		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
 	}
-	if c.pointer.released && c.active == id do c.active = 0
+	if !blocked && c.pointer.released && c.active == id do c.active = 0
 	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
 	border := COLORS.border
 	if c.active == id && c.pointer.down do border = COLORS.accent
@@ -269,4 +289,5 @@ demo :: proc(fb: []u32, w, h: int) {
 	_ = dropdown(&c, 90, 232, 30, 156, 22, choices, 0)
 	_ = confirm(&c, 100, 232, 62, 156, 22, "Apply", "Cancel")
 	label(&c, 232, 94, "Dropdown and confirm", true)
+	dropdown_overlay(&c)
 }

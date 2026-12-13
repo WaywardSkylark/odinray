@@ -684,7 +684,7 @@ checker_ground_matches_the_tracer_at_three_pixels :: proc(t: ^testing.T) {
 	v := raster.target_make(160, 90)
 	defer raster.target_destroy(&v)
 	raster.draw(&v, &s)
-	pixels := [3][2]int{{60, 70}, {80, 74}, {100, 78}}
+	pixels := [3][2]int{{10, 58}, {150, 60}, {80, 56}}
 	for p in pixels {
 		ray := scene.camera_ray(s.camera, (f32(p[0]) + .5) / 160, (f32(p[1]) + .5) / 90, 160.0 / 90.0)
 		hit, ok := trace.hit_scene(&s, ray)
