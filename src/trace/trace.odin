@@ -147,6 +147,12 @@ Torus_Span :: struct {
 Plane_Span :: struct { t: f32, enters: bool, ok: bool }
 
 // A read-only copy of what one picture needs. Workers never touch the live Scene.
+Settle_Frame :: struct {
+	samples: []u32,
+	pass:    int,
+	valid:   bool,
+}
+
 Snapshot :: struct {
 	w, h:  int,
 	scene: Flat_Scene,
@@ -188,6 +194,9 @@ Renderer :: struct {
 	draft_passes: int,
 	draft_samples: int,
 	coarse:      bool,
+	settle:      bool,
+	settled:     bool,
+	settle_frames: [5]Settle_Frame,
 	preview:     []u32,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
@@ -1466,7 +1475,7 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
@@ -1480,6 +1489,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.refine = refine
 	r.draft_passes = max(1, draft_passes)
 	r.coarse = coarse
+	r.settle = settle
 	r.spare = new(Snapshot)
 	r.spare.w = tw
 	r.spare.h = th
@@ -1550,6 +1560,7 @@ destroy :: proc(r: ^Renderer) {
 	}
 	free_height_cache(&r.height_cache)
 	delete(r.preview)
+	for &f in r.settle_frames do delete(f.samples)
 	delete(r.bx0); delete(r.bx1); delete(r.bwx)
 	delete(r.by0); delete(r.by1); delete(r.bwy)
 	if r.edit_now != nil {
@@ -1561,9 +1572,52 @@ destroy :: proc(r: ^Renderer) {
 // How many full-resolution samples are in the picture (the coarse looks are not counted).
 samples :: proc(r: ^Renderer) -> int { return r.full_samples }
 
+@(private)
+settle_check :: proc(r: ^Renderer) -> bool {
+	if !r.settle || r.scale != 1 || r.full_samples < 8 || r.snap == nil do return false
+	nx := (r.w + 3) / 4
+	ny := (r.h + 3) / 4
+	cur := &r.settle_frames[r.full_samples % 5]
+	if len(cur.samples) != nx * ny {
+		delete(cur.samples)
+		cur.samples = make([]u32, nx * ny)
+	}
+	inv := 1 / f32(r.full_samples)
+	for sy in 0 ..< ny {
+		for sx in 0 ..< nx {
+			cur.samples[sy * nx + sx] = maths.pack_rgb(r.snap.accum[(sy * 4) * r.w + sx * 4] * inv)
+		}
+	}
+	cur.pass = r.full_samples
+	cur.valid = true
+	old := &r.settle_frames[(r.full_samples - 4) % 5]
+	if !old.valid || old.pass != r.full_samples - 4 do return false
+	differ := 0
+	for p, i in cur.samples {
+		q := old.samples[i]
+		if abs(int(p >> 16 & 0xff) - int(q >> 16 & 0xff)) > 1 ||
+		   abs(int(p >> 8 & 0xff) - int(q >> 8 & 0xff)) > 1 ||
+		   abs(int(p & 0xff) - int(q & 0xff)) > 1 {
+			differ += 1
+		}
+	}
+	return differ * 1000 < len(cur.samples)
+}
+
+progress :: proc(r: ^Renderer) -> f32 {
+	if r.settled do return 1
+	if r.refine && r.base_scale > 1 {
+		if !r.refined {
+			return 0.5 * min(1, f32(r.full_samples) / f32(r.draft_passes))
+		}
+		return 0.5 + 0.5 * min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+	}
+	return min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+}
+
 done :: proc(r: ^Renderer) -> bool {
 	if r.refine && !r.refined && r.scale > 1 do return false
-	return r.started && r.full_samples >= r.max_passes && r.pass_job == nil
+	return r.started && (r.settled || r.full_samples >= r.max_passes) && r.pass_job == nil
 }
 
 // Completed tasks stay in the pool until popped; pop them so the list does not grow.
@@ -1620,6 +1674,8 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		r.seen_edit = s.edit_count
 		r.passes = 0
 		r.full_samples = 0
+		r.settled = false
+		for &f in r.settle_frames do f.valid = false
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
@@ -1658,12 +1714,13 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 				delete(r.preview)
 				r.preview = nil
 			}
+			if settle_check(r) do r.settled = true
 		}
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
 		draft_done := r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes)
-		if r.full_samples < r.max_passes && !draft_done {
+		if r.full_samples < r.max_passes && !draft_done && !r.settled {
 			start_pass(r, job.pass + 1)
 		}
 		changed = true
@@ -1677,6 +1734,8 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		resolve(r, r.preview)
 		r.draft_samples = r.full_samples
 		r.refined = true
+		r.settled = false
+		for &f in r.settle_frames do f.valid = false
 		if r.spare != nil {
 			free_snapshot(r.spare)
 			r.spare = nil
