@@ -14,6 +14,13 @@ Pointer :: struct {
 
 MAX_DROPDOWN_ROWS :: 16
 
+Text_Input :: struct {
+	bytes:     []u8,
+	backspace: bool,
+	submit:    bool,
+	cancel:    bool,
+}
+
 Overlay :: struct {
 	active:  bool,
 	id:      int,
@@ -38,6 +45,10 @@ Context :: struct {
 	overlay:     Overlay,
 	pending_id:  int,
 	pending_choice: int,
+	focus_id:    int,
+	text_start:  [64]u8,
+	text_start_len: int,
+	text_input:  Text_Input,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -219,7 +230,8 @@ number_field :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	if inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	blocked := c.modal
+	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	label(c, r.x, r.y + (r.h - GLYPH_H) / 2, name, false, &r)
 	minus := Rect{r.x + 38, r.y + 1, 20, r.h - 2}
 	plus := Rect{r.x + r.w - 22, r.y + 1, 20, r.h - 2}
@@ -289,5 +301,9 @@ demo :: proc(fb: []u32, w, h: int) {
 	_ = dropdown(&c, 90, 232, 30, 156, 22, choices, 0)
 	_ = confirm(&c, 100, 232, 62, 156, 22, "Apply", "Cancel")
 	label(&c, 232, 94, "Dropdown and confirm", true)
+	name_buf: [64]u8
+	name_len := 0
+	label(&c, 232, 112, "Name", true)
+	_ = text_field(&c, 110, 232, 126, 156, 18, name_buf[:], &name_len)
 	dropdown_overlay(&c)
 }
