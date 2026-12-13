@@ -101,3 +101,107 @@ every_character_is_drawn_and_none_are_twins :: proc(t: ^testing.T) {
 	box, _ := glyph(1)
 	testing.expect(t, box[0] == 1 && box[ui.GLYPH_W + 1] == 0, "an unknown character is a hollow box")
 }
+
+@(private = "file")
+press_at :: proc(c: ^ui.Context, x, y: int) {
+	c.pointer = {x = x, y = y, down = true, pressed = true}
+}
+
+@(private = "file")
+release_at :: proc(c: ^ui.Context, x, y: int) {
+	c.pointer = {x = x, y = y, down = false, released = true}
+}
+
+@(test)
+button_fires_once_per_click_inside :: proc(t: ^testing.T) {
+	all, c := canvas_make(80, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 80, h = 40}
+	press_at(&ctx, 12, 12)
+	testing.expect(t, !ui.button(&ctx, 1, 10, 10, 30, 16, "Go"), "a press alone does not fire")
+	release_at(&ctx, 12, 12)
+	testing.expect(t, ui.button(&ctx, 1, 10, 10, 30, 16, "Go"), "release inside fires once")
+	release_at(&ctx, 12, 12)
+	testing.expect(t, !ui.button(&ctx, 1, 10, 10, 30, 16, "Go"), "the same release cannot fire twice")
+	testing.expect(t, guards_intact(all, 80, 40), "the button stays in the buffer")
+}
+
+@(test)
+button_does_not_fire_when_press_began_outside :: proc(t: ^testing.T) {
+	all, c := canvas_make(80, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 80, h = 40}
+	press_at(&ctx, 70, 30)
+	testing.expect(t, !ui.button(&ctx, 1, 10, 10, 30, 16, "Go"), "outside press")
+	release_at(&ctx, 12, 12)
+	testing.expect(t, !ui.button(&ctx, 1, 10, 10, 30, 16, "Go"), "releasing inside does not fire")
+}
+
+@(test)
+list_clicks_scrolls_and_clips :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 60)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 60}
+	rows := []string{"One", "Two", "Three", "Four", "Five", "Six"}
+	press_at(&ctx, 20, 15)
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
+	release_at(&ctx, 20, 15)
+	testing.expect(t, ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0) == 0, "first visible row")
+	// Wheel inside scrolls the taller list.
+	ctx.pointer = {x = 20, y = 15, wheel = -2}
+	_ = ui.list(&ctx, 3, 10, 10, 70, 34, rows, 0)
+	testing.expect(t, ctx.scroll > 0, "the wheel scrolls")
+	testing.expect(t, guards_intact(all, 100, 60), "the list cannot write outside the buffer")
+	for y in 0 ..< 60 {
+		for x in 0 ..< 100 {
+			if x < 10 || x >= 80 || y < 10 || y >= 44 {
+				testing.expectf(t, c[y * 100 + x] == 0, "list drawing is clipped at %d,%d", x, y)
+			}
+		}
+	}
+}
+
+@(test)
+number_field_respects_min_and_max :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	value: f32 = 0
+	for _ in 0 ..< 100 {
+		press_at(&ctx, 110, 12)
+		_ = ui.number_field(&ctx, 5, 5, 5, 120, 22, "X", value, -1, 1, 0.5)
+		release_at(&ctx, 110, 12)
+		value = ui.number_field(&ctx, 5, 5, 5, 120, 22, "X", value, -1, 1, 0.5)
+	}
+	testing.expect(t, value == 1, "the value stops at max")
+	for _ in 0 ..< 100 {
+		press_at(&ctx, 50, 12)
+		_ = ui.number_field(&ctx, 5, 5, 5, 120, 22, "X", value, -1, 1, 0.5)
+		release_at(&ctx, 50, 12)
+		value = ui.number_field(&ctx, 5, 5, 5, 120, 22, "X", value, -1, 1, 0.5)
+	}
+	testing.expect(t, value == -1, "the value stops at min")
+}
+
+@(test)
+over_flag_is_only_over_a_widget :: proc(t: ^testing.T) {
+	all, c := canvas_make(80, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 80, h = 40, pointer = {x = 70, y = 30}}
+	_ = ui.button(&ctx, 1, 10, 10, 30, 16, "Go")
+	testing.expect(t, !ctx.over, "outside a widget is not over the interface")
+	ctx.pointer = {x = 12, y = 12}
+	_ = ui.button(&ctx, 1, 10, 10, 30, 16, "Go")
+	testing.expect(t, ctx.over, "inside a widget is over the interface")
+}
+
+@(test)
+demo_draws_and_stays_in_the_buffer :: proc(t: ^testing.T) {
+	all, c := canvas_make(320, 180)
+	defer delete(all)
+	ui.demo(c, 320, 180)
+	testing.expect(t, guards_intact(all, 320, 180), "the demo writes only inside the framebuffer")
+	lit := 0
+	for p in c do if p != 0 do lit += 1
+	testing.expect(t, lit > 1000, "the demo draws a real interface")
+}

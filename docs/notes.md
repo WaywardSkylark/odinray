@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: interface kit (knob, reviewed)
+
+- `src/ui/kit.odin`: immediate-mode widgets drawn straight into the framebuffer: `panel`, `label`,
+  `button`, `toggle`, `list`, `number_field`, with one `COLORS` table. The caller fills a `Pointer`
+  each frame; `Context.over` says the pointer is on the interface (so main must not orbit or pick)
+  and `Context.changed` asks for a redraw. `ui` still imports nothing from the project or SDL.
+- Limits: one scroll offset shared by all lists; text is drawn a glyph at a time through a scratch
+  cell (slow, fine for a panel); no keyboard, no text input. Nothing in the window uses it yet.
+- Known flaky test: `a_moved_camera_restarts_the_render` failed once in seven runs (it expects zero
+  passes right after a restart, and a 64x64 pass can finish inside the same `step`). With lanturn.
+
 ### 2026-12-12: reference pictures
 
 - `tests/reference_tests.odin` draws `examples/shapes.odinray` in the viewport at 320x180 and
