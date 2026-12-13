@@ -46,4 +46,4 @@ or how the render is getting on. It is not part of a saved picture.
 - Add `--panel` to `--shot` to include the interface in the picture.
 - `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).
-- Add `--draft` (with or without `--shot`) to raytrace at half size: about four times faster and blockier, for slow computers.
+- Add `--draft` (with or without `--shot`) to raytrace at half size: about four times faster and softer, for slow computers. In the window the draft is followed by the full picture; with `--shot` you get the draft only.

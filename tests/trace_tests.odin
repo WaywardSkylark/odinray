@@ -1004,29 +1004,23 @@ terrain_block_max_is_reused_on_camera_edits :: proc(t: ^testing.T) {
 }
 
 @(test)
-draft_scale_resolves_nearest_pixels :: proc(t: ^testing.T) {
+draft_scale_resolves_bilinear :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
-	r := trace.make_renderer(32, 16, true, true, 1, 0, false, 2)
+	r := trace.make_renderer(4, 4, true, true, 1, 0, false, 2)
 	defer trace.destroy(&r)
-	testing.expect(t, r.w == 16 && r.h == 8, "draft traces at half resolution")
+	testing.expect(t, r.w == 2 && r.h == 2, "draft traces at half resolution")
 	for !trace.done(&r) do _ = trace.step(&r, &s)
-	out := make([]u32, 32 * 16)
+	r.snap.accum[0] = {0, 0, 0}
+	r.snap.accum[1] = {1, 0, 0}
+	r.snap.accum[2] = {0, 1, 0}
+	r.snap.accum[3] = {1, 1, 0}
+	r.passes = 1
+	out := make([]u32, 16)
 	defer delete(out)
 	trace.resolve(&r, out)
-	same := true
-	for y in 0 ..< 16 {
-		for x in 0 ..< 32 {
-			if out[y * 32 + x] != out[(y / 2 * 2) * 32 + (x / 2 * 2)] do same = false
-		}
-	}
-	testing.expect(t, same, "each traced pixel fills its 2x2 draft block")
-	for y in 0 ..< 16 {
-		for x in 0 ..< 32 {
-			want := maths.pack_rgb(r.snap.accum[(y / 2) * r.w + x / 2] / f32(r.passes))
-			testing.expectf(t, out[y * 32 + x] == want, "draft pixel %d,%d uses the nearest trace pixel", x, y)
-		}
-	}
+	mid := out[1 * 4 + 1]
+	testing.expectf(t, mid == maths.pack_rgb({0.25, 0.25, 0}), "bilinear midpoint is 0.25, got %08x", mid)
 }
 
 @(test)
@@ -1065,4 +1059,37 @@ draft_scale_handles_odd_sizes_and_short_buffers :: proc(t: ^testing.T) {
 	short := make([]u32, 10)
 	defer delete(short)
 	trace.resolve(&r, short)   // must not write past the short buffer
+}
+
+@(test)
+draft_can_refine_to_full_size :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	testing.expect(t, r.w == 8 && r.h == 8, "starts at half resolution")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.refined, "the draft refined")
+	testing.expect(t, r.scale == 1 && r.w == 16 && r.h == 16, "refined at full resolution")
+	testing.expect(t, r.snap != nil && r.snap.w == 16 && r.snap.h == 16, "the full-size snapshot replaced the draft")
+	testing.expect(t, r.retired == nil && r.spare == nil, "the draft snapshot and spare were released")
+	testing.expect(t, trace.samples(&r) == 1, "the full picture starts from zero and takes one sample")
+}
+
+@(test)
+draft_bilinear_uses_the_actual_trace_ratio :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(5, 3, true, true, 1, 0, false, 2)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.w == 2 && r.h == 1, "5x3 at scale 2 traces 2x1")
+	r.snap.accum[0] = {0, 0, 0}
+	r.snap.accum[1] = {1, 0, 0}
+	r.passes = 1
+	out := make([]u32, 5 * 3)
+	defer delete(out)
+	trace.resolve(&r, out)
+	// x=3 maps to 0.9 of the right trace pixel: (3.5*2/5 - 0.5) = 0.9.
+	testing.expectf(t, out[1 * 5 + 3] == maths.pack_rgb({0.9, 0, 0}), "odd-width bilinear blend is 0.9, got %08x", out[1 * 5 + 3])
 }

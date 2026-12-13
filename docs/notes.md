@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: drafts are smooth and can sharpen; viewport terrain colours match (trace12, raster9)
+
+lanturn: a draft resolves with bilinear filtering (7.3 ms a resolve at 640x360 against 6.5 ms
+nearest, lanturn's measurement) and `make_renderer(..., refine = true)` follows a finished draft
+with a fresh full-size render. `--draft` in the window refines; with `--shot` it stays a draft.
+knob: terrain in the viewport takes a sky-tinted ambient, within about 10 levels of the trace at
+five island pixels (knob's measurement). The lead also added "Own copy" on the Look tab.
+
+Not done: after the first refinement an edit restarts at full size, not at draft, so `--draft`
+only helps the first picture; upgrade when the window gets a draft switch. The refine path has
+only been run by its test, not in the window. Hills in the viewport is still above 16 ms.
+
 ### 2026-12-13: draft rendering, a text field, a bounded terrain cache
 
 lanturn's trace11: `make_renderer(..., scale = 1|2|4)` traces at a fraction of the size and

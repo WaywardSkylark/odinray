@@ -265,7 +265,7 @@ main :: proc() {
 	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
-	render := trace.make_renderer(w, h, scale = draft)
+	render := trace.make_renderer(w, h, scale = draft, refine = shot == "")   // in the window a draft then sharpens
 	defer trace.destroy(&render)
 	traced := make([]u32, w * h)
 	defer delete(traced)
