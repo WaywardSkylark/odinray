@@ -25,26 +25,30 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 		}
 	}
 
-	u := random_unit(rng)
-	local := u * sh.params.x
-	world_p := sh.center + mul4(sh.rot, local * sh.scale)
-	world_n := normalize_or(mul4(sh.rot, div3(u, sh.scale)), n)
-	to := world_p - p
+	to := sh.center - p
 	d2 := dot(to, to)
-	if d2 < 1e-8 do return {}
+	radius := sh.params.x * max(abs(sh.scale.x), max(abs(sh.scale.y), abs(sh.scale.z)))
+	if d2 <= radius * radius * 1.0001 do return {}
 	d := math.sqrt(d2)
-	dir := to / d
+	axis := to / d
+	cos_alpha := math.sqrt(max(0, 1 - (radius * radius) / d2))
+	// Uniform solid-angle sample of the sphere's visible cone. This removes the
+	// 1/d^2 fireflies of the old area-point estimator; the cone always hits the lamp.
+	u := maths.rng_f32(rng)
+	phi := 2 * math.PI * maths.rng_f32(rng)
+	cos_theta := 1 - u * (1 - cos_alpha)
+	sin_theta := math.sqrt(max(0, 1 - cos_theta * cos_theta))
+	up := Vec3{0, 1, 0} if abs(axis.y) < 0.999 else Vec3{1, 0, 0}
+	t := maths.normalize(maths.cross(up, axis))
+	b := maths.cross(axis, t)
+	dir := maths.normalize(axis * cos_theta + t * (sin_theta * math.cos(phi)) + b * (sin_theta * math.sin(phi)))
 	cos_s := dot(n, dir)
-	cos_l := dot(world_n, -dir)
-	if cos_s <= 0 || cos_l <= 0 do return {}
+	if cos_s <= 0 do return {}
 	eps := surface_offset(p)
-	if emitter_occluded(fs, p + n * eps, dir, d, sh) do return {}
+	if emitter_occluded(fs, p + n * eps, dir, max(0, d - radius), sh) do return {}
 
-	area := 4 * math.PI * sh.params.x * sh.params.x * abs(sh.scale.x * sh.scale.y * sh.scale.z)
-	// The diffuse BRDF's 1/pi is already the convention used by the sun term, so
-	// the area/solid-angle conversion is the only extra factor.
-	weight := area * cos_s * cos_l / (math.PI * d2)
-	return sh.emission * (weight * f32(count))
+	solid_angle := 2 * math.PI * (1 - cos_alpha)
+	return sh.emission * (cos_s * solid_angle / math.PI * f32(count))
 }
 
 @(private)
