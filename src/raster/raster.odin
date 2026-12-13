@@ -308,7 +308,7 @@ shape_triangles :: proc(n: ^scene.Node) -> int {
 	case scene.Box: return 6 * 2
 	case scene.Cylinder: return 24 * 2 + 2 * 24
 	case scene.Torus: return 24 * 12 * 2
-	case scene.Cone: return 24 * 2
+	case scene.Cone: return 24 * 2 + 24
 	case scene.Heightfield:
 		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
 		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
@@ -493,7 +493,25 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 		}
 	case scene.Mesh_Ref:
-	case scene.Cone:   // not drawn yet
+	case scene.Cone:
+		col := material_color(s, n.material)
+		bottom := local_normal(n, {0, -1, 0})
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s)
+		apex := local_point(n, {0, sh.height * 0.5, 0}, 1)
+		n_apex := local_normal(n, {0, 1, 0})
+		c_apex := shade_node(s, n, n_apex, apex)
+		for i in 0 ..< 24 {
+			a0 := math.PI * 2 * f32(i) / 24
+			a1 := math.PI * 2 * f32(i + 1) / 24
+			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			n00 := local_normal(n, {math.cos(a0) * sh.height, sh.radius, math.sin(a0) * sh.height})
+			n01 := local_normal(n, {math.cos(a1) * sh.height, sh.radius, math.sin(a1) * sh.height})
+			face := maths.normalize(maths.cross(p01 - p00, apex - p00))
+			if maths.dot(face, n00) < 0 do face = -face
+			add_tri(out, count, smooth_tri(p00, p01, apex, face,
+				shade_node(s, n, n00, p00), shade_node(s, n, n01, p01), c_apex))
+		}
 	}
 	pattern: scene.Pattern
 	base := material_color(s, n.material)
