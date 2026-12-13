@@ -37,6 +37,19 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: patterns and lamps in boolean scenes; F1 help (trace17, ui6)
+
+lanturn: `csg_hit` built its hit without pattern or local point, so any scene with a boolean
+lost every pattern in the raytracer; direct lamp sampling also skipped boolean scenes. Both
+fixed with tests. The lamp example is now lit by its lamp (sky and sun dimmed to about a third,
+lamp emission times six, chosen by the lead by picture from lanturn's measured table).
+knob: a progress bar, tooltips and a help panel in the kit. The lead wired the help panel to F1
+(and `--keys` for screenshots).
+
+Not done: tooltips and the progress bar are not used yet. Tooltips need the window to redraw
+after the pointer has rested, and the window only redraws on change. The mouse still orbits
+the camera through the help panel.
+
 ### 2026-12-13: cones (the lead's scene side, knob's viewport, lanturn's raytracer)
 
 `scene.Cone{radius, height}` (base at -height/2, apex at +height/2), saved as

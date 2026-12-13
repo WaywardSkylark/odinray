@@ -37,6 +37,8 @@ USAGE :: `usage: odinray [SCENE] [--save SCENE] [--draft] [--shot FILE.png [--tr
 PANEL_W :: 150
 
 list_scroll: int   // how far the Scene list is scrolled
+show_help: bool    // F1: the keys, over the picture
+help_scroll: int
 panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
@@ -162,7 +164,23 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case:
 		ui.label(c, X, 140, "Click a shape", true)
 	}
-	ui.dropdown_overlay(c)   // open lists draw over everything else
+	if show_help {
+		keys := [?]ui.Help_Pair{
+			{"Drag", "empty space: turn the camera"},
+			{"Wheel", "move in or out"},
+			{"Click", "a shape: select it"},
+			{"Drag", "a shape: slide it on the ground"},
+			{"R", "raytrace / back to viewport"},
+			{"Ctrl+Z", "undo"},
+			{"Ctrl+Y", "redo"},
+			{"Ctrl+S", "save the scene"},
+			{"F12", "save a picture"},
+			{"F1", "show or hide this help"},
+			{"Esc", "quit"},
+		}
+		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(190, c.h - 40), "Keys", keys[:], &help_scroll)
+	}
+	ui.overlays(c)   // open lists draw over everything else
 	return selected
 }
 
@@ -213,6 +231,8 @@ main :: proc() {
 			panel_tab = 1
 		case "--tab3":   // with --panel: show the Sky tab
 			panel_tab = 3
+		case "--keys":   // with --panel: show the F1 help
+			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
 			panel_tab = 2
 		case "--shot", "--size", "--save":
@@ -331,6 +351,10 @@ main :: proc() {
 		if input.quit do break
 		changed := input.toggle_render
 		if input.toggle_render do rendering = !rendering
+		if input.help {
+			show_help = !show_help
+			changed = true
+		}
 		if input.undo do scene.undo(&s, &history)
 		if input.save_scene {
 			if scene_path == "" do scene_path = "untitled.odinray"

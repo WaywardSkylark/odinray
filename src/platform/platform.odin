@@ -27,6 +27,7 @@ Input :: struct {
 	save_scene:    bool,   // Ctrl+S
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
+	help:          bool,   // F1
 }
 
 // A window of win_w by win_h showing a framebuffer of fb_w by fb_h, scaled up.
@@ -90,6 +91,7 @@ poll :: proc(w: ^Window) -> (input: Input) {
 			case sdl.K_ESCAPE: input.quit = true
 			case sdl.K_R:      input.toggle_render = true
 			case sdl.K_F12:    input.save_png = true
+			case sdl.K_F1:     input.help = true
 			}
 		}
 	}

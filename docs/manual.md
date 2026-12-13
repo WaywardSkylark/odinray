@@ -34,6 +34,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
 | Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things (not undoable yet) |
+| F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
 

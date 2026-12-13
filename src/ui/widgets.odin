@@ -42,7 +42,7 @@ dropdown :: proc(
 	return current
 }
 
-dropdown_overlay :: proc(c: ^Context) {
+draw_dropdown_overlay :: proc(c: ^Context) {
 	o := c.overlay
 	if !o.active do return
 	row_h := ROW_H
@@ -83,6 +83,16 @@ dropdown_overlay :: proc(c: ^Context) {
 		c.modal = false
 		c.overlay.active = false
 	}
+}
+
+overlays :: proc(c: ^Context) {
+	draw_dropdown_overlay(c)
+	draw_tooltip(c)
+}
+
+// Kept as the old name so existing callers build; it now includes all overlays.
+dropdown_overlay :: proc(c: ^Context) {
+	overlays(c)
 }
 
 confirm :: proc(
