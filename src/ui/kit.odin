@@ -29,6 +29,9 @@ Overlay :: struct {
 	names:   [MAX_DROPDOWN_ROWS]string,
 	count:   int,
 	current: int,
+	tip_active: bool,
+	tip_rect:   Rect,
+	tip_text:   string,
 }
 
 Context :: struct {
@@ -49,6 +52,10 @@ Context :: struct {
 	text_start:  [64]u8,
 	text_start_len: int,
 	text_input:  Text_Input,
+	time:        f32,
+	tooltip_rect: Rect,
+	tooltip_text: string,
+	tooltip_start: f32,
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -294,6 +301,7 @@ demo :: proc(fb: []u32, w, h: int) {
 	tab_names := []string{"Shape", "Colour", "Light"}
 	_ = tabs(&c, 80, 14, 260, 184, tab_names, 1)
 	_ = button(&c, 40, 14, 290, 86, 22, "Add")
+	tooltip(&c, 14, 290, 86, 22, "Add a new shape")
 	_ = button(&c, 50, 108, 290, 86, 22, "Delete")
 	_ = toggle(&c, 60, 14, 318, 120, 18, "Grid", true)
 	panel(&c, 220, 8, 180, 140, "Options")
@@ -305,5 +313,16 @@ demo :: proc(fb: []u32, w, h: int) {
 	name_len := 0
 	label(&c, 232, 112, "Name", true)
 	_ = text_field(&c, 110, 232, 126, 156, 18, name_buf[:], &name_len)
-	dropdown_overlay(&c)
+	panel(&c, 220, 156, 180, 60, "Progress")
+	progress_bar(&c, 232, 180, 156, 14, 0.68, "Uploading 68%")
+	help := []Help_Pair{
+		{"R", "raytrace the scene"},
+		{"F12", "save a PNG"},
+		{"Esc", "quit"},
+		{"Drag", "orbit the camera"},
+		{"Wheel", "zoom"},
+	}
+	help_scroll := 0
+	help_panel(&c, 120, 220, 224, 400, 128, "Keyboard and mouse", help, &help_scroll)
+	overlays(&c)
 }

@@ -478,3 +478,46 @@ modal_blocks_slider_tabs_number_and_color :: proc(t: ^testing.T) {
 	color := ui.color_field(&ctx, 30, 5, 55, 150, "C", {0.2, 0.3, 0.4})
 	testing.expect(t, color == [3]f32{0.2, 0.3, 0.4}, "modal blocks a colour field")
 }
+
+@(test)
+progress_bar_fills_and_labels :: proc(t: ^testing.T) {
+	all, c := canvas_make(120, 20)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 120, h = 20}
+	ui.progress_bar(&ctx, 0, 0, 100, 20, 0.5, "")
+	testing.expect(t, c[10 * 120 + 10] == ui.COLORS.accent, "the filled half is accent")
+	testing.expect(t, c[10 * 120 + 80] == ui.COLORS.background, "the empty half is background")
+}
+
+@(test)
+tooltip_appears_after_the_delay_and_clears :: proc(t: ^testing.T) {
+	all, c := canvas_make(200, 100)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 200, h = 100, time = 0, pointer = {x = 20, y = 20, down = true}}
+	ui.tooltip(&ctx, 10, 10, 80, 20, "Hint")
+	testing.expect(t, !ctx.overlay.tip_active, "the tooltip waits")
+	ctx.time = 0.7
+	ui.tooltip(&ctx, 10, 10, 80, 20, "Hint")
+	testing.expect(t, ctx.overlay.tip_active, "the tooltip appears after 0.6 s")
+	ui.overlays(&ctx)
+	ctx.pointer = {x = 180, y = 90}
+	ui.overlays(&ctx)
+	testing.expect(t, !ctx.overlay.tip_active, "leaving the widget clears the tooltip")
+}
+
+@(test)
+help_panel_scrolls_when_the_list_is_taller :: proc(t: ^testing.T) {
+	all, c := canvas_make(240, 80)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 240, h = 80}
+	pairs := []ui.Help_Pair{
+		{"R", "raytrace"},
+		{"F12", "save"},
+		{"Esc", "quit"},
+		{"Drag", "orbit"},
+	}
+	scroll := 0
+	ctx.pointer = {x = 20, y = 40, wheel = -1}
+	ui.help_panel(&ctx, 3, 5, 5, 220, 70, "Keys", pairs, &scroll)
+	testing.expect(t, scroll > 0, "the help list scrolls")
+}
