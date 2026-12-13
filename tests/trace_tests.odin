@@ -1285,3 +1285,21 @@ node "Bite" sphere radius 0.4
 	testing.expectf(t, h.pattern.kind == .Checker, "the boolean child keeps its checker, got %v", h.pattern.kind)
 }
 
+@(test)
+emissive_cone_lights_the_ground :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.lights[0].color = {0, 0, 0}
+	mat := scene.add_material(&s, scene.Material{emission = {4, 1, 0.4}})
+	cone := scene.add_node(&s, "Lamp Cone", scene.Shape(scene.Cone{radius = 0.7, height = 1.4}), {0, 1.5, 0}, mat)
+	ray := scene.Ray{origin = {2, 2, 2}, dir = maths.normalize({-1, -1, -1})}
+	lit: scene.Vec3
+	for seed in 0 ..< 32 do lit += trace.sample_seed(&s, ray, u64(seed))
+	lit /= 32
+	s.nodes[cone - 1].hidden = true
+	dark: scene.Vec3
+	for seed in 0 ..< 32 do dark += trace.sample_seed(&s, ray, u64(seed))
+	dark /= 32
+	testing.expectf(t, lit.r > dark.r + 0.02 && lit.r > lit.b, "the cone lights the ground (%v vs %v)", lit, dark)
+}
