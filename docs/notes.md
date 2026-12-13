@@ -37,6 +37,15 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: the viewport hints at booleans and materials (knob, reviewed by picture)
+
+- Parent transforms are composed, so children of a moved boolean are drawn where they are.
+- A difference draws its first child solid and the rest as checkerboard ghosts over it; an
+  intersection draws every child as a ghost. It is a hint, not a cut: press R for the real shape.
+- Emissive materials draw unshaded at full brightness, transmissive ones as a see-through
+  checkerboard, metal with a highlight band. Selecting an op outlines all its children.
+- knob's times at 640x360: 4 to 12 ms across the examples (hills slowest).
+
 ### 2026-12-13: tabs and a material editor in the panel
 
 - ui3 (knob, reviewed from the branch): `slider`, `swatch`, `color_field` (linear values, shown
