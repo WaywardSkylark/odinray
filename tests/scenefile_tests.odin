@@ -37,6 +37,7 @@ equal_kind :: proc(a, b: scene.Node_Kind) -> bool {
 		case scene.Plane: _, ok := sb.(scene.Plane); return ok
 		case scene.Box: y, ok := sb.(scene.Box); return ok && x == y
 		case scene.Cylinder: y, ok := sb.(scene.Cylinder); return ok && x == y
+		case scene.Cone: y, ok := sb.(scene.Cone); return ok && x == y
 		case scene.Torus: y, ok := sb.(scene.Torus); return ok && x == y
 		case scene.Heightfield: y, ok := sb.(scene.Heightfield); return ok && x.res == y.res && x.size == y.size && len(x.samples) == len(y.samples)
 		case scene.Mesh_Ref: y, ok := sb.(scene.Mesh_Ref); return ok && x.path == y.path
@@ -406,5 +407,22 @@ new_example_scenes_round_trip :: proc(t: ^testing.T) {
 		}
 		delete(first)
 		scene.destroy(&a)
+	}
+}
+
+@(test)
+cone_round_trips :: proc(t: ^testing.T) {
+	a := scene.default_scene()
+	defer scene.destroy(&a)
+	scene.add_node(&a, "Cone", scene.Shape(scene.Cone{radius = 0.5, height = 2}), {1, 1, 0}, 0)
+	text := scenefile.write(&a)
+	defer delete(text)
+	b: scene.Scene
+	ok, msg := scenefile.read(text, &b)
+	if msg != "" do delete(msg)
+	testing.expect(t, ok && strings.contains(text, "cone radius 0.5 height 2"), "a cone is written and read")
+	if ok {
+		testing.expect(t, equal_scene(&a, &b), "the cone reads back equal")
+		scene.destroy(&b)
 	}
 }

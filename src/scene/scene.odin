@@ -19,6 +19,7 @@ Transform :: struct { position: Vec3, rotation: quaternion128, scale: Vec3 }
 Sphere      :: struct { radius: f32 }
 Box         :: struct { size: Vec3 }
 Cylinder    :: struct { radius, height: f32 }
+Cone        :: struct { radius, height: f32 }   // base radius; centred like the cylinder, point up
 Torus       :: struct { major, minor: f32 }
 Plane       :: struct {}                                           // y = 0 in its own space, facing up
 // A terrain: res[0] columns along X by res[1] rows along Z, heights 0..1 at samples[z * res[0] + x],
@@ -27,7 +28,7 @@ Plane       :: struct {}                                           // y = 0 in i
 Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3, seed: u64, roughness: f32 }
 Mesh_Ref    :: struct { path: string }                             // kept for later, polygon or sculpt
 
-Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref }
+Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref, Cone }
 CSG_Op :: enum { Union, Difference, Intersection }
 Group  :: struct {}
 

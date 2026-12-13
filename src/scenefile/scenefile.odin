@@ -166,6 +166,11 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
 			wfloat(w, sh.radius)
 			wstr(w, " height ")
 			wfloat(w, sh.height)
+		case scene.Cone:
+			wstr(w, "cone radius ")
+			wfloat(w, sh.radius)
+			wstr(w, " height ")
+			wfloat(w, sh.height)
 		case scene.Torus:
 			wstr(w, "torus major ")
 			wfloat(w, sh.major)
@@ -357,6 +362,14 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		valid_positive(r, h, "cylinder height")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Shape(scene.Cylinder{radius = a, height = h}), xform = scene.IDENTITY})
+	case "cone":
+		if !need(r, 5) || !words(r, 1, "radius") || !words(r, 3, "height") { return false }
+		a := num(r, 2)
+		h := num(r, 4)
+		valid_positive(r, a, "cone radius")
+		valid_positive(r, h, "cone height")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Cone{radius = a, height = h}), xform = scene.IDENTITY})
 	case "torus":
 		if !need(r, 5) || !words(r, 1, "major") || !words(r, 3, "minor") { return false }
 		a := num(r, 2)

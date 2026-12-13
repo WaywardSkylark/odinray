@@ -77,6 +77,9 @@ same_shape :: proc(a, b: Shape) -> bool {
 	case Torus:
 		sb, ok := b.(Torus)
 		return ok && sa == sb
+	case Cone:
+		sb, ok := b.(Cone)
+		return ok && sa == sb
 	case Plane:
 		_, ok := b.(Plane)
 		return ok

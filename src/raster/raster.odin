@@ -308,6 +308,7 @@ shape_triangles :: proc(n: ^scene.Node) -> int {
 	case scene.Box: return 6 * 2
 	case scene.Cylinder: return 24 * 2 + 2 * 24
 	case scene.Torus: return 24 * 12 * 2
+	case scene.Cone: return 24 * 2
 	case scene.Heightfield:
 		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
 		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
@@ -492,6 +493,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 		}
 	case scene.Mesh_Ref:
+	case scene.Cone:   // not drawn yet
 	}
 	pattern: scene.Pattern
 	base := material_color(s, n.material)
@@ -945,6 +947,7 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 			case scene.Box: h = hu32(h, 2)
 			case scene.Cylinder: h = hu32(h, 3)
 			case scene.Torus: h = hu32(h, 4)
+			case scene.Cone: h = hu32(h, 8)
 			case scene.Plane: h = hu32(h, 5)
 			case scene.Heightfield: h = hu32(h, 6)
 			case scene.Mesh_Ref: h = hu32(h, 7)
@@ -954,6 +957,7 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 			case scene.Box: h = hvec(h, sh.size)
 			case scene.Cylinder: h = hf32(h, sh.radius); h = hf32(h, sh.height)
 			case scene.Torus: h = hf32(h, sh.major); h = hf32(h, sh.minor)
+			case scene.Cone: h = hf32(h, sh.radius); h = hf32(h, sh.height)
 			case scene.Plane:
 			case scene.Heightfield:
 				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
