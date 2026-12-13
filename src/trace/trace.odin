@@ -182,9 +182,11 @@ Renderer :: struct {
 	w, h:        int,   // trace resolution
 	out_w, out_h: int,  // resolved resolution
 	scale:       int,
+	base_scale:  int,
 	refine:      bool,
 	refined:     bool,
 	coarse:      bool,
+	preview:     []u32,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
 	max_passes:  int,
@@ -1467,7 +1469,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
 	th := max(1, h / s)
-	r := Renderer{w = tw, h = th, out_w = w, out_h = h, scale = s}
+	r := Renderer{w = tw, h = th, out_w = w, out_h = h, scale = s, base_scale = s}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.use_bvh = bvh
 	r.max_passes = max_passes
@@ -1544,6 +1546,7 @@ destroy :: proc(r: ^Renderer) {
 		r.spare = nil
 	}
 	free_height_cache(&r.height_cache)
+	delete(r.preview)
 	delete(r.bx0); delete(r.bx1); delete(r.bwx)
 	delete(r.by0); delete(r.by1); delete(r.bwy)
 	if r.edit_now != nil {
@@ -1595,6 +1598,21 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	changed := false
 	restarted := !r.started || r.seen_edit != s.edit_count
 	if restarted {
+		if r.refine && r.base_scale > 1 && r.seen_edit != s.edit_count && (r.scale != r.base_scale || r.refined) {
+			if r.spare != nil {
+				free_snapshot(r.spare)
+				r.spare = nil
+			}
+			delete(r.preview)
+			r.preview = nil
+			r.scale = r.base_scale
+			r.w = max(1, r.out_w / r.base_scale)
+			r.h = max(1, r.out_h / r.base_scale)
+			r.refined = false
+			r.passes = 0
+			r.full_samples = 0
+			add_pass_blocks(r, r.coarse)
+		}
 		r.started = true
 		r.seen_edit = s.edit_count
 		r.passes = 0
@@ -1633,6 +1651,10 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		} else {
 			r.full_samples += 1
 			r.passes = r.full_samples
+			if r.full_samples == 1 && r.preview != nil {
+				delete(r.preview)
+				r.preview = nil
+			}
 		}
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
@@ -1643,7 +1665,12 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		changed = true
 	}
 	if r.refine && !r.refined && r.scale > 1 && r.full_samples >= r.max_passes && r.pass_job == nil {
-		// The scaled draft is done; throw it away and start the full-size picture.
+		// Keep the draft visible until the first full-resolution pass lands.
+		if len(r.preview) != r.out_w * r.out_h {
+			delete(r.preview)
+			r.preview = make([]u32, r.out_w * r.out_h)
+		}
+		resolve(r, r.preview)
 		r.refined = true
 		if r.spare != nil {
 			free_snapshot(r.spare)
@@ -1655,7 +1682,9 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		r.passes = 0
 		r.full_samples = 0
 		r.started = false
-		add_pass_blocks(r, r.coarse)
+		// Jump straight to the full-resolution pass; the preview covers the gap.
+		r.blocks[0] = 1
+		r.block_count = 1
 		return step(r, s)
 	}
 	return changed
@@ -1668,6 +1697,10 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 		return
 	}
 	if len(out) < r.out_w * r.out_h do return
+	if r.refined && r.scale == 1 && r.full_samples == 0 && r.preview != nil {
+		copy(out[:r.out_w * r.out_h], r.preview)
+		return
+	}
 	inv := 1 / f32(max(r.passes, 1))
 	tw, th := r.w, r.h
 	if r.scale == 1 {

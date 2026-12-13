@@ -1093,3 +1093,41 @@ draft_bilinear_uses_the_actual_trace_ratio :: proc(t: ^testing.T) {
 	// x=3 maps to 0.9 of the right trace pixel: (3.5*2/5 - 0.5) = 0.9.
 	testing.expectf(t, out[1 * 5 + 3] == maths.pack_rgb({0.9, 0, 0}), "odd-width bilinear blend is 0.9, got %08x", out[1 * 5 + 3])
 }
+
+@(test)
+refine_preview_is_the_draft_picture :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	draft := trace.make_renderer(16, 16, true, true, 1, 0, false, 2)
+	for !trace.done(&draft) do _ = trace.step(&draft, &s)
+	draft_pic := make([]u32, 16 * 16)
+	defer delete(draft_pic)
+	trace.resolve(&draft, draft_pic)
+	trace.destroy(&draft)
+
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	for !r.refined do _ = trace.step(&r, &s)
+	shown := make([]u32, 16 * 16)
+	defer delete(shown)
+	trace.resolve(&r, shown)
+	differ := 0
+	for p, i in draft_pic do if p != shown[i] do differ += 1
+	testing.expectf(t, differ == 0, "the refine preview equals the draft (%d pixels differ)", differ)
+}
+
+@(test)
+refine_restarts_at_draft_after_an_edit :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 2, true)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 1 && r.refined, "full picture after refinement")
+	scene.orbit(&s, 0.1, 0, 1)
+	_ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 2 && r.w == 8 && r.h == 8, "an edit returns to the draft size")
+	testing.expect(t, !r.refined, "the edit clears refined")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, r.scale == 1 && r.refined, "it refined again after the edit")
+}
