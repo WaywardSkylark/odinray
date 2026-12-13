@@ -1002,3 +1002,44 @@ terrain_block_max_is_reused_on_camera_edits :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, first == second, "camera edit reused the terrain blocks")
 }
+
+@(test)
+draft_scale_resolves_nearest_pixels :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(32, 16, true, true, 1, 0, false, 2)
+	defer trace.destroy(&r)
+	testing.expect(t, r.w == 16 && r.h == 8, "draft traces at half resolution")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 32 * 16)
+	defer delete(out)
+	trace.resolve(&r, out)
+	same := true
+	for y in 0 ..< 16 {
+		for x in 0 ..< 32 {
+			if out[y * 32 + x] != out[(y / 2 * 2) * 32 + (x / 2 * 2)] do same = false
+		}
+	}
+	testing.expect(t, same, "each traced pixel fills its 2x2 draft block")
+}
+
+@(test)
+height_cache_is_bounded_when_terrains_change :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/hills.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "hills did not load: %s", msg)
+	r := trace.make_renderer(32, 32)
+	defer trace.destroy(&r)
+	for i in 0 ..< 20 {
+		for &n in s.nodes {
+			if hf, ok := scene.as_heightfield(n); ok {
+				hf.samples[100] = f32(i) / 20
+				break
+			}
+		}
+		scene.touch(&s)
+		_ = trace.step(&r, &s)
+	}
+	testing.expectf(t, len(r.height_cache) <= 4, "height cache grew to %d entries", len(r.height_cache))
+}

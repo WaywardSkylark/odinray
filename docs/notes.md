@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: draft rendering, a text field, a bounded terrain cache
+
+lanturn's trace11: `make_renderer(..., scale = 1|2|4)` traces at a fraction of the size and
+resolves by nearest pixel; the terrain block cache now counts users and drops unused entries.
+The lead added `--draft` (scale 2): materials at 640x360 took 4.7 s instead of 17.3 s here.
+knob's ui5: a text field (the caller passes typed bytes in; no SDL in the kit) and every widget
+ignores input while a dropdown is open.
+
+Not done: no key or button switches draft mode inside the window; the text field is not used
+by the panel yet; the bright pixel on the hills rim was not addressed in this commit.
+
 ### 2026-12-13: clean terrain, cached block tables, a second block level (lanturn, reviewed by picture)
 
 The specks on the hills came from the block skip measuring from the ray's start instead of its

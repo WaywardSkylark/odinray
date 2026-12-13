@@ -23,10 +23,11 @@ import "src:ui"
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--save SCENE] [--draft] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
+  --draft          raytrace at half size: about four times faster, blockier
   --panel          with --shot: draw the interface over the picture
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
@@ -188,12 +189,15 @@ main :: proc() {
 	shot, scene_path, save_path: string
 	use_trace := false
 	with_panel := false
+	draft := 1
 	w, h := FB_W, FB_H
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "--trace":
 			use_trace = true
+		case "--draft":   // raytrace at half size: about four times faster, blockier
+			draft = 2
 		case "--panel":
 			with_panel = true
 		case "--tab1":   // with --panel: show the Look tab
@@ -253,7 +257,7 @@ main :: proc() {
 	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
-	render := trace.make_renderer(w, h)
+	render := trace.make_renderer(w, h, scale = draft)
 	defer trace.destroy(&render)
 	traced := make([]u32, w * h)
 	defer delete(traced)

@@ -269,37 +269,42 @@ own_heightfield :: proc(sh: ^Flat_Shape, cache: ^[dynamic]Height_Cache) {
 	sh.hf.samples = cp
 	hash := hash_samples(src)
 	if cache != nil {
-		for c in cache^ {
+		for &c, index in cache^ {
 			if c.samples == rawptr(&src[0]) && c.len == len(src) && c.hash == hash {
 				sh.hf.block_max = c.block_max
 				sh.hf.block_res = c.block_res
 				sh.hf.block64_max = c.block64_max
 				sh.hf.block64_res = c.block64_res
+				cache^[index].refs += 1
 				return
 			}
 		}
 	}
 	build_heightfield_blocks(&sh.hf)
 	if cache != nil {
-		append(cache, Height_Cache{samples = rawptr(&src[0]), len = len(src), hash = hash, block_max = sh.hf.block_max, block_res = sh.hf.block_res, block64_max = sh.hf.block64_max, block64_res = sh.hf.block64_res})
+		prune_height_cache(cache)
+		append(cache, Height_Cache{samples = rawptr(&src[0]), len = len(src), hash = hash, block_max = sh.hf.block_max, block_res = sh.hf.block_res, block64_max = sh.hf.block64_max, block64_res = sh.hf.block64_res, refs = 1})
 	}
 }
 
 @(private)
-free_heightfields :: proc(fs: ^Flat_Scene) {
+free_heightfields :: proc(fs: ^Flat_Scene, cache: ^[dynamic]Height_Cache) {
 	for &sh in fs.shapes {
 		if sh.kind == .Heightfield {
 			delete(sh.hf.samples)
+			release_height_cache(cache, sh.hf.block_max)
 		}
 	}
 	for &sh in fs.planes {
 		if sh.kind == .Heightfield {
 			delete(sh.hf.samples)
+			release_height_cache(cache, sh.hf.block_max)
 		}
 	}
 	for &n in fs.nodes {
 		if n.op == .Leaf && n.shape.kind == .Heightfield {
 			delete(n.shape.hf.samples)
+			release_height_cache(cache, n.shape.hf.block_max)
 		}
 	}
 }
@@ -311,6 +316,28 @@ hash_samples :: proc(samples: []f32) -> u64 {
 		h = (h ~ u64(transmute(u32)v)) * 1099511628211
 	}
 	return h
+}
+
+@(private)
+release_height_cache :: proc(cache: ^[dynamic]Height_Cache, block_max: []f32) {
+	if cache == nil || len(block_max) == 0 do return
+	for &c in cache^ {
+		if rawptr(&c.block_max[0]) == rawptr(&block_max[0]) {
+			c.refs -= 1
+			return
+		}
+	}
+}
+
+@(private)
+prune_height_cache :: proc(cache: ^[dynamic]Height_Cache) {
+	for i := len(cache^) - 1; i >= 0; i -= 1 {
+		if cache^[i].refs <= 0 {
+			delete(cache^[i].block_max)
+			delete(cache^[i].block64_max)
+			unordered_remove(&cache^, i)
+		}
+	}
 }
 
 @(private)
