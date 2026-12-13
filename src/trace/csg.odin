@@ -202,28 +202,56 @@ csg_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
 }
 
 @(private)
+csg_consider :: proc(fs: ^Flat_Scene, root: int, r: Ray, t_min: f32, best: ^f32, best_n: ^Vec3, shape_index: ^int) {
+	set := csg_set(fs, root, r)
+	for i in 0 ..< set.count {
+		p := set.pieces[i]
+		t := f32(INF)
+		n: Vec3
+		si := -1
+		if p.t0 >= t_min {
+			t, n, si = p.t0, p.n0, p.s0
+		} else if p.t1 >= t_min {
+			t, n, si = p.t1, p.n1, p.s1
+		}
+		if si >= 0 && t < best^ {
+			best^, best_n^, shape_index^ = t, n, si
+		}
+	}
+}
+
+@(private)
 csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	best := f32(INF)
 	best_n: Vec3
 	shape_index := -1
-	for root in fs.roots {
-		if !fs.nodes[root].infinite && !aabb_hit(fs.nodes[root].bounds, r, INF) do continue
-		set := csg_set(fs, root, r)
-		for i in 0 ..< set.count {
-			p := set.pieces[i]
-			t := f32(INF)
-			n: Vec3
-			si := -1
-			if p.t0 >= t_min {
-				t, n, si = p.t0, p.n0, p.s0
-			} else if p.t1 >= t_min {
-				t, n, si = p.t1, p.n1, p.s1
-			}
-			if si >= 0 && t < best {
-				best, best_n, shape_index = t, n, si
+	if len(fs.csg_bvh) > 0 {
+		stack: [64]int
+		sp := 0
+		stack[sp] = 0
+		sp += 1
+		for sp > 0 {
+			sp -= 1
+			node := fs.csg_bvh[stack[sp]]
+			if !aabb_hit(AABB{node.min, node.max}, r, best) do continue
+			if node.left < 0 {
+				for k in node.start ..< node.start + node.count {
+					csg_consider(fs, fs.csg_order[k], r, t_min, &best, &best_n, &shape_index)
+				}
+			} else if sp + 2 <= len(stack) {
+				stack[sp] = node.left
+				sp += 1
+				stack[sp] = node.right
+				sp += 1
 			}
 		}
+	} else {
+		for root in fs.roots {
+			if !fs.nodes[root].infinite && !aabb_hit(fs.nodes[root].bounds, r, INF) do continue
+			csg_consider(fs, root, r, t_min, &best, &best_n, &shape_index)
+		}
 	}
+	for root in fs.csg_direct do csg_consider(fs, root, r, t_min, &best, &best_n, &shape_index)
 	if shape_index < 0 do return {}, false
 	sh := fs.nodes[shape_index].shape
 	return Hit{
@@ -302,4 +330,65 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 	idx := len(dyn^)
 	append(dyn, node)
 	return idx
+}
+
+@(private)
+build_csg_bvh_node :: proc(nodes: []Flat_Node, order: []int, start, end: int, out: ^[dynamic]BVH_Node) -> int {
+	lo := Vec3{INF, INF, INF}
+	hi := Vec3{-INF, -INF, -INF}
+	for k in start ..< end {
+		b := nodes[order[k]].bounds
+		lo = {min(lo.x, b.min.x), min(lo.y, b.min.y), min(lo.z, b.min.z)}
+		hi = {max(hi.x, b.max.x), max(hi.y, b.max.y), max(hi.z, b.max.z)}
+	}
+	self := len(out^)
+	append(out, BVH_Node{min = lo, max = hi, left = -1, right = -1, start = start, count = end - start})
+	if end - start <= 4 do return self
+	axis := 0
+	size := hi - lo
+	if size.y > size.x do axis = 1
+	if size.z > size[axis] do axis = 2
+	for i in start + 1 ..< end {
+		j := i
+		for j > start && nodes[order[j - 1]].bounds.min[axis] + nodes[order[j - 1]].bounds.max[axis] > nodes[order[j]].bounds.min[axis] + nodes[order[j]].bounds.max[axis] {
+			order[j - 1], order[j] = order[j], order[j - 1]
+			j -= 1
+		}
+	}
+	mid := start + (end - start) / 2
+	left := build_csg_bvh_node(nodes, order, start, mid, out)
+	right := build_csg_bvh_node(nodes, order, mid, end, out)
+	out^[self].left = left
+	out^[self].right = right
+	out^[self].count = 0
+	return self
+}
+
+@(private)
+Csg_Bvh :: struct {
+	bvh:    []BVH_Node,
+	order:  []int,
+	direct: []int,
+}
+
+build_csg_bvh :: proc(nodes: []Flat_Node, roots: []int) -> Csg_Bvh {
+	res: Csg_Bvh
+	finite: [dynamic]int
+	inf: [dynamic]int
+	for r in roots {
+		if nodes[r].infinite {
+			append(&inf, r)
+		} else {
+			append(&finite, r)
+		}
+	}
+	if len(finite) > 0 {
+		res.order = make([]int, len(finite))
+		for r, i in finite do res.order[i] = r
+		dyn: [dynamic]BVH_Node
+		_ = build_csg_bvh_node(nodes, res.order, 0, len(res.order), &dyn)
+		res.bvh = dyn[:]
+	}
+	res.direct = inf[:]
+	return res
 }

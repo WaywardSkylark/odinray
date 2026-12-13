@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: clean lamps and glass (lanturn, reviewed by picture)
+
+- Lamps are sampled by solid angle (a cone that always hits the sphere), so nothing blows up near
+  the lamp and no clamp is needed; lanturn counted 41 outlier pixels around the lamp before, 0 after.
+- Glass splits reflection and refraction by Fresnel on every hit instead of choosing one at random.
+  Its reflected part sees only the sky, not other objects. Shadow rays pass through glass, tinted.
+- A diffuse hit ends its path after sampling sun, sky and lamps: there is no diffuse-to-diffuse
+  colour bleeding. That is a choice for speed and clean pictures; revisit if scenes look flat.
+- Eight or more boolean roots get a BVH: lanturn measured 200 bowls at 48 s before and 11.7 s after.
+- Times here are about as before (5.5 to 13.4 s for the examples at 640x360, 64 passes); the
+  materials example is slower (8.7 s to 9.9 s) because lamp and glass now do more work.
+
 ### 2026-12-13: booleans, terrain and lamps in the raytracer (lanturn, reviewed by picture)
 
 - Booleans: a node whose kind is a `CSG_Op` combines the nodes that name it as `parent`, in scene

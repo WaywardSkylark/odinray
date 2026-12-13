@@ -647,3 +647,45 @@ materials_lamp_lights_the_ground_next_to_it :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, near > far * 1.2, "materials lamp ground %.3f is brighter than far %.3f", near, far)
 }
+
+@(test)
+csg_roots_use_the_bvh_when_there_are_many :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	ball_mat := scene.add_material(&s, scene.Material{color = {0.85, 0.3, 0.25}})
+	bite_mat := scene.add_material(&s, scene.Material{color = {0.25, 0.55, 0.85}})
+	for i in 0 ..< 9 {
+		op := scene.add_node(&s, "Bowl", scene.CSG_Op.Difference, {f32(i) * 1.2, 0, 0}, 0)
+		ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.3}), {0, 0.3, 0}, ball_mat)
+		bite := scene.add_node(&s, "Bite", scene.Shape(scene.Sphere{radius = 0.16}), {0.1, 0.37, 0}, bite_mat)
+		s.nodes[int(ball) - 1].parent = op
+		s.nodes[int(bite) - 1].parent = op
+	}
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {0, 0.3, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok, "a bowl in the CSG BVH is hit")
+	testing.expectf(t, abs(h.t - 4.7) < 1e-3, "the first bowl is at 4.7, got %v", h.t)
+	testing.expectf(t, h.color.r > h.color.b, "the outer sphere's colour is hit")
+}
+
+@(test)
+glass_casts_a_tinted_shadow_not_a_solid_one :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[0].hidden = true
+	s.nodes[1].hidden = true
+	ground := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}})
+	glass := scene.add_material(&s, scene.Material{color = {0.9, 0.9, 0.9}, transmission = 1, ior = 1.5})
+	opaque := scene.add_material(&s, scene.Material{color = {0.05, 0.05, 0.05}})
+	_ = scene.add_node(&s, "Ground", scene.Shape(scene.Plane{}), {0, 0, 0}, ground)
+	_ = scene.add_node(&s, "Glass", scene.Shape(scene.Sphere{radius = 1}), {-2, 1, 0}, glass)
+	_ = scene.add_node(&s, "Opaque", scene.Shape(scene.Sphere{radius = 1}), {2, 1, 0}, opaque)
+	luma :: proc(c: scene.Vec3) -> f32 { return c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722 }
+	gs, os: f32
+	for i in 0 ..< 16 {
+		gs += luma(trace.sample_seed(&s, scene.Ray{origin = {-2.6, 2, -0.37}, dir = {0, -1, 0}}, u64(i)))
+		os += luma(trace.sample_seed(&s, scene.Ray{origin = {2.6, 2, -0.37}, dir = {0, -1, 0}}, u64(i)))
+	}
+	testing.expectf(t, gs > os * 1.2, "glass shadow %.3f is lighter than opaque %.3f", gs, os)
+}

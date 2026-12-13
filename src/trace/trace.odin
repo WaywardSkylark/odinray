@@ -70,12 +70,16 @@ Flat_Scene :: struct {
 	nodes:     []Flat_Node,
 	roots:     []int,
 	has_csg:   bool,   // when true, nodes/roots are the picture and shapes is empty
+	csg_bvh:   []BVH_Node,
+	csg_order: []int,
+	csg_direct: []int,
 	shapes:    []Flat_Shape,   // bounded shapes, in BVH leaves when bvh is on
 	planes:    []Flat_Shape,   // unbounded: tested directly
 	bvh:       []BVH_Node,
 	order:     []int,
 	use_bvh:   bool,
 	has_sun:   bool,
+	has_emitters: bool,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
@@ -980,22 +984,26 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 
 // ---------------------------------------------------------------- lighting
 
-// A shadow ray leaves the surface a little above it; the offset grows with the hit distance.
+// A shadow ray can pass through transmissive surfaces, tinted by their colour.
+// No refraction or caustics: the direction is unchanged, only the colour is carried.
+@(private)
+shadow_vis :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> Vec3 {
+	vis := Vec3{1, 1, 1}
+	o := p + n * eps
+	for _ in 0 ..< 4 {
+		h, ok := hit_copy(fs, Ray{o, dir}, 1e-4)
+		if !ok do break
+		if h.transmission <= 0 do return {0, 0, 0}
+		vis *= h.color
+		o = h.point + dir * 1e-4
+	}
+	return vis
+}
+
 @(private)
 in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> bool {
-	if !fs.has_sun do return false
-	r := Ray{p + n * eps, dir}
-	if fs.has_csg {
-		_, ok := csg_hit(fs, r, 1e-4)
-		return ok
-	}
-	if !fs.use_bvh do return shadow_direct(fs, r)
-	if occluded_bvh(fs, r) do return true
-	for sh in fs.planes {
-		h, ok := hit_flat(sh, r, 1e-4)
-		if ok && h.t < 1e30 do return true
-	}
-	return false
+	v := shadow_vis(fs, p, n, eps, dir)
+	return v.x + v.y + v.z <= 0
 }
 
 // A shadow ray starts this far above the surface. It follows the coordinate size,
@@ -1087,17 +1095,18 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 
 		if dot(n, ray.dir) > 0 do n = -n
 		eps := surface_offset(h.point)
 
-		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 {
+		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
 			sun := sun_sample(fs, sample)
 			nl := dot(n, sun)
-			if nl > 0 && !in_shadow(fs, h.point, n, eps, sun) {
-				radiance += throughput * h.color * fs.sun_color * nl
+			if nl > 0 {
+				vis := shadow_vis(fs, h.point, n, eps, sun)
+				radiance += throughput * h.color * fs.sun_color * nl * vis
 			}
 		}
 
 		if h.transmission <= 0 && h.metal <= 0 {
 			radiance += throughput * h.color * sky_diffuse(fs, n)
-			radiance += throughput * h.color * direct_emitters(fs, h.point, n, rng)
+			if fs.has_emitters do radiance += throughput * h.color * direct_emitters(fs, h.point, n, rng)
 		}
 
 		if h.transmission > 0 {
@@ -1106,18 +1115,19 @@ radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 
 			eta := (1 / ior) if !inside else ior
 			cos_i := clamp(-dot(ray.dir, n), 0, 1)
 			f0 := ((1 - ior) / (1 + ior)) * ((1 - ior) / (1 + ior))
-			if maths.rng_f32(rng) < fresnel_schlick(cos_i, f0) {
+			F := fresnel_schlick(cos_i, f0)
+			// Split Fresnel deterministically: the reflected share is approximated by
+			// the sky in that direction, and the transmitted path carries the rest.
+			radiance += throughput * h.color * scene.sky_color(fs.sky, reflected(ray.dir, n)) * F
+			k := 1 - eta * eta * (1 - cos_i * cos_i)
+			if k < 0 {
 				ray = Ray{h.point + n * eps, maths.normalize(reflected(ray.dir, n))}
+				throughput *= h.color
 			} else {
-				k := 1 - eta * eta * (1 - cos_i * cos_i)
-				if k < 0 {
-					ray = Ray{h.point + n * eps, maths.normalize(reflected(ray.dir, n))}
-				} else {
-					t := eta * ray.dir + n * (eta * cos_i - math.sqrt(k))
-					ray = Ray{h.point - n * eps, maths.normalize(t)}
-				}
+				t := eta * ray.dir + n * (eta * cos_i - math.sqrt(k))
+				ray = Ray{h.point - n * eps, maths.normalize(t)}
+				throughput *= h.color * (1 - F)
 			}
-			throughput *= h.color
 		} else if h.metal > 0 {
 			d := reflected(ray.dir, n)
 			if h.roughness > 0 {
@@ -1155,6 +1165,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.refs = 1
 	snap.edit = edit
 	snap.next_retired = nil
+	snap.scene.has_emitters = false
 	free_heightfields(&snap.scene)
 
 	bounded := 0
@@ -1178,6 +1189,12 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.order)
 	delete(snap.scene.nodes)
 	delete(snap.scene.roots)
+	delete(snap.scene.csg_bvh)
+	delete(snap.scene.csg_order)
+	delete(snap.scene.csg_direct)
+	snap.scene.csg_bvh = nil
+	snap.scene.csg_order = nil
+	snap.scene.csg_direct = nil
 	snap.scene.nodes = nil
 	snap.scene.roots = nil
 	snap.scene.has_csg = false
@@ -1186,6 +1203,12 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		snap.scene.nodes = csg_nodes
 		snap.scene.roots = csg_roots
 		snap.scene.has_csg = true
+		if len(csg_roots) >= 8 {
+			cb := build_csg_bvh(csg_nodes, csg_roots)
+			snap.scene.csg_bvh = cb.bvh
+			snap.scene.csg_order = cb.order
+			snap.scene.csg_direct = cb.direct
+		}
 		snap.scene.use_bvh = false
 		snap.scene.shapes = nil
 		snap.scene.planes = nil
@@ -1199,6 +1222,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		}
 		snap.scene.sky = s.sky
 		snap.scene.camera = s.camera
+		for n in snap.scene.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do snap.scene.has_emitters = true
 		own_heightfields(&snap.scene)
 		return snap
 	}
@@ -1233,6 +1257,8 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.scene.sky = s.sky
 	snap.scene.camera = s.camera
+	for sh in snap.scene.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
+	for sh in snap.scene.planes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
 	own_heightfields(&snap.scene)
 	return snap
 }
@@ -1246,6 +1272,9 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.order)
 	delete(s.scene.nodes)
 	delete(s.scene.roots)
+	delete(s.scene.csg_bvh)
+	delete(s.scene.csg_order)
+	delete(s.scene.csg_direct)
 	delete(s.accum)
 	delete(s.partial)
 	free(s)
