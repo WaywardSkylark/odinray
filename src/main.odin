@@ -36,7 +36,7 @@ USAGE :: `usage: odinray [SCENE] [--save SCENE] [--shot FILE.png [--trace] [--si
 PANEL_W :: 150
 
 list_scroll: int   // how far the Scene list is scrolled
-panel_tab: int     // 0 Shape, 1 Look, 2 Add
+panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
@@ -60,7 +60,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
-	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add"}, panel_tab)
+	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
 		v := scene.node_values(n)
@@ -105,6 +105,17 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		m.emission = m.color * glow
 		if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
 		scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
+	case panel_tab == 3:
+		// shortcut: sky edits are not undo steps; upgrade when History learns a sky edit.
+		k := s.sky
+		k.sun_disc = ui.toggle(c, 70, X, 138, W, 18, "Sun disc", k.sun_disc)
+		k.sun_glow = ui.slider(c, 71, X, 158, W, 18, "Glow", k.sun_glow, 0, 1)
+		k.horizon_glow = ui.slider(c, 72, X, 178, W, 18, "Horiz", k.horizon_glow, 0, 1)
+		k.haze = ui.slider(c, 73, X, 198, W, 18, "Haze", k.haze, 0, 0.1)
+		if k != s.sky {
+			s.sky = k
+			scene.touch(s)
+		}
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
 		choices := [4]Choice{
@@ -178,6 +189,8 @@ main :: proc() {
 			with_panel = true
 		case "--tab1":   // with --panel: show the Look tab
 			panel_tab = 1
+		case "--tab3":   // with --panel: show the Sky tab
+			panel_tab = 3
 		case "--tab2":   // with --panel: show the Add tab
 			panel_tab = 2
 		case "--shot", "--size", "--save":

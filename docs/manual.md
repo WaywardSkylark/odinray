@@ -29,8 +29,9 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Drag left or right on Scale | make the selected shape smaller or larger |
 | Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
-| Shape, Look, Add tabs in the panel | choose what the lower half of the panel shows |
+| Shape, Look, Add, Sky tabs in the panel | choose what the lower half of the panel shows |
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
+| Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things (not undoable yet) |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
 
