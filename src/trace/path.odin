@@ -21,8 +21,9 @@ cosine_dir :: proc(n: Vec3, u1, u2: f32) -> Vec3 {
 trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
 	if depth >= MAX_BOUNCES do return {}
 	h, ok := hit_copy(fs, r, 1e-4)
-	if !ok do return scene.sky_color(fs.sky, r.dir)
-	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 do return h.emission
+	if !ok do return sky_color_at(fs, r.dir)
+	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 do return apply_haze(fs, h.emission, h.t)
+	h.color = pattern_color(h)
 
 	original_n := h.normal
 	n := original_n
@@ -38,10 +39,10 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		F := fresnel_schlick(cos_i, f0)
 		refl := trace_path(fs, Ray{h.point + n * eps, maths.normalize(reflected(r.dir, n))}, rng, sample, depth + 1, can_diffuse)
 		k := 1 - eta * eta * (1 - cos_i * cos_i)
-		if k < 0 do return h.color * refl
+		if k < 0 do return apply_haze(fs, h.color * refl, h.t)
 		refr := eta * r.dir + n * (eta * cos_i - math.sqrt(k))
 		trans := trace_path(fs, Ray{h.point - n * eps, maths.normalize(refr)}, rng, sample, depth + 1, can_diffuse)
-		return h.color * (refl * F + trans * (1 - F))
+		return apply_haze(fs, h.color * (refl * F + trans * (1 - F)), h.t)
 	}
 
 	if h.metal > 0 {
@@ -50,7 +51,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 			d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
 			if dot(d, n) <= 0 do d = reflected(r.dir, n)
 		}
-		return h.color * trace_path(fs, Ray{h.point + n * eps, d}, rng, sample, depth + 1, can_diffuse)
+		return apply_haze(fs, h.color * trace_path(fs, Ray{h.point + n * eps, d}, rng, sample, depth + 1, can_diffuse), h.t)
 	}
 
 	// Diffuse: direct sun, sky and lamps at this hit. The sky estimate is the old
@@ -91,11 +92,14 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 	for _ in 0 ..< MAX_BOUNCES {
 		h, ok := hit_copy(fs, ray, 1e-4)
 		if !ok {
-			out += throughput * scene.sky_color(fs.sky, ray.dir)
+			out += throughput * sky_color_at(fs, ray.dir)
 			break
 		}
-		out += throughput * h.emission
-		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 do break
+		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
+			out += throughput * apply_haze(fs, h.emission, h.t)
+			break
+		}
+		h.color = pattern_color(h)
 		original_n := h.normal
 		n := original_n
 		if dot(n, ray.dir) > 0 do n = -n
@@ -111,6 +115,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		if h.transmission <= 0 && h.metal <= 0 {
 			out += throughput * h.color * sky_diffuse(fs, n)
 			if fs.has_emitters do out += throughput * h.color * direct_emitters(fs, h.point, n, rng)
+			out = apply_haze(fs, out, h.t)
 			break
 		} else if h.metal > 0 {
 			d := reflected(ray.dir, n)
@@ -129,6 +134,6 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 
 @(private)
 radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
-	if !fs.has_glass && !fs.diffuse_bounce do return radiance_loop(fs, r, rng, sample)
+	if !fs.has_glass && !fs.diffuse_bounce && fs.atmosphere.haze_density <= 0 do return radiance_loop(fs, r, rng, sample)
 	return trace_path(fs, r, rng, sample, 0, true)
 }

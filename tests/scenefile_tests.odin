@@ -355,3 +355,30 @@ shape_keywords_are_required :: proc(t: ^testing.T) {
 		scene.destroy(&s)
 	}
 }
+
+@(test)
+atmosphere_and_patterns_round_trip :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.sky.sun_disc, s.sky.sun_glow, s.sky.horizon_glow, s.sky.haze = true, 0.25, 0.5, 0.125
+	s.materials[0].pattern = {kind = .Checker, color_b = {1, 0, 0}, scale = 2}
+	s.materials[1].pattern = {kind = .Terrain, color_b = {0.5, 0.5, 0.5}, color_c = {1, 1, 1}, low = 1, high = 3, slope = 0.25}
+	text := scenefile.write(&s)
+	defer delete(text)
+	r: scene.Scene
+	ok, msg := scenefile.read(text, &r)
+	defer delete(msg)
+	if !testing.expect(t, ok, msg) do return
+	defer scene.destroy(&r)
+	testing.expect(t, r.sky == s.sky, "the sky settings came back")
+	testing.expect(t, r.materials[0] == s.materials[0] && r.materials[1] == s.materials[1], "both patterns came back")
+	bad: scene.Scene
+	ok2, msg2 := scenefile.read("odinray scene 1\npattern 5 checker color 1 1 1 scale 1\n", &bad)
+	defer delete(msg2)
+	testing.expect(t, !ok2 && strings.contains(msg2, "line 2"), "a pattern for a missing material is an error with its line")
+	plain := scene.default_scene()
+	defer scene.destroy(&plain)
+	text2 := scenefile.write(&plain)
+	defer delete(text2)
+	testing.expect(t, !strings.contains(text2, "atmosphere") && !strings.contains(text2, "pattern"), "a plain scene writes neither line")
+}

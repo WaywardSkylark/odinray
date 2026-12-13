@@ -37,6 +37,26 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: atmosphere and patterns (lanturn's renderer side, the lead's scene side)
+
+- trace8 (lanturn, reviewed): a sun disc with glow, a brighter horizon on the sun's side, distance
+  haze toward the horizon colour, and per-material patterns (checker, stripes, noise, and terrain
+  colouring by height and steepness), all off by default so old pictures are unchanged.
+- Scene: `Sky` has `sun_disc`, `sun_glow`, `horizon_glow`, `haze`; `Material` has a `Pattern`.
+  Files: `atmosphere sun 1 glow G horizon H haze D`, and after the materials
+  `pattern M checker|stripes|noise color R G B scale S` or
+  `pattern M terrain rock R G B snow R G B low L high H slope S`. Both lines are written only when
+  used, and older builds skip them as unknown keywords.
+- Shortcut: main hands these to the renderer once at start (`apply_look`), so they cannot be edited
+  live yet. The renderer should read them from the scene in its snapshot. With lanturn.
+- `examples/hills.odinray` is now a snow-capped island in water with haze. Tuning by eye: glow
+  above about 0.3 whites out the whole sky when the camera faces the sun; `slope` is 1 minus the
+  normal's upward part, so 0.2 means rock on anything steeper than about 37 degrees.
+- Slow: that example takes about 40 s at 640x360 (10.3 s at 320x180), with or without atmosphere.
+  The cost is the terrain walk at a low camera angle: a grazing ray crosses many cells. With lanturn.
+- A 128-byte leak is reported from `build_csg_bvh` in one test. With lanturn.
+- The viewport ignores patterns, haze and the sun disc.
+
 ### 2026-12-13: reflections in glass, any shape as a lamp (lanturn, reviewed by picture)
 
 - Glass traces both its reflected and its refracted path, so it reflects the scene, not only sky.

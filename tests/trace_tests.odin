@@ -779,3 +779,82 @@ node "Box" box size 1 1 1
 	testing.expect(t, ok, "the rotated child is hit")
 	testing.expectf(t, abs(h.t - 2.292893) < 1e-3, "rotated box near face at t=2.293, got %v", h.t)
 }
+
+@(test)
+patterns_have_two_colours_and_do_not_swim :: proc(t: ^testing.T) {
+	a := scene.Vec3{0.2, 0.7, 0.2}
+	b := scene.Vec3{0.9, 0.2, 0.1}
+	chk := trace.Material_Pattern{kind = .Checker, color_b = b, scale = 1}
+	c0 := trace.pattern_at(chk, a, {0.2, 0.2, 0.2}, {0, 1, 0})
+	c1 := trace.pattern_at(chk, a, {1.2, 0.2, 0.2}, {0, 1, 0})
+	testing.expectf(t, (c0 == a && c1 == b) || (c0 == b && c1 == a), "checker colours %v %v", c0, c1)
+	// The same local point gives the same pattern regardless of camera: call twice.
+	again := trace.pattern_at(chk, a, {1.2, 0.2, 0.2}, {0, 1, 0})
+	testing.expect(t, again == c1, "pattern is evaluated in shape space, not camera space")
+
+	stripe := trace.Material_Pattern{kind = .Stripes, color_b = b, scale = 1}
+	s0 := trace.pattern_at(stripe, a, {0.2, 0, 0}, {0, 1, 0})
+	s1 := trace.pattern_at(stripe, a, {1.2, 0, 0}, {0, 1, 0})
+	testing.expect(t, s0 != s1, "stripes alternate")
+
+	noise := trace.Material_Pattern{kind = .Noise, color_b = b, scale = 0.5}
+	n0 := trace.pattern_at(noise, a, {0.1, 0.2, 0.3}, {0, 1, 0})
+	n1 := trace.pattern_at(noise, a, {1.7, 0.2, 0.3}, {0, 1, 0})
+	testing.expect(t, n0 != n1, "noise varies across the surface")
+}
+
+@(test)
+terrain_pattern_has_low_rock_and_high_colours :: proc(t: ^testing.T) {
+	low := scene.Vec3{0.2, 0.45, 0.2}
+	rock := scene.Vec3{0.4, 0.4, 0.4}
+	high := scene.Vec3{0.95, 0.95, 0.95}
+	p := trace.Material_Pattern{kind = .Terrain, color_b = rock, color_c = high, low = 0, high = 1, slope = 0.2}
+	c_low := trace.pattern_at(p, low, {0, 0.1, 0}, {0, 1, 0})
+	c_rock := trace.pattern_at(p, low, {0, 0.5, 0}, {1, 0.05, 0})
+	c_high := trace.pattern_at(p, low, {0, 0.95, 0}, {0, 1, 0})
+	testing.expectf(t, c_low.g > c_low.r && c_low.g > c_low.b, "low is green %v", c_low)
+	testing.expectf(t, abs(c_rock.r - c_rock.g) < 0.1 && abs(c_rock.g - c_rock.b) < 0.1, "steep is grey %v", c_rock)
+	testing.expectf(t, c_high.r > 0.8 && c_high.g > 0.8 && c_high.b > 0.8, "high is white %v", c_high)
+}
+
+@(test)
+sun_disc_and_haze_are_optional :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	off := trace.Atmosphere{}
+	on := trace.Atmosphere{sun_disc = true, sun_radius = 0.05, sun_glow = 1, horizon_glow = 0.3, haze_density = 0.01}
+	plain := trace.sky_at(&s, s.lights[0].dir, off)
+	bright := trace.sky_at(&s, s.lights[0].dir, on)
+	testing.expectf(t, bright.r + bright.g + bright.b > plain.r + plain.g + plain.b + 1, "sun disc brightens the sky")
+	near := trace.haze_at({0.2, 0.4, 0.2}, s.sky.horizon, 0.02, 10)
+	far := trace.haze_at({0.2, 0.4, 0.2}, s.sky.horizon, 0.02, 200)
+	testing.expectf(t, far.r > near.r && far.g > near.g, "far colour moves toward the horizon")
+	zero := trace.haze_at({0.2, 0.4, 0.2}, s.sky.horizon, 0, 200)
+	testing.expect(t, zero == scene.Vec3{0.2, 0.4, 0.2}, "haze 0 is pixel-identical")
+}
+
+@(test)
+renderer_pattern_table_paints_a_checker :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.materials[0].color = {0.10, 0.75, 0.20}
+	r := trace.make_renderer(32, 32)
+	defer trace.destroy(&r)
+	patterns := []trace.Material_Pattern{
+		{kind = .Checker, color_b = {0.9, 0.1, 0.1}, scale = 0.8},
+		{},
+	}
+	trace.set_patterns(&r, patterns)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 32 * 32)
+	defer delete(out)
+	trace.resolve(&r, out)
+	red, green := 0, 0
+	for p in out {
+		rr := int(p >> 16 & 0xff)
+		gg := int(p >> 8 & 0xff)
+		if rr > gg + 30 do red += 1
+		if gg > rr + 10 do green += 1
+	}
+	testing.expectf(t, red > 20 && green > 20, "checker shows both colours (red=%d green=%d)", red, green)
+}

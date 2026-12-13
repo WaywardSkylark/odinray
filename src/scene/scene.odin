@@ -43,16 +43,34 @@ Node :: struct {
 	hidden:   bool,
 }
 
+// A procedural pattern that changes a material's colour across a surface, in the shape's own
+// space so it moves with the shape. Terrain colours by height and steepness: the material's colour
+// low down, color_b (rock) where it is steeper than `slope`, color_c (snow) above `high`.
+Pattern_Kind :: enum { None, Checker, Stripes, Noise, Terrain }
+Pattern :: struct {
+	kind:             Pattern_Kind,
+	color_b, color_c: Vec3,
+	scale:            f32,
+	low, high, slope: f32,
+}
+
 Material :: struct {
 	color:    Vec3,
 	roughness, metal, ior, transmission: f32,
 	emission: Vec3,
+	pattern:  Pattern,
 }
 
 // A sun: light arrives from `dir` (unit, pointing from the scene toward the light).
 Light :: struct { dir: Vec3, color: Vec3 }
 
-Sky :: struct { top, horizon: Vec3 }
+// sun_disc draws the sun in the sky; the glows brighten the sky around it and along its side of
+// the horizon; haze fades far things toward the horizon colour (0 is none).
+Sky :: struct {
+	top, horizon: Vec3,
+	sun_disc:     bool,
+	sun_glow, horizon_glow, haze: f32,
+}
 
 // An orbit camera: it looks at `target` from `distance` away. Angles in radians.
 Camera :: struct {

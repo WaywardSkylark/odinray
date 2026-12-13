@@ -73,6 +73,17 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 	wstr(w, " horizon ")
 	wvec3(w, s.sky.horizon)
 	wline(w)
+	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 {
+		wstr(w, "atmosphere sun ")
+		wstr(w, "1" if k.sun_disc else "0")
+		wstr(w, " glow ")
+		wfloat(w, k.sun_glow)
+		wstr(w, " horizon ")
+		wfloat(w, k.horizon_glow)
+		wstr(w, " haze ")
+		wfloat(w, k.haze)
+		wline(w)
+	}
 	for l in s.lights {
 		wkey(w, "light sun dir")
 		wvec3(w, l.dir)
@@ -93,6 +104,30 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 		wfloat(w, m.transmission)
 		wstr(w, " emission ")
 		wvec3(w, m.emission)
+		wline(w)
+	}
+	for m, i in s.materials {   // patterns follow the materials they belong to, by number
+		p := m.pattern
+		if p.kind == .None do continue
+		wstr(w, fmt.tprintf("pattern %d ", i))
+		if p.kind == .Terrain {
+			wstr(w, "terrain rock ")
+			wvec3(w, p.color_b)
+			wstr(w, " snow ")
+			wvec3(w, p.color_c)
+			wstr(w, " low ")
+			wfloat(w, p.low)
+			wstr(w, " high ")
+			wfloat(w, p.high)
+			wstr(w, " slope ")
+			wfloat(w, p.slope)
+		} else {
+			wstr(w, PATTERN_NAMES[p.kind])
+			wstr(w, " color ")
+			wvec3(w, p.color_b)
+			wstr(w, " scale ")
+			wfloat(w, p.scale)
+		}
 		wline(w)
 	}
 	// A skipped node has no written number; its children must point at 0.
@@ -385,6 +420,54 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 	s.sky = scene.Sky{top = vec3(r, 2), horizon = vec3(r, 6)}
 }
 
+PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain"}
+
+read_atmosphere :: proc(r: ^Reader, s: ^scene.Scene) {
+	if !need(r, 9) || !words(r, 1, "sun") || !words(r, 3, "glow") || !words(r, 5, "horizon") || !words(r, 7, "haze") do return
+	s.sky.sun_disc = integer(r, 2) != 0
+	s.sky.sun_glow = num(r, 4)
+	s.sky.horizon_glow = num(r, 6)
+	s.sky.haze = num(r, 8)
+	if s.sky.sun_glow < 0 || s.sky.horizon_glow < 0 || s.sky.haze < 0 do fail(r, "atmosphere values must not be negative")
+}
+
+// pattern M checker|stripes|noise color R G B scale S
+// pattern M terrain rock R G B snow R G B low L high H slope S
+read_pattern :: proc(r: ^Reader, s: ^scene.Scene) {
+	if len(r.fields) < 3 {
+		fail(r, "pattern needs a material number and a kind")
+		return
+	}
+	m := integer(r, 1)
+	if r.err != "" do return
+	if m < 0 || m >= len(s.materials) {
+		fail(r, fmt.tprintf("pattern names material %d, which is not defined above it", m))
+		return
+	}
+	p: scene.Pattern
+	switch r.fields[2] {
+	case "checker": p.kind = .Checker
+	case "stripes": p.kind = .Stripes
+	case "noise":   p.kind = .Noise
+	case "terrain": p.kind = .Terrain
+	case:
+		fail(r, fmt.tprintf("unknown pattern \"%s\"", r.fields[2]))
+		return
+	}
+	if p.kind == .Terrain {
+		if !need(r, 17) || !words(r, 3, "rock") || !words(r, 7, "snow") || !words(r, 11, "low") || !words(r, 13, "high") || !words(r, 15, "slope") do return
+		p.color_b = vec3(r, 4)
+		p.color_c = vec3(r, 8)
+		p.low, p.high, p.slope = num(r, 12), num(r, 14), num(r, 16)
+	} else {
+		if !need(r, 9) || !words(r, 3, "color") || !words(r, 7, "scale") do return
+		p.color_b = vec3(r, 4)
+		p.scale = num(r, 8)
+		valid_positive(r, p.scale, "pattern scale")
+	}
+	if r.err == "" do s.materials[m].pattern = p
+}
+
 read_light :: proc(r: ^Reader, s: ^scene.Scene) {
 	ok := need(r, 10)
 	ok = ok && words(r, 1, "sun")
@@ -487,6 +570,10 @@ read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
 			read_sky(&r, &tmp)
 		case "light":
 			read_light(&r, &tmp)
+		case "atmosphere":
+			read_atmosphere(&r, &tmp)
+		case "pattern":
+			read_pattern(&r, &tmp)
 		case "material":
 			read_material(&r, &tmp)
 		case "node":

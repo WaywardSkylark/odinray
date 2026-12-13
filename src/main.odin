@@ -138,6 +138,20 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 
 PALETTE :: [5]maths.Vec3{{0.85, 0.3, 0.25}, {0.25, 0.45, 0.85}, {0.9, 0.75, 0.2}, {0.3, 0.75, 0.4}, {0.7, 0.4, 0.8}}
 
+// Hand the scene's sky settings and material patterns to the renderer.
+// shortcut: called once at start, so patterns and haze edited later are not picked up;
+// upgrade when the renderer's snapshot reads them from the scene itself.
+apply_look :: proc(r: ^trace.Renderer, s: ^scene.Scene) {
+	k := s.sky
+	trace.set_atmosphere(r, {sun_disc = k.sun_disc, sun_glow = k.sun_glow, horizon_glow = k.horizon_glow, haze_density = k.haze})
+	patterns := make([]trace.Material_Pattern, len(s.materials), context.temp_allocator)
+	for m, i in s.materials {
+		p := m.pattern
+		patterns[i] = {kind = trace.Pattern_Kind(p.kind), color_b = p.color_b, color_c = p.color_c, scale = p.scale, low = p.low, high = p.high, slope = p.slope}
+	}
+	trace.set_patterns(r, patterns)
+}
+
 // A small hollow square over a point in the scene: it marks the selected node.
 draw_marker :: proc(screen: []u32, w, h: int, c: scene.Camera, at: maths.Vec3) {
 	clip := scene.camera_proj(c, f32(w) / f32(h)) * scene.camera_view(c) * [4]f32{at.x, at.y, at.z, 1}
@@ -232,6 +246,7 @@ main :: proc() {
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
 	render := trace.make_renderer(w, h)
+	apply_look(&render, &s)
 	defer trace.destroy(&render)
 	traced := make([]u32, w * h)
 	defer delete(traced)
