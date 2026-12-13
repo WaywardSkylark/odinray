@@ -1021,6 +1021,12 @@ draft_scale_resolves_nearest_pixels :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, same, "each traced pixel fills its 2x2 draft block")
+	for y in 0 ..< 16 {
+		for x in 0 ..< 32 {
+			want := maths.pack_rgb(r.snap.accum[(y / 2) * r.w + x / 2] / f32(r.passes))
+			testing.expectf(t, out[y * 32 + x] == want, "draft pixel %d,%d uses the nearest trace pixel", x, y)
+		}
+	}
 }
 
 @(test)
@@ -1042,4 +1048,21 @@ height_cache_is_bounded_when_terrains_change :: proc(t: ^testing.T) {
 		_ = trace.step(&r, &s)
 	}
 	testing.expectf(t, len(r.height_cache) <= 4, "height cache grew to %d entries", len(r.height_cache))
+}
+
+@(test)
+draft_scale_handles_odd_sizes_and_short_buffers :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(33, 18, true, true, 1, 0, false, 4)
+	defer trace.destroy(&r)
+	testing.expect(t, r.w == 8 && r.h == 4, "odd 33x18 at scale 4 traces 8x4")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 33 * 18)
+	defer delete(out)
+	trace.resolve(&r, out)
+	testing.expectf(t, out[32 * 18 + 17] == maths.pack_rgb(r.snap.accum[3 * 8 + 7] / f32(r.passes)), "edge draft pixel maps to the last trace pixel")
+	short := make([]u32, 10)
+	defer delete(short)
+	trace.resolve(&r, short)   // must not write past the short buffer
 }
