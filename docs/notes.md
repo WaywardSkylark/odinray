@@ -37,6 +37,22 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: short drafts; hazy scenes are fast again (lanturn's trace13 and trace14)
+
+With refine on, every edit restarts at draft scale, the draft stops after `draft_passes` (4) and
+stays on screen until the first full-size pass lands. lanturn's table at 640x360 under load 3.7:
+hills finishes in 29.3 s plain, 29.7 s with a half-size draft; first complete draft at 0.15 s,
+first complete full pass at 0.93 s (0.44 s plain). So the draft buys a picture a few tenths of
+a second sooner, at about 1-2% of the total.
+
+The lead's haze fix had pushed every hazy scene onto the recursive path; haze-free and hazy
+hills now take the same time (22.0 s and 22.4 s, lanturn's measurement). A hazy test scene
+renders pixel-identical before and after (checked by the lead).
+
+knob's raster11 was taken only in part: the viewport triangle cache hashes terrain heights. Its
+linear colour buffer for haze was declined (picture change, more memory, haze still 8 ms).
+Viewport speed is parked until it can be measured on a quiet machine.
+
 ### 2026-12-13: the viewport keeps its triangles across camera moves (knob's raster10)
 
 World triangles are cached under a signature of nodes, materials, lights and sky colours, so

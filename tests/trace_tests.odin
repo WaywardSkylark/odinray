@@ -1131,3 +1131,16 @@ refine_restarts_at_draft_after_an_edit :: proc(t: ^testing.T) {
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expect(t, r.scale == 1 && r.refined, "it refined again after the edit")
 }
+
+@(test)
+refine_draft_stops_after_draft_passes :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 8, 0, false, 2, true, 3)
+	defer trace.destroy(&r)
+	for !r.refined do _ = trace.step(&r, &s)
+	testing.expectf(t, r.draft_samples == 3, "draft stopped after %d samples, wanted 3", r.draft_samples)
+	testing.expect(t, r.scale == 1 && r.full_samples == 0, "full pass starts from zero")
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	testing.expect(t, trace.samples(&r) == 8, "full phase still runs max_passes")
+}
