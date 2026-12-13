@@ -155,6 +155,7 @@ main :: proc() {
 	history: scene.History       // undo steps
 	defer scene.history_destroy(&history)
 	selected: scene.Node_ID      // 0 is nothing
+	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
 	grabbing := false            // the left button went down on the selected node and is still down
 	grab_moved := false          // this grab has already made its undo step
 	grab_y: f32                  // the height the node was grabbed at
@@ -204,9 +205,10 @@ main :: proc() {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
 			pixels = traced
-		} else if drawn_edit != s.edit_count || input.toggle_render {
+		} else if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render {
 			start := time.now()
-			raster.draw(&view, &s)
+			raster.draw(&view, &s, selected)
+			drawn_selected = selected
 			draw_ms = time.duration_milliseconds(time.since(start))
 			drawn_edit = s.edit_count
 			changed = true
@@ -233,7 +235,8 @@ main :: proc() {
 		}
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
-			if n := scene.find_node(&s, selected); n != nil do draw_marker(screen, w, h, s.camera, n.xform.position)
+			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
+			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, n.xform.position)
 			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
 			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
 			platform.present(&win, screen)

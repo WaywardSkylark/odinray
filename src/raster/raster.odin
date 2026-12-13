@@ -15,23 +15,34 @@ Target :: struct {
 	sky:  []u32,     // cached sky for a still camera
 	sky_key: u64,
 	sky_valid: bool,
+	ids: []u32,       // node id of the pixel in font, 0 for sky
+	tris: []World_Tri,
 }
 
 target_make :: proc(w, h: int) -> Target {
-	return Target{w, h, make([]u32, w * h), make([]f32, w * h), make([]u32, w * h), 0, false}
+	return Target{
+		w = w,
+		h = h,
+		color = make([]u32, w * h),
+		depth = make([]f32, w * h),
+		sky = make([]u32, w * h),
+		ids = make([]u32, w * h),
+		tris = make([]World_Tri, 1024),
+	}
 }
 
 target_destroy :: proc(t: ^Target) {
 	delete(t.color)
 	delete(t.depth)
 	delete(t.sky)
+	delete(t.ids)
+	delete(t.tris)
 }
 
 Vec2 :: [2]f32
 Tri_Vertex :: struct { p: maths.Vec3, w: f32 }
-World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, two_sided: bool }
+World_Tri :: struct { a, b, c: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, two_sided: bool, node: u32 }
 
-MAX_TRIS :: 32768
 MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
@@ -67,12 +78,18 @@ add_tri :: proc(out: []World_Tri, count: ^int, tri: World_Tri) {
 }
 
 local_normal :: proc(n: ^scene.Node, v: maths.Vec3) -> maths.Vec3 {
-	return maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, v))
+	// Normals are inverse-transformed by scale, then rotated.
+	inv := maths.Vec3{
+		1 / (n.xform.scale.x if math.abs(n.xform.scale.x) > 1e-9 else 1),
+		1 / (n.xform.scale.y if math.abs(n.xform.scale.y) > 1e-9 else 1),
+		1 / (n.xform.scale.z if math.abs(n.xform.scale.z) > 1e-9 else 1),
+	}
+	return maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, v * inv))
 }
 
 push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3) {
-	add_tri(out, count, World_Tri{a, b, c, normal, color, false})
-	add_tri(out, count, World_Tri{a, c, d, normal, color, false})
+	add_tri(out, count, World_Tri{a, b, c, normal, color, false, 0})
+	add_tri(out, count, World_Tri{a, c, d, normal, color, false, 0})
 }
 
 push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3) {
@@ -81,9 +98,31 @@ push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, 
 	for i in 1 ..= 24 {
 		angle := math.PI * 2 * f32(i) / 24
 		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
-		add_tri(out, count, World_Tri{centre, prev, next, normal, color, false})
+		add_tri(out, count, World_Tri{centre, prev, next, normal, color, false, 0})
 		prev = next
 	}
+}
+
+shape_triangles :: proc(n: ^scene.Node) -> int {
+	if n.hidden do return 0
+	shape, ok := n.kind.(scene.Shape)
+	if !ok do return 0
+	switch sh in shape {
+	case scene.Sphere: return 24 * 16 * 2
+	case scene.Plane: return 2
+	case scene.Box: return 6 * 2
+	case scene.Cylinder: return 24 * 2 + 2 * 24
+	case scene.Torus: return 24 * 12 * 2
+	case scene.Heightfield, scene.Mesh_Ref: return 0
+	}
+	return 0
+}
+
+ensure_triangles :: proc(t: ^Target, needed: int) {
+	if len(t.tris) >= needed do return
+	delete(t.tris)
+	capacity := max(needed, 1024)
+	t.tris = make([]World_Tri, capacity)
 }
 
 // One tessellation procedure per shape; adding a shape means another case here and nothing else.
@@ -91,6 +130,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 	if n.hidden do return
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return
+	start := count^
 	switch sh in shape {
 	case scene.Sphere:
 		SEG, RING :: 24, 16
@@ -109,19 +149,19 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 				if maths.dot(n0, v00 - n.xform.position) < 0 do n0 = -n0
 				n1 := maths.normalize(maths.cross(v10 - v01, v11 - v01))
 				if maths.dot(n1, v01 - n.xform.position) < 0 do n1 = -n1
-				add_tri(out, count, World_Tri{v00, v10, v01, n0, material_color(s, n.material), false})
-				add_tri(out, count, World_Tri{v01, v10, v11, n1, material_color(s, n.material), false})
+				add_tri(out, count, World_Tri{v00, v10, v01, n0, material_color(s, n.material), false, 0})
+				add_tri(out, count, World_Tri{v01, v10, v11, n1, material_color(s, n.material), false, 0})
 			}
 		}
 	case scene.Plane:
-		h := f32(500)   // far enough that its edge sits at the horizon
+		h := f32(100000)   // effectively infinite; a finite edge bends the horizon near the sides
 		v00 := local_point(n, {-h, 0, -h}, 1)
 		v01 := local_point(n, { h, 0, -h}, 1)
 		v10 := local_point(n, {-h, 0,  h}, 1)
 		v11 := local_point(n, { h, 0,  h}, 1)
-		pn := maths.normalize(linalg.quaternion_mul_vector3(n.xform.rotation, maths.Vec3{0, 1, 0}))
-		add_tri(out, count, World_Tri{v00, v10, v01, pn, material_color(s, n.material), true})
-		add_tri(out, count, World_Tri{v01, v10, v11, pn, material_color(s, n.material), true})
+		pn := local_normal(n, maths.Vec3{0, 1, 0})
+		add_tri(out, count, World_Tri{v00, v10, v01, pn, material_color(s, n.material), true, 0})
+		add_tri(out, count, World_Tri{v01, v10, v11, pn, material_color(s, n.material), true, 0})
 	case scene.Box:
 		h := sh.size * 0.5
 		x0 := local_point(n, {-h.x, -h.y, -h.z}, 1)
@@ -180,6 +220,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 		}
 	case scene.Heightfield, scene.Mesh_Ref:
 	}
+	for i in start ..< count^ do out[i].node = u32(n.id)
 }
 
 // Local shape point -> world. Rotation is a quaternion, then scale, then position.
@@ -245,11 +286,11 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scen
 	d := max(maths.dot(normal, light), 0)
 	shade := tri.color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], shade)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], shade, tri.node)
 	}
 }
 
-draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: maths.Vec3) {
+draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: maths.Vec3, node: u32) {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
 	pc, wc, okc := project(vp, c.p, t.w, t.h)
@@ -297,8 +338,26 @@ draw_projected :: proc(t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, color: m
 			if iw > t.depth[i] {   // 1/w is linear across the triangle; larger is nearer
 				t.depth[i] = iw
 				t.color[i] = col
+				t.ids[i] = node
 			}
 			iw += diw
+		}
+	}
+}
+
+outline :: proc(t: ^Target, selected: scene.Node_ID) {
+	want := u32(selected)
+	bright := u32(0x00FFE040)
+	for y in 0 ..< t.h {
+		for x in 0 ..< t.w {
+			i := y * t.w + x
+			if t.ids[i] != want do continue
+			edge := x == 0 || x == t.w - 1 || y == 0 || y == t.h - 1
+			if !edge {
+				edge = t.ids[i - 1] != want || t.ids[i + 1] != want ||
+					t.ids[i - t.w] != want || t.ids[i + t.w] != want
+			}
+			if edge do t.color[i] = bright
 		}
 	}
 }
@@ -334,10 +393,12 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 			c := SKY_LUT[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
 			t.color[y * t.w + x] = c
 			t.depth[y * t.w + x] = 1 / scene.FAR
+			t.ids[y * t.w + x] = 0
 			for k in 1 ..< 4 {
 				if x + k < x1 {
 					t.color[y * t.w + x + k] = c
 					t.depth[y * t.w + x + k] = 1 / scene.FAR
+					t.ids[y * t.w + x + k] = 0
 				}
 			}
 		}
@@ -360,7 +421,7 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 
 // Draw the scene as its camera sees it. The sky is filled in screen tiles (the unit a thread pool
 // can take later); the triangles are submitted once so a long ground edge is not revisited per tile.
-draw :: proc(t: ^Target, s: ^scene.Scene) {
+draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	sky_table_build(s)
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
@@ -382,9 +443,12 @@ draw :: proc(t: ^Target, s: ^scene.Scene) {
 		copy(t.color, t.sky)
 	}
 	for &d in t.depth do d = 1 / scene.FAR
-	tris := make([]World_Tri, MAX_TRIS)
-	defer delete(tris)
+	for &id in t.ids do id = 0
+	needed := 0
+	for &n in s.nodes do needed += shape_triangles(&n)
+	ensure_triangles(t, needed)
 	count := 0
-	for &n in s.nodes do tessellate_node(s, &n, tris, &count)
-	for i in 0 ..< count do draw_triangle(t, vp, tris[i], s, view)
+	for &n in s.nodes do tessellate_node(s, &n, t.tris, &count)
+	for i in 0 ..< count do draw_triangle(t, vp, t.tris[i], s, view)
+	if selected != 0 do outline(t, selected)
 }

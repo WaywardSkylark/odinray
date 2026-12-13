@@ -209,3 +209,77 @@ the_viewport_draws_a_torus_and_its_hole :: proc(t: ^testing.T) {
 	hole, hole_sky, _, _, hok := shape_centre_and_sky(&s, &v)
 	testing.expect(t, hok && hole == hole_sky, "the torus hole shows sky from above")
 }
+
+@(test)
+a_stretched_sphere_is_drawn :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].xform.scale = {1, 3, 1}
+	scene.touch(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	centre, sky, _, _, ok := shape_centre_and_sky(&s, &v)
+	testing.expect(t, ok && centre != sky, "a sphere scaled 1,3,1 still renders")
+}
+
+@(test)
+selection_outline_is_one_pixel_and_optional :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, 0)
+	plain := make([]u32, len(v.color))
+	defer delete(plain)
+	copy(plain, v.color)
+	raster.draw(&v, &s, 2)
+	bright := u32(0x00FFE040)
+	n := 0
+	for p, i in v.color {
+		if p == bright { n += 1 }
+		if p != bright do testing.expect(t, p == plain[i], "outline changes no other pixel")
+	}
+	testing.expect(t, n > 10, "the selected sphere has an outline")
+	raster.draw(&v, &s, 0)
+	for p in v.color do testing.expect(t, p != bright, "nothing is outlined without a selection")
+}
+
+@(test)
+hundred_tori_all_reach_the_triangle_buffer :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Torus{major = 0.7, minor = 0.2}))
+	defer scene.destroy(&s)
+	for i in 0 ..< 99 {
+		scene.add_node(&s, "T", scene.Shape(scene.Torus{major = 0.7, minor = 0.2}), {0, 1, 0}, 0)
+	}
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, len(v.tris) >= 100 * 24 * 12 * 2, "the triangle buffer grew for 100 tori")
+	warm := 0
+	for p in v.color do if ((p >> 16) & 0xff) > ((p >> 8) & 0xff) + 20 do warm += 1
+	testing.expect(t, warm > 10, "the last torus is visible")
+}
+
+@(test)
+the_horizon_is_straight :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(320, 180)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	min_row, max_row := 10000, -1
+	for x in 0 ..< v.w {
+		if x > 100 && x < 220 do continue
+		for y in 0 ..< v.h {
+			p := v.color[y * v.w + x]
+			// The ground is green-dominant; the sky is blue-dominant.
+			if ((p >> 0) & 0xff) < ((p >> 8) & 0xff) {
+				min_row = min(min_row, y)
+				max_row = max(max_row, y)
+				break
+			}
+		}
+	}
+	testing.expect(t, max_row >= min_row && max_row - min_row <= 1, "the ground/sky line is one straight row")
+}

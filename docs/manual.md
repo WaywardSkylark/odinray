@@ -16,7 +16,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Drag on the ground or sky | turn the camera around the scene |
 | Mouse wheel | move the camera in or out |
 | R | switch between the fast viewport and the raytraced picture |
-| Click a shape | select it: its name shows in the status line and a yellow square marks it |
+| Click a shape | select it: its name shows in the status line and a yellow outline marks it |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
 | Ctrl+Z | undo a move |

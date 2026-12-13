@@ -42,8 +42,9 @@ scripting language in the scene file, import and export of other formats (OBJ an
 - Box, cylinder (24 sides, caps) and torus (24x12) are tessellated like the sphere. Against the
   raytracer a box differs only within 2 pixels of its outline (knob's count: 110 pixels at 320x180).
 - knob measured 9 to 13 ms a frame for 50 mixed shapes at 640x360; triangle fill dominates.
-- Open: normals ignore non-uniform scale; the triangle buffer (32768) is allocated every draw and
-  silently drops triangles past its end. Sent back.
+- Follow-up (raster3): normals respect non-uniform scale; the triangle buffer lives in `Target` and
+  grows to fit; `raster.draw(t, s, selected)` outlines the selected node from a per-pixel id buffer
+  (knob: about 2 ms extra at 640x360); the ground is drawn 100000 wide, which removed the horizon step.
 
 ### 2026-12-12: select and move in the window
 
