@@ -2,6 +2,7 @@
 // Self-tests for the bitmap text: ./build.sh test
 package tests
 
+import "core:math"
 import "core:testing"
 import "src:ui"
 
@@ -296,4 +297,58 @@ drag_number_ignores_a_press_that_began_elsewhere :: proc(t: ^testing.T) {
 	v := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 3, -100, 100, 0.5)
 	testing.expect(t, v == 3, "an outside press does not start the drag")
 	release_at(&ctx, 20, 12)
+}
+
+@(test)
+slider_sets_by_absolute_position :: proc(t: ^testing.T) {
+	all, c := canvas_make(150, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 150, h = 40}
+	tx := 5 + ui.SLIDER_NAME_W
+	tw := 140 - ui.SLIDER_NAME_W - ui.SLIDER_VALUE_W
+	press_at(&ctx, tx + tw / 2, 12)
+	v := ui.slider(&ctx, 1, 5, 5, 140, 20, "X", 0, -10, 10)
+	testing.expect(t, math.abs(v) < 0.2, "the middle of the track is the middle value")
+	ctx.pointer = {x = tx + tw + 40, y = 12, down = true}
+	v = ui.slider(&ctx, 1, 5, 5, 140, 20, "X", v, -10, 10)
+	testing.expect(t, v == 10, "dragging past the right end clamps to max")
+	release_at(&ctx, tx + tw + 40, 12)
+	_ = ui.slider(&ctx, 1, 5, 5, 140, 20, "X", v, -10, 10)
+	ctx.pointer = {x = tx + tw - 4, y = 12, down = true}
+	press_at(&ctx, 5, 2)
+	v = ui.slider(&ctx, 1, 5, 5, 140, 20, "X", 0, -10, 10)
+	testing.expect(t, v == 0, "a press outside the track does not move the value")
+}
+
+@(test)
+color_field_changes_one_channel_and_shows_srgb :: proc(t: ^testing.T) {
+	all, c := canvas_make(160, 110)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 160, h = 110}
+	color := [3]f32{0.2, 0.2, 0.8}
+	before := color
+	tx := 5 + ui.SLIDER_NAME_W
+	tw := 150 - ui.SLIDER_NAME_W - ui.SLIDER_VALUE_W
+	y := 5 + ui.COLOR_ROW_Y + ui.COLOR_ROW_H
+	press_at(&ctx, tx + tw / 2, y + 5)
+	color = ui.color_field(&ctx, 10, 5, 5, 150, "Colour", color)
+	release_at(&ctx, tx + tw / 2, y + 5)
+	color = ui.color_field(&ctx, 10, 5, 5, 150, "Colour", color)
+	testing.expect(t, color[0] == before[0] && color[2] == before[2], "only G changes")
+	testing.expect(t, color[1] != before[1], "G moves")
+	swatch_x := 5 + 150 - 40
+	want := ui.linear_rgb_u32(color)
+	testing.expect(t, c[(5 + 7) * 160 + swatch_x + 10] == want, "the swatch matches the converted linear colour")
+}
+
+@(test)
+tabs_return_the_clicked_index :: proc(t: ^testing.T) {
+	all, c := canvas_make(180, 30)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 180, h = 30}
+	names := []string{"One", "Two", "Three"}
+	press_at(&ctx, 5 + 170 / 3, 10)
+	_ = ui.tabs(&ctx, 20, 5, 5, 170, names, 0)
+	release_at(&ctx, 5 + 170 / 3, 10)
+	testing.expect(t, ui.tabs(&ctx, 20, 5, 5, 170, names, 0) == 1, "the clicked tab is returned")
 }

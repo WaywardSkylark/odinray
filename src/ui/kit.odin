@@ -252,12 +252,15 @@ demo :: proc(fb: []u32, w, h: int) {
 	panel(&c, 8, 8, 196, h - 16, "Shapes")
 	names := []string{"Sphere", "Box", "Cylinder", "Torus", "Plane", "Group"}
 	scroll := 0
-	_ = list(&c, 1, 14, 30, 184, 70, names, 2, &scroll)
-	label(&c, 14, 108, "Position", true)
-	_ = number_field(&c, 10, 14, 120, 184, 22, "X", 0, -10, 10, 0.5)
-	_ = number_field(&c, 20, 14, 146, 184, 22, "Y", 1, -10, 10, 0.5)
-	_ = number_field(&c, 30, 14, 172, 184, 22, "Z", 0, -10, 10, 0.5)
-	_ = button(&c, 40, 14, h - 62, 86, 22, "Add")
-	_ = button(&c, 50, 108, h - 62, 86, 22, "Delete")
-	_ = toggle(&c, 60, 14, h - 34, 120, 18, "Grid", true)
+	_ = list(&c, 1, 14, 30, 184, 66, names, 2, &scroll)
+	label(&c, 14, 100, "Position", true)
+	_ = number_field(&c, 10, 14, 112, 184, 20, "X", 0, -10, 10, 0.5)
+	_ = number_field(&c, 20, 14, 134, 184, 20, "Y", 1, -10, 10, 0.5)
+	_ = number_field(&c, 30, 14, 156, 184, 20, "Z", 0, -10, 10, 0.5)
+	_ = color_field(&c, 70, 14, 180, 184, "Colour", {0.7, 0.3, 0.2})
+	tab_names := []string{"Shape", "Colour", "Light"}
+	_ = tabs(&c, 80, 14, 260, 184, tab_names, 1)
+	_ = button(&c, 40, 14, 290, 86, 22, "Add")
+	_ = button(&c, 50, 108, 290, 86, 22, "Delete")
+	_ = toggle(&c, 60, 14, 318, 120, 18, "Grid", true)
 }
