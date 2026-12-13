@@ -63,9 +63,14 @@ a_moved_camera_restarts_the_render :: proc(t: ^testing.T) {
 	for r.passes < 1 do _ = trace.step(&r, &s)
 	testing.expect(t, r.passes >= 1, "a pass completed before the camera moved")
 	scene.orbit(&s, 0.2, 0, 1)
-	_ = trace.step(&r, &s)
+	restarted := trace.step(&r, &s)
+	testing.expect(t, restarted, "the edit is reported as a change")
 	testing.expect(t, r.passes == 0, "an edit starts the picture again")
+	testing.expect(t, trace.samples(&r) == 0, "the new picture has no full samples yet")
 	testing.expect(t, r.seen_edit == s.edit_count, "the new picture follows the new edit")
+	testing.expect(t, r.snap != nil && r.snap.edit == s.edit_count, "the copy is for the new edit")
+	testing.expect(t, r.pass_job != nil && r.pass_job.edit == s.edit_count && r.pass_job.pass == 0,
+		"the first pass of the new picture is running")
 }
 
 
