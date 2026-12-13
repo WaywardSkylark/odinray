@@ -695,3 +695,18 @@ checker_ground_matches_the_tracer_at_three_pixels :: proc(t: ^testing.T) {
 		testing.expectf(t, ((tr >> 16) > (tr & 0xff)) == ((got >> 16) > (got & 0xff)), "checker side at %d,%d got %06x trace %06x", p[0], p[1], got, tr)
 	}
 }
+
+@(test)
+cached_camera_move_is_byte_identical :: proc(t: ^testing.T) {
+	s := terrain_test_scene(33, {8, 2, 8})
+	defer scene.destroy(&s)
+	a := raster.target_make(160, 90)
+	defer raster.target_destroy(&a)
+	b := raster.target_make(160, 90)
+	defer raster.target_destroy(&b)
+	raster.draw(&a, &s, 0)
+	scene.orbit(&s, 0.05, 0.02, 1)
+	raster.draw(&a, &s, 0)
+	raster.draw(&b, &s, 0)
+	for p, i in a.color do testing.expect(t, p == b.color[i], "cached camera move matches a fresh draw")
+}

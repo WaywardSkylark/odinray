@@ -37,6 +37,19 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: the viewport keeps its triangles across camera moves (knob's raster10)
+
+World triangles are cached under a signature of nodes, materials, lights and sky colours, so
+orbiting skips tessellation; sky and haze run on three threads; `raster.draw_profile` reports
+the phases. Four example pictures are byte-identical before and after.
+
+Measured by the lead on hills at 640x360 over 50 camera moves, machine under load (3.7):
+sky 5.7, tessellate 0.7, fill 15.0, haze 9.7, total 31 ms. The 16 ms target is not met; fill and
+haze are the cost, and the numbers need a quiet machine to mean much.
+
+Limits: the signature does not hash terrain heights (seed and roughness only), so a future
+sculpting edit must bump it; scenes with metal are not cached; threads are created per frame.
+
 ### 2026-12-13: drafts are smooth and can sharpen; viewport terrain colours match (trace12, raster9)
 
 lanturn: a draft resolves with bilinear filtering (7.3 ms a resolve at 640x360 against 6.5 ms
