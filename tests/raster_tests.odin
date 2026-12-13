@@ -8,6 +8,7 @@ import "core:testing"
 import "src:maths"
 import "src:raster"
 import "src:scene"
+import "src:scenefile"
 
 @(test)
 the_viewport_fills_its_target :: proc(t: ^testing.T) {
@@ -282,4 +283,108 @@ the_horizon_is_straight :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, max_row >= min_row && max_row - min_row <= 1, "the ground/sky line is one straight row")
+}
+
+@(test)
+smooth_sphere_has_no_facet_steps_inside :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(320, 180)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	max_step := 0
+	for y in 2 ..< v.h - 2 {
+		for x in 2 ..< v.w - 2 {
+			p := v.color[y * v.w + x]
+			if ((p >> 16) & 0xff) <= ((p >> 8) & 0xff) + 10 do continue
+			all_warm := true
+			for dy in -2 ..= 2 do for dx in -2 ..= 2 {
+				q := v.color[(y + dy) * v.w + x + dx]
+				if ((q >> 16) & 0xff) <= ((q >> 8) & 0xff) + 10 do all_warm = false
+			}
+			if !all_warm do continue
+			dirs := [4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}
+			for d in dirs {
+				nx, ny := d[0], d[1]
+				q := v.color[(y + ny) * v.w + x + nx]
+				d := abs(int((p >> 16) & 0xff) - int((q >> 16) & 0xff))
+				d = max(d, abs(int((p >> 8) & 0xff) - int((q >> 8) & 0xff)))
+				d = max(d, abs(int(p & 0xff) - int(q & 0xff)))
+				max_step = max(max_step, d)
+			}
+		}
+	}
+	testing.expectf(t, max_step <= 32, "smooth sphere neighbours differ by at most 32 (got %d)", max_step)
+}
+
+@(test)
+closed_shapes_cull_back_faces :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	testing.expect(t, v.triangles_submitted > 0, "there are triangles")
+	testing.expect(t, v.triangles_drawn < v.triangles_submitted, "some closed-shape triangles are culled")
+}
+
+@(test)
+flat_ground_and_box_match_main_picture :: proc(t: ^testing.T) {
+	text := `odinray scene 1
+camera target 0 0.8 0 yaw 0.5 pitch 0.45 distance 9 fov 45
+sky top 0.35 0.55 0.9 horizon 0.8 0.87 0.95
+light sun dir 0.5 0.8 0.3 color 1 0.97 0.9
+material color 0.55 0.6 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.45 0.85 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Ground" plane
+  material 0
+node "Box" box size 1.6 1.6 1.6
+  position 0 0.8 0
+  rotation 0 0.3 0 0.954
+  material 1
+`
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	defer scene.destroy(&s)
+	if msg != "" do delete(msg)
+	testing.expect(t, ok, "the flat test scene reads")
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	h: u64 = 1469598103934665603
+	for p in v.color do h = (h ~ u64(p)) * 0x100000001B3
+	testing.expectf(t, h == 0xe6fae91af45ea9e2, "flat ground/box match main's pixels (hash %x)", h)
+}
+
+@(test)
+box_corner_shows_three_face_shades :: proc(t: ^testing.T) {
+	text := `odinray scene 1
+camera target 0 0.8 0 yaw 0.8 pitch 0.45 distance 8 fov 45
+sky top 0.35 0.55 0.9 horizon 0.8 0.87 0.95
+light sun dir 0.5 0.8 0.3 color 1 0.97 0.9
+material color 0.25 0.45 0.85 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Box" box size 1.6 1.6 1.6
+  position 0 0.8 0
+  material 0
+`
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	defer scene.destroy(&s)
+	if msg != "" do delete(msg)
+	testing.expect(t, ok, "the box test scene reads")
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	shades: [8]u32
+	n := 0
+	for p in v.color {
+		if ((p >> 16) & 0xff) > 180 do continue
+		found := false
+		for i in 0 ..< n do if shades[i] == p do found = true
+		if !found && n < len(shades) {
+			shades[n] = p
+			n += 1
+		}
+	}
+	testing.expectf(t, n >= 3, "a corner-on box has three face shades (got %d)", n)
 }

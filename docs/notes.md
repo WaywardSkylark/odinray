@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: example models; smooth shading in the viewport
+
+- `examples/tinydaw.odinray` and `examples/pingpong.odinray` (knob), `examples/odinray.odinray`
+  (lanturn). The agents cannot see pictures and frame by bounding box, so the lead rendered each
+  one; both of knob's needed their cameras raised and pulled back.
+- raster4 (knob, reviewed): curved surfaces (sphere, cylinder side, torus) are shaded at their
+  vertices and interpolated; flat faces keep one shade per face and are pixel-identical to before.
+  Back faces of closed shapes are culled before clipping (knob: 1454 triangles submitted, 674 drawn
+  for the shapes example; 50 shapes 13.8 to 11.9 ms, 500 shapes 111 to 85 ms at 640x360; fill is
+  about two thirds of the time). Its first version shaded every box face alike; sent back once.
+- `tests/ref/shapes-viewport.png` was replaced after looking at the new picture.
+
 ### 2026-12-13: cylinder, torus and the BVH (lanturn, reviewed)
 
 - Cylinder (side and caps) and torus hits and spans. The torus solves its quartic in f64 with two
