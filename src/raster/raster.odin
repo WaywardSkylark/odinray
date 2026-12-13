@@ -734,23 +734,17 @@ under_selected :: proc(s: ^scene.Scene, id: u32, selected: scene.Node_ID) -> boo
 
 outline :: proc(t: ^Target, selected: scene.Node_ID, s: ^scene.Scene) {
 	bright := u32(0x00FFE040)
-	op_selected := false
-	for n in s.nodes do if n.id == selected {
-		_, op_selected = n.kind.(scene.CSG_Op)
-	}
-	same :: proc(s: ^scene.Scene, a, b: u32, selected: scene.Node_ID, split: bool) -> bool {
-		if !under_selected(s, a, selected) || !under_selected(s, b, selected) do return false
-		if split do return a == b
-		return true
+	same :: proc(s: ^scene.Scene, a, b: u32, selected: scene.Node_ID) -> bool {
+		return under_selected(s, a, selected) && under_selected(s, b, selected)
 	}
 	for y in 0 ..< t.h {
 		for x in 0 ..< t.w {
 			i := y * t.w + x
 			if !under_selected(s, t.ids[i], selected) do continue
-			left := x > 0 && same(s, t.ids[i], t.ids[i - 1], selected, op_selected)
-			right := x < t.w - 1 && same(s, t.ids[i], t.ids[i + 1], selected, op_selected)
-			up := y > 0 && same(s, t.ids[i], t.ids[i - t.w], selected, op_selected)
-			down := y < t.h - 1 && same(s, t.ids[i], t.ids[i + t.w], selected, op_selected)
+			left := x > 0 && same(s, t.ids[i], t.ids[i - 1], selected)
+			right := x < t.w - 1 && same(s, t.ids[i], t.ids[i + 1], selected)
+			up := y > 0 && same(s, t.ids[i], t.ids[i - t.w], selected)
+			down := y < t.h - 1 && same(s, t.ids[i], t.ids[i + t.w], selected)
 			edge := !left || !right || !up || !down
 			if edge do t.color[i] = bright
 		}
