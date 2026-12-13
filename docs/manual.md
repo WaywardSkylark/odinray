@@ -31,6 +31,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
 | Shape, Look, Add, Sky tabs in the panel | choose what the lower half of the panel shows |
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
+| Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things (not undoable yet) |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |

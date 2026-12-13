@@ -104,6 +104,15 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		glow = ui.slider(c, 67, X, y + 60, W, 18, "Glow", glow, 0, 10)
 		m.emission = m.color * glow
 		if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
+		if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 80, W, 18, "Size", m.pattern.scale, 0.05, 4)
+		// The dropdown is drawn last and has nothing under it: its open list is not layered.
+		kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 100, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain"}, int(m.pattern.kind)))
+		if kind != m.pattern.kind {
+			m.pattern.kind = kind
+			if m.pattern.scale <= 0 do m.pattern.scale = 1
+			if m.pattern.color_b == {} do m.pattern.color_b = m.color * 0.3   // a second colour that shows
+			if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22}
+		}
 		scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
 	case panel_tab == 3:
 		// shortcut: sky edits are not undo steps; upgrade when History learns a sky edit.
