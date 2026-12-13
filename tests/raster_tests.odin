@@ -462,7 +462,6 @@ flat_terrain_has_the_plane_shade :: proc(t: ^testing.T) {
 	field := flat_shade_scene(true)
 	defer scene.destroy(&field)
 	hf := field.nodes[0].kind.(scene.Shape).(scene.Heightfield)
-	defer delete(hf.samples)
 	a := raster.target_make(160, 90)
 	defer raster.target_destroy(&a)
 	b := raster.target_make(160, 90)
@@ -477,7 +476,6 @@ all_zero_heightfield_saves_triangles :: proc(t: ^testing.T) {
 	s := flat_shade_scene(true)
 	defer scene.destroy(&s)
 	hf := s.nodes[0].kind.(scene.Shape).(scene.Heightfield)
-	defer delete(hf.samples)
 	for &v in hf.samples do v = 0
 	v := raster.target_make(96, 54)
 	defer raster.target_destroy(&v)

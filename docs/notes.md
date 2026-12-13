@@ -37,6 +37,21 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: clean terrain, cached block tables, a second block level (lanturn, reviewed by picture)
+
+The specks on the hills came from the block skip measuring from the ray's start instead of its
+current position; fixed, with a test that renders hills at 64x64 and counts isolated pixels
+(22 before, 3 after at 640x360, the same 3 as with no skipping; lanturn's count). Block tables
+are cached per terrain, so a camera move no longer rebuilds them, and a 64x64 level sits above
+the 8x8 one (lanturn: 26.7 s to 21.6 s for hills at 640x360). The "bad free" warnings in the
+terrain tests are gone.
+
+Here hills took 25 s, on a machine busy with other builds and with haze now applied to the
+whole picture, so it is not a like-for-like number.
+
+Not done: the cache keeps one entry per distinct terrain until the renderer is destroyed, so it
+will grow once terrain can be edited live. One bright pixel remains on the island rim.
+
 ### 2026-12-13: sun disc in the viewport; the raytracer's haze was missing on matte surfaces
 
 knob's raster7: the viewport draws the sun disc where the raytracer does, a test checks the

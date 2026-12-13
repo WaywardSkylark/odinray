@@ -51,8 +51,20 @@ Heightfield_Flat :: struct {
 	res:       [2]int,
 	samples:   []f32,
 	size:      Vec3,
-	block_max: []f32,
-	block_res: [2]int,
+	block_max:   []f32,
+	block_res:   [2]int,
+	block64_max: []f32,
+	block64_res: [2]int,
+}
+
+Height_Cache :: struct {
+	samples:   rawptr,
+	len:       int,
+	hash:      u64,
+	block_max:   []f32,
+	block_res:   [2]int,
+	block64_max: []f32,
+	block64_res: [2]int,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -105,6 +117,8 @@ Hit :: struct {
 	t:       f32,
 	point:   Vec3,
 	normal:  Vec3,
+	shadow_normal: Vec3,   // geometric normal for the shadow-ray offset (heightfields)
+	shadow_eps:    f32,
 	color:   Vec3,
 	emission: Vec3,
 	local:   Vec3,
@@ -172,6 +186,7 @@ Renderer :: struct {
 	has_glass: bool,
 	seen_edit:   u64,
 	started:     bool,
+	height_cache: [dynamic]Height_Cache,
 
 	pool:     ^thread.Pool,
 	workers:  int,
@@ -1112,7 +1127,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 }
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1196,7 +1211,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			if n.shape.transmission > 0 do snap.scene.has_glass = true
 		}
 		apply_patterns(&snap.scene)
-		own_heightfields(&snap.scene)
+		own_heightfields(&snap.scene, cache)
 		return snap
 	}
 	if eff_bvh {
@@ -1239,7 +1254,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		if sh.transmission > 0 do snap.scene.has_glass = true
 	}
 	apply_patterns(&snap.scene)
-	own_heightfields(&snap.scene)
+	own_heightfields(&snap.scene, cache)
 	return snap
 }
 
@@ -1415,13 +1430,17 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false)
+	cache: [dynamic]Height_Cache
+	defer free_height_cache(&cache)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache)
 	defer free_snapshot(snap)
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
 sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false)
+	cache: [dynamic]Height_Cache
+	defer free_height_cache(&cache)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false, &cache)
 	defer free_snapshot(snap)
 	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
@@ -1488,6 +1507,7 @@ destroy :: proc(r: ^Renderer) {
 		free_snapshot(r.spare)
 		r.spare = nil
 	}
+	free_height_cache(&r.height_cache)
 	if r.edit_now != nil {
 		free(r.edit_now)
 		r.edit_now = nil
@@ -1543,7 +1563,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)

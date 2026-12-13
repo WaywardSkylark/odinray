@@ -599,7 +599,8 @@ heightfield_ray_hits_a_sample_height_and_a_valley_is_empty :: proc(t: ^testing.T
 	s.nodes[0].hidden = true
 	s.nodes[1].hidden = true
 	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
-	samples := []f32{0, 0, 0, 1, 0, 1, 0, 0, 0}
+	samples := make([]f32, 9)
+	copy(samples, []f32{0, 0, 0, 1, 0, 1, 0, 0, 0})
 	hf := scene.Heightfield{res = {3, 3}, samples = samples, size = {2, 1, 2}}
 	_ = scene.add_node(&s, "Hill", scene.Shape(hf), {0, 0, 0}, mat)
 	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-1, 5, 0}, dir = {0, -1, 0}})
@@ -916,7 +917,6 @@ heightfield_block_max_includes_the_next_vertex :: proc(t: ^testing.T) {
 	s.nodes[1].hidden = true
 	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.6, 0.3}})
 	samples := make([]f32, 17 * 17)
-	defer delete(samples)
 	for z in 0 ..< 17 {
 		for x in 8 ..< 17 do samples[z * 17 + x] = 1
 	}
@@ -937,4 +937,68 @@ haze_fades_a_plain_diffuse_hit :: proc(t: ^testing.T) {
 	scene.touch(&s)
 	hazy := trace.sample(&s, r)
 	testing.expect(t, abs(hazy.x - clear.x) + abs(hazy.y - clear.y) + abs(hazy.z - clear.z) > 0.05)
+}
+
+@(test)
+hills_render_has_no_isolated_terrain_specks :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/hills.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "hills did not load: %s", msg)
+	r := trace.make_renderer(64, 64)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 64 * 64)
+	defer delete(out)
+	trace.resolve(&r, out)
+	luma :: proc(p: u32) -> f32 {
+		return 0.2126 * f32(p >> 16 & 0xff) + 0.7152 * f32(p >> 8 & 0xff) + 0.0722 * f32(p & 0xff)
+	}
+	bad := 0
+	for y in 1 ..< 63 {
+		for x in 1 ..< 63 {
+			vals: [9]f32
+			k := 0
+			for yy in y - 1 ..= y + 1 {
+				for xx in x - 1 ..= x + 1 {
+					vals[k] = luma(out[yy * 64 + xx])
+					k += 1
+				}
+			}
+			// insertion sort the nine values
+			for i in 1 ..< 9 {
+				j := i
+				for j > 0 && vals[j - 1] > vals[j] {
+					vals[j - 1], vals[j] = vals[j], vals[j - 1]
+					j -= 1
+				}
+			}
+			m := vals[4]
+			if m > 5 && abs(luma(out[y * 64 + x]) - m) / m > 0.35 do bad += 1
+		}
+	}
+	testing.expectf(t, bad < 8, "terrain has %d isolated specks", bad)
+}
+
+@(test)
+terrain_block_max_is_reused_on_camera_edits :: proc(t: ^testing.T) {
+	s: scene.Scene
+	ok, msg := scenefile.load("examples/hills.odinray", &s)
+	defer scene.destroy(&s)
+	testing.expectf(t, ok, "hills did not load: %s", msg)
+	r := trace.make_renderer(32, 32)
+	defer trace.destroy(&r)
+	_ = trace.step(&r, &s)
+	first: rawptr
+	for sh in r.snap.scene.shapes {
+		if sh.kind == .Heightfield { first = rawptr(&sh.hf.block_max[0]); break }
+	}
+	testing.expect(t, first != nil, "the first snapshot has terrain blocks")
+	scene.orbit(&s, 0.01, 0, 1)
+	_ = trace.step(&r, &s)
+	second: rawptr
+	for sh in r.snap.scene.shapes {
+		if sh.kind == .Heightfield { second = rawptr(&sh.hf.block_max[0]); break }
+	}
+	testing.expect(t, first == second, "camera edit reused the terrain blocks")
 }
