@@ -81,6 +81,7 @@ Flat_Scene :: struct {
 	has_sun:   bool,
 	has_emitters: bool,
 	diffuse_bounce: bool,
+	has_glass: bool,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
@@ -153,6 +154,7 @@ Renderer :: struct {
 	max_passes:  int,
 	seed:        u64,
 	diffuse_bounce: bool,
+	has_glass: bool,
 	seen_edit:   u64,
 	started:     bool,
 
@@ -1095,6 +1097,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.edit = edit
 	snap.next_retired = nil
 	snap.scene.has_emitters = false
+	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
 	free_heightfields(&snap.scene)
 
@@ -1152,7 +1155,11 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		}
 		snap.scene.sky = s.sky
 		snap.scene.camera = s.camera
-		for n in snap.scene.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do snap.scene.has_emitters = true
+		for n in snap.scene.nodes {
+			if n.op != .Leaf do continue
+			if n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0 do snap.scene.has_emitters = true
+			if n.shape.transmission > 0 do snap.scene.has_glass = true
+		}
 		own_heightfields(&snap.scene)
 		return snap
 	}
@@ -1187,8 +1194,14 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.scene.sky = s.sky
 	snap.scene.camera = s.camera
-	for sh in snap.scene.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
-	for sh in snap.scene.planes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
+	for sh in snap.scene.shapes {
+		if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
+		if sh.transmission > 0 do snap.scene.has_glass = true
+	}
+	for sh in snap.scene.planes {
+		if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
+		if sh.transmission > 0 do snap.scene.has_glass = true
+	}
 	own_heightfields(&snap.scene)
 	return snap
 }

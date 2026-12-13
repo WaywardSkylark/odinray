@@ -81,7 +81,54 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	return out
 }
 
+// The old iterative loop is still the fastest path for scenes with no glass and no
+// diffuse bounce; the recursive path exists for reflection/refraction and option 3.
+@(private)
+radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
+	throughput := Vec3{1, 1, 1}
+	out := Vec3{}
+	ray := r
+	for _ in 0 ..< MAX_BOUNCES {
+		h, ok := hit_copy(fs, ray, 1e-4)
+		if !ok {
+			out += throughput * scene.sky_color(fs.sky, ray.dir)
+			break
+		}
+		out += throughput * h.emission
+		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 do break
+		original_n := h.normal
+		n := original_n
+		if dot(n, ray.dir) > 0 do n = -n
+		eps := surface_offset(h.point)
+		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
+			sun := sun_sample(fs, sample)
+			nl := dot(n, sun)
+			if nl > 0 {
+				vis := shadow_vis(fs, h.point, n, eps, sun)
+				out += throughput * h.color * fs.sun_color * nl * vis
+			}
+		}
+		if h.transmission <= 0 && h.metal <= 0 {
+			out += throughput * h.color * sky_diffuse(fs, n)
+			if fs.has_emitters do out += throughput * h.color * direct_emitters(fs, h.point, n, rng)
+			break
+		} else if h.metal > 0 {
+			d := reflected(ray.dir, n)
+			if h.roughness > 0 {
+				d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
+				if dot(d, n) <= 0 do d = reflected(ray.dir, n)
+			}
+			ray = Ray{h.point + n * eps, d}
+			throughput *= h.color
+		} else {
+			break
+		}
+	}
+	return out
+}
+
 @(private)
 radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
+	if !fs.has_glass && !fs.diffuse_bounce do return radiance_loop(fs, r, rng, sample)
 	return trace_path(fs, r, rng, sample, 0, true)
 }
