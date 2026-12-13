@@ -131,6 +131,22 @@ push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, 
 	}
 }
 
+heightfield_stride :: proc(hf: scene.Heightfield) -> int {
+	if hf.res[0] < 2 || hf.res[1] < 2 do return 1
+	for stride in 1 ..< max(hf.res[0], hf.res[1]) {
+		nx := (hf.res[0] - 1 + stride - 1) / stride
+		nz := (hf.res[1] - 1 + stride - 1) / stride
+		if nx * nz * 2 <= 20000 do return stride
+	}
+	return max(hf.res[0], hf.res[1])
+}
+
+heightfield_cells :: proc(hf: scene.Heightfield, stride: int) -> (nx, nz: int) {
+	nx = (hf.res[0] - 1 + stride - 1) / stride
+	nz = (hf.res[1] - 1 + stride - 1) / stride
+	return
+}
+
 shape_triangles :: proc(n: ^scene.Node) -> int {
 	if n.hidden do return 0
 	shape, ok := n.kind.(scene.Shape)
@@ -141,7 +157,11 @@ shape_triangles :: proc(n: ^scene.Node) -> int {
 	case scene.Box: return 6 * 2
 	case scene.Cylinder: return 24 * 2 + 2 * 24
 	case scene.Torus: return 24 * 12 * 2
-	case scene.Heightfield, scene.Mesh_Ref: return 0
+	case scene.Heightfield:
+		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
+		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
+		return nx * nz * 2
+	case scene.Mesh_Ref: return 0
 	}
 	return 0
 }
@@ -268,7 +288,42 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 				add_tri(out, count, smooth_tri(p00, p11, p10, face, c00, c11, c10))
 			}
 		}
-	case scene.Heightfield, scene.Mesh_Ref:
+	case scene.Heightfield:
+		resx, resz := sh.res[0], sh.res[1]
+		if resx < 2 || resz < 2 || len(sh.samples) < resx * resz do return
+		stride := heightfield_stride(sh)
+		nx, nz := heightfield_cells(sh, stride)
+		col := material_color(s, n.material)
+		dx := sh.size.x / f32(resx - 1)
+		dz := sh.size.z / f32(resz - 1)
+		height_at :: proc(hf: scene.Heightfield, ix, iz: int) -> f32 {
+			x := clamp(ix, 0, hf.res[0] - 1)
+			z := clamp(iz, 0, hf.res[1] - 1)
+			return hf.samples[z * hf.res[0] + x] * hf.size.y
+		}
+		for j in 0 ..< nz {
+			iz0 := min(j * stride, resz - 1)
+			iz1 := min(iz0 + stride, resz - 1)
+			if iz1 <= iz0 do continue
+			for i in 0 ..< nx {
+				ix0 := min(i * stride, resx - 1)
+				ix1 := min(ix0 + stride, resx - 1)
+				if ix1 <= ix0 do continue
+				p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix0, iz0), (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix1, iz0), (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix0, iz1), (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix1, iz1), (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				n00 := local_normal(n, {-(height_at(sh, ix0 + 1, iz0) - height_at(sh, ix0 - 1, iz0)) / (2 * dx), 1, -(height_at(sh, ix0, iz0 + 1) - height_at(sh, ix0, iz0 - 1)) / (2 * dz)})
+				n10 := local_normal(n, {-(height_at(sh, ix1 + 1, iz0) - height_at(sh, ix1 - 1, iz0)) / (2 * dx), 1, -(height_at(sh, ix1, iz0 + 1) - height_at(sh, ix1, iz0 - 1)) / (2 * dz)})
+				n01 := local_normal(n, {-(height_at(sh, ix0 + 1, iz1) - height_at(sh, ix0 - 1, iz1)) / (2 * dx), 1, -(height_at(sh, ix0, iz1 + 1) - height_at(sh, ix0, iz1 - 1)) / (2 * dz)})
+				n11 := local_normal(n, {-(height_at(sh, ix1 + 1, iz1) - height_at(sh, ix1 - 1, iz1)) / (2 * dx), 1, -(height_at(sh, ix1, iz1 + 1) - height_at(sh, ix1, iz1 - 1)) / (2 * dz)})
+				c00 := shade(s, col, n00); c10 := shade(s, col, n10); c01 := shade(s, col, n01); c11 := shade(s, col, n11)
+				face := maths.normalize(n00 + n11 + n10)
+				add_tri(out, count, smooth_tri(p00, p10, p11, face, c00, c10, c11))
+				add_tri(out, count, smooth_tri(p00, p11, p01, face, c00, c11, c01))
+			}
+		}
+	case scene.Mesh_Ref:
 	}
 	for i in start ..< count^ do out[i].node = u32(n.id)
 }

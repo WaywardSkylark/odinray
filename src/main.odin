@@ -16,6 +16,7 @@ import "src:raster"
 import "src:maths"
 import "src:scene"
 import "src:scenefile"
+import "src:terrain"
 import "src:trace"
 import "src:ui"
 
@@ -54,41 +55,42 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		append(&names, n.name)
 		append(&ids, n.id)
 	}
-	if clicked := ui.list(c, 1, X, 18, W, 110, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
+	if clicked := ui.list(c, 1, X, 18, W, 90, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
 
 	if n := scene.find_node(s, selected); n != nil && !n.hidden {
-		ui.label(c, X, 134, "Position (drag)", true)
+		ui.label(c, X, 114, "Position (drag)", true)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, 146, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, 166, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, 186, W, 18, "Z", p.z, -1000, 1000, 0.02)
-		if _, is_plane := n.kind.(scene.Shape).(scene.Plane); !is_plane {
+		p.x = ui.drag_number(c, 10, X, 126, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, 146, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, 166, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		shape, _ := n.kind.(scene.Shape)
+		if _, is_plane := shape.(scene.Plane); !is_plane {
 			// One number for all three axes; a shape stretched in a file keeps its proportions.
 			was := v.xform.scale.y
-			now := ui.drag_number(c, 34, X, 206, W, 18, "Scale", was, 0.05, 100, 0.01)
+			now := ui.drag_number(c, 34, X, 186, W, 18, "Scale", was, 0.05, 100, 0.01)
 			if now != was do v.xform.scale *= now / was
 			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
 			// change on top of the rotation, so the angles shown may jump but the shape never does.
 			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-			if now := ui.drag_number(c, 36, X, 226, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+			if now := ui.drag_number(c, 36, X, 206, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
 				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 			}
-			if now := ui.drag_number(c, 38, X, 246, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+			if now := ui.drag_number(c, 38, X, 226, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
 				v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 			}
 			v.xform.rotation = linalg.normalize(v.xform.rotation)
 		}
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		if ui.button(c, 40, X, 268, W, 18, "Delete") {
+		if ui.button(c, 40, X, 248, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
 		}
 	}
 
-	ui.label(c, X, 292, "Add", true)
+	ui.label(c, X, 272, "Add", true)
 	Choice :: struct { label, name: string, kind: scene.Shape }
 	choices := [4]Choice{
 		{"Sphere", "Sphere", scene.Sphere{radius = 1}},
@@ -98,13 +100,20 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	for ch, i in choices {
 		half := (W - 2) / 2
-		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 303 + (i / 2) * 20, half, 18, ch.label) {
+		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 283 + (i / 2) * 20, half, 18, ch.label) {
 			// New shapes appear where the camera is looking, resting on the ground.
 			at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
 			palette := PALETTE
 			material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
 			selected = scene.add_node_step(s, history, ch.name, ch.kind, at, material)
 		}
+	}
+	if ui.button(c, 58, X, 323, W, 18, "Terrain") {
+		// A new landscape each time: the seed is the node's number.
+		hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
+		hf.samples = terrain.generate(hf.res[0], hf.seed, hf.roughness)
+		material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
+		selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 	}
 	return selected
 }

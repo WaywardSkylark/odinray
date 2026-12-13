@@ -2,6 +2,7 @@
 // Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
 package scene
 
+import "core:slice"
 import "core:strings"
 import "src:maths"
 
@@ -168,6 +169,10 @@ without_removed :: proc(s: ^Scene) -> Scene {
 		kept := n
 		kept.id = Node_ID(len(out.nodes) + 1)
 		kept.name = strings.clone(n.name)
+		if hf, ok := as_heightfield(n); ok {   // the copy is destroyed on its own
+			hf.samples = slice.clone(hf.samples)
+			kept.kind = Shape(hf)
+		}
 		new_id[n.id] = kept.id
 		append(&out.nodes, kept)
 	}

@@ -1,0 +1,14 @@
+odinray scene 1
+camera target 0 1 0 yaw 0.7 pitch 0.5 distance 52 fov 45
+sky top 0.3 0.5 0.88 horizon 0.84 0.88 0.94
+light sun dir 0.5 0.55 0.4 color 1 0.96 0.88
+material color 0.42 0.5 0.55 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.47 0.56 0.36 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Ground" plane
+  material 0
+node "Hills" terrain res 257 seed 11 roughness 0.5 size 30 6 30
+  material 1
+node "Marker" sphere radius 0.8
+  position 9 0.8 9
+  material 2

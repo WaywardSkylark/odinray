@@ -37,6 +37,21 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: terrain, first half
+
+- `src/terrain` (knob): `generate(res, seed, roughness)` gives res*res heights in 0..1 from layered
+  value noise, the same on every machine for a seed. knob measured 7 ms at 129, 28 ms at 257 and
+  111 ms at 513.
+- The viewport tessellates `scene.Heightfield` with smooth normals, sampling every Nth point so a
+  terrain never exceeds about 15000 triangles (knob: 16 ms for a 257 terrain at 640x360).
+- `scene.Heightfield` carries `seed` and `roughness`; the scene owns and frees its samples, and the
+  saved copy clones them. Scene files say `terrain res N seed S roughness R size X Y Z` and the
+  heights are made again on load (res capped at 1025). `examples/hills.odinray`; a Terrain button.
+- Bug found on the way: `n.kind.(Shape).(Heightfield)` with `ok` still crashes when the node is a
+  group, because only the last assertion is the checked one. Use `scene.as_heightfield`, or two steps.
+- Open: the raytracer does not draw terrain at all yet; the terrain looks ridged and ends in a
+  square slab; its colour in the viewport is paler than its material. With knob and lanturn.
+
 ### 2026-12-13: Turn and Tilt
 
 - Two drag fields rotate the selection about the world's upright axis (Turn) and the world's X

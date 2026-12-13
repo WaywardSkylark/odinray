@@ -7,6 +7,7 @@ import "core:strings"
 import "core:testing"
 import "src:scene"
 import "src:scenefile"
+import "src:terrain"
 
 equal_transform :: proc(a, b: scene.Transform) -> bool {
 	return a.position == b.position && a.rotation == b.rotation && a.scale == b.scale
@@ -186,13 +187,29 @@ save_and_load_round_trip :: proc(t: ^testing.T) {
 }
 
 @(test)
-heightfield_is_written_as_a_skipped_comment :: proc(t: ^testing.T) {
+a_terrain_is_saved_as_its_seed_and_comes_back_the_same :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
-	scene.add_node(&s, "Hills", scene.Shape(scene.Heightfield{res = {2, 2}, size = {1, 1, 1}}), {0, 0, 0}, 0)
+	hf := scene.Heightfield{res = {17, 17}, size = {8, 2, 8}, seed = 7, roughness = 0.5}
+	hf.samples = terrain.generate(17, 7, 0.5)
+	scene.add_node(&s, "Hills", scene.Shape(hf), {0, 0, 0}, 0)
 	text := scenefile.write(&s)
 	defer delete(text)
-	testing.expect(t, strings.contains(text, "# skipped Heightfield"), "heightfield is marked skipped")
+	testing.expect(t, strings.contains(text, "terrain res 17 seed 7 roughness 0.5 size 8 2 8"), text)
+	r: scene.Scene
+	ok, msg := scenefile.read(text, &r)
+	defer delete(msg)
+	if !testing.expect(t, ok, msg) do return
+	defer scene.destroy(&r)
+	back, is_terrain := scene.as_heightfield(r.nodes[len(r.nodes) - 1])
+	testing.expect(t, is_terrain && back.seed == 7 && back.res == {17, 17}, "the terrain came back")
+	same := len(back.samples) == len(hf.samples)
+	if same do for v, k in hf.samples do same &&= back.samples[k] == v
+	testing.expect(t, same, "with the same heights")
+	bad: scene.Scene
+	ok2, msg2 := scenefile.read("odinray scene 1\nnode \"x\" terrain res 999999 seed 1 roughness 0.5 size 1 1 1\n", &bad)
+	defer delete(msg2)
+	testing.expect(t, !ok2, "a huge terrain is refused")
 }
 
 @(test)
@@ -271,7 +288,7 @@ skipped_nodes_do_not_shift_parent_numbers :: proc(t: ^testing.T) {
 	m := scene.add_material(&s, scene.Material{})
 	_ = m
 	a := scene.add_node(&s, "A", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, 0)
-	_ = scene.add_node(&s, "Skipped", scene.Shape(scene.Heightfield{}), {0, 0, 0}, 0)
+	_ = scene.add_node(&s, "Skipped", scene.Shape(scene.Mesh_Ref{}), {0, 0, 0}, 0)
 	c := scene.add_node(&s, "C", scene.Shape(scene.Sphere{radius = 1}), {0, 2, 0}, 0)
 	s.nodes[int(c) - 1].parent = a
 	text := scenefile.write(&s)

@@ -9,9 +9,11 @@ import "core:strconv"
 import "core:strings"
 import "src:maths"
 import "src:scene"
+import "src:terrain"
 
 VERSION :: 1
 MAX_NODES :: 100000
+MAX_TERRAIN_RES :: 1025   // a hostile file must not ask for gigabytes
 VEC_EPS :: 1e-6
 
 // Scene owns every node name (scene.destroy frees them); read uses context.allocator for names
@@ -98,14 +100,8 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 	defer delete(mapping)
 	written := 0
 	for node, i in s.nodes {
-		if heightfield, ok := node.kind.(scene.Shape).(scene.Heightfield); ok {
-			_ = heightfield
-			wstr(w, "# skipped Heightfield node")
-			wline(w)
-			continue
-		}
-		if mesh, ok := node.kind.(scene.Shape).(scene.Mesh_Ref); ok {
-			_ = mesh
+		shape, _ := node.kind.(scene.Shape)
+		if _, ok := shape.(scene.Mesh_Ref); ok {
 			wstr(w, "# skipped Mesh_Ref node")
 			wline(w)
 			continue
@@ -141,7 +137,12 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
 			wstr(w, " minor ")
 			wfloat(w, sh.minor)
 		case scene.Plane: wstr(w, "plane")
-		case scene.Heightfield, scene.Mesh_Ref:
+		case scene.Heightfield:   // the heights are made again from the seed on load
+			wstr(w, fmt.tprintf("terrain res %d seed %d roughness ", sh.res[0], sh.seed))
+			wfloat(w, sh.roughness)
+			wstr(w, " size ")
+			wvec3(w, sh.size)
+		case scene.Mesh_Ref:
 		}
 	} else if op, is_op := node.kind.(scene.CSG_Op); is_op {
 		switch op {
@@ -288,6 +289,23 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		valid_positive(r, v, "sphere radius")
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Shape(scene.Sphere{radius = v}), xform = scene.IDENTITY})
+	case "terrain":
+		if !need(r, 11) || !words(r, 1, "res") || !words(r, 3, "seed") || !words(r, 5, "roughness") || !words(r, 7, "size") { return false }
+		res := integer(r, 2)
+		seed := integer(r, 4)
+		roughness := num(r, 6)
+		size := vec3(r, 8)
+		if res < 2 || res > MAX_TERRAIN_RES do fail(r, fmt.tprintf("terrain res must be 2 to %d", MAX_TERRAIN_RES))
+		if seed < 0 do fail(r, "terrain seed must not be negative")
+		if roughness < 0 || roughness > 1 do fail(r, "terrain roughness must be 0 to 1")
+		valid_positive(r, size.x, "terrain size")
+		valid_positive(r, size.y, "terrain size")
+		valid_positive(r, size.z, "terrain size")
+		if r.err != "" { return false }
+		hf := scene.Heightfield{res = {res, res}, size = size, seed = u64(seed), roughness = roughness}
+		hf.samples = terrain.generate(res, hf.seed, roughness)
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(hf), xform = scene.IDENTITY})
 	case "box":
 		if !need(r, 5) || !words(r, 1, "size") { return false }
 		v := vec3(r, 2)

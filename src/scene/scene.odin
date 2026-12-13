@@ -21,7 +21,10 @@ Box         :: struct { size: Vec3 }
 Cylinder    :: struct { radius, height: f32 }
 Torus       :: struct { major, minor: f32 }
 Plane       :: struct {}                                           // y = 0 in its own space, facing up
-Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3 }  // samples live in a side file
+// A terrain: res[0] columns along X by res[1] rows along Z, heights 0..1 at samples[z * res[0] + x],
+// spread over size.x by size.z and raised by size.y. The scene owns the samples. A scene file
+// stores only seed and roughness and makes the samples again on load.
+Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3, seed: u64, roughness: f32 }
 Mesh_Ref    :: struct { path: string }                             // kept for later, polygon or sculpt
 
 Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref }
@@ -105,10 +108,19 @@ default_scene :: proc() -> Scene {
 }
 
 destroy :: proc(s: ^Scene) {
-	for n in s.nodes do delete(n.name)
+	for n in s.nodes {
+		delete(n.name)
+		if hf, ok := as_heightfield(n); ok do delete(hf.samples)
+	}
 	delete(s.nodes)
 	delete(s.materials)
 	delete(s.lights)
+}
+
+// A node's terrain, when it is one. (Chaining .(Shape).(Heightfield) would crash on a group.)
+as_heightfield :: proc(n: Node) -> (hf: Heightfield, ok: bool) {
+	shape := n.kind.(Shape) or_return
+	return shape.(Heightfield)
 }
 
 PITCH_LIMIT :: 1.5   // just short of straight up or down
