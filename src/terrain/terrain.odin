@@ -23,7 +23,7 @@ generate :: proc(res: int, seed: u64, roughness: f32, allocator := context.alloc
 			frequency := f32(2.5)
 			total := f32(0)
 			normalizer := f32(0)
-			for octave in 0 ..< 6 {
+			for octave in 0 ..< 5 {
 				v := value_noise(nx * frequency, nz * frequency, seed + u64(octave) * 0x9E3779B97F4A7C15)
 				total += v * amplitude
 				normalizer += amplitude
@@ -31,15 +31,17 @@ generate :: proc(res: int, seed: u64, roughness: f32, allocator := context.alloc
 				frequency *= 2
 			}
 			h := total / normalizer
-			edge := min(min(x, res - 1 - x), min(z, res - 1 - z))
-			band := max(f32(res - 1) * 0.12, 1)
-			t := clamp(f32(edge) / band, 0, 1)
-			h *= t * t * (3 - 2 * t)
 			// Flatten the low land into broad valleys; the top stays untouched.
 			if h < 0.30 {
 				v := h / 0.30
-				h = 0.30 * v * v * (3 - 2 * v) * 0.72
+				h = 0.30 * v * v * (3 - 2 * v)
 			}
+			// A round island: fall to exactly zero before any square edge is reached.
+			rx := (f32(x) / f32(res - 1) - 0.5) * 2
+			rz := (f32(z) / f32(res - 1) - 0.5) * 2
+			radius := math.sqrt(rx * rx + rz * rz)
+			tf := clamp((radius - 0.55) / 0.45, 0, 1)
+			h *= 1 - tf * tf * (3 - 2 * tf)
 			raw[z * res + x] = h
 			lo = min(lo, h)
 			hi = max(hi, h)
@@ -70,8 +72,8 @@ value_noise :: proc(x, y: f32, seed: u64) -> f32 {
 	y0 := i64(math.floor(y))
 	tx := x - f32(x0)
 	ty := y - f32(y0)
-	sx := tx * tx * (3 - 2 * tx)
-	sy := ty * ty * (3 - 2 * ty)
+	sx := tx * tx * tx * (tx * (tx * 6 - 15) + 10)
+	sy := ty * ty * ty * (ty * (ty * 6 - 15) + 10)
 	v00 := f32(hash2(x0, y0, seed)) / f32(0xFFFFFFFF)
 	v10 := f32(hash2(x0 + 1, y0, seed)) / f32(0xFFFFFFFF)
 	v01 := f32(hash2(x0, y0 + 1, seed)) / f32(0xFFFFFFFF)

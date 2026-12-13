@@ -19,6 +19,7 @@ Target :: struct {
 	tris: []World_Tri,
 	triangles_submitted: int,
 	triangles_drawn: int,
+	triangles_saved: int,
 }
 
 target_make :: proc(w, h: int) -> Target {
@@ -147,6 +148,30 @@ heightfield_cells :: proc(hf: scene.Heightfield, stride: int) -> (nx, nz: int) {
 	return
 }
 
+heightfield_height :: proc(hf: scene.Heightfield, ix, iz: int) -> f32 {
+	x := clamp(ix, 0, hf.res[0] - 1)
+	z := clamp(iz, 0, hf.res[1] - 1)
+	return hf.samples[z * hf.res[0] + x] * hf.size.y
+}
+
+heightfield_slope :: proc(hf: scene.Heightfield, ix, iz: int, dx, dz: f32) -> (gx, gz: f32) {
+	if ix <= 0 {
+		gx = (heightfield_height(hf, 1, iz) - heightfield_height(hf, 0, iz)) / dx
+	} else if ix >= hf.res[0] - 1 {
+		gx = (heightfield_height(hf, hf.res[0] - 1, iz) - heightfield_height(hf, hf.res[0] - 2, iz)) / dx
+	} else {
+		gx = (heightfield_height(hf, ix + 1, iz) - heightfield_height(hf, ix - 1, iz)) / (2 * dx)
+	}
+	if iz <= 0 {
+		gz = (heightfield_height(hf, ix, 1) - heightfield_height(hf, ix, 0)) / dz
+	} else if iz >= hf.res[1] - 1 {
+		gz = (heightfield_height(hf, ix, hf.res[1] - 1) - heightfield_height(hf, ix, hf.res[1] - 2)) / dz
+	} else {
+		gz = (heightfield_height(hf, ix, iz + 1) - heightfield_height(hf, ix, iz - 1)) / (2 * dz)
+	}
+	return
+}
+
 shape_triangles :: proc(n: ^scene.Node) -> int {
 	if n.hidden do return 0
 	shape, ok := n.kind.(scene.Shape)
@@ -175,7 +200,7 @@ ensure_triangles :: proc(t: ^Target, needed: int) {
 }
 
 // One tessellation procedure per shape; adding a shape means another case here and nothing else.
-tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count: ^int) {
+tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []World_Tri, count: ^int) {
 	if n.hidden do return
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return
@@ -296,11 +321,6 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 		col := material_color(s, n.material)
 		dx := sh.size.x / f32(resx - 1)
 		dz := sh.size.z / f32(resz - 1)
-		height_at :: proc(hf: scene.Heightfield, ix, iz: int) -> f32 {
-			x := clamp(ix, 0, hf.res[0] - 1)
-			z := clamp(iz, 0, hf.res[1] - 1)
-			return hf.samples[z * hf.res[0] + x] * hf.size.y
-		}
 		for j in 0 ..< nz {
 			iz0 := min(j * stride, resz - 1)
 			iz1 := min(iz0 + stride, resz - 1)
@@ -309,18 +329,36 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 				ix0 := min(i * stride, resx - 1)
 				ix1 := min(ix0 + stride, resx - 1)
 				if ix1 <= ix0 do continue
-				p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix0, iz0), (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix1, iz0), (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix0, iz1), (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, height_at(sh, ix1, iz1), (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				n00 := local_normal(n, {-(height_at(sh, ix0 + 1, iz0) - height_at(sh, ix0 - 1, iz0)) / (2 * dx), 1, -(height_at(sh, ix0, iz0 + 1) - height_at(sh, ix0, iz0 - 1)) / (2 * dz)})
-				n10 := local_normal(n, {-(height_at(sh, ix1 + 1, iz0) - height_at(sh, ix1 - 1, iz0)) / (2 * dx), 1, -(height_at(sh, ix1, iz0 + 1) - height_at(sh, ix1, iz0 - 1)) / (2 * dz)})
-				n01 := local_normal(n, {-(height_at(sh, ix0 + 1, iz1) - height_at(sh, ix0 - 1, iz1)) / (2 * dx), 1, -(height_at(sh, ix0, iz1 + 1) - height_at(sh, ix0, iz1 - 1)) / (2 * dz)})
-				n11 := local_normal(n, {-(height_at(sh, ix1 + 1, iz1) - height_at(sh, ix1 - 1, iz1)) / (2 * dx), 1, -(height_at(sh, ix1, iz1 + 1) - height_at(sh, ix1, iz1 - 1)) / (2 * dz)})
-				c00 := shade(s, col, n00); c10 := shade(s, col, n10); c01 := shade(s, col, n01); c11 := shade(s, col, n11)
-				face := maths.normalize(n00 + n11 + n10)
-				add_tri(out, count, smooth_tri(p00, p10, p11, face, c00, c10, c11))
-				add_tri(out, count, smooth_tri(p00, p11, p01, face, c00, c11, c01))
+				h00 := heightfield_height(sh, ix0, iz0)
+				h10 := heightfield_height(sh, ix1, iz0)
+				h01 := heightfield_height(sh, ix0, iz1)
+				h11 := heightfield_height(sh, ix1, iz1)
+				p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+				gx00, gz00 := heightfield_slope(sh, ix0, iz0, dx, dz)
+				gx10, gz10 := heightfield_slope(sh, ix1, iz0, dx, dz)
+				gx01, gz01 := heightfield_slope(sh, ix0, iz1, dx, dz)
+				gx11, gz11 := heightfield_slope(sh, ix1, iz1, dx, dz)
+				n00 := local_normal(n, {-gx00, 1, -gz00})
+				n10 := local_normal(n, {-gx10, 1, -gz10})
+				n01 := local_normal(n, {-gx01, 1, -gz01})
+				n11 := local_normal(n, {-gx11, 1, -gz11})
+				c00 := shade(s, col, n00)
+				c10 := shade(s, col, n10)
+				c01 := shade(s, col, n01)
+				c11 := shade(s, col, n11)
+				if h00 == 0 && h10 == 0 && h11 == 0 {
+					t.triangles_saved += 1
+				} else {
+					add_tri(out, count, smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11))
+				}
+				if h00 == 0 && h11 == 0 && h01 == 0 {
+					t.triangles_saved += 1
+				} else {
+					add_tri(out, count, smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01))
+				}
 			}
 		}
 	case scene.Mesh_Ref:
@@ -572,7 +610,8 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
 	}
 	ensure_triangles(t, needed)
 	count := 0
-	for &n in s.nodes do tessellate_node(s, &n, t.tris, &count)
+	t.triangles_saved = 0
+	for &n in s.nodes do tessellate_node(s, &n, t, t.tris, &count)
 	t.triangles_submitted = count
 	t.triangles_drawn = 0
 	for i in 0 ..< count do draw_triangle(t, vp, t.tris[i], s, view)
