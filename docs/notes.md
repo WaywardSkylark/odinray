@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: materials (lanturn, reviewed by picture; its report had not arrived)
+
+- The renderer is a small path tracer: diffuse bounces, metal blurred by roughness, glass with
+  Fresnel (ior and transmission), emission, the sky as a light instead of a fixed ambient term,
+  and a soft sun. `make_renderer(w, h, coarse, bvh, max_passes, seed)`.
+- `examples/materials.odinray` shows matte, mirror, brass, glass and a lamp.
+- Cost, measured by me at 640x360 and 64 passes: the one-sphere scene 2.9 s to 5.9 s, the shapes
+  example 6.5 s to 9.4 s. Bounces are the price; the first rough picture is as fast as before.
+- Weak spots seen: a small lamp barely lights the ground around it (it is only found by chance
+  bounces) and the view through glass is grainy at 64 passes.
+- `tests/ref/shapes-traced.png` was replaced after looking at the new picture.
+
 ### 2026-12-13: terrain, first half
 
 - `src/terrain` (knob): `generate(res, seed, roughness)` gives res*res heights in 0..1 from layered

@@ -33,6 +33,8 @@ Flat_Shape :: struct {
 	rot:     quaternion128,
 	inv_rot: quaternion128,
 	color:   Vec3,
+	emission: Vec3,
+	roughness, metal, ior, transmission: f32,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -60,10 +62,12 @@ Flat_Scene :: struct {
 
 // What a ray found. Tests use this too, so the hit code has one home.
 Hit :: struct {
-	t:      f32,
-	point:  Vec3,
-	normal: Vec3,
-	color:  Vec3,
+	t:       f32,
+	point:   Vec3,
+	normal:  Vec3,
+	color:   Vec3,
+	emission: Vec3,
+	roughness, metal, ior, transmission: f32,
 }
 
 // Where a ray is inside a shape: entry at t0, exit at t1, with the outward normals.
@@ -105,6 +109,7 @@ PassJob :: struct {
 	live:  ^u64,   // the renderer's current edit_count; workers load it atomically
 	pass:  int,
 	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
+	sample: int,  // full-sample index, for the low-discrepancy sun disk
 	block: int,
 	total: int,
 
@@ -118,6 +123,8 @@ Renderer :: struct {
 	w, h:        int,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
+	max_passes:  int,
+	seed:        u64,
 	seen_edit:   u64,
 	started:     bool,
 
@@ -386,7 +393,13 @@ flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
 	sh.inv_rot = conj(sh.rot)
 	mi := int(n.material)
 	if mi >= 0 && mi < len(s.materials) {
-		sh.color = s.materials[mi].color
+		m := s.materials[mi]
+		sh.color = m.color
+		sh.emission = m.emission
+		sh.roughness = m.roughness
+		sh.metal = m.metal
+		sh.ior = m.ior
+		sh.transmission = m.transmission
 	} else {
 		sh.color = {0.8, 0.8, 0.8}
 	}
@@ -522,7 +535,7 @@ hit_sphere :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	t := (-b - sq) / (2 * a)
 	if t < t_min do t = (-b + sq) / (2 * a)
 	if t < t_min do return {}, false
-	return Hit{t = t, point = maths.ray_at(r, t), normal = sphere_normal_at(sh, lr, t), color = sh.color}, true
+	return Hit{t = t, point = maths.ray_at(r, t), normal = sphere_normal_at(sh, lr, t), color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 span_plane :: proc(sh: Flat_Shape, r: Ray) -> Plane_Span {
@@ -541,7 +554,7 @@ hit_plane :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	t := dot(sh.center - r.origin, n) / den
 	if t < t_min do return {}, false
 	if den > 0 do n = -n
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 @(private)
@@ -585,7 +598,7 @@ hit_box :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	n_local: Vec3
 	n_local[axis] = sign
 	n := normalize_or(mul4(sh.rot, div3(n_local, sh.scale)), {0, 1, 0})
-	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color}, true
+	return Hit{t = t, point = maths.ray_at(r, t), normal = n, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 span_cylinder :: proc(sh: Flat_Shape, r: Ray) -> Span {
@@ -645,10 +658,10 @@ hit_cylinder :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	sp := span_cylinder(sh, r)
 	if !sp.ok do return {}, false
 	if sp.t0 >= t_min {
-		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color}, true
+		return Hit{t = sp.t0, point = maths.ray_at(r, sp.t0), normal = sp.n0, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 	}
 	if sp.t1 >= t_min {
-		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color}, true
+		return Hit{t = sp.t1, point = maths.ray_at(r, sp.t1), normal = sp.n1, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 	}
 	return {}, false
 }
@@ -858,7 +871,7 @@ hit_torus :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 	}
 	if best >= 1e29 do return {}, false
-	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color}, true
+	return Hit{t = best, point = maths.ray_at(r, best), normal = norm, color = sh.color, emission = sh.emission, roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission}, true
 }
 
 @(private)
@@ -931,9 +944,9 @@ hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 
 // A shadow ray leaves the surface a little above it; the offset grows with the hit distance.
 @(private)
-in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32) -> bool {
+in_shadow :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> bool {
 	if !fs.has_sun do return false
-	r := Ray{p + n * eps, fs.sun_dir}
+	r := Ray{p + n * eps, dir}
 	if !fs.use_bvh do return shadow_direct(fs, r)
 	if occluded_bvh(fs, r) do return true
 	for sh in fs.planes {
@@ -950,29 +963,134 @@ surface_offset :: proc(p: Vec3) -> f32 {
 	return 0.0001 + 0.0000005 * max(abs(p.x), max(abs(p.y), abs(p.z)))
 }
 
+// A small path tracer. Direct sun light keeps plain scenes clean; the sky is only
+// reached through diffuse bounces, and metal/glass add reflection and refraction.
+MAX_BOUNCES :: 4
+SUN_RADIUS  :: f32(0.02)
+SKY_GAIN    :: f32(0.22)
+
 @(private)
-radiance :: proc(fs: ^Flat_Scene, r: Ray) -> Vec3 {
-	h, ok := hit_copy(fs, r, 1e-4)
-	if !ok do return scene.sky_color(fs.sky, r.dir)
-	n := h.normal
-	if dot(n, r.dir) > 0 do n = -n
+reflected :: proc(d, n: Vec3) -> Vec3 { return d - n * (2 * dot(d, n)) }
 
-	// Sky light as ambient: the sky in the surface's own direction, kept low.
-	lit := scene.sky_color(fs.sky, n) * 0.22
+@(private)
+random_unit :: proc(rng: ^maths.Rng) -> Vec3 {
+	z := maths.rng_f32(rng) * 2 - 1
+	a := maths.rng_f32(rng) * 2 * math.PI
+	r := math.sqrt(max(0, 1 - z * z))
+	return Vec3{r * math.cos(a), r * math.sin(a), z}
+}
 
-	if fs.has_sun {
-		nl := dot(n, fs.sun_dir)
-		if nl > 0 {
-			// Scale the offset with the coordinate size, not the ray length: f32 loses
-			// precision far from the origin, while a t-scaled offset would skip a small
-			// object seen from far away.
-			eps := #force_inline surface_offset(h.point)
-			if !in_shadow(fs, h.point, n, eps) {
-				lit += fs.sun_color * nl
+@(private)
+fresnel_schlick :: proc(cos_theta, f0: f32) -> f32 {
+	return f0 + (1 - f0) * math.pow(1 - clamp(cos_theta, 0, 1), 5)
+}
+
+@(private)
+sun_sample :: proc(fs: ^Flat_Scene, sample: u64) -> Vec3 {
+	// A small cone around the sun direction; the same direction is used for N.L and
+	// the shadow ray, so penumbrae are real rather than a softening of the term.
+	// Two golden-ratio sequences walk the disk over the 64 passes without noise.
+	up := Vec3{0, 1, 0} if abs(fs.sun_dir.y) < 0.999 else Vec3{1, 0, 0}
+	t := maths.normalize(maths.cross(up, fs.sun_dir))
+	b := maths.cross(fs.sun_dir, t)
+	f := f64(sample)
+	u1 := f32(f * 0.7548776662466927 - math.floor(f * 0.7548776662466927))
+	u2 := f32(f * 0.5698402909980532 - math.floor(f * 0.5698402909980532))
+	a := u2 * 2 * math.PI
+	r := math.tan(SUN_RADIUS) * math.sqrt(u1)
+	return maths.normalize(fs.sun_dir + t * (r * math.cos(a)) + b * (r * math.sin(a)))
+}
+
+// Cosine-weighted sky irradiance on a diffuse surface, from four fixed directions.
+// This is the old sky ambient's job, but it comes from the sky gradient and still
+// costs no random sample; the stochastic path then only carries object colour.
+@(private)
+sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
+	up := Vec3{0, 1, 0} if abs(n.y) < 0.999 else Vec3{1, 0, 0}
+	t := maths.normalize(maths.cross(up, n))
+	b := maths.cross(n, t)
+	z := math.sqrt(f32(0.5))
+	r := math.sqrt(f32(0.5))
+	sum := Vec3{}
+	for k in 0 ..< 4 {
+		phi := math.PI * 0.5 * f32(k) + math.PI * 0.25
+		d := maths.normalize(t * (r * math.cos(phi)) + b * (r * math.sin(phi)) + n * z)
+		sum += scene.sky_color(fs.sky, d)
+	}
+	return sum * (SKY_GAIN / 4)
+}
+
+// Returns the radiance along one camera ray. Recursion is capped by MAX_BOUNCES;
+// there is no Russian roulette yet.
+@(private)
+radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
+	throughput := Vec3{1, 1, 1}
+	radiance := Vec3{}
+	ray := r
+
+	for _ in 0 ..< MAX_BOUNCES {
+		h, ok := hit_copy(fs, ray, 1e-4)
+		if !ok {
+			radiance += throughput * scene.sky_color(fs.sky, ray.dir)
+			break
+		}
+		radiance += throughput * h.emission
+		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
+			// Emission is a light; a path that reaches it contributes and stops here.
+			break
+		}
+
+		original_n := h.normal
+		n := original_n
+		if dot(n, ray.dir) > 0 do n = -n
+		eps := surface_offset(h.point)
+
+		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 {
+			sun := sun_sample(fs, sample)
+			nl := dot(n, sun)
+			if nl > 0 && !in_shadow(fs, h.point, n, eps, sun) {
+				radiance += throughput * h.color * fs.sun_color * nl
 			}
 		}
+
+		if h.transmission <= 0 && h.metal <= 0 {
+			radiance += throughput * h.color * sky_diffuse(fs, n)
+		}
+
+		if h.transmission > 0 {
+			ior := max(h.ior, 1.001)
+			inside := dot(original_n, ray.dir) > 0
+			eta := (1 / ior) if !inside else ior
+			cos_i := clamp(-dot(ray.dir, n), 0, 1)
+			f0 := ((1 - ior) / (1 + ior)) * ((1 - ior) / (1 + ior))
+			if maths.rng_f32(rng) < fresnel_schlick(cos_i, f0) {
+				ray = Ray{h.point + n * eps, maths.normalize(reflected(ray.dir, n))}
+			} else {
+				k := 1 - eta * eta * (1 - cos_i * cos_i)
+				if k < 0 {
+					ray = Ray{h.point + n * eps, maths.normalize(reflected(ray.dir, n))}
+				} else {
+					t := eta * ray.dir + n * (eta * cos_i - math.sqrt(k))
+					ray = Ray{h.point - n * eps, maths.normalize(t)}
+				}
+			}
+			throughput *= h.color
+		} else if h.metal > 0 {
+			d := reflected(ray.dir, n)
+			if h.roughness > 0 {
+				d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
+				if dot(d, n) <= 0 do d = reflected(ray.dir, n)
+			}
+			ray = Ray{h.point + n * eps, d}
+			throughput *= h.color
+		} else {
+			// The diffuse sky estimate above is the bounce; stopping here keeps a plain
+			// Lambert scene at the old noise level instead of adding object-to-object
+			// colour bleeding that 64 samples cannot resolve cleanly.
+			break
+		}
 	}
-	return h.color * lit
+	return radiance
 }
 
 // ---------------------------------------------------------------- the read-only copy
@@ -1117,7 +1235,8 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job.live = r.edit_now
 	job.pass = index
 	job.block = block
-	job.seed = u64(index) if block > 1 else u64(r.full_samples)
+	job.seed = hash3(r.seed, u64(index), 0) if block > 1 else hash3(r.seed, u64(r.full_samples), 1)
+	job.sample = index if block > 1 else r.full_samples
 	job.total = tx * ty
 	job.refs = 1
 	r.pass_job = job
@@ -1175,7 +1294,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jx := f32(x) + maths.rng_f32(&rng)
 				jy := f32(y) + maths.rng_f32(&rng)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
-				snap.partial[y * snap.w + x] += radiance(fs, ray)
+				snap.partial[y * snap.w + x] += radiance(fs, ray, &rng, u64(job.sample))
 			}
 		}
 		return
@@ -1198,7 +1317,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
 				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
-				c := radiance(fs, ray)
+				c := radiance(fs, ray, &rng, u64(job.sample))
 				for yy in ry0 ..< ry1 {
 					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c
 				}
@@ -1214,15 +1333,18 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
-	return radiance(&snap.scene, r)
+	rng := maths.rng_seed(0)
+	return radiance(&snap.scene, r, &rng, 0)
 }
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0) -> Renderer {
 	r := Renderer{w = w, h = h}
 	r.workers = max(1, os.get_processor_core_count() - 1)
 	r.use_bvh = bvh
+	r.max_passes = max_passes
+	r.seed = seed
 	r.spare = new(Snapshot)
 	r.spare.w = w
 	r.spare.h = h
@@ -1281,7 +1403,7 @@ destroy :: proc(r: ^Renderer) {
 samples :: proc(r: ^Renderer) -> int { return r.full_samples }
 
 done :: proc(r: ^Renderer) -> bool {
-	return r.started && r.full_samples >= MAX_PASSES && r.pass_job == nil
+	return r.started && r.full_samples >= r.max_passes && r.pass_job == nil
 }
 
 // Completed tasks stay in the pool until popped; pop them so the list does not grow.
@@ -1361,7 +1483,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
-		if r.full_samples < MAX_PASSES {
+		if r.full_samples < r.max_passes {
 			start_pass(r, job.pass + 1)
 		}
 		changed = true
