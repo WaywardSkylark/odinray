@@ -19,7 +19,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Click a shape | select it: its name shows in the status line and a yellow outline marks it |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
-| Ctrl+Z | undo a move |
+| Ctrl+Z | undo the last move, add, delete or material change |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | Click a name in the Scene list | select that shape |
 | Drag left or right on X, Y or Z | move the selected shape along that axis |

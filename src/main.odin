@@ -93,9 +93,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			selected = 0
 		}
 	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
-		// Shapes can share a material: changing it changes all of them. Not an undo step yet.
+		// Shapes can share a material: changing it changes all of them.
 		m := s.materials[n.material]
-		was := m
 		glow := max(m.emission.x, m.emission.y, m.emission.z) / max(m.color.x, m.color.y, m.color.z, 0.001)
 		m.color = ui.color_field(c, 60, X, 138, W, "Colour", m.color)
 		y := 138 + ui.COLOR_FIELD_H + 4
@@ -105,10 +104,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		glow = ui.slider(c, 67, X, y + 60, W, 18, "Glow", glow, 0, 10)
 		m.emission = m.color * glow
 		if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
-		if m != was {
-			s.materials[n.material] = m
-			scene.touch(s)
-		}
+		scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
 		choices := [4]Choice{

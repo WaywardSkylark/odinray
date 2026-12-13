@@ -14,9 +14,13 @@ Node_Values :: struct {
 	hidden:   bool,
 }
 
+// One undo step: a node's values, or (when is_material) a material's, before and after.
 Edit :: struct {
 	node:          Node_ID,
 	before, after: Node_Values,
+	is_material:   bool,
+	material:      Material_ID,
+	material_before, material_after: Material,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -102,26 +106,55 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	resize(&h.edits, h.at)
-	if dragging && h.at > 0 && h.edits[h.at - 1].node == id {
-		h.edits[h.at - 1].after = v
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && h.edits[last].node == id {
+		h.edits[last].after = v
 	} else {
-		append(&h.edits, Edit{id, before, v})
+		append(&h.edits, Edit{node = id, before = before, after = v})
 		h.at += 1
 	}
 	apply(s, id, v)
 	return true
 }
 
+// Change a material and remember how to undo it; like set_node, a drag folds into one step.
+set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragging := false) -> bool {
+	if int(id) < 0 || int(id) >= len(s.materials) do return false
+	before := s.materials[id]
+	if before == m do return true
+	resize(&h.edits, h.at)
+	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_material && h.edits[last].material == id {
+		h.edits[last].material_after = m
+	} else {
+		append(&h.edits, Edit{is_material = true, material = id, material_before = before, material_after = m})
+		h.at += 1
+	}
+	s.materials[id] = m
+	touch(s)
+	return true
+}
+
 undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
-	apply(s, h.edits[h.at].node, h.edits[h.at].before)
+	e := h.edits[h.at]
+	if e.is_material {
+		s.materials[e.material] = e.material_before
+		touch(s)
+	} else {
+		apply(s, e.node, e.before)
+	}
 	return true
 }
 
 redo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at >= len(h.edits) do return false
-	apply(s, h.edits[h.at].node, h.edits[h.at].after)
+	e := h.edits[h.at]
+	if e.is_material {
+		s.materials[e.material] = e.material_after
+		touch(s)
+	} else {
+		apply(s, e.node, e.after)
+	}
 	h.at += 1
 	return true
 }
@@ -142,7 +175,7 @@ add_node_step :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, pos
 	before := after
 	before.hidden = true
 	resize(&h.edits, h.at)
-	append(&h.edits, Edit{id, before, after})
+	append(&h.edits, Edit{node = id, before = before, after = after})
 	h.at += 1
 	return id
 }

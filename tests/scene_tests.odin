@@ -112,3 +112,27 @@ saving_leaves_removed_nodes_out_and_renumbers :: proc(t: ^testing.T) {
 	testing.expect(t, kept.nodes[1].name == "Box" && kept.nodes[1].id == 2, "the box moved up to id 2")
 	testing.expect(t, kept.nodes[1].parent == 0, "its removed parent became no parent")
 }
+
+@(test)
+a_material_change_can_be_undone_and_a_drag_is_one_step :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	was := s.materials[1]
+	m := was
+	for i in 1 ..= 4 {
+		m.roughness = f32(i) * 0.1
+		scene.set_material(&s, &h, 1, m, dragging = i > 1)
+	}
+	testing.expect(t, len(h.edits) == 1 && s.materials[1].roughness == 0.4, "four slider moves are one step")
+	count := s.edit_count
+	testing.expect(t, scene.undo(&s, &h) && s.materials[1] == was && s.edit_count > count, "undo restores the material and restarts the render")
+	testing.expect(t, scene.redo(&s, &h) && s.materials[1] == m, "redo applies it again")
+	testing.expect(t, !scene.set_material(&s, &h, 99, m), "a missing material is refused")
+	// A node drag right after a material drag must not fold into it.
+	v := scene.node_values(scene.find_node(&s, 2))
+	v.xform.position.x = 5
+	scene.set_node(&s, &h, 2, v, dragging = true)
+	testing.expect(t, len(h.edits) == 2, "a node edit after a material edit is its own step")
+}

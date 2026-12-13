@@ -53,8 +53,8 @@ scripting language in the scene file, import and export of other formats (OBJ an
 - The panel's lower half has three tabs: Shape (position, scale, turn, tilt, delete), Look (colour,
   roughness, metal, glass, glow) and Add. Glow sets emission to colour times the slider; turning
   Glass up gives the material an ior of 1.5 if it had none.
-- Material edits are NOT undo steps (History only knows node values) and shapes sharing a material
-  change together. Both are owed.
+- Material edits are undo steps since `scene.set_material` (one slider drag, one step). Shapes sharing a material
+  still change together; a "make unique" button is owed.
 - `--panel --tab1` / `--tab2` picture the other tabs headlessly.
 
 ### 2026-12-13: clean lamps and glass (lanturn, reviewed by picture)
