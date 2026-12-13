@@ -30,21 +30,22 @@ slider :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	if inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	blocked := c.modal
+	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	tx := r.x + SLIDER_NAME_W
 	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
-	hit := inside(tr, c.pointer.x, c.pointer.y)
-	if c.pointer.pressed && hit {
+	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
+	if !blocked && c.pointer.pressed && hit {
 		c.active = id
 		c.changed = true
 	}
 	v := value
-	if c.active == id && c.pointer.down {
+	if !blocked && c.active == id && c.pointer.down {
 		v = clamp(min_v + (f32(c.pointer.x - tx) / f32(tw)) * (max_v - min_v), min_v, max_v)
 		c.changed = true
 	}
-	if c.pointer.released && c.active == id do c.active = 0
+	if !blocked && c.pointer.released && c.active == id do c.active = 0
 	fill_at(c, r, tr.x, tr.y, tr.w, tr.h, COLORS.hover)
 	frac := (v - min_v) / max_v_min(min_v, max_v)
 	frac = clamp(frac, 0, 1)
@@ -93,13 +94,13 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 	result := current
 	for name, i in names {
 		r := Rect{x + i * tw, y, tw, TAB_H}
-		hit := inside(r, c.pointer.x, c.pointer.y)
+		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
-		if c.pointer.pressed && hit {
+		if !c.modal && c.pointer.pressed && hit {
 			c.active = id + i
 			c.changed = true
 		}
-		if c.pointer.released && c.active == id + i {
+		if !c.modal && c.pointer.released && c.active == id + i {
 			c.active = 0
 			if hit {
 				result = i

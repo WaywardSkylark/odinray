@@ -430,3 +430,51 @@ confirm_reports_yes_or_no :: proc(t: ^testing.T) {
 	release_at(&ctx, 120, 12)
 	testing.expect(t, !ui.confirm(&ctx, 10, 5, 5, 150, 22, "Yes", "No"), "No returns false")
 }
+
+@(test)
+text_field_types_commits_and_cancels :: proc(t: ^testing.T) {
+	all, c := canvas_make(180, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 180, h = 40}
+	buf: [64]u8
+	n := 0
+	press_at(&ctx, 20, 12)
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.pointer = {x = 20, y = 12}
+	ctx.text_input.bytes = []u8{'a', 'b'}
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	testing.expect(t, n == 2 && buf[0] == 'a' && buf[1] == 'b', "typed bytes are appended")
+	ctx.text_input.bytes = nil
+	ctx.text_input.backspace = true
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	testing.expect(t, n == 1, "Backspace removes one byte")
+	ctx.text_input.backspace = false
+	ctx.text_input.submit = true
+	testing.expect(t, ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n), "Enter commits")
+	ctx.text_input.submit = false
+	// Refocus, type, then Escape restores the text from the focus point.
+	press_at(&ctx, 20, 12)
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.pointer = {x = 20, y = 12}
+	ctx.text_input.bytes = []u8{'z'}
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.text_input.bytes = nil
+	ctx.text_input.cancel = true
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	testing.expect(t, n == 1 && buf[0] == 'a', "Escape restores the focus-start text")
+}
+
+@(test)
+modal_blocks_slider_tabs_number_and_color :: proc(t: ^testing.T) {
+	all, c := canvas_make(180, 90)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 180, h = 90, modal = true}
+	press_at(&ctx, 55, 12)
+	testing.expect(t, ui.slider(&ctx, 1, 5, 5, 150, 18, "X", 0, 0, 1) == 0, "modal blocks a slider")
+	press_at(&ctx, 80, 40)
+	testing.expect(t, ui.tabs(&ctx, 10, 5, 35, 150, []string{"A", "B"}, 0) == 0, "modal blocks tabs")
+	press_at(&ctx, 150, 60)
+	testing.expect(t, ui.number_field(&ctx, 20, 5, 55, 150, 22, "N", 0, 0, 9, 1) == 0, "modal blocks a number field")
+	color := ui.color_field(&ctx, 30, 5, 55, 150, "C", {0.2, 0.3, 0.4})
+	testing.expect(t, color == [3]f32{0.2, 0.3, 0.4}, "modal blocks a colour field")
+}
