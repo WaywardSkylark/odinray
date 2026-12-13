@@ -114,18 +114,19 @@ smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
 	return {a, b, c, normal, c0, c1, c2, false, 0}
 }
 
-push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3) {
-	add_tri(out, count, flat_tri(a, b, c, normal, color, false))
-	add_tri(out, count, flat_tri(a, c, d, normal, color, false))
+push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene) {
+	shaded := shade(s, color, normal)
+	add_tri(out, count, flat_tri(a, b, c, normal, shaded, false))
+	add_tri(out, count, flat_tri(a, c, d, normal, shaded, false))
 }
 
-push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3) {
+push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene) {
 	centre := local_point(n, {0, y, 0}, 1)
 	prev := local_point(n, {radius, y, 0}, 1)
 	for i in 1 ..= 24 {
 		angle := math.PI * 2 * f32(i) / 24
 		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
-		add_tri(out, count, flat_tri(centre, prev, next, normal, color, false))
+		add_tri(out, count, flat_tri(centre, prev, next, normal, shade(s, color, normal), false))
 		prev = next
 	}
 }
@@ -195,7 +196,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 		v10 := local_point(n, {-h, 0,  h}, 1)
 		v11 := local_point(n, { h, 0,  h}, 1)
 		pn := local_normal(n, maths.Vec3{0, 1, 0})
-		col := material_color(s, n.material)
+		col := shade(s, material_color(s, n.material), pn)
 		add_tri(out, count, flat_tri(v00, v10, v01, pn, col, true))
 		add_tri(out, count, flat_tri(v01, v10, v11, pn, col, true))
 	case scene.Box:
@@ -209,18 +210,18 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, out: []World_Tri, count
 		x6 := local_point(n, { h.x,  h.y,  h.z}, 1)
 		x7 := local_point(n, {-h.x,  h.y,  h.z}, 1)
 		col := material_color(s, n.material)
-		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col)
-		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col)
-		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col)
-		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col)
-		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col)
-		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col)
+		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col, s)
+		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col, s)
+		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col, s)
+		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col, s)
+		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col, s)
+		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col, s)
 	case scene.Cylinder:
 		col := material_color(s, n.material)
 		top := local_normal(n, {0, 1, 0})
 		bottom := local_normal(n, {0, -1, 0})
-		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col)
-		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col)
+		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col, s)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s)
 		for i in 0 ..< 24 {
 			a0 := math.PI * 2 * f32(i) / 24
 			a1 := math.PI * 2 * f32(i + 1) / 24
