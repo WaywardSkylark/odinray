@@ -1004,23 +1004,23 @@ terrain_block_max_is_reused_on_camera_edits :: proc(t: ^testing.T) {
 }
 
 @(test)
-draft_scale_resolves_nearest_pixels :: proc(t: ^testing.T) {
+draft_scale_resolves_bilinear :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
-	r := trace.make_renderer(32, 16, true, true, 1, 0, false, 2)
+	r := trace.make_renderer(4, 4, true, true, 1, 0, false, 2)
 	defer trace.destroy(&r)
-	testing.expect(t, r.w == 16 && r.h == 8, "draft traces at half resolution")
+	testing.expect(t, r.w == 2 && r.h == 2, "draft traces at half resolution")
 	for !trace.done(&r) do _ = trace.step(&r, &s)
-	out := make([]u32, 32 * 16)
+	r.snap.accum[0] = {0, 0, 0}
+	r.snap.accum[1] = {1, 0, 0}
+	r.snap.accum[2] = {0, 1, 0}
+	r.snap.accum[3] = {1, 1, 0}
+	r.passes = 1
+	out := make([]u32, 16)
 	defer delete(out)
 	trace.resolve(&r, out)
-	same := true
-	for y in 0 ..< 16 {
-		for x in 0 ..< 32 {
-			if out[y * 32 + x] != out[(y / 2 * 2) * 32 + (x / 2 * 2)] do same = false
-		}
-	}
-	testing.expect(t, same, "each traced pixel fills its 2x2 draft block")
+	mid := out[1 * 4 + 1]
+	testing.expectf(t, mid == maths.pack_rgb({0.25, 0.25, 0}), "bilinear midpoint is 0.25, got %08x", mid)
 }
 
 @(test)

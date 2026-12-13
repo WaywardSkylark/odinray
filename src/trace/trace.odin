@@ -191,6 +191,8 @@ Renderer :: struct {
 	seen_edit:   u64,
 	started:     bool,
 	height_cache: [dynamic]Height_Cache,
+	bx0, bx1, by0, by1: []int,
+	bwx, bwy: []f32,
 
 	pool:     ^thread.Pool,
 	workers:  int,
@@ -1481,6 +1483,24 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	thread.pool_init(r.pool, context.allocator, r.workers)
 	thread.pool_start(r.pool)
 	add_pass_blocks(&r, coarse)
+	if s > 1 {
+		r.bx0 = make([]int, w); r.bx1 = make([]int, w); r.bwx = make([]f32, w)
+		for x in 0 ..< w {
+			fx := (f32(x) + 0.5) / f32(s) - 0.5
+			x0 := clamp(int(math.floor(fx)), 0, tw - 1)
+			r.bx0[x] = x0
+			r.bx1[x] = min(x0 + 1, tw - 1)
+			r.bwx[x] = clamp(fx - f32(x0), 0, 1)
+		}
+		r.by0 = make([]int, h); r.by1 = make([]int, h); r.bwy = make([]f32, h)
+		for y in 0 ..< h {
+			fy := (f32(y) + 0.5) / f32(s) - 0.5
+			y0 := clamp(int(math.floor(fy)), 0, th - 1)
+			r.by0[y] = y0
+			r.by1[y] = min(y0 + 1, th - 1)
+			r.bwy[y] = clamp(fy - f32(y0), 0, 1)
+		}
+	}
 	return r
 }
 
@@ -1517,6 +1537,8 @@ destroy :: proc(r: ^Renderer) {
 		r.spare = nil
 	}
 	free_height_cache(&r.height_cache)
+	delete(r.bx0); delete(r.bx1); delete(r.bwx)
+	delete(r.by0); delete(r.by1); delete(r.bwy)
 	if r.edit_now != nil {
 		free(r.edit_now)
 		r.edit_now = nil
@@ -1622,14 +1644,30 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 		return
 	}
 	if len(out) < r.out_w * r.out_h do return
-	scale := 1 / f32(max(r.passes, 1))
+	inv := 1 / f32(max(r.passes, 1))
 	tw, th := r.w, r.h
+	if r.scale == 1 {
+		for y in 0 ..< r.out_h {
+			for x in 0 ..< r.out_w {
+				out[y * r.out_w + x] = maths.pack_rgb(r.snap.accum[y * tw + x] * inv)
+			}
+		}
+		return
+	}
 	for y in 0 ..< r.out_h {
-		sy := min(y / r.scale, th - 1)
+		y0, y1 := r.by0[y], r.by1[y]
+		wy := r.bwy[y]
 		for x in 0 ..< r.out_w {
-			sx := min(x / r.scale, tw - 1)
-			out[y * r.out_w + x] = maths.pack_rgb(r.snap.accum[sy * tw + sx] * scale)
+			x0, x1 := r.bx0[x], r.bx1[x]
+			wx := r.bwx[x]
+			c00 := r.snap.accum[y0 * tw + x0]
+			c10 := r.snap.accum[y0 * tw + x1]
+			c01 := r.snap.accum[y1 * tw + x0]
+			c11 := r.snap.accum[y1 * tw + x1]
+			c := (c00 * (1 - wx) + c10 * wx) * (1 - wy) + (c01 * (1 - wx) + c11 * wx) * wy
+			out[y * r.out_w + x] = maths.pack_rgb(c * inv)
 		}
 	}
 }
+
 
