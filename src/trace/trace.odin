@@ -1497,7 +1497,8 @@ quality_options :: proc(q: Quality) -> (scale: int, refine: bool, max_passes: in
 
 make_renderer_quality :: proc(w, h: int, q: Quality) -> Renderer {
 	scale, refine, passes, lamps, diffuse := quality_options(q)
-	return make_renderer(w, h, true, true, passes, 0, diffuse, scale, refine, 4, true, lamps)
+	settle := q == .Normal
+	return make_renderer(w, h, true, true, passes, 0, diffuse, scale, refine, 4, settle, lamps)
 }
 
 make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true, lamp_samples := 1) -> Renderer {

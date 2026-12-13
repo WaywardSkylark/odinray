@@ -1352,4 +1352,7 @@ quality_presets_have_the_expected_options :: proc(t: ^testing.T) {
 	r := trace.make_renderer_quality(16, 16, .Draft)
 	defer trace.destroy(&r)
 	testing.expect(t, r.scale == 2 && r.max_passes == 16 && r.lamp_samples == 1 && !r.diffuse_bounce, "quality renderer fields")
+	f := trace.make_renderer_quality(16, 16, .Fine)
+	defer trace.destroy(&f)
+	testing.expect(t, f.scale == 1 && f.max_passes == 128 && f.lamp_samples == 4 && !f.settle, "fine runs all 128 passes")
 }
