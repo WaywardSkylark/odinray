@@ -134,6 +134,6 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 
 @(private)
 radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
-	if !fs.has_glass && !fs.diffuse_bounce && fs.atmosphere.haze_density <= 0 do return radiance_loop(fs, r, rng, sample)
+	if !fs.has_glass && !fs.diffuse_bounce && fs.sky.haze <= 0 do return radiance_loop(fs, r, rng, sample)
 	return trace_path(fs, r, rng, sample, 0, true)
 }

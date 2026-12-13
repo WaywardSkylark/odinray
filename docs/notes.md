@@ -37,6 +37,18 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: the renderer reads its look from the scene; faster terrain (lanturn, reviewed by picture)
+
+The raytracer's snapshot now takes sun, glow, haze and patterns straight from the scene, so an
+edit to any of them restarts the picture. `apply_look` in main and the two setter procedures are
+deleted. Terrain rays skip 8x8 blocks of cells they pass above: hills at 640x360 went from about
+40 s to 23 s here (lanturn measured 46.7 s to 24.1 s). The 128-byte leak in `build_csg_bvh` is
+fixed. Sun glow now falls off within a few degrees of the disc instead of whitening the sky.
+
+Not done: one block level only, rebuilt on every snapshot (about 1 ms at res 257). Several
+heightfield tests hand the scene stack memory and print a "bad free" warning on destroy; the
+tests pass, the warning is owed a fix.
+
 ### 2026-12-13: patterns, terrain colours and haze in the viewport (knob, reviewed by picture)
 
 The viewport now shows what the raytracer shows: terrain is coloured grass, rock and snow per

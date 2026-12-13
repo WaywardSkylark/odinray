@@ -10,9 +10,9 @@ import "src:scene"
 @(private)
 sky_color_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
 	base := scene.sky_color(fs.sky, dir)
-	a := fs.atmosphere
+	a := fs.sky
 	if !a.sun_disc || !fs.has_sun do return base
-	radius := a.sun_radius if a.sun_radius > 0 else f32(0.02)
+	radius := SUN_RADIUS
 	cos_ang := clamp(dot(dir, fs.sun_dir), -1, 1)
 	ang := math.acos(cos_ang)
 	if ang <= radius {
@@ -31,7 +31,7 @@ sky_color_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
 
 @(private)
 apply_haze :: proc(fs: ^Flat_Scene, color: Vec3, distance: f32) -> Vec3 {
-	d := fs.atmosphere.haze_density
+	d := fs.sky.haze
 	if d <= 0 do return color
 	f := 1 - math.exp(-d * max(0, distance))
 	return color * (1 - f) + fs.sky.horizon * f
@@ -102,8 +102,8 @@ pattern_at :: proc(p: Material_Pattern, base: Vec3, local, normal: Vec3) -> Vec3
 	return pattern_color(Hit{color = base, local = local, normal = normal, pattern = p})
 }
 
-sky_at :: proc(s: ^scene.Scene, dir: Vec3, a: Atmosphere) -> Vec3 {
-	fs := Flat_Scene{sky = s.sky, atmosphere = a}
+sky_at :: proc(s: ^scene.Scene, dir: Vec3, a: scene.Sky) -> Vec3 {
+	fs := Flat_Scene{sky = a}
 	if len(s.lights) > 0 {
 		fs.has_sun = true
 		fs.sun_dir = maths.normalize(s.lights[0].dir)
@@ -113,6 +113,6 @@ sky_at :: proc(s: ^scene.Scene, dir: Vec3, a: Atmosphere) -> Vec3 {
 }
 
 haze_at :: proc(color, horizon: Vec3, density, distance: f32) -> Vec3 {
-	fs := Flat_Scene{sky = scene.Sky{horizon = horizon}, atmosphere = Atmosphere{haze_density = density}}
+	fs := Flat_Scene{sky = scene.Sky{horizon = horizon, haze = density}}
 	return apply_haze(&fs, color, distance)
 }

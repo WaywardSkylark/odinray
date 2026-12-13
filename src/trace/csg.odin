@@ -390,5 +390,6 @@ build_csg_bvh :: proc(nodes: []Flat_Node, roots: []int) -> Csg_Bvh {
 		res.bvh = dyn[:]
 	}
 	res.direct = inf[:]
+	delete(finite)
 	return res
 }

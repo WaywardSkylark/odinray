@@ -20,26 +20,11 @@ TILE :: 32
 // A picture stops here by itself, so an idle scene does not keep the CPU busy.
 MAX_PASSES :: 64
 
-// Procedural material patterns: checked in the shape's own space.
-Pattern_Kind :: enum u8 { None, Checker, Stripes, Noise, Terrain }
-Material_Pattern :: struct {
-	kind:    Pattern_Kind,
-	color_b: Vec3,
-	color_c: Vec3,
-	scale:   f32,
-	low:     f32,
-	high:    f32,
-	slope:   f32,
-}
+// The scene owns the pattern table and sky settings; these aliases keep the
+// renderer code and the old setter call sites readable.
+Pattern_Kind :: scene.Pattern_Kind
+Material_Pattern :: scene.Pattern
 
-// Atmosphere knobs, defaulting to the old picture exactly.
-Atmosphere :: struct {
-	sun_disc:      bool,
-	sun_radius:    f32,
-	sun_glow:      f32,
-	horizon_glow:  f32,
-	haze_density:  f32,
-}
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
 Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Torus, Heightfield }
@@ -63,9 +48,11 @@ Flat_Shape :: struct {
 }
 
 Heightfield_Flat :: struct {
-	res:     [2]int,
-	samples: []f32,
-	size:    Vec3,
+	res:       [2]int,
+	samples:   []f32,
+	size:      Vec3,
+	block_max: []f32,
+	block_res: [2]int,
 }
 
 AABB :: struct { min, max: Vec3 }
@@ -106,7 +93,6 @@ Flat_Scene :: struct {
 	has_emitters: bool,
 	diffuse_bounce: bool,
 	has_glass: bool,
-	atmosphere: Atmosphere,
 	patterns: []Material_Pattern,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
@@ -184,8 +170,6 @@ Renderer :: struct {
 	seed:        u64,
 	diffuse_bounce: bool,
 	has_glass: bool,
-	atmosphere: Atmosphere,
-	patterns: []Material_Pattern,
 	seen_edit:   u64,
 	started:     bool,
 
@@ -1128,7 +1112,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 }
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, atmosphere: Atmosphere, patterns: []Material_Pattern) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1147,10 +1131,9 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.scene.has_emitters = false
 	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
-	snap.scene.atmosphere = atmosphere
 	delete(snap.scene.patterns)
-	snap.scene.patterns = make([]Material_Pattern, len(patterns))
-	copy(snap.scene.patterns, patterns)
+	snap.scene.patterns = make([]Material_Pattern, len(s.materials))
+	for m, i in s.materials do snap.scene.patterns[i] = m.pattern
 	free_heightfields(&snap.scene)
 
 	bounded := 0
@@ -1432,13 +1415,13 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
 hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, {}, nil)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false)
 	defer free_snapshot(snap)
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
 sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false, {}, nil)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false)
 	defer free_snapshot(snap)
 	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
@@ -1449,15 +1432,6 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 }
 
 // ---------------------------------------------------------------- the public surface
-
-// Set these before the first step; the renderer copies them into each snapshot.
-set_atmosphere :: proc(r: ^Renderer, a: Atmosphere) { r.atmosphere = a }
-
-set_patterns :: proc(r: ^Renderer, patterns: []Material_Pattern) {
-	delete(r.patterns)
-	r.patterns = make([]Material_Pattern, len(patterns))
-	copy(r.patterns, patterns)
-}
 
 make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false) -> Renderer {
 	r := Renderer{w = w, h = h}
@@ -1514,7 +1488,6 @@ destroy :: proc(r: ^Renderer) {
 		free_snapshot(r.spare)
 		r.spare = nil
 	}
-	delete(r.patterns)
 	if r.edit_now != nil {
 		free(r.edit_now)
 		r.edit_now = nil
@@ -1570,7 +1543,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, r.atmosphere, r.patterns)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)

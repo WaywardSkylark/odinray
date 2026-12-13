@@ -7,6 +7,8 @@ import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 
+HF_BLOCK :: 8
+
 @(private)
 hf_height :: proc(hf: Heightfield_Flat, ix, iz: int) -> f32 {
 	x := clamp(ix, 0, hf.res[0] - 1)
@@ -123,8 +125,37 @@ hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	bz := -half_z + f32(iz + (1 if step_z > 0 else 0)) * dz
 	t_max_x := (bx - p.x) / lr.dir.x + start if abs(lr.dir.x) > 1e-12 else f32(1e30)
 	t_max_z := (bz - p.z) / lr.dir.z + start if abs(lr.dir.z) > 1e-12 else f32(1e30)
+	t_cur := start
+	last_bx, last_bz := -1, -1
 
 	for ix >= 0 && ix < nx && iz >= 0 && iz < nz {
+		if len(hf.block_max) > 0 {
+			bx := ix / HF_BLOCK
+			bz := iz / HF_BLOCK
+			if (bx != last_bx || bz != last_bz) && bx >= 0 && bx < hf.block_res[0] && bz >= 0 && bz < hf.block_res[1] {
+				last_bx, last_bz = bx, bz
+				bm := hf.block_max[bz * hf.block_res[0] + bx]
+				bxw := -half_x + f32((bx + 1) * HF_BLOCK) * dx if step_x > 0 else -half_x + f32(bx * HF_BLOCK) * dx
+				bzw := -half_z + f32((bz + 1) * HF_BLOCK) * dz if step_z > 0 else -half_z + f32(bz * HF_BLOCK) * dz
+				tx := (bxw - p.x) / lr.dir.x + t_cur if abs(lr.dir.x) > 1e-12 else f32(1e30)
+				tz := (bzw - p.z) / lr.dir.z + t_cur if abs(lr.dir.z) > 1e-12 else f32(1e30)
+				t_exit := min(tx, tz)
+				y0 := lr.origin.y + lr.dir.y * t_cur
+				y1 := lr.origin.y + lr.dir.y * min(t_exit, t1)
+				if min(y0, y1) > bm + 1e-3 && t_exit > t_cur {
+					t_cur = min(t_exit + 1e-4, t1)
+					if t_cur >= t1 do break
+					p = lr.origin + lr.dir * t_cur
+					ix = clamp(int(math.floor((p.x + half_x) / dx)), 0, nx - 1)
+					iz = clamp(int(math.floor((p.z + half_z) / dz)), 0, nz - 1)
+					bxw = -half_x + f32(ix + (1 if step_x > 0 else 0)) * dx
+					bzw = -half_z + f32(iz + (1 if step_z > 0 else 0)) * dz
+					t_max_x = (bxw - p.x) / lr.dir.x + t_cur if abs(lr.dir.x) > 1e-12 else f32(1e30)
+					t_max_z = (bzw - p.z) / lr.dir.z + t_cur if abs(lr.dir.z) > 1e-12 else f32(1e30)
+					continue
+				}
+			}
+		}
 		x0 := -half_x + f32(ix) * dx
 		x1 := x0 + dx
 		z0 := -half_z + f32(iz) * dz
@@ -165,9 +196,11 @@ hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 				transmission = sh.transmission}, true
 		}
 		if t_max_x < t_max_z {
+			t_cur = t_max_x
 			ix += step_x
 			t_max_x += t_delta_x
 		} else {
+			t_cur = t_max_z
 			iz += step_z
 			t_max_z += t_delta_z
 		}
@@ -188,14 +221,57 @@ own_heightfields :: proc(fs: ^Flat_Scene) {
 own_heightfield :: proc(sh: ^Flat_Shape) {
 	if sh.kind != .Heightfield do return
 	if sh.hf.samples == nil do return
+	if len(sh.hf.samples) < sh.hf.res[0] * sh.hf.res[1] do return
 	cp := make([]f32, len(sh.hf.samples))
 	copy(cp, sh.hf.samples)
 	sh.hf.samples = cp
+	free_heightfield_blocks(&sh.hf)
+	build_heightfield_blocks(&sh.hf)
 }
 
 @(private)
 free_heightfields :: proc(fs: ^Flat_Scene) {
-	for &sh in fs.shapes do if sh.kind == .Heightfield do delete(sh.hf.samples)
-	for &sh in fs.planes do if sh.kind == .Heightfield do delete(sh.hf.samples)
-	for &n in fs.nodes do if n.op == .Leaf && n.shape.kind == .Heightfield do delete(n.shape.hf.samples)
+	for &sh in fs.shapes {
+		if sh.kind == .Heightfield {
+			delete(sh.hf.samples)
+			free_heightfield_blocks(&sh.hf)
+		}
+	}
+	for &sh in fs.planes {
+		if sh.kind == .Heightfield {
+			delete(sh.hf.samples)
+			free_heightfield_blocks(&sh.hf)
+		}
+	}
+	for &n in fs.nodes {
+		if n.op == .Leaf && n.shape.kind == .Heightfield {
+			delete(n.shape.hf.samples)
+			free_heightfield_blocks(&n.shape.hf)
+		}
+	}
+}
+
+@(private)
+build_heightfield_blocks :: proc(hf: ^Heightfield_Flat) {
+	nx := max(1, (hf.res[0] - 1 + HF_BLOCK - 1) / HF_BLOCK)
+	nz := max(1, (hf.res[1] - 1 + HF_BLOCK - 1) / HF_BLOCK)
+	hf.block_res = {nx, nz}
+	hf.block_max = make([]f32, nx * nz)
+	for bz in 0 ..< nz {
+		for bx in 0 ..< nx {
+			m := f32(0)
+			for z in bz * HF_BLOCK ..< min((bz + 1) * HF_BLOCK, hf.res[1] - 1) + 1 {
+				for x in bx * HF_BLOCK ..< min((bx + 1) * HF_BLOCK, hf.res[0] - 1) + 1 {
+					m = max(m, hf.samples[z * hf.res[0] + x] * hf.size.y)
+				}
+			}
+			hf.block_max[bz * nx + bx] = m
+		}
+	}
+}
+
+@(private)
+free_heightfield_blocks :: proc(hf: ^Heightfield_Flat) {
+	delete(hf.block_max)
+	hf.block_max = nil
 }
