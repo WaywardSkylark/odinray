@@ -7,7 +7,16 @@ import "core:math/linalg"
 import "core:testing"
 import "src:maths"
 import "src:scene"
+import "src:scenefile"
 import "src:trace"
+
+@(private)
+load_scene :: proc(t: ^testing.T, text: string) -> scene.Scene {
+	s: scene.Scene
+	ok, msg := scenefile.read(text, &s)
+	testing.expectf(t, ok, "scene text did not parse: %s", msg)
+	return s
+}
 
 @(private)
 flat :: proc(kind: trace.Shape_Kind, center: scene.Vec3) -> trace.Flat_Shape {
@@ -407,4 +416,150 @@ renderer_stops_at_the_requested_pass_count :: proc(t: ^testing.T) {
 	for !trace.done(&r) do _ = trace.step(&r, &s)
 	testing.expectf(t, trace.samples(&r) == 3, "stopped after %d samples, wanted 3", trace.samples(&r))
 	testing.expect(t, trace.done(&r), "the renderer reports itself done")
+}
+
+@(test)
+csg_sphere_minus_sphere_shows_the_cut_material :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.55 0.85 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cut" difference
+  material 0
+node "Ball" sphere radius 1
+  parent 1
+  material 1
+node "Bite" sphere radius 0.55
+  parent 1
+  position 0.55 0.2 0
+  material 2`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {5, 0, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ok, "the cut sphere is hit from the cavity side")
+	testing.expectf(t, h.color.b > h.color.r, "the cut face uses the subtracted sphere's blue (%v)", h.color)
+}
+
+@(test)
+csg_intersection_and_touching_union :: proc(t: ^testing.T) {
+	inter := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.55 0.85 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Both" intersection
+  material 0
+node "Box" box size 2.4 2.4 2.4
+  parent 1
+  material 1
+node "Ball" sphere radius 1
+  parent 1
+  material 2`)
+	defer scene.destroy(&inter)
+	h, ok := trace.hit_scene(&inter, scene.Ray{origin = {-5, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, ok, "the intersection is hit")
+	testing.expectf(t, abs(h.t - 4) < 1e-4, "intersection starts on the sphere at 4, got %v", h.t)
+	testing.expectf(t, h.color.b > h.color.r, "the sphere surface is the entry")
+
+	touch := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Touch" union
+  material 0
+node "Left" box size 2 2 2
+  parent 1
+  position -1 0 0
+  material 1
+node "Right" box size 2 2 2
+  parent 1
+  position 1 0 0
+  material 1`)
+	defer scene.destroy(&touch)
+	ht, okt := trace.hit_scene(&touch, scene.Ray{origin = {-5, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, okt, "the touching boxes are hit")
+	testing.expectf(t, abs(ht.t - 3) < 1e-4, "the shared face is not a visible inner surface, got %v", ht.t)
+}
+
+@(test)
+csg_union_has_no_inner_surface_and_plane_cuts :: proc(t: ^testing.T) {
+	glass := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.9 0.9 0.9 roughness 0 metal 0 ior 1.5 transmission 1 emission 0 0 0
+node "Glass" union
+  material 0
+node "A" sphere radius 1
+  parent 1
+  position -0.5 0 0
+  material 1
+node "B" sphere radius 1
+  parent 1
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&glass)
+	hg, okg := trace.hit_scene(&glass, scene.Ray{origin = {0, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, okg, "the glass union is hit from inside")
+	testing.expectf(t, abs(hg.t - 1.5) < 1e-4, "the union exits at 1.5, not an inner face at 0.5: got %v", hg.t)
+
+	cut := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.55 0.85 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Half" difference
+  material 0
+node "Ball" sphere radius 1
+  parent 1
+  material 1
+node "Floor" plane
+  parent 1
+  material 2`)
+	defer scene.destroy(&cut)
+	hc, okc := trace.hit_scene(&cut, scene.Ray{origin = {0, -5, 0}, dir = {0, 1, 0}})
+	testing.expect(t, okc, "the cut hemisphere is hit from below")
+	testing.expectf(t, abs(hc.t - 5) < 1e-4, "the cut plane is at y=0, got %v", hc.t)
+	testing.expectf(t, hc.color.b > hc.color.r, "the cut face uses the plane's blue")
+}
+
+@(test)
+csg_three_levels_nest :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.25 0.55 0.85 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.3 0.7 0.35 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Outer" union
+  material 0
+node "Cut" difference
+  parent 1
+  material 0
+node "Ball" sphere radius 1
+  parent 2
+  material 1
+node "Bite" box size 1 1 1
+  parent 2
+  position 0.6 0.6 0.6
+  material 2
+node "Extra" sphere radius 0.5
+  parent 1
+  position -1.2 0 0
+  material 3`)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {-5, 0, 0}, dir = {1, 0, 0}})
+	testing.expect(t, ok, "the three-level CSG tree is hit")
+	testing.expectf(t, abs(h.t - 3.3) < 1e-4, "the extra sphere starts at 3.3, got %v", h.t)
 }

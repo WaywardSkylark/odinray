@@ -47,7 +47,22 @@ BVH_Node :: struct {
 	start, count: int,
 }
 
+// A flat CSG tree. A leaf has op == .Leaf and one shape; an op node has children.
+Flat_Node :: struct {
+	op:       CSG_Kind,
+	shape:    Flat_Shape,
+	children: [8]int,
+	child_count: int,
+	bounds:   AABB,
+	infinite: bool,
+}
+
+CSG_Kind :: enum u8 { Leaf, Union, Difference, Intersection }
+
 Flat_Scene :: struct {
+	nodes:     []Flat_Node,
+	roots:     []int,
+	has_csg:   bool,   // when true, nodes/roots are the picture and shapes is empty
 	shapes:    []Flat_Shape,   // bounded shapes, in BVH leaves when bvh is on
 	planes:    []Flat_Shape,   // unbounded: tested directly
 	bvh:       []BVH_Node,
@@ -386,10 +401,15 @@ hash3 :: proc(a, b, c: u64) -> u64 {
 // The node's shape in world space. Only Sphere and Plane are in this milestone.
 @(private)
 flat_shape :: proc(n: scene.Node, s: ^scene.Scene) -> (Flat_Shape, bool) {
+	return flat_shape_x(n, n.xform, s)
+}
+
+@(private)
+flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> (Flat_Shape, bool) {
 	sh: Flat_Shape
-	sh.center = n.xform.position
-	sh.scale = safe_scale(n.xform.scale)
-	sh.rot = linalg.normalize(n.xform.rotation)
+	sh.center = xform.position
+	sh.scale = safe_scale(xform.scale)
+	sh.rot = linalg.normalize(xform.rotation)
 	sh.inv_rot = conj(sh.rot)
 	mi := int(n.material)
 	if mi >= 0 && mi < len(s.materials) {
@@ -928,6 +948,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 
 @(private)
 hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if fs.has_csg do return csg_hit(fs, r, t_min)
 	if !fs.use_bvh do return hit_direct(fs, r, t_min)
 	best, found := hit_bvh(fs, r, t_min)
 	for sh in fs.planes {
@@ -1132,6 +1153,31 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.planes)
 	delete(snap.scene.bvh)
 	delete(snap.scene.order)
+	delete(snap.scene.nodes)
+	delete(snap.scene.roots)
+	snap.scene.nodes = nil
+	snap.scene.roots = nil
+	snap.scene.has_csg = false
+	csg_nodes, csg_roots := build_csg(s)
+	if len(csg_nodes) > 0 {
+		snap.scene.nodes = csg_nodes
+		snap.scene.roots = csg_roots
+		snap.scene.has_csg = true
+		snap.scene.use_bvh = false
+		snap.scene.shapes = nil
+		snap.scene.planes = nil
+		snap.scene.bvh = nil
+		snap.scene.order = nil
+		snap.scene.has_sun = false
+		if len(s.lights) > 0 {
+			snap.scene.has_sun = true
+			snap.scene.sun_dir = maths.normalize(s.lights[0].dir)
+			snap.scene.sun_color = s.lights[0].color
+		}
+		snap.scene.sky = s.sky
+		snap.scene.camera = s.camera
+		return snap
+	}
 	if eff_bvh {
 		snap.scene.shapes = make([]Flat_Shape, bounded)
 		snap.scene.planes = make([]Flat_Shape, plane_count)
@@ -1172,6 +1218,8 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.planes)
 	delete(s.scene.bvh)
 	delete(s.scene.order)
+	delete(s.scene.nodes)
+	delete(s.scene.roots)
 	delete(s.accum)
 	delete(s.partial)
 	free(s)
@@ -1330,6 +1378,12 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 
 // One ray against a live scene, for tests and future picking. It builds a tiny
 // read-only copy, so it follows the same hit and light code as the renderer.
+hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true)
+	defer free_snapshot(snap)
+	return hit_copy(&snap.scene, r, 1e-4)
+}
+
 sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 	snap := make_snapshot(1, 1, s, s.edit_count, nil, false)
 	defer free_snapshot(snap)
