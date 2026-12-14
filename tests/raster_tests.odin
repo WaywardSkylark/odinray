@@ -903,3 +903,25 @@ nested_cut_inside_a_join_leaves_its_hole :: proc(t: ^testing.T) {
 	testing.expect(t, ok && v.color[y * v.w + x] == sky, "the nested cut leaves its hole through the join")
 }
 
+@(test)
+selection_outline_follows_the_cut_result :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.2, 0.2}})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
+	a := scene.add_node(&s, "Solid", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	b := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.6, 0.6, 4}}), {0, 0, 0}, mat)
+	s.nodes[int(a) - 1].parent = op
+	s.nodes[int(b) - 1].parent = op
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, op)
+	x, y, ok := project_point(s.camera, {0, 0, 0}, v.w, v.h)
+	bright := 0
+	for p in v.color do if p == 0x00FFE040 do bright += 1
+	testing.expect(t, ok && v.color[y * v.w + x] != 0x00FFE040, "the hole is not outlined as solid result")
+	testing.expect(t, bright > 10, "the cut result has an outline")
+}
