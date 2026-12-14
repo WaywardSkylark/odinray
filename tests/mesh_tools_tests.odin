@@ -103,3 +103,41 @@ subdividing_after_a_loop_cut_keeps_the_box_closed :: proc(t: ^testing.T) {
 		testing.expectf(t, abs(volume(m) - 8) < 1e-3, "after subdividing face %d the box is closed: %v", face, volume(m))
 	}
 }
+
+@(test)
+loop_cut_on_a_shared_edge_cuts_both_sides :: proc(t: ^testing.T) {
+	// Two quads joined on edge 1-2; cutting that edge must split both, not just one.
+	m: scene.Mesh
+	append(&m.positions, {-1, 0, -1}, {0, 0, -1}, {0, 0, 1}, {-1, 0, 1}, {1, 0, -1}, {1, 0, 1})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3})
+	_ = scene.mesh_add_face(&m, {1, 4, 5, 2})
+	defer scene.mesh_destroy(&m)
+	testing.expect(t, scene.mesh_loop_cut(&m, 1), "the shared edge cuts")
+	testing.expectf(t, len(m.faces) == 4, "both quads are split, got %d faces", len(m.faces))
+}
+
+@(test)
+split_edge_and_subdivide_touch_every_face_on_the_edge :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	// Box edge 0-1 is shared by two faces. Split it and both must name the new point.
+	before := len(m.positions)
+	mid := scene.mesh_split_edge(&m, 0)
+	testing.expect(t, mid == before, "the midpoint is the next point")
+	on_edge := 0
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			if int(m.corners[f.first + k].vertex) == mid && m.corners[f.first + (k + 1) % f.count].vertex != u32(mid) do on_edge += 1
+		}
+	}
+	testing.expectf(t, on_edge >= 2, "both faces sharing the edge got the midpoint, found %d", on_edge)
+
+	box := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&box)
+	testing.expect(t, scene.mesh_subdivide_face(&box, 0), "the quad is subdivided")
+	five := false
+	for f in box.faces {
+		if f.count == 5 do five = true
+	}
+	testing.expect(t, five, "a neighbour received the inserted edge point")
+}
