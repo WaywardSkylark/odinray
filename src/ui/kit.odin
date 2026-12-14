@@ -184,11 +184,11 @@ label :: proc(c: ^Context, x, y: int, text: string, dim := false, clip: ^Rect = 
 	text_at(c, cr, x, y, text, color)
 }
 
-button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil) -> bool {
+button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil, enabled: bool = true) -> bool {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return false
-	blocked := c.modal
+	blocked := c.modal || !enabled
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if !blocked do if c.pointer.pressed && hit {
@@ -205,11 +205,17 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 	}
 	fill := COLORS.button
 	pressed := c.active == id && c.pointer.down
-	if pressed do fill = COLORS.pressed
-	else if hit do fill = COLORS.hover
+	if !enabled {
+		fill = COLORS.background
+		pressed = false
+	} else if pressed {
+		fill = COLORS.pressed
+	} else if hit {
+		fill = COLORS.hover
+	}
 	draw_bevel(c, cr, r, fill, !pressed)
 	tw := text_width(text)
-	text_at(c, r, r.x + (r.w - tw) / 2, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
+	text_at(c, r, r.x + (r.w - tw) / 2, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text if enabled else COLORS.dim)
 	return fired
 }
 

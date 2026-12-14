@@ -595,3 +595,18 @@ palette_text_has_readable_contrast :: proc(t: ^testing.T) {
 	testing.expect(t, ratio(c.title_text, c.title_right) >= 4.5, "title text contrasts with the title gradient")
 	testing.expect(t, ratio(c.key, c.background) >= 4.5, "help keys contrast with the panel")
 }
+
+@(test)
+a_disabled_button_ignores_clicks :: proc(t: ^testing.T) {
+	all, c := canvas_make(120, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 120, h = 40}
+	press_at(&ctx, 20, 12)
+	testing.expect(t, !ui.button(&ctx, 7, 5, 5, 60, 22, "Undo", nil, false), "a disabled press does not fire")
+	release_at(&ctx, 20, 12)
+	testing.expect(t, !ui.button(&ctx, 7, 5, 5, 60, 22, "Undo", nil, false), "a disabled release does not fire")
+	press_at(&ctx, 20, 12)
+	_ = ui.button(&ctx, 7, 5, 5, 60, 22, "Undo", nil, true)
+	release_at(&ctx, 20, 12)
+	testing.expect(t, ui.button(&ctx, 7, 5, 5, 60, 22, "Undo", nil, true), "an enabled button fires")
+}
