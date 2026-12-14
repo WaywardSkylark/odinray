@@ -33,9 +33,11 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
 | Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
+| Shape tab: Take apart | shown for a boolean: frees the shapes inside it, where they are |
+| Rest the pointer on a button | a short hint says what it does |
 | Shape tab: the name box | click it and type to rename the selected object. Enter or a click elsewhere keeps the name, Esc cancels |
 | Shape tab: With, then Join, Cut or Overlap | make a boolean from the selected object and the one chosen in the list: both as one, the second cut out of the first, or only where they overlap. Ctrl+Z takes it apart |
-| Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things (not undoable yet) |
+| Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things |
 | Sky tab: File and Save | type a file name and press Save to save under a new name; Ctrl+S saves to the same file. If that file already exists you are asked to press again before it is replaced |
 | Sky tab: Render quality | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
 | F1 | show or hide a list of the keys over the picture |

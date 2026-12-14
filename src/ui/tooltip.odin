@@ -15,6 +15,7 @@ tooltip :: proc(c: ^Context, x, y, w, h: int, hint: string, clip: ^Rect = nil) {
 		}
 		return
 	}
+	c.tooltip_seen = true
 	if c.tooltip_rect != r || c.tooltip_text != hint {
 		c.tooltip_rect = r
 		c.tooltip_text = hint
@@ -28,6 +29,13 @@ tooltip :: proc(c: ^Context, x, y, w, h: int, hint: string, clip: ^Rect = nil) {
 }
 
 draw_tooltip :: proc(c: ^Context) {
+	// The control under the pointer went away (a button that removed itself): so does its hint.
+	if !c.tooltip_seen {
+		c.overlay.tip_active = false
+		c.tooltip_rect = {}
+		c.tooltip_text = ""
+	}
+	c.tooltip_seen = false
 	if !c.overlay.tip_active do return
 	if c.modal || !inside(c.overlay.tip_rect, c.pointer.x, c.pointer.y) {
 		c.overlay.tip_active = false

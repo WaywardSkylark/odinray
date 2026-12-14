@@ -37,6 +37,17 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: sky undo, Take apart, hover hints
+
+- **Sky edits are undo steps** (`scene.set_sky`; a slider drag is one step).
+- **Take apart:** a selected boolean or group has a button beside Delete that frees its shapes
+  where they are and removes the node, as one undo step (`scene.take_apart`, `scene.compose`).
+- **Hover hints** on Join, Cut, Overlap, Take apart, Sun disc, Haze and Render quality. The
+  window only redraws on change, so the main loop asks for one more frame when a hint is due.
+  A hint now goes away when its control stops being drawn (found live: Take apart removes its
+  own button).
+- Still not undoable: renaming.
+
 ### 2026-12-13: rename, save as, and a first hands-on pass in a real window
 
 - **Typing:** `platform.poll(w, typing)` collects typed text, Backspace, Enter and Esc while a text

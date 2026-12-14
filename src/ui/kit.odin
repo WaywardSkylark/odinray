@@ -56,6 +56,7 @@ Context :: struct {
 	tooltip_rect: Rect,
 	tooltip_text: string,
 	tooltip_start: f32,
+	tooltip_seen: bool,   // a tooltip call covered the pointer this frame
 }
 
 Rect :: struct { x, y, w, h: int }

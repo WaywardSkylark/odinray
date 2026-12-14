@@ -521,3 +521,18 @@ help_panel_scrolls_when_the_list_is_taller :: proc(t: ^testing.T) {
 	ui.help_panel(&ctx, 3, 5, 5, 220, 70, "Keys", pairs, &scroll)
 	testing.expect(t, scroll > 0, "the help list scrolls")
 }
+
+@(test)
+tooltip_goes_when_its_control_is_no_longer_drawn :: proc(t: ^testing.T) {
+	all, c := canvas_make(200, 100)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 200, h = 100, time = 0, pointer = {x = 20, y = 20}}
+	ui.tooltip(&ctx, 10, 10, 80, 20, "Hint")
+	ui.overlays(&ctx)
+	ctx.time = 0.7
+	ui.tooltip(&ctx, 10, 10, 80, 20, "Hint")
+	ui.overlays(&ctx)
+	testing.expect(t, ctx.overlay.tip_active, "the tooltip is showing")
+	ui.overlays(&ctx)   // a frame in which the control was not drawn, pointer still there
+	testing.expect(t, !ctx.overlay.tip_active && ctx.tooltip_text == "", "it goes with its control")
+}

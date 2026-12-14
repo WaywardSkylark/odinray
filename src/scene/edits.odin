@@ -2,6 +2,7 @@
 // Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
 package scene
 
+import "core:math/linalg"
 import "core:slice"
 import "core:strings"
 import "src:maths"
@@ -15,7 +16,7 @@ Node_Values :: struct {
 	hidden:   bool,
 }
 
-// One undo step: a node's values, or (when is_material) a material's, before and after.
+// One undo step: a node's values, or (when is_material) a material's, or (when is_sky) the sky's, before and after.
 Edit :: struct {
 	node:          Node_ID,
 	before, after: Node_Values,
@@ -23,6 +24,8 @@ Edit :: struct {
 	with_prev:     bool,   // part of one action with the step before it: they undo and redo together
 	material:      Material_ID,
 	material_before, material_after: Material,
+	is_sky:        bool,
+	sky_before, sky_after: Sky,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -111,7 +114,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	resize(&h.edits, h.at)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -138,11 +141,29 @@ set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragg
 	return true
 }
 
+// Change the sky and remember how to undo it; a drag folds into one step.
+set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
+	if s.sky == sky do return true
+	resize(&h.edits, h.at)
+	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_sky {
+		h.edits[last].sky_after = sky
+	} else {
+		append(&h.edits, Edit{is_sky = true, sky_before = s.sky, sky_after = sky})
+		h.at += 1
+	}
+	s.sky = sky
+	touch(s)
+	return true
+}
+
 undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
 	e := h.edits[h.at]
-	if e.is_material {
+	if e.is_sky {
+		s.sky = e.sky_before
+		touch(s)
+	} else if e.is_material {
 		s.materials[e.material] = e.material_before
 		touch(s)
 	} else {
@@ -155,7 +176,10 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 redo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at >= len(h.edits) do return false
 	e := h.edits[h.at]
-	if e.is_material {
+	if e.is_sky {
+		s.sky = e.sky_after
+		touch(s)
+	} else if e.is_material {
 		s.materials[e.material] = e.material_after
 		touch(s)
 	} else {
@@ -266,4 +290,35 @@ without_removed :: proc(s: ^Scene) -> Scene {
 		if p := find_node(s, n.parent); p == nil || p.hidden do keep(s, &out, n, 0)
 	}
 	return out
+}
+
+// Where a child is in the world, given its parent's transform (the parent's scale stretches the
+// child's offset; a parent that is both turned and unevenly scaled is only approximated).
+compose :: proc(parent, child: Transform) -> Transform {
+	return {
+		position = parent.position + linalg.quaternion_mul_vector3(parent.rotation, child.position * parent.scale),
+		rotation = linalg.normalize(linalg.quaternion_mul_quaternion(parent.rotation, child.rotation)),
+		scale    = parent.scale * child.scale,
+	}
+}
+
+// Undo a boolean or group by hand: its children become free-standing where they are, and the
+// node itself is removed. One undo step. Fails for a plain shape or a node inside another.
+take_apart :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {
+	n := find_node(s, id)
+	if n == nil || n.hidden || n.parent != 0 do return false
+	if _, is_shape := n.kind.(Shape); is_shape do return false
+	from := h.at
+	outer := n.xform
+	for i in 0 ..< len(s.nodes) do if s.nodes[i].parent == id && !s.nodes[i].hidden {
+		v := node_values(&s.nodes[i])
+		v.parent = 0
+		v.xform = compose(outer, v.xform)
+		set_node(s, h, s.nodes[i].id, v)
+	}
+	v := node_values(find_node(s, id))
+	v.hidden = true
+	set_node(s, h, id, v)
+	one_action(h, from)
+	return true
 }

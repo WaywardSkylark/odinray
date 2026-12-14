@@ -146,9 +146,18 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		}
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		if ui.button(c, 40, X, 274, W, 18, "Delete") {
+		_, plain_shape := n.kind.(scene.Shape)
+		can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
+		if ui.button(c, 40, X, 274, W / 2 if can_split else W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
+		}
+		if can_split {
+			if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
+				scene.take_apart(s, history, selected)
+				selected = 0
+			}
+			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
 		// or keep only where they overlap.
@@ -169,6 +178,9 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
 					}
 				}
+				ui.tooltip(c, X, 316, third, 18, "Make the two one object")
+				ui.tooltip(c, X + third, 316, third, 18, "Remove the other from this one")
+				ui.tooltip(c, X + 2 * third, 316, third, 18, "Keep only where they overlap")
 				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
@@ -202,16 +214,15 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			scene.set_node(s, history, n.id, v, false)
 		}
 	case panel_tab == 3:
-		// shortcut: sky edits are not undo steps; upgrade when History learns a sky edit.
 		k := s.sky
 		k.sun_disc = ui.toggle(c, 70, X, 138, W, 18, "Sun disc", k.sun_disc)
 		k.sun_glow = ui.slider(c, 71, X, 158, W, 18, "Glow", k.sun_glow, 0, 1)
 		k.horizon_glow = ui.slider(c, 72, X, 178, W, 18, "Horiz", k.horizon_glow, 0, 1)
 		k.haze = ui.slider(c, 73, X, 198, W, 18, "Haze", k.haze, 0, 0.1)
-		if k != s.sky {
-			s.sky = k
-			scene.touch(s)
-		}
+		scene.set_sky(s, history, k, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
+		ui.tooltip(c, X, 138, W, 18, "Show the sun as a disc in the sky")
+		ui.tooltip(c, X, 198, W, 18, "Fade far things into the sky")
+		ui.tooltip(c, X, 240, W, 18, "Draft: fast. Fine: slow, cleaner")
 		ui.label(c, X, 226, "Render quality")
 		quality = trace.Quality(ui.tabs(c, 74, X, 240, W, {"Draft", "Normal", "Fine"}, int(quality)))
 		ui.label(c, X, 268, "File")
@@ -430,6 +441,7 @@ main :: proc() {
 	notice_until: time.Time
 	selected: scene.Node_ID      // 0 is nothing
 	panel := ui.Context{w = w, h = h}
+	started := time.now()        // hover hints count from here
 	panel_drag := false          // the current drag began on the panel
 	last_x, last_y: f32          // where the pointer was last frame
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
@@ -535,6 +547,8 @@ main :: proc() {
 			}
 			changed = true
 		}
+		// A hint appears after the pointer has rested on a control: that needs one more frame.
+		if panel.tooltip_text != "" && !panel.overlay.tip_active && f32(time.duration_seconds(time.since(started))) - panel.tooltip_start >= ui.TOOLTIP_DELAY do changed = true
 		if input.mouse_x != last_x || input.mouse_y != last_y || input.pressed || input.released || input.wheel != 0 {
 			last_x, last_y = input.mouse_x, input.mouse_y
 			changed = true   // the panel shows hover and presses
@@ -546,6 +560,7 @@ main :: proc() {
 			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
 			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
 			panel.framebuffer = screen
+			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}
 			was := selected
 			selected = draw_panel(&panel, &s, &history, selected)

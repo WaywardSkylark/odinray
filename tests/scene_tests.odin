@@ -208,3 +208,36 @@ a_boolean_made_after_its_shapes_is_saved_before_them :: proc(t: ^testing.T) {
 	testing.expect(t, kept.nodes[1].name == "Cut" && kept.nodes[2].name == "Body" && kept.nodes[3].name == "Tool", "the boolean comes first, then its shapes in order")
 	testing.expect(t, kept.nodes[2].parent == kept.nodes[1].id && kept.nodes[3].parent == kept.nodes[1].id, "both still point at it")
 }
+
+@(test)
+a_boolean_can_be_taken_apart_and_the_sky_can_be_undone :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	a := scene.add_node(&s, "A", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, m)
+	b := scene.add_node(&s, "B", scene.Shape(scene.Sphere{radius = 1}), {3, 1, 0}, m)
+	op := scene.combine(&s, &h, a, b, .Union, "Joined")
+	v := scene.node_values(scene.find_node(&s, op))
+	v.xform.position += {10, 0, 0}
+	scene.set_node(&s, &h, op, v)
+	testing.expect(t, !scene.take_apart(&s, &h, a), "a plain shape cannot be taken apart")
+	testing.expect(t, scene.take_apart(&s, &h, op), "a boolean can")
+	na, nb := scene.find_node(&s, a), scene.find_node(&s, b)
+	testing.expect(t, na.parent == 0 && nb.parent == 0 && scene.find_node(&s, op).hidden, "its shapes are free and it is gone")
+	testing.expect(t, na.xform.position == scene.Vec3{12, 1, 0} && nb.xform.position == scene.Vec3{13, 1, 0}, "they stay where the moved boolean had them")
+	scene.undo(&s, &h)
+	testing.expect(t, scene.find_node(&s, a).parent == op && !scene.find_node(&s, op).hidden, "one undo puts the boolean back")
+
+	sky := s.sky
+	sky.haze = 0.05
+	scene.set_sky(&s, &h, sky)
+	sky.haze = 0.08
+	scene.set_sky(&s, &h, sky, dragging = true)
+	testing.expect(t, s.sky.haze == 0.08, "the sky changes")
+	scene.undo(&s, &h)
+	testing.expect(t, s.sky.haze == 0, "one undo takes back the whole drag")
+	scene.redo(&s, &h)
+	testing.expect(t, s.sky.haze == 0.08, "redo brings it back")
+}
