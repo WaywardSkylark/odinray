@@ -78,7 +78,7 @@ COLORS :: Colors{
 	accent     = 0x00FF8A3D,
 	bevel_light = 0x00FFFFFF,
 	bevel_dark  = 0x00506478,
-	title       = 0x00B8D8F8,
+	title       = 0x004FA8E8,
 	title_text  = 0x00101828,
 	button      = 0x00C6E0FA,
 	field       = 0x00F8FCFF,
@@ -149,9 +149,11 @@ panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return
 	if inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	fill_at(c, cr, r.x, r.y, r.w, r.h, COLORS.background)
-	draw_border(c, cr, r, COLORS.border)
-	if title != "" do text_at(c, r, r.x + PAD, r.y + PAD, title, COLORS.text)
+	draw_bevel(c, cr, r, COLORS.background, true)
+	if title != "" {
+		fill_at(c, r, r.x + 2, r.y + 2, r.w - 4, GLYPH_H + 2 * PAD, COLORS.title)
+		text_at(c, r, r.x + PAD, r.y + PAD, title, COLORS.title_text)
+	}
 }
 
 label :: proc(c: ^Context, x, y: int, text: string, dim := false, clip: ^Rect = nil) {
