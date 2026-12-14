@@ -42,6 +42,16 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: mesh tool stress test (lanturn, trace26) and the bug it found
+
+- `tests/mesh_fuzz_tests.odin`: 3,200 random tool steps (4 seeds x 5 shapes x 160) checking that
+  corners name real points, faces have 3+ distinct points, no NaN, undo and redo restore the
+  mesh exactly, OBJ round trips keep counts, and the raytracer takes every state.
+- It found a real bug: deleting a face left its corners in the list and the clean-up counted
+  them, so a dropped point could still be named by a stale corner. Fixed in `mesh_delete_face`
+  (its corners go too) and `mesh_drop_unused` (counts face corners only), with a regression test.
+- Lead change on merge: a failing case now fails the test (it only printed SKIP). 223 tests.
+
 ### 2026-12-14: Quake III models (MD3), and animation frames in meshes
 
 - `Mesh` now keeps animation: `positions` is frame 0, `frames` holds the rest (each as long),
