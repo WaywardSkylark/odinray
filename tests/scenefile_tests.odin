@@ -389,10 +389,10 @@ atmosphere_and_patterns_round_trip :: proc(t: ^testing.T) {
 
 @(test)
 every_example_loads_draws_traces_and_round_trips :: proc(t: ^testing.T) {
-	files, err := os.read_all_directory_by_path("examples", context.temp_allocator)
+	files, err := os.read_all_directory_by_path("examples", context.allocator)
 	testing.expectf(t, err == nil, "examples/ is readable: %v", err)
 	if err != nil do return
-	defer delete(files)
+	defer os.file_info_slice_delete(files, context.allocator)
 	count := 0
 	for fi in files {
 		if !strings.has_suffix(fi.name, ".odinray") do continue
