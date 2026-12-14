@@ -1447,6 +1447,48 @@ mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
 	return true
 }
 
+// Join two boundary loops with the same number of points using quads. The loops are aligned by
+// the rotation that puts corresponding points closest together, keeping the winding opposite on
+// both sides.
+mesh_bridge :: proc(m: ^Mesh, edge_a, edge_b: int) -> bool {
+	a, aok := mesh_boundary_loop(m, edge_a)
+	if !aok do return false
+	defer delete(a.verts); defer delete(a.uvs)
+	b, bok := mesh_boundary_loop(m, edge_b)
+	if !bok do return false
+	defer delete(b.verts); defer delete(b.uvs)
+	n := len(a.verts)
+	if n != len(b.verts) || n < 2 do return false
+	// Reverse A so the bridge edge runs opposite the faces on A; B stays forward, and the
+	// quad edge on B runs opposite its faces too.
+	ar := make([]u32, n, context.temp_allocator)
+	aruv := make([][2]f32, n, context.temp_allocator)
+	for i in 0 ..< n {
+		ar[i] = a.verts[n - 1 - i]
+		aruv[i] = a.uvs[n - 1 - i]
+	}
+	// Pick the B rotation closest to A's reversed order in the first frame.
+	best_shift, best_cost := 0, f32(1e30)
+	for s in 0 ..< n {
+		cost := f32(0)
+		for i in 0 ..< n {
+			d := m.positions[ar[i]] - m.positions[b.verts[(i + s) % n]]
+			cost += d.x * d.x + d.y * d.y + d.z * d.z
+		}
+		if cost < best_cost do best_cost, best_shift = cost, s
+	}
+	for i in 0 ..< n {
+		j := (i + 1) % n
+		bi := (i + best_shift) % n
+		bj := (j + best_shift) % n
+		q := [4]u32{ar[i], ar[j], b.verts[bj], b.verts[bi]}
+		uv := [4][2]f32{aruv[i], aruv[j], b.uvs[bj], b.uvs[bi]}
+		if !mesh_add_face(m, q[:], uv[:], a.group, a.smooth) do return false
+	}
+	m.version += 1
+	return true
+}
+
 @(private)
 mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	selected := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
