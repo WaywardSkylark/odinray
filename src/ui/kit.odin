@@ -127,6 +127,23 @@ draw_border :: proc(c: ^Context, clip: Rect, r: Rect, color: u32) {
 	fill_at(c, clip, r.x + r.w - 1, r.y, 1, r.h, color)
 }
 
+// A chunky two-pixel bevel. Raised controls get light top/left and dark bottom/right;
+// pressed controls and sunken fields get the reverse.
+draw_bevel :: proc(c: ^Context, clip: Rect, r: Rect, face: u32, raised: bool) {
+	if r.w <= 0 || r.h <= 0 do return
+	fill_at(c, clip, r.x, r.y, r.w, r.h, face)
+	light := COLORS.bevel_light
+	dark := COLORS.bevel_dark
+	if !raised {
+		light, dark = dark, light
+	}
+	fill_at(c, clip, r.x, r.y, r.w, 2, light)
+	fill_at(c, clip, r.x, r.y, 2, r.h, light)
+	fill_at(c, clip, r.x, r.y + r.h - 2, r.w, 2, dark)
+	fill_at(c, clip, r.x + r.w - 2, r.y, 2, r.h, dark)
+	draw_border(c, clip, r, COLORS.border)
+}
+
 panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
@@ -163,11 +180,11 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 			c.changed = true
 		}
 	}
-	fill := COLORS.background
-	if c.active == id && c.pointer.down do fill = COLORS.pressed
+	fill := COLORS.button
+	pressed := c.active == id && c.pointer.down
+	if pressed do fill = COLORS.pressed
 	else if hit do fill = COLORS.hover
-	fill_at(c, cr, r.x, r.y, r.w, r.h, fill)
-	draw_border(c, cr, r, COLORS.border)
+	draw_bevel(c, cr, r, fill, !pressed)
 	tw := text_width(text)
 	text_at(c, r, r.x + (r.w - tw) / 2, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
 	return fired
@@ -192,13 +209,13 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 			c.changed = true
 		}
 	}
-	fill := COLORS.background
-	if c.active == id && c.pointer.down do fill = COLORS.pressed
+	fill := COLORS.button
+	pressed := c.active == id && c.pointer.down
+	if pressed do fill = COLORS.pressed
 	else if hit do fill = COLORS.hover
 	if on do fill = COLORS.accent
-	fill_at(c, cr, r.x, r.y, r.w, r.h, fill)
-	draw_border(c, cr, r, COLORS.border)
-	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, text, COLORS.background if on else COLORS.text)   // dark on the accent
+	draw_bevel(c, cr, r, fill, !pressed)
+	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
 	if changed do return !on
 	return on
 }
