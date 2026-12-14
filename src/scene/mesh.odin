@@ -185,3 +185,40 @@ mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
 	m.version += 1
 	return true
 }
+
+// What edit mode can select in a mesh. An edge is named by the corner it starts at.
+Mesh_Element :: enum { Point, Edge, Face }
+
+// Add the points an element moves with to `out`, each once.
+mesh_element_points :: proc(m: Mesh, kind: Mesh_Element, index: int, out: ^[dynamic]u32) {
+	add :: proc(out: ^[dynamic]u32, p: u32) {
+		for q in out do if q == p do return
+		append(out, p)
+	}
+	switch kind {
+	case .Point:
+		if index >= 0 && index < len(m.positions) do add(out, u32(index))
+	case .Edge:
+		for f in m.faces {
+			if index < int(f.first) || index >= int(f.first + f.count) do continue
+			next := int(f.first) + (index - int(f.first) + 1) % int(f.count)
+			add(out, m.corners[index].vertex)
+			add(out, m.corners[next].vertex)
+			return
+		}
+	case .Face:
+		if index < 0 || index >= len(m.faces) do return
+		f := m.faces[index]
+		for i in f.first ..< f.first + f.count do add(out, m.corners[i].vertex)
+	}
+}
+
+// How many elements of a kind there are: indices at or past this are stale (after an undo).
+mesh_element_count :: proc(m: Mesh, kind: Mesh_Element) -> int {
+	switch kind {
+	case .Point: return len(m.positions)
+	case .Edge:  return len(m.corners)
+	case .Face:  return len(m.faces)
+	}
+	return 0
+}

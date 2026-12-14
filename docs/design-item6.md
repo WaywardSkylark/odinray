@@ -31,10 +31,10 @@ in `notes.md` records what has landed.
 | Step | What | State |
 |---|---|---|
 | 1 | Mesh type, OBJ read and write, mesh nodes in the scene file, `--import` | Done |
-| 2 | Both renderers draw meshes, measured up to 500,000 triangles | With the agents |
-| 3 | Edit mode: select points, edges and faces; move them; undo | Next |
-| 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | |
-| 5 | Saving an edited mesh; OBJ export from the window | |
+| 2 | Both renderers draw meshes, measured up to 500,000 triangles | Done (viewport timing at 50,000 still to come) |
+| 3 | Edit mode: select points, edges and faces; move them; undo | Done |
+| 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Extrude, inset, delete and Mesh box done; the rest next |
+| 5 | Saving an edited mesh; OBJ export from the window | Saving done (meshes go beside the scene); export next |
 | 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | |
 | 7 | glTF 2.0, the format current engines take | |
 | 8 | Textures on meshes in both renderers | |

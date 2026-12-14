@@ -43,7 +43,10 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Sky tab: Render quality | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
 | F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
-| Esc | quit |
+| Tab | with a mesh selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done |
+| Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, a click on empty space clears; dragging a picked part moves it across the screen |
+| Edit mode: Extrude, Inset, Delete faces | with faces picked: push them out with new sides, put a smaller face inside each, or remove them. Each is one undo step |
+| Esc | leave edit mode; otherwise quit |
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,
 or how the render is getting on. It is not part of a saved picture.

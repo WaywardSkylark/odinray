@@ -110,6 +110,11 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
+	if edit.on && edit.node == selected {
+		if !edit_panel(c, s, history, X, W) do edit_leave()
+		ui.overlays(c)
+		return selected
+	}
 	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
@@ -152,7 +157,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		_, plain_shape := n.kind.(scene.Shape)
 		can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
-		if ui.button(c, 40, X, 274, W / 2 if can_split else W, 18, "Delete") {
+		can_edit := is_mesh_node(n)                  // a mesh shares it with Edit shape
+		if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
 		}
@@ -162,6 +168,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				selected = 0
 			}
 			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
+		}
+		if can_edit {
+			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") do edit_enter(selected)
+			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
 		// or keep only where they overlap.
@@ -275,6 +285,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Click", "a shape: select it"},
 			{"Drag", "a shape: slide it on the ground"},
 			{"R", "raytrace / back to viewport"},
+			{"Tab", "a mesh: edit its points, edges, faces"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
 			{"Ctrl+S", "save the scene"},
@@ -477,9 +488,22 @@ main :: proc() {
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	screen := make([]u32, w * h)
 	defer delete(screen)
+	defer edit_destroy()
 	for {
 		input := platform.poll(&win, typing = panel.focus_id != 0)
 		if input.quit do break
+		if input.leave {
+			if !edit.on do break
+			edit_leave()
+		}
+		if input.edit_mode {
+			if edit.on {
+				edit_leave()
+			} else if is_mesh_node(scene.find_node(&s, selected)) {
+				edit_enter(selected)
+			}
+		}
+		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape
 		if input.toggle_render do rendering = !rendering
@@ -503,7 +527,9 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
-		if input.pressed && !over_panel {
+		if input.pressed && !over_panel && edit.on {
+			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray)
+		} else if input.pressed && !over_panel {
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
 			click_part = part if id == selected && part != id else 0
@@ -526,9 +552,11 @@ main :: proc() {
 			}
 			click_part = 0
 		}
-		if !input.held do grabbing = false
+		if !input.held do grabbing, edit.grabbing = false, false
 		dragged := input.drag_x != 0 || input.drag_y != 0
-		if grabbing && dragged {
+		if edit.grabbing && dragged {
+			edit_drag(&s, &history, mouse_ray)
+		} else if grabbing && dragged {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
 				v := scene.node_values(scene.find_node(&s, selected))
@@ -536,7 +564,7 @@ main :: proc() {
 				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
 				grab_moved = true
 			}
-		} else if dragged && !grabbing && !panel_drag {
+		} else if dragged && !grabbing && !edit.grabbing && !panel_drag {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
@@ -552,9 +580,11 @@ main :: proc() {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
 			pixels = traced
-		} else if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render {
+		} else if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render || edit.changed {
 			start := time.now()
-			raster.draw(&view, &s, selected)
+			raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
+			if edit.on do edit_overlay(&view, &s)
+			edit.changed = false
 			drawn_selected = selected
 			draw_ms = time.duration_milliseconds(time.since(start))
 			drawn_edit = s.edit_count
@@ -575,8 +605,10 @@ main :: proc() {
 			}
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
-			} else if n := scene.find_node(&s, selected); n != nil {
-				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move", mode, n.name)
+			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
+				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked   Tab or Esc: done", mode, n.name, len(edit.selected))
+			} else if n != nil {
+				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if is_mesh_node(n) else "%s   %s selected: drag to move", mode, n.name)
 			} else {
 				status = fmt.bprintf(status_buf[:], "%s", mode)
 			}

@@ -42,6 +42,24 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: edit mode in the window (plan step 3)
+
+- Tab or the Shape tab's "Edit shape" (on a mesh) opens edit mode; Tab, Esc or Done leaves it.
+  Picking another node in the list leaves it too.
+- Points / Edges / Faces tabs choose what a click picks (knob's pickers). Shift+click adds or
+  removes; a click on nothing clears; a drag on a picked part moves its points on a plane
+  through the grabbed point that faces the camera, one undo step per drag.
+- Face tools: Extrude (out by half the face's average edge), Inset (a quarter of the way in),
+  Delete faces. Each is one undo step for all picked faces.
+- Overlay: knob's wire and point drawing, picked parts in the panel's yellow.
+- `scene.mesh_element_points` / `mesh_element_count` (tested): what an element moves with, and
+  dropping picks an undo made stale.
+- Shortcut: edit mode uses the mesh node's own transform only (noted in `src/editmode.odin`).
+- Esc no longer quits straight away in edit mode: it leaves edit mode first.
+- Checked live in the hidden test session: pick, extrude, drag the new face up, undo twice back to
+  the plain box, Esc out, Esc quits. Seen: the wire is drawn dashed where it lies on a surface
+  (depth fighting), sent to knob.
+
 ### 2026-12-13: the viewport draws meshes (knob's raster15)
 
 - Mesh nodes drawn with flat or smooth normals; their triangles count toward the budget and a

@@ -1,0 +1,241 @@
+// SPDX-License-Identifier: MIT
+// Edit mode: change a mesh's own points, edges and faces in the viewport.
+//
+// shortcut: edit mode places a mesh by its own transform only, like raster's mesh picking; a
+// mesh inside a group is edited as if the group were not moved. Follow parents when groups of
+// meshes are common.
+package main
+
+import "core:math"
+import "core:math/linalg"
+import "core:slice"
+import "src:maths"
+import "src:raster"
+import "src:scene"
+import "src:ui"
+
+EDIT_WIRE :: 0x2A3038
+EDIT_POINT :: 0x101418
+EDIT_PICKED :: 0xFFD23F   // the panel's highlight yellow
+
+Edit_State :: struct {
+	on:       bool,
+	node:     scene.Node_ID,
+	kind:     scene.Mesh_Element,
+	selected: [dynamic]int,   // indices of the current kind
+	changed:  bool,           // the overlay must be drawn again
+	// A drag of the selection, on a plane through the grabbed point that faces the camera.
+	grabbing: bool,
+	moved:    bool,           // this drag has made its undo step
+	points:   [dynamic]u32,
+	start:    [dynamic]maths.Vec3,
+	grab:     maths.Vec3,
+	facing:   maths.Vec3,
+}
+
+edit: Edit_State
+
+// The node and mesh being edited, or nil when edit mode has nothing valid to edit.
+edit_target :: proc(s: ^scene.Scene) -> (^scene.Node, ^scene.Mesh) {
+	n := scene.find_node(s, edit.node)
+	if n == nil || n.hidden do return nil, nil
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return nil, nil
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return nil, nil
+	m := scene.find_mesh(s, ref.mesh)
+	if m == nil do return nil, nil
+	return n, m
+}
+
+is_mesh_node :: proc(n: ^scene.Node) -> bool {
+	if n == nil do return false
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return false
+	_, is_mesh := shape.(scene.Mesh_Ref)
+	return is_mesh
+}
+
+edit_enter :: proc(id: scene.Node_ID) {
+	edit.on, edit.node, edit.changed = true, id, true
+	clear(&edit.selected)
+}
+
+edit_leave :: proc() {
+	edit.on, edit.grabbing, edit.changed = false, false, true
+	clear(&edit.selected)
+}
+
+edit_destroy :: proc() {
+	delete(edit.selected)
+	delete(edit.points)
+	delete(edit.start)
+}
+
+// After an undo the mesh may have fewer faces or points: forget selections that no longer exist.
+edit_clean :: proc(m: ^scene.Mesh) {
+	count := scene.mesh_element_count(m^, edit.kind)
+	for i := len(edit.selected) - 1; i >= 0; i -= 1 {
+		if edit.selected[i] >= count do unordered_remove(&edit.selected, i)
+	}
+}
+
+to_world :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {
+	return linalg.quaternion_mul_vector3(n.xform.rotation, p * n.xform.scale) + n.xform.position
+}
+
+// A change of world position as a change of the mesh's own numbers.
+to_local_offset :: proc(n: ^scene.Node, d: maths.Vec3) -> maths.Vec3 {
+	return linalg.quaternion_mul_vector3(linalg.quaternion_inverse(n.xform.rotation), d) / n.xform.scale
+}
+
+// The element of the current kind under a framebuffer pixel, or -1.
+edit_pick :: proc(s: ^scene.Scene, n: ^scene.Node, px, py, w, h: int) -> int {
+	switch edit.kind {
+	case .Point: return raster.pick_mesh_point(s, n, px, py, w, h, 5)
+	case .Edge:  return raster.pick_mesh_edge(s, n, px, py, w, h, 4)
+	case .Face:  return raster.pick_mesh_face(s, n, px, py, w, h)
+	}
+	return -1
+}
+
+// A press in the viewport. Returns true when it grabbed the selection, so the drag moves it and
+// does not turn the camera.
+edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.Ray) -> bool {
+	n, m := edit_target(s)
+	if n == nil do return false
+	hit := edit_pick(s, n, px, py, w, h)
+	edit.changed = true
+	if hit < 0 {
+		if !shift do clear(&edit.selected)
+		return false
+	}
+	at, found := slice.linear_search(edit.selected[:], hit)
+	switch {
+	case shift && found:
+		ordered_remove(&edit.selected, at)   // Shift+click on a picked element puts it back
+		return false
+	case shift:
+		append(&edit.selected, hit)
+	case !found:
+		clear(&edit.selected)
+		append(&edit.selected, hit)
+	}
+	// Grab: remember where every point of the selection starts.
+	clear(&edit.points)
+	clear(&edit.start)
+	for i in edit.selected do scene.mesh_element_points(m^, edit.kind, i, &edit.points)
+	middle: maths.Vec3
+	picked: [dynamic]u32
+	defer delete(picked)
+	scene.mesh_element_points(m^, edit.kind, hit, &picked)
+	for p in picked do middle += to_world(n, m.positions[p])
+	edit.grab = middle / f32(max(len(picked), 1))
+	for p in edit.points do append(&edit.start, m.positions[p])
+	edit.facing = linalg.normalize(s.camera.target - ray.origin)
+	edit.grabbing, edit.moved = true, false
+	return true
+}
+
+edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray) {
+	n, m := edit_target(s)
+	if n == nil || len(edit.points) == 0 do return
+	denom := linalg.dot(ray.dir, edit.facing)
+	if math.abs(denom) < 1e-6 do return
+	t := linalg.dot(edit.grab - ray.origin, edit.facing) / denom
+	if t <= 0 do return
+	offset := to_local_offset(n, ray.origin + ray.dir * t - edit.grab)
+	to := make([]maths.Vec3, len(edit.points), context.temp_allocator)
+	for p, i in edit.start do to[i] = p + offset
+	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
+	scene.move_mesh_points(s, history, ref.mesh, edit.points[:], to, dragging = edit.moved)
+	edit.moved = true
+}
+
+// The wire, the points (when picking points) and the selection, over the viewport picture.
+edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
+	n, m := edit_target(s)
+	if n == nil do return
+	edit_clean(m)
+	raster.draw_mesh_wire(view, s, n, EDIT_WIRE)
+	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT)
+	aspect := f32(view.w) / f32(view.h)
+	cam_view := scene.camera_view(s.camera)
+	vp := linalg.matrix_mul(scene.camera_proj(s.camera, aspect), cam_view)
+	line :: proc(view: ^raster.Target, vp, cam_view: maths.Mat4, n: ^scene.Node, m: ^scene.Mesh, a, b: u32) {
+		raster.mesh_edit_world_line(view, vp, cam_view, to_world(n, m.positions[a]), to_world(n, m.positions[b]), EDIT_PICKED)
+	}
+	for i in edit.selected {
+		switch edit.kind {
+		case .Point:
+			w := to_world(n, m.positions[i])
+			clip := linalg.matrix_mul_vector(vp, [4]f32{w.x, w.y, w.z, 1})
+			if clip.w <= 1e-6 do continue
+			x := int((clip.x / clip.w * 0.5 + 0.5) * f32(view.w))
+			y := int((0.5 - clip.y / clip.w * 0.5) * f32(view.h))
+			for dy in -2 ..= 2 do for dx in -2 ..= 2 do raster.mesh_edit_put(view, x + dx, y + dy, 1 / clip.w, EDIT_PICKED)
+		case .Edge:
+			pts: [dynamic]u32
+			scene.mesh_element_points(m^, .Edge, i, &pts)
+			if len(pts) == 2 do line(view, vp, cam_view, n, m, pts[0], pts[1])
+			delete(pts)
+		case .Face:
+			f := m.faces[i]
+			for k in 0 ..< f.count {
+				a := m.corners[f.first + k].vertex
+				b := m.corners[f.first + (k + 1) % f.count].vertex
+				line(view, vp, cam_view, n, m, a, b)
+			}
+		}
+	}
+}
+
+// The panel while editing: what to pick, and the face tools. Returns false when the user is done.
+edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
+	n, m := edit_target(s)
+	if n == nil do return false
+	ui.label(c, X, 112, "Editing the shape of")
+	ui.label(c, X, 124, n.name, true)
+	kind := scene.Mesh_Element(ui.tabs(c, 120, X, 140, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
+	if kind != edit.kind {
+		edit.kind = kind
+		clear(&edit.selected)
+		edit.changed = true
+	}
+	ui.label(c, X, 164, "Click picks, Shift+click", true)
+	ui.label(c, X, 176, "adds, drag moves", true)
+	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
+	if edit.kind == .Face && len(edit.selected) > 0 {
+		half := (W - 2) / 2
+		if ui.button(c, 121, X, 196, half, 18, "Extrude") {
+			// Out by half the face's own size, so it shows at any scale; drag it on from there.
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			for f in edit.selected {
+				size: f32
+				face := m.faces[f]
+				for k in 0 ..< face.count {
+					a := m.positions[m.corners[face.first + k].vertex]
+					b := m.positions[m.corners[face.first + (k + 1) % face.count].vertex]
+					size += linalg.length(b - a)
+				}
+				scene.mesh_extrude_face(m, f, 0.5 * size / f32(face.count))
+			}
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+		}
+		if ui.button(c, 122, X + half + 2, 196, W - half - 2, 18, "Inset") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			for f in edit.selected do scene.mesh_inset_face(m, f, 0.25)
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+		}
+		if ui.button(c, 123, X, 216, W, 18, "Delete faces") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			slice.reverse_sort(edit.selected[:])   // from the back, so earlier numbers stay right
+			for f in edit.selected do scene.mesh_delete_face(m, f)
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		}
+		ui.tooltip(c, X, 196, half, 18, "Push the face out, with new sides")
+		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "A smaller face inside this one")
+	}
+	return !ui.button(c, 124, X, 244, W, 18, "Done")
+}

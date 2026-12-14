@@ -216,3 +216,24 @@ inset_then_extrude_raises_a_panel_in_the_middle_of_a_face :: proc(t: ^testing.T)
 	_, hi := scene.mesh_bounds(m)
 	testing.expect(t, hi.y == 1.5 && len(m.faces) == 14, "and the panel rises")
 }
+
+@(test)
+an_element_names_the_points_it_moves_with :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	pts: [dynamic]u32
+	defer delete(pts)
+	scene.mesh_element_points(m, .Face, 0, &pts)
+	testing.expect(t, len(pts) == 4, "a face moves its four points")
+	scene.mesh_element_points(m, .Edge, int(m.faces[0].first) + 3, &pts)
+	testing.expect(t, len(pts) == 4, "an edge of that face adds no new points")
+	f := m.faces[0]
+	last := m.corners[f.first + 3].vertex
+	first := m.corners[f.first].vertex
+	clear(&pts)
+	scene.mesh_element_points(m, .Edge, int(f.first) + 3, &pts)
+	testing.expect(t, len(pts) == 2 && pts[0] == last && pts[1] == first, "the last edge wraps to the face's first corner")
+	clear(&pts)
+	scene.mesh_element_points(m, .Point, 99, &pts)
+	testing.expect(t, len(pts) == 0, "a stale index adds nothing")
+}
