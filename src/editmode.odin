@@ -606,28 +606,13 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Cut the ring of faces across this edge in two")
 	}
 	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 126, X, editlayout.ROW_Y[0], (W - 2) / 2, 18, "Split") {
-		// Corners move when an edge is split, so find each edge again by its two points.
-		pairs: [dynamic][2]u32
-		defer delete(pairs)
-		for e in edit.selected {
-			pts: [dynamic]u32
-			scene.mesh_element_points(m^, .Edge, e, &pts)
-			if len(pts) == 2 do append(&pairs, [2]u32{pts[0], pts[1]})
-			delete(pts)
-		}
 		before := scene.mesh_edit_begin(s, ref.mesh)
-		for pair in pairs {
-			for f in m.faces do for k in 0 ..< f.count {
-				a := m.corners[f.first + k].vertex
-				b := m.corners[f.first + (k + 1) % f.count].vertex
-				if (a == pair[0] && b == pair[1]) || (a == pair[1] && b == pair[0]) {
-					scene.mesh_split_edge(m, int(f.first + k))
-					break
-				}
-			}
+		if scene.mesh_split_edges(m, edit.selected[:]) {
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		} else {
+			scene.mesh_destroy(&before)
 		}
-		scene.mesh_edit_commit(s, history, ref.mesh, before)
-		clear(&edit.selected)
 	}
 	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 134, X, editlayout.ROW_Y[1], W, 18, "Bevel") {
 		// A tenth of the first picked edge's length: visible, and well clear of the neighbours.

@@ -542,6 +542,52 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 	return int(mid)
 }
 
+// Split every picked edge in one pass, adding one midpoint per distinct edge and inserting it
+// into every face that uses the edge. Refuses atomically if a corner is not on a face.
+mesh_split_edges :: proc(m: ^Mesh, corners: []int) -> bool {
+	if len(corners) == 0 do return false
+	Pair :: struct { a, b: u32 }
+	pairs: [dynamic]Pair
+	defer delete(pairs)
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for c in corners {
+		face, edge := mesh_corner_face(m^, c)
+		if face < 0 do return false
+		f := m.faces[face]
+		a := m.corners[f.first + u32(edge)].vertex
+		b := m.corners[f.first + u32((edge + 1) % int(f.count))].vertex
+		key := mesh_edge_key(a, b)
+		if key in seen do continue
+		seen[key] = true
+		append(&pairs, Pair{a, b})
+	}
+	if len(pairs) == 0 do return false
+	mid_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
+	for p in pairs {
+		key := mesh_edge_key(p.a, p.b)
+		idx := u32(len(m.positions))
+		mid_of[key] = idx
+		for pos in mesh_all_frames(m) do append(pos, (pos[p.a] + pos[p.b]) * 0.5)
+	}
+	corners_out: [dynamic]Mesh_Corner
+	for &f in m.faces {
+		first := u32(len(corners_out))
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			next := m.corners[f.first + (k + 1) % f.count]
+			append(&corners_out, c)
+			if mid, has := mid_of[mesh_edge_key(c.vertex, next.vertex)]; has {
+				append(&corners_out, Mesh_Corner{mid, (c.uv + next.uv) * 0.5})
+			}
+		}
+		f.first, f.count = first, u32(len(corners_out)) - first
+	}
+	delete(m.corners)
+	m.corners = corners_out
+	m.version += 1
+	return true
+}
+
 // Make several points one, at their middle. Faces lose the corners that land on the same point
 // twice in a row; a face left with fewer than three goes. Points no face uses any more are
 // dropped, so others may get new numbers: the joined point's is returned (-1 if nothing joined).
