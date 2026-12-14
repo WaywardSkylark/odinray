@@ -141,3 +141,16 @@ split_edge_and_subdivide_touch_every_face_on_the_edge :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, five, "a neighbour received the inserted edge point")
 }
+
+@(test)
+connect_looks_past_a_face_where_the_points_share_an_edge :: proc(t: ^testing.T) {
+	// Points 1 and 2 share an edge in the first two faces and lie across the third.
+	m2: scene.Mesh
+	defer scene.mesh_destroy(&m2)
+	append(&m2.positions, scene.Vec3{0, 0, 0}, {1, 0, 0}, {1, 0, 1}, {0, 0, 1}, {2, 0, 0}, {2, 0, 1}, {1.5, 0, 0.5})
+	scene.mesh_add_face(&m2, {0, 1, 2, 3})        // 1 and 2 share an edge here
+	scene.mesh_add_face(&m2, {1, 4, 6, 5, 2})     // and here (the pentagon closes from 2 back to 1)
+	scene.mesh_add_face(&m2, {3, 2, 6, 1, 0})     // here 2 and 1 are across 6
+	testing.expect(t, scene.mesh_connect_points(&m2, 2, 1), "the face where they are across is found")
+	testing.expect(t, len(m2.faces) == 4, "that face is split in two")
+}

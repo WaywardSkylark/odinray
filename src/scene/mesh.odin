@@ -1299,3 +1299,72 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 	m.version += 1
 	return true
 }
+
+// Split one face along the chord between two of its points when they are not already adjacent.
+// Both halves keep the face's group, smoothing and corner texture positions, and each half keeps
+// the original winding. False when no single face holds both points as a diagonal.
+mesh_connect_points :: proc(m: ^Mesh, a, b: u32) -> bool {
+	if a == b || int(a) >= len(m.positions) || int(b) >= len(m.positions) do return false
+	for f, fi in m.faces {
+		pa, pb := -1, -1
+		for k in 0 ..< f.count {
+			v := m.corners[f.first + k].vertex
+			if v == a && pa < 0 do pa = int(k)
+			if v == b && pb < 0 do pb = int(k)
+		}
+		if pa < 0 || pb < 0 do continue
+		if (pa + 1) % int(f.count) == pb || (pb + 1) % int(f.count) == pa do continue   // an edge here; another face may still have them across it
+		// The two chains from a to b, both in the face's own winding.
+		half1: [dynamic]Mesh_Corner
+		half2: [dynamic]Mesh_Corner
+		defer delete(half1)
+		defer delete(half2)
+		k := pa
+		for {
+			append(&half1, m.corners[f.first + u32(k)])
+			if k == pb do break
+			k = (k + 1) % int(f.count)
+		}
+		k = pb
+		for {
+			append(&half2, m.corners[f.first + u32(k)])
+			if k == pa do break
+			k = (k + 1) % int(f.count)
+		}
+		if len(half1) < 3 || len(half2) < 3 do return false
+		for half in ([2][dynamic]Mesh_Corner{half1, half2}) {
+			seen := 0
+			for i in 0 ..< len(half) {
+				dup := false
+				for j in 0 ..< i do if half[j].vertex == half[i].vertex do dup = true
+				if !dup do seen += 1
+			}
+			if seen < 3 do return false
+		}
+		corners: [dynamic]Mesh_Corner
+		faces: [dynamic]Mesh_Face
+		defer delete(corners)
+		defer delete(faces)
+		for g, gi in m.faces {
+			if gi != fi {
+				first := u32(len(corners))
+				for k2 in 0 ..< g.count do append(&corners, m.corners[g.first + k2])
+				append(&faces, Mesh_Face{first, g.count, g.group, g.smooth})
+				continue
+			}
+			first := u32(len(corners))
+			for c in half1 do append(&corners, c)
+			append(&faces, Mesh_Face{first, u32(len(half1)), g.group, g.smooth})
+			first = u32(len(corners))
+			for c in half2 do append(&corners, c)
+			append(&faces, Mesh_Face{first, u32(len(half2)), g.group, g.smooth})
+		}
+		delete(m.corners)
+		delete(m.faces)
+		m.corners, m.faces = corners, faces
+		corners, faces = nil, nil
+		m.version += 1
+		return true
+	}
+	return false
+}

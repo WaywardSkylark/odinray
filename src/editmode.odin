@@ -466,7 +466,20 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		edit_message = fmt.bprintf(edit_message_buf[:], "Weld joined %d points", gone)
 	}
 	if edit.kind == .Point do ui.tooltip(c, X, 216, W, 18, "Join points that sit on top of each other")
-	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, 196, W, 18, "Join points") {
+	if edit.kind == .Point && len(edit.selected) == 2 {
+		half := (W - 2) / 2
+		if ui.button(c, 138, X + half + 2, 196, W - half - 2, 18, "Connect") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if scene.mesh_connect_points(m, u32(edit.selected[0]), u32(edit.selected[1])) {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+			} else {
+				scene.mesh_destroy(&before)
+				edit_message = "Connect needs two points across one face, not already joined by an edge"
+			}
+		}
+		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "Split their face along a new edge between them")
+	}
+	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, 196, W if len(edit.selected) != 2 else (W - 2) / 2, 18, "Join") {
 		pts := make([]u32, len(edit.selected), context.temp_allocator)
 		for p, i in edit.selected do pts[i] = u32(p)
 		before := scene.mesh_edit_begin(s, ref.mesh)

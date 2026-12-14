@@ -42,6 +42,14 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Connect (lanturn's edit7)
+
+- `mesh_connect_points(m, a, b)`: splits the face holding both points along a new edge between
+  them; both halves keep group, shading and texture positions. Lead fix on merge: where the two
+  points share an edge it looks on to the next face instead of giving up (tested).
+- Edit mode, Points with exactly two picked: Join | Connect. Checked live: a diagonal across the
+  box's top. 266 tests.
+
 ### 2026-12-14: picked faces tinted, mesh insides visible (knob's raster17)
 
 - `draw_mesh_faces_tint`: picked faces get a see-through fill (45%) under the wire, with the
