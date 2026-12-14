@@ -22,6 +22,7 @@ import "src:terrain"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
+import "src:snapping"
 
 FB_W :: 640
 FB_H :: 360
@@ -636,7 +637,7 @@ main :: proc() {
 			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
 			edit.changed = true
 		} else if edit.grabbing && dragged {
-			edit_drag(&s, &history, mouse_ray)
+			edit_drag(&s, &history, mouse_ray, input.ctrl)
 		} else if grabbing && dragged {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
@@ -676,7 +677,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -689,7 +690,12 @@ main :: proc() {
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
 				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}
 				along := alongs[edit.axis if edit.grabbing else 0]
-				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done", mode, n.name, len(edit.selected), along)
+				if edit.grabbing && edit.move != {} {
+					label_buf: [128]u8
+					status = fmt.bprintf(status_buf[:], "%s   %s%s", mode, snapping.format_move(label_buf[:], {edit.move.x, edit.move.y, edit.move.z}), along)
+				} else {
+					status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done", mode, n.name, len(edit.selected), along)
+				}
 			} else if n != nil {
 				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if can_edit_shape(n) else "%s   %s selected: drag to move", mode, n.name)
 			} else {

@@ -14,6 +14,7 @@ import "src:meshio"
 import "src:raster"
 import "src:scene"
 import "src:ui"
+import "src:snapping"
 import "src:editlayout"
 
 EDIT_WIRE :: 0x2A3038
@@ -35,6 +36,7 @@ Edit_State :: struct {
 	grab:     maths.Vec3,
 	facing:   maths.Vec3,
 	axis:     int,            // 0 moves freely across the screen; 1, 2, 3 only along world X, Y, Z
+	move:     maths.Vec3,     // world move so far, for the status line
 	// Shift+drag from empty space: everything inside the rectangle is added to the picks.
 	boxing:       bool,
 	box_a, box_b: [2]int,
@@ -209,11 +211,12 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 	edit.grab = middle / f32(max(len(picked), 1))
 	for p in edit.points do append(&edit.start, m.positions[p])
 	edit.facing = linalg.normalize(s.camera.target - ray.origin)
+	edit.move = {}
 	edit.grabbing, edit.moved, edit.axis = true, false, 0
 	return true
 }
 
-edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray) {
+edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray, snap: bool = false) {
 	n, m := edit_target(s)
 	if n == nil || len(edit.points) == 0 do return
 	world: maths.Vec3
@@ -234,6 +237,14 @@ edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray) {
 		if t <= 0 do return
 		world = ray.origin + ray.dir * t - edit.grab
 	}
+	if snap {
+		lo, hi := scene.mesh_bounds(m^)
+		size := max(hi.x - lo.x, hi.y - lo.y, hi.z - lo.z)
+		scale := max(abs(n.xform.scale.x), max(abs(n.xform.scale.y), abs(n.xform.scale.z)))
+		step := snapping.snap_step(size * scale)
+		world = snapping.snap_move({world.x, world.y, world.z}, step, edit.axis)
+	}
+	edit.move = world
 	offset := to_local_offset(n, world)
 	to := make([]maths.Vec3, len(edit.points), context.temp_allocator)
 	for p, i in edit.start do to[i] = p + offset

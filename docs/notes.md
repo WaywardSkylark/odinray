@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Ctrl snaps drags (knob's ui6snap)
+
+- Holding Ctrl while dragging picked parts snaps the move to a tidy step (about a tenth of the
+  shape's size: 0.01, 0.05, 0.1, 0.25, 0.5, 1...); the status line shows "moved x, y, z".
+- Fixed in review: the move stayed on the status line after letting go; Ctrl+Y mid-drag was
+  Redo (Ctrl+Z Undo), so with a button held Ctrl+X/Y/Z now picks the axis.
+
 ### 2026-12-14: Undo and Redo buttons (knob's ui5undo)
 
 - In the panel's title bar in every mode, greyed when there is nothing to undo or redo
