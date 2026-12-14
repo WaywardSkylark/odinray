@@ -167,6 +167,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	lower := strings.to_lower(path, context.temp_allocator)
 	if strings.has_suffix(lower, ".md2") do return load_md2(path)
+	if strings.has_suffix(lower, ".mdl") do return load_mdl(path)
 	if strings.has_suffix(lower, ".md3") do return load_md3(path)
 	return load_obj(path)
 }
@@ -176,6 +177,10 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 	lower := strings.to_lower(path, context.temp_allocator)
 	if strings.has_suffix(lower, ".md2") {
 		ok, _ := save_md2(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".mdl") {
+		ok, _ := save_mdl(path, m)
 		return ok
 	}
 	if strings.has_suffix(lower, ".md3") {
