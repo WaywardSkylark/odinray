@@ -43,6 +43,12 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: grow, shrink, connected picks (knob's ui13pick)
+
+- + / = grows the picks, - shrinks them, L picks the connected piece (Shift+L adds). Walks are
+  linear (adjacency built once). Review: adding picks (Shift+L, Shift+double-click) searched the
+  existing picks for each new one; now one flag table (`edit_add_picks`).
+
 ### 2026-12-14: double-click picks a loop (knob's ui12loop)
 
 - In Edges, a double-click picks the edge loop (across points with four edges, stopping at

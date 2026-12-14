@@ -554,6 +554,9 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Shift+click", "editing: add to the picks"},
 			{"Shift+drag", "editing: pick all inside a box"},
 			{"Double-click", "editing: pick an edge or face loop"},
+			{"+ / =", "editing: grow the picks"},
+			{"-", "editing: shrink the picks"},
+			{"L", "editing: pick connected piece (Shift adds)"},
 			{"X Y Z", "while moving parts: one axis only"},
 			{"Ctrl+drag", "editing: move in tidy steps"},
 			{"G", "editing: x-ray, see hidden parts"},
@@ -564,7 +567,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(290, c.h - 40), "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(327, c.h - 32), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == 0 && n != nil) {
@@ -803,6 +806,9 @@ main :: proc() {
 			input.save_png = false
 			input.focus = false
 			input.xray = false
+			input.grow_pick = false
+			input.shrink_pick = false
+			input.connected_pick = false
 			input.toggle_render = false
 			input.pressed = false
 			input.double_click = false
@@ -871,6 +877,18 @@ main :: proc() {
 		if input.xray && edit.on {
 			edit.xray = !edit.xray
 			edit.changed = true
+			status_at = {}
+		}
+		if input.grow_pick && edit.on {
+			edit_grow(&s)
+			status_at = {}
+		}
+		if input.shrink_pick && edit.on {
+			edit_shrink(&s)
+			status_at = {}
+		}
+		if input.connected_pick && edit.on {
+			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift)
 			status_at = {}
 		}
 		if focus_anim.active {

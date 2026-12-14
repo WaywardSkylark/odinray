@@ -235,10 +235,7 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 		}
 		if len(loop) == 0 do append(&loop, hit)
 		if !shift do clear(&edit.selected)
-		for i in loop {
-			_, found := slice.linear_search(edit.selected[:], i)
-			if !found do append(&edit.selected, i)
-		}
+		edit_add_picks(loop[:])
 		edit.changed = true
 		return false   // a double-click picks the loop; it does not start dragging it
 	}
@@ -480,6 +477,59 @@ edit_commit_number :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hist
 		}
 	}
 	ui.clear_number_focus(c)
+}
+
+edit_replace_selection :: proc(result: []int) {
+	clear(&edit.selected)
+	append(&edit.selected, ..result)
+}
+
+// Add picks not already picked, in linear time (a whole connected piece can be many thousands).
+edit_add_picks :: proc(result: []int) {
+	top := 0
+	for i in edit.selected do top = max(top, i + 1)
+	for i in result do top = max(top, i + 1)
+	have := make([]bool, top, context.temp_allocator)
+	for i in edit.selected do if i >= 0 do have[i] = true
+	for i in result do if i >= 0 && !have[i] {
+		have[i] = true
+		append(&edit.selected, i)
+	}
+}
+
+edit_grow :: proc(s: ^scene.Scene) {
+	n, m := edit_target(s)
+	if n == nil || len(edit.selected) == 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if scene.mesh_grow_selection(m, edit.kind, edit.selected[:], &result) {
+		edit_replace_selection(result[:])
+		edit.changed = true
+	}
+}
+
+edit_shrink :: proc(s: ^scene.Scene) {
+	n, m := edit_target(s)
+	if n == nil || len(edit.selected) == 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if scene.mesh_shrink_selection(m, edit.kind, edit.selected[:], &result) {
+		edit_replace_selection(result[:])
+		edit.changed = true
+	}
+}
+
+edit_connected :: proc(s: ^scene.Scene, px, py, w, h: int, add: bool) {
+	n, m := edit_target(s)
+	if n == nil || px < PANEL_W || py < 0 || py >= h do return
+	hit := edit_pick(s, n, px, py, w, h)
+	if hit < 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if !scene.mesh_connected_selection(m, edit.kind, hit, &result) do return
+	if add do edit_add_picks(result[:])
+	else do edit_replace_selection(result[:])
+	edit.changed = true
 }
 
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.

@@ -23,6 +23,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Ctrl+Z, or Undo at the top of the panel | undo the last change (Redo, or Ctrl+Y, brings it back) |
 | F, or Look at it | turn the camera onto the selected shape, or in edit mode onto the picked parts (the whole shape when none are picked) |
 | G, or X-ray | in edit mode: see through the shape, so hidden points, edges and faces show; Shift+drag then picks hidden parts too |
+| + and - , L | in edit mode: + (or =) grows the picks by one step, - shrinks them; L picks the whole connected piece under the pointer (Shift+L adds it) |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | Click a name in the Scene list | select that shape |
 | Drag left or right on X, Y or Z | move the selected shape along that axis; or click the number, type a new one and press Enter (Esc keeps the old one) |
