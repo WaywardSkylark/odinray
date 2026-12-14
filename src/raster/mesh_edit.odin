@@ -273,7 +273,7 @@ draw_mesh_points :: proc(
 // and point lists live on the stack.
 draw_mesh_hover :: proc(
 	target: ^Target, s: ^scene.Scene, node: ^scene.Node, kind: scene.Mesh_Element, index: int,
-	colour: u32, point_colour: u32,
+	colour: u32, point_colour: u32, outline_colour: u32 = 0x00101820,
 ) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
@@ -298,6 +298,7 @@ draw_mesh_hover :: proc(
 		cx := int(math.floor(screen.x))
 		cy := int(math.floor(screen.y))
 		inv_depth := 1 / depth
+		for oy in -3 ..= 3 do for ox in -3 ..= 3 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, outline_colour)
 		for oy in -2 ..= 2 do for ox in -2 ..= 2 {
 			if ox >= -1 && ox <= 1 && oy >= -1 && oy <= 1 do continue
 			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
@@ -318,6 +319,7 @@ draw_mesh_hover :: proc(
 			if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do return
 			a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
 			b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
+			mesh_edit_world_line(target, vp, view, a, b, outline_colour, 4)
 			mesh_edit_world_line(target, vp, view, a, b, colour, 2)
 			return
 		}
@@ -325,5 +327,19 @@ draw_mesh_hover :: proc(
 		if index >= len(mesh.faces) do return
 		faces := [1]int{index}
 		draw_mesh_faces_tint(target, s, node, faces[:], colour)
+		// A dark outline keeps a pale hovered face visible on a light surface.
+		f := mesh.faces[index]
+		if int(f.first) + int(f.count) <= len(mesh.corners) && f.count >= 3 {
+			vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+			view := scene.camera_view(s.camera)
+			for k in 0 ..< f.count {
+				c0 := mesh.corners[int(f.first) + int(k)]
+				c1 := mesh.corners[int(f.first) + int((k + 1) % f.count)]
+				if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do continue
+				a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
+				b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
+				mesh_edit_world_line(target, vp, view, a, b, outline_colour, 2)
+			}
+		}
 	}
 }
