@@ -1916,11 +1916,15 @@ mesh_draws_beside_a_boolean_and_inside_a_group :: proc(t: ^testing.T) {
 	grp := scene.add_node(&s, "Group", scene.Group{}, {8, 0, 0}, mat)
 	gm := scene.add_node(&s, "Group Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
 	s.nodes[gm - 1].parent = grp
+	bm := scene.add_node(&s, "Boolean Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {6, 0, 0}, mat)
+	s.nodes[bm - 1].parent = op
 	defer scene.destroy(&s)
 	_, ok1 := trace.hit_scene(&s, scene.Ray{origin = {4, 0, 5}, dir = {0, 0, -1}})
 	testing.expect(t, ok1, "mesh beside the boolean is drawn")
 	_, ok2 := trace.hit_scene(&s, scene.Ray{origin = {8, 0, 5}, dir = {0, 0, -1}})
 	testing.expect(t, ok2, "mesh inside the group is drawn")
+	_, ok3 := trace.hit_scene(&s, scene.Ray{origin = {6, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !ok3, "a mesh under a boolean is skipped, not drawn uncut")
 }
 
 @(test)

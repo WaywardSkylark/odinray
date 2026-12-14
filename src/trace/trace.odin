@@ -1230,6 +1230,19 @@ flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 		shape, is_shape := n.kind.(scene.Shape)
 		if !is_shape do continue
 		if _, is_mesh := shape.(scene.Mesh_Ref); !is_mesh do continue
+		// Meshes are not boolean operands: skip a mesh parented under a CSG op
+		// rather than drawing it uncut inside the boolean.
+		in_boolean := false
+		for up := n.parent; up != 0; {
+			p := scene.find_node(s, up)
+			if p == nil do break
+			if _, is_op := p.kind.(scene.CSG_Op); is_op {
+				in_boolean = true
+				break
+			}
+			up = p.parent
+		}
+		if in_boolean do continue
 		x := n.xform
 		for up := n.parent; up != 0; {
 			p := scene.find_node(s, up)
