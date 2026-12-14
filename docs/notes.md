@@ -42,6 +42,16 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: the interface restyle (knob's ui1)
+
+- In the spirit of late-90s / Y2K edutainment software the user named (our own palette, nothing
+  taken from any game): a teal panel, purple-to-magenta title bars with a lime seam, chunky
+  yellow buttons with 2 px Win98 bevels (raised, reversed when pressed), sunken cream fields and
+  lists, orange selection, lime hover, pink pressed, yellow tooltips.
+- Sizes and layout unchanged; a contrast test checks text against its background; slider names
+  and values no longer touch the track. First pass was too pale and was sent back once.
+- 226 tests.
+
 ### 2026-12-14: polygon editing refinements: rectangle picking, Flip
 
 - Edit mode: Shift+drag from empty space draws a rectangle; on release every visible point,

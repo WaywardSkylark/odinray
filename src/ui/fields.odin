@@ -32,8 +32,8 @@ slider :: proc(
 	if r.w <= 0 || r.h <= 0 do return value
 	blocked := c.modal
 	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	tx := r.x + SLIDER_NAME_W
-	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W, 8)
+	tx := r.x + SLIDER_NAME_W + PAD
+	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
 	if !blocked && c.pointer.pressed && hit {
@@ -46,13 +46,12 @@ slider :: proc(
 		c.changed = true
 	}
 	if !blocked && c.pointer.released && c.active == id do c.active = 0
-	fill_at(c, r, tr.x, tr.y, tr.w, tr.h, COLORS.hover)
+	draw_bevel(c, r, tr, COLORS.field, false)
 	frac := (v - min_v) / max_v_min(min_v, max_v)
 	frac = clamp(frac, 0, 1)
-	fill_color := COLORS.dim
-	if c.active == id && c.pointer.down do fill_color = COLORS.accent
-	fill_at(c, r, tr.x, tr.y, int(f32(tr.w) * frac), tr.h, fill_color)
-	draw_border(c, r, tr, COLORS.border)
+	fill_color := COLORS.accent
+	if c.active == id && c.pointer.down do fill_color = COLORS.pressed
+	fill_at(c, r, tr.x + 2, tr.y + 2, int(f32(tr.w - 4) * frac), tr.h - 4, fill_color)
 	text_at(c, r, r.x, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
 	num := fmt.tprintf("%.3g", v)
 	text_at(c, r, r.x + r.w - SLIDER_VALUE_W, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
@@ -107,13 +106,14 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 				c.changed = true
 			}
 		}
-		fill := COLORS.background
-		if i == result do fill = COLORS.accent
+		fill := COLORS.button
+		pressed := c.active == id + i && c.pointer.down
+		if pressed do fill = COLORS.pressed
+		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
-		fill_at(c, r, r.x, r.y, r.w, r.h, fill)
-		draw_border(c, r, r, COLORS.border)
+		draw_bevel(c, r, r, fill, !pressed && i != result)
 		tw_text := text_width(name)
-		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.background if i == result else COLORS.text)
+		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 	}
 	return result
 }

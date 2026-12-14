@@ -44,7 +44,7 @@ text_field :: proc(
 			}
 		}
 	}
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
+	draw_bevel(c, r, r, COLORS.field, false)
 	border := COLORS.accent if c.focus_id == id else COLORS.border
 	draw_border(c, r, r, border)
 	text := string(buffer[:min(length^, len(buffer))])

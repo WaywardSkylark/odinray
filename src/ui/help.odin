@@ -30,15 +30,13 @@ help_panel :: proc(
 		}
 	}
 	scroll^ = clamp(scroll^, 0, max(len(pairs) * HELP_ROW_H - body.h, 0))
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
-	draw_border(c, r, r, COLORS.border)
-	fill_at(c, r, r.x + 1, r.y + 1, r.w - 2, header - 1, COLORS.pressed)
-	text_at(c, r, r.x + PAD, r.y + 5, title, COLORS.text)
+	draw_bevel(c, r, r, COLORS.background, true)
+	draw_title_bar(c, r, r, title, r.y + 5)
 	clip_save := body
 	for pair, i in pairs {
 		ry := body.y + i * HELP_ROW_H - scroll^
 		if ry + HELP_ROW_H <= body.y || ry >= body.y + body.h do continue
-		text_at(c, clip_save, body.x + PAD, ry + 3, pair.key, COLORS.accent)
+		text_at(c, clip_save, body.x + PAD, ry + 3, pair.key, COLORS.key)
 		text_at(c, clip_save, body.x + HELP_KEY_W, ry + 3, pair.description, COLORS.dim)
 	}
 	_ = id

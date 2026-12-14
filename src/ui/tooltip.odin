@@ -49,7 +49,6 @@ draw_tooltip :: proc(c: ^Context) {
 	if by < 0 do by = c.overlay.tip_rect.y + c.overlay.tip_rect.h + PAD
 	by = clamp(by, 0, max(c.h - bh, 0))
 	box := Rect{bx, by, bw, bh}
-	fill_at(c, box, box.x, box.y, box.w, box.h, COLORS.pressed)
-	draw_border(c, box, box, COLORS.border)
+	draw_bevel(c, box, box, COLORS.hover, true)
 	text_at(c, box, box.x + PAD, box.y + PAD, c.overlay.tip_text, COLORS.text)
 }
