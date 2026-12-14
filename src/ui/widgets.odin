@@ -56,8 +56,8 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 		if ry + row_h <= list.y || ry >= list.y + list.h do continue
 		row := Rect{list.x, ry, list.w, row_h}
 		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active = o.id + 1 + i
-		if i == o.current do fill_at(c, list, row.x + 2, row.y, row.w - 4, row_h, COLORS.accent)
-		else if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y, row.w - 4, row_h, COLORS.hover)
+		if i == o.current do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.accent)
+		else if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.hover)
 		text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.text)
 	}
 	if c.pointer.released {

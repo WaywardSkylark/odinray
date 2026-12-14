@@ -592,4 +592,5 @@ palette_text_has_readable_contrast :: proc(t: ^testing.T) {
 	testing.expect(t, ratio(c.text, c.pressed) >= 4.5, "body text contrasts with pressed")
 	testing.expect(t, ratio(c.dim, c.background) >= 4.5, "dim text still reaches 4.5:1")
 	testing.expect(t, ratio(c.title_text, c.title) >= 4.5, "title text contrasts with the title bar")
+	testing.expect(t, ratio(c.key, c.background) >= 4.5, "help keys contrast with the panel")
 }

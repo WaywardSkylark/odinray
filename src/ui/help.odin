@@ -37,7 +37,7 @@ help_panel :: proc(
 	for pair, i in pairs {
 		ry := body.y + i * HELP_ROW_H - scroll^
 		if ry + HELP_ROW_H <= body.y || ry >= body.y + body.h do continue
-		text_at(c, clip_save, body.x + PAD, ry + 3, pair.key, COLORS.accent)
+		text_at(c, clip_save, body.x + PAD, ry + 3, pair.key, COLORS.key)
 		text_at(c, clip_save, body.x + HELP_KEY_W, ry + 3, pair.description, COLORS.dim)
 	}
 	_ = id

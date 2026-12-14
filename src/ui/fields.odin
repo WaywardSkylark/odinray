@@ -107,9 +107,11 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 			}
 		}
 		fill := COLORS.button
-		if i == result do fill = COLORS.accent
+		pressed := c.active == id + i && c.pointer.down
+		if pressed do fill = COLORS.pressed
+		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
-		draw_bevel(c, r, r, fill, i != result)
+		draw_bevel(c, r, r, fill, !pressed && i != result)
 		tw_text := text_width(name)
 		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 	}

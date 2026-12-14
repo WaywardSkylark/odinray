@@ -63,7 +63,7 @@ Rect :: struct { x, y, w, h: int }
 
 Colors :: struct {
 	background, border, text, dim, hover, pressed, accent: u32,
-	bevel_light, bevel_dark, title, title_text, button, field: u32,
+	bevel_light, bevel_dark, title, title_text, button, field, key: u32,
 }
 
 COLORS :: Colors{
@@ -74,7 +74,7 @@ COLORS :: Colors{
 	text       = 0x00101828,
 	dim        = 0x003C5068,
 	hover      = 0x00FFE45C,
-	pressed    = 0x00FF9F1C,
+	pressed    = 0x004D7AFF,
 	accent     = 0x00FF8A3D,
 	bevel_light = 0x00FFFFFF,
 	bevel_dark  = 0x00506478,
@@ -82,6 +82,7 @@ COLORS :: Colors{
 	title_text  = 0x00101828,
 	button      = 0x00C6E0FA,
 	field       = 0x00F8FCFF,
+	key         = 0x001A56A8,
 }
 
 ROW_H :: 11
@@ -131,6 +132,11 @@ draw_border :: proc(c: ^Context, clip: Rect, r: Rect, color: u32) {
 // pressed controls and sunken fields get the reverse.
 draw_bevel :: proc(c: ^Context, clip: Rect, r: Rect, face: u32, raised: bool) {
 	if r.w <= 0 || r.h <= 0 do return
+	if r.w < 4 || r.h < 4 {
+		fill_at(c, clip, r.x, r.y, r.w, r.h, face)
+		draw_border(c, clip, r, COLORS.border)
+		return
+	}
 	fill_at(c, clip, r.x, r.y, r.w, r.h, face)
 	light := COLORS.bevel_light
 	dark := COLORS.bevel_dark
@@ -252,8 +258,8 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, sc
 	for text, i in rows {
 		ry := r.y + i * ROW_H - scroll^
 		if ry + ROW_H <= r.y || ry >= r.y + r.h do continue
-		row := Rect{r.x + 2, ry, r.w - 4, ROW_H}
-		if i == selected do fill_at(c, r, row.x, row.y, row.w, row.h, COLORS.pressed)
+		row := Rect{r.x + 2, ry + 2, r.w - 4, ROW_H - 4}
+		if i == selected do fill_at(c, r, row.x, row.y, row.w, row.h, COLORS.accent)
 		else if hit && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, r, row.x, row.y, row.w, row.h, COLORS.hover)
 		text_at(c, r, r.x + PAD, ry + 2, text, COLORS.text)
 	}
