@@ -1152,6 +1152,52 @@ ray_triangle :: proc(origin, dir, a, b, c: maths.Vec3) -> (f32, f32, f32, bool) 
 	return t, u, v, true
 }
 
+csg_node :: proc(s: ^scene.Scene, id: scene.Node_ID) -> ^scene.Node {
+	for i in 0 ..< len(s.nodes) do if s.nodes[i].id == id do return &s.nodes[i]
+	return nil
+}
+
+// If the leaf is under a subtractor child of a Difference, return that Difference's node id.
+csg_cut_owner :: proc(s: ^scene.Scene, leaf: u32) -> scene.Node_ID {
+	cur := scene.Node_ID(leaf)
+	for _ in 0 ..< len(s.nodes) {
+		n := csg_node(s, cur)
+		if n == nil || n.parent == 0 do return 0
+		parent := csg_node(s, n.parent)
+		if parent == nil do return 0
+		if op, is_op := parent.kind.(scene.CSG_Op); is_op && op == .Difference {
+			// Find which direct child of the parent contains the leaf.
+			direct := cur
+			for _ in 0 ..< len(s.nodes) {
+				d := csg_node(s, direct)
+				if d == nil || d.parent == parent.id do break
+				direct = d.parent
+			}
+			index := 0
+			for ch in s.nodes {
+				if ch.parent != parent.id || ch.hidden do continue
+				if ch.id == direct do break
+				index += 1
+			}
+			if index > 0 do return parent.id
+		}
+		cur = parent.id
+	}
+	return 0
+}
+
+csg_first_shape :: proc(s: ^scene.Scene, op_id: scene.Node_ID) -> ^scene.Node {
+	for ch in s.nodes {
+		if ch.parent != op_id || ch.hidden do continue
+		if _, is_shape := ch.kind.(scene.Shape); is_shape do return csg_node(s, ch.id)
+		if _, is_group := ch.kind.(scene.Group); is_group {
+			found := csg_first_shape(s, ch.id)
+			if found != nil do return found
+		}
+	}
+	return nil
+}
+
 draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Mat4) {
 	_ = view
 	for op_node in s.nodes {
@@ -1249,6 +1295,13 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 						tri := t.tris[hits[hi].tri]
 						w0 := 1 - hits[hi].u - hits[hi].v
 						c := tri.c0 * w0 + tri.c1 * hits[hi].u + tri.c2 * hits[hi].v
+						owner := csg_cut_owner(s, tri.node)
+						if owner != 0 {
+							if first := csg_first_shape(s, owner); first != nil {
+								point := ray.origin + ray.dir * hits[hi].t
+								c = shade_node(s, first, -tri.normal, point)
+							}
+						}
 						packed := maths.pack_rgb(c)
 						for yy in y ..< min(y + step, t.h) {
 							for xx in x ..< min(x + step, t.w) {

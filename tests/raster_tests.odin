@@ -852,3 +852,29 @@ a_glowing_shape_tints_a_nearby_surface :: proc(t: ^testing.T) {
 	ur, ug := int((unlit >> 16) & 0xff), int((unlit >> 8) & 0xff)
 	testing.expectf(t, lr - lg > ur - ug + 2, "the tint is warm: lit %08x unlit %08x", lit, unlit)
 }
+
+@(test)
+cut_face_takes_the_first_child_material :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.5, pitch = 0.25, distance = 4.5, fov_y = math.to_radians_f32(48)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	dark := scene.add_material(&s, scene.Material{color = {0.04, 0.04, 0.06}, roughness = 0.2, metal = 1})
+	yellow := scene.add_material(&s, scene.Material{color = {1, 0.85, 0.1}, roughness = 0.2})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 1, 0}, 0)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, dark)
+	box := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.55, 2.4, 2.4}}), {0.55, 0, 0}, yellow)
+	s.nodes[int(ball) - 1].parent = op
+	s.nodes[int(box) - 1].parent = op
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	yellow_px := 0
+	for p in v.color {
+		r, g, b := int((p >> 16) & 0xff), int((p >> 8) & 0xff), int(p & 0xff)
+		if r > 180 && g > 120 && b < 100 do yellow_px += 1
+	}
+	testing.expect(t, yellow_px == 0, "the cut face is not painted with the cutter material")
+}
+
