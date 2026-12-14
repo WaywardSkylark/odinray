@@ -49,6 +49,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Split edges, Join points | with edges picked: put a new point in the middle of each. With two or more points picked: make them one point, halfway between them |
 | Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
 | Add tab: Model file, Import | type the path of an .obj or .md3 file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). One undo step |
+| Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model; edit mode always edits frame 0 |
 | Edit mode: Save as OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
 

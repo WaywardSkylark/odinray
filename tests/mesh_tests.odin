@@ -8,6 +8,7 @@ import "core:testing"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
+import "src:trace"
 
 CUBE_OBJ :: `# a cube of quads
 v -1 -1 -1
@@ -342,4 +343,26 @@ deleting_a_face_leaves_no_corner_behind :: proc(t: ^testing.T) {
 	scene.mesh_delete_face(&b, 2)
 	testing.expect(t, len(b.corners) == 20 && len(b.positions) == 8, "the other faces keep their corners and all eight points")
 	for f in b.faces do for k in f.first ..< f.first + f.count do testing.expect(t, int(k) < len(b.corners) && int(b.corners[k].vertex) < len(b.positions), "every face names real corners and points")
+}
+
+@(test)
+the_renderers_draw_the_frame_on_show :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m := scene.mesh_box({2, 2, 2})
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p + {6, 0, 0})
+	append(&m.frames, moved)
+	id := scene.add_mesh(&s, m)
+	mat := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	scene.add_node(&s, "Box", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, mat)
+	_, at_first := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, at_first, "frame 0 is drawn at the middle")
+	scene.mesh_show_frame(&s, id, 1)
+	_, still := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	_, moved_hit := trace.hit_scene(&s, scene.Ray{origin = {6, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !still && moved_hit, "frame 1 is drawn where its points are")
+	testing.expect(t, scene.find_mesh(&s, id).positions[0].x == -1, "showing a frame does not change the model")
+	scene.mesh_show_frame(&s, id, 9)
+	testing.expect(t, scene.find_mesh(&s, id).shown == 1, "a frame past the last shows the last")
 }

@@ -83,12 +83,13 @@ mesh_bvh_build :: proc(tris: []Mesh_Tri, order: []int, start, end: int, out: ^[d
 @(private)
 build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g := new(Mesh_Geometry)
+	pts := scene.mesh_points(m^)   // the animation frame on show
 	smooth := make([]Vec3, len(m.positions))
 	for f in m.faces {
 		if f.count < 3 do continue
-		a := m.positions[m.corners[f.first].vertex]
-		b := m.positions[m.corners[f.first + 1].vertex]
-		c := m.positions[m.corners[f.first + 2].vertex]
+		a := pts[m.corners[f.first].vertex]
+		b := pts[m.corners[f.first + 1].vertex]
+		c := pts[m.corners[f.first + 2].vertex]
 		n := mesh_face_normal(a, b, c)
 		for i in 0 ..< int(f.count) {
 			v := m.corners[f.first + u32(i)].vertex
@@ -107,7 +108,7 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 		for i in 1 ..< int(f.count) - 1 {
 			c1 := m.corners[f.first + u32(i)]
 			c2 := m.corners[f.first + u32(i) + 1]
-			p0 := m.positions[c0.vertex]; p1 := m.positions[c1.vertex]; p2 := m.positions[c2.vertex]
+			p0 := pts[c0.vertex]; p1 := pts[c1.vertex]; p2 := pts[c2.vertex]
 			fn := mesh_face_normal(p0, p1, p2)
 			n0 := smooth[c0.vertex] if f.smooth else fn
 			n1 := smooth[c1.vertex] if f.smooth else fn

@@ -108,8 +108,12 @@ make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 	return true
 }
 
-edit_enter :: proc(id: scene.Node_ID) {
+edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 	edit.on, edit.node, edit.changed = true, id, true
+	// Editing changes frame 0, so that is the frame on show.
+	if n := scene.find_node(s, id); n != nil {
+		if ref, is_mesh := mesh_ref_of(n); is_mesh do scene.mesh_show_frame(s, ref.mesh, 0)
+	}
 	clear(&edit.selected)
 }
 

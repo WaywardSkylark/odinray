@@ -57,6 +57,8 @@ safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_save: bool    // the Save button was pressed
 PATH_FIELD :: 77
+playing: bool        // the selected mesh's animation is playing
+play_at: time.Time   // when the last frame was shown
 IMPORT_FIELD :: 79
 import_buf: [160]u8   // the Add tab's Model file field
 import_len: int
@@ -89,6 +91,12 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
 	scene.destroy(&kept)
 	if saved do safe_len = copy(safe_buf[:], path)
 	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+}
+
+mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return {}, false
+	return shape.(scene.Mesh_Ref)
 }
 
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
@@ -193,13 +201,23 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		if can_edit {
 			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
 				make_editable(s, history, selected)
-				edit_enter(selected)
+				edit_enter(s, selected)
 			}
 			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
 		// or keep only where they overlap.
-		if n.parent == 0 && !is_flat(n^) {
+		// A mesh with animation frames: look through them. (Meshes take no part in booleans.)
+		if ref, is_mesh := mesh_ref_of(n); is_mesh {
+			if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
+				last := len(m.frames)
+				f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
+				if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
+				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
+				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
+				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+			}
+		} else if n.parent == 0 && !is_flat(n^) {
 			others := make([dynamic]string, context.temp_allocator)
 			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
 			for o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
@@ -531,10 +549,21 @@ main :: proc() {
 			if edit.on {
 				edit_leave()
 			} else if make_editable(&s, &history, selected) {
-				edit_enter(selected)
+				edit_enter(&s, selected)
 			}
 		}
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
+		// Quake models play at 10 frames a second, the rate their games use.
+		if n := scene.find_node(&s, selected); playing && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
+			if ref, is_mesh := mesh_ref_of(n); is_mesh {
+				if m := scene.find_mesh(&s, ref.mesh); m != nil && len(m.frames) > 0 {
+					scene.mesh_show_frame(&s, ref.mesh, (m.shown + 1) % (len(m.frames) + 1))
+					play_at = time.now()
+				}
+			}
+		} else if n == nil || edit.on {
+			playing = false
+		}
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape
 		if input.toggle_render do rendering = !rendering

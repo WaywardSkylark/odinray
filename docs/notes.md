@@ -42,6 +42,14 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: animation frames on show
+
+- `Mesh.shown` and `scene.mesh_points`: the frame the renderers draw (both renderers changed by
+  the lead, a few lines each; tested in the raytracer). `mesh_show_frame` is not an undo step.
+- Shape tab, for a mesh with frames: Frame slider, Play (10 frames a second) and the frame's
+  number and name, in place of the boolean rows (meshes take no part in booleans). Edit mode
+  shows frame 0, the one it edits. 224 tests.
+
 ### 2026-12-14: Import in the window
 
 - The Add tab has a Model file field and an Import button (OBJ or MD3 by ending), one undo step;

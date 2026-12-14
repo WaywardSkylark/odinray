@@ -42,6 +42,24 @@ Mesh :: struct {
 	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
 	group_images: [dynamic]string,   // per group: its texture or shader path, "" for none
 	tags:         [dynamic]Mesh_Tag,
+	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
+}
+
+// The points of the frame on show.
+mesh_points :: proc(m: Mesh) -> []Vec3 {
+	if m.shown > 0 && m.shown <= len(m.frames) && len(m.frames[m.shown - 1]) == len(m.positions) do return m.frames[m.shown - 1][:]
+	return m.positions[:]
+}
+
+// Show another animation frame. Not an undo step: looking at a frame changes nothing in the model.
+mesh_show_frame :: proc(s: ^Scene, id: Mesh_ID, frame: int) {
+	m := find_mesh(s, id)
+	if m == nil do return
+	f := clamp(frame, 0, len(m.frames))
+	if f == m.shown do return
+	m.shown = f
+	m.version += 1   // the renderers redraw the mesh
+	touch(s)
 }
 
 mesh_destroy :: proc(m: ^Mesh) {
