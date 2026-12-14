@@ -1941,3 +1941,21 @@ pick_part_reuses_a_renderer_snapshot :: proc(t: ^testing.T) {
 	testing.expectf(t, root == op, "reuse pick returns the boolean root, got %d", root)
 	testing.expect(t, rawptr(r.snap) == before, "pick reused the renderer snapshot")
 }
+
+@(test)
+lamp_occlusion_blocks_with_the_bvh :: proc(t: ^testing.T) {
+	s: scene.Scene
+	floor := scene.add_material(&s, scene.Material{color = {1, 1, 1}, roughness = 1})
+	glow := scene.add_material(&s, scene.Material{emission = {5, 5, 5}})
+	block := scene.add_material(&s, scene.Material{color = {0, 0, 0}, roughness = 1})
+	_ = scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Cylinder{radius = 0.5, height = 1}), {0, 2, 0}, glow)
+	ray := scene.Ray{origin = {0, 1, 0}, dir = {0, -1, 0}}
+	clear: f32
+	for seed in 0 ..< 200 do clear += trace.sample_seed(&s, ray, u64(seed)).r
+	_ = scene.add_node(&s, "Blocker", scene.Shape(scene.Box{size = {2, 0.2, 2}}), {0, 1.2, 0}, block)
+	blocked: f32
+	for seed in 0 ..< 200 do blocked += trace.sample_seed(&s, ray, u64(seed)).r
+	testing.expectf(t, blocked < clear * 0.5, "blocker cuts the lamp (%v vs %v)", blocked, clear)
+	defer scene.destroy(&s)
+}
