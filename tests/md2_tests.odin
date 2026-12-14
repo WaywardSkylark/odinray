@@ -28,8 +28,24 @@ an_md2_keeps_frames_names_and_skin :: proc(t: ^testing.T) {
 	testing.expect(t, len(back.frames) == 1 && len(back.frames[0]) == len(back.positions), "both frames, every point")
 	testing.expect(t, len(back.frame_names) == 2 && back.frame_names[1] == "grown", "frame names")
 	testing.expect(t, len(back.groups) == 1 && back.group_images[0] == "", "one blank MD2 skin")
+	volume: f32
+	for f in back.faces {
+		a := back.positions[back.corners[f.first].vertex]
+		for k in 1 ..< f.count - 1 {
+			b := back.positions[back.corners[f.first + k].vertex]
+			c := back.positions[back.corners[f.first + k + 1].vertex]
+			volume += linalg.dot(a, linalg.cross(b, c)) / 6
+		}
+	}
+	testing.expectf(t, volume > 0, "MD2 triangles keep outward winding, volume %v", volume)
 	lo, hi := scene.mesh_bounds(back)
 	testing.expectf(t, linalg.length(lo - scene.Vec3{-10, -20, -5}) < 0.1 && linalg.length(hi - scene.Vec3{10, 20, 5}) < 0.1, "points come back in Y-up axes: %v %v", lo, hi)
+}
+
+@(test)
+quake_suffixes_are_recognized :: proc(t: ^testing.T) {
+	testing.expect(t, meshio.is_quake_model("x.md2") && meshio.is_quake_model("x.MDL") && meshio.is_quake_model("x.md3"), "Quake suffixes are recognized")
+	testing.expect(t, !meshio.is_quake_model("x.obj"), "OBJ is not a Quake suffix")
 }
 
 @(test)
@@ -50,5 +66,12 @@ damaged_md2_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	bad[40] = 99   // frame count
 	back, rok, _ := meshio.read_md2(bad)
 	testing.expect(t, !rok, "counts past the limits are refused")
+	scene.mesh_destroy(&back)
+	offset_bad := make([]u8, len(bytes))
+	defer delete(offset_bad)
+	copy(offset_bad, bytes)
+	for i in 56 ..< 60 do offset_bad[i] = 0xFF   // frame offset far past the file
+	back, rok, _ = meshio.read_md2(offset_bad)
+	testing.expect(t, !rok, "a bad frame offset is refused without a crash")
 	scene.mesh_destroy(&back)
 }

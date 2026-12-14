@@ -22,6 +22,11 @@ MD2_MAX_VERTS :: 65535
 MD2_MAX_TRIS :: 65535
 
 @(private)
+get_u8 :: proc(b: ^Bytes, at: int) -> u8 {
+	if !in_range(b, at, 1) do return 0
+	return b.data[at]
+}
+@(private)
 get_u16 :: proc(b: ^Bytes, at: int) -> u16 { return u16(get_i16(b, at)) }
 @(private)
 put_u16 :: proc(out: ^[dynamic]u8, v: u16) { append(out, u8(v), u8(v >> 8)) }
@@ -43,7 +48,7 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	ofs_tris := int(get_i32(&b, 52)); ofs_frames := int(get_i32(&b, 56))
 	ofs_glcmds := int(get_i32(&b, 60)); ofs_end := int(get_i32(&b, 64))
 	if num_frames < 1 || num_frames > MD2_MAX_FRAMES || num_verts < 0 || num_verts > MD2_MAX_VERTS ||
-	   num_tris < 0 || num_tris > MD2_MAX_TRIS || num_st < 0 || num_skins < 0 || skin_w < 0 || skin_h < 0 ||
+	   num_tris < 0 || num_tris > MD2_MAX_TRIS || num_st < 0 || num_st > 1 << 20 || num_skins < 0 || num_skins > 1024 || skin_w < 0 || skin_h < 0 ||
 	   frame_size < MD2_FRAME_BASE || frame_size < MD2_FRAME_BASE + num_verts * 4 {
 		return fail(&m, "the model's counts are out of range")
 	}
@@ -54,7 +59,7 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	_ = ofs_glcmds
 	for f in 0 ..< num_frames {
 		at := ofs_frames + f * frame_size
-		if !in_range(&b, at, MD2_FRAME_BASE) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+		if !in_range(&b, at, MD2_FRAME_BASE + num_verts * 4) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
 		sx := get_f32(&b, at); sy := get_f32(&b, at + 4); sz := get_f32(&b, at + 8)
 		tx := get_f32(&b, at + 12); ty := get_f32(&b, at + 16); tz := get_f32(&b, at + 20)
 		name := get_name(&b, at + 24, 16)
@@ -63,7 +68,7 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		pos := &m.positions if f == 0 else &m.frames[f - 1]
 		for v in 0 ..< num_verts {
 			p := at + MD2_FRAME_BASE + v * 4
-			q := [3]f32{f32(b.data[p]) * sx + tx, f32(b.data[p + 1]) * sy + ty, f32(b.data[p + 2]) * sz + tz}
+			q := [3]f32{f32(get_u8(&b, p)) * sx + tx, f32(get_u8(&b, p + 1)) * sy + ty, f32(get_u8(&b, p + 2)) * sz + tz}
 			append(pos, from_quake(q))
 		}
 	}
@@ -114,8 +119,8 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 			a := m.corners[f.first].vertex
 			b := m.corners[f.first + u32(k) + 1].vertex
 			c := m.corners[f.first + u32(k)].vertex
-			append(&tris, [3]u32{a, c, b})   // clockwise for Quake
-			append(&sts, [3][2]f32{m.corners[f.first].uv, m.corners[f.first + u32(k)].uv, m.corners[f.first + u32(k) + 1].uv})
+			append(&tris, [3]u32{a, b, c})   // clockwise for Quake
+			append(&sts, [3][2]f32{m.corners[f.first].uv, m.corners[f.first + u32(k) + 1].uv, m.corners[f.first + u32(k)].uv})
 		}
 	}
 	if len(tris) > MD2_MAX_TRIS do return nil, false, "more than 65535 triangles"
