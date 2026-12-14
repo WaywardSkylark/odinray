@@ -722,15 +722,19 @@ main :: proc() {
 		quit_after = false
 		prompt_canceled := false
 		if quit_prompt {
-			if raw.leave {
+			if raw.leave || raw.escape {
 				quit_prompt = false
 				force_changed = true
 				prompt_canceled = true
+				quit_ctx.active = 0
 			}
 		} else if raw.quit || (raw.leave && !edit.on) {
 			if unsaved.is_dirty(&s, &history, &save_mark) {
 				quit_prompt = true
 				force_changed = true
+				panel.focus_id = 0
+				name_editing = false
+				quit_ctx.active = 0
 			} else {
 				break
 			}
@@ -739,6 +743,7 @@ main :: proc() {
 		if prompt_canceled {
 			input.leave = false
 			input.quit = false
+			input.escape = false
 		}
 		if quit_prompt {
 			// Modal: the dialog owns the pointer; nothing behind it may act.
@@ -766,7 +771,7 @@ main :: proc() {
 			input.backspace = false
 			input.enter = false
 			input.escape = false
-		} else if raw.leave {
+		} else if input.leave {
 			if edit.on do edit_leave()
 		}
 		if input.edit_mode {
@@ -936,9 +941,9 @@ main :: proc() {
 		}
 		// A hint appears after the pointer has rested on a control: that needs one more frame.
 		if panel.tooltip_text != "" && !panel.overlay.tip_active && f32(time.duration_seconds(time.since(started))) - panel.tooltip_start >= ui.TOOLTIP_DELAY do changed = true
-		if input.mouse_x != last_x || input.mouse_y != last_y || input.pressed || input.released || input.wheel != 0 {
-			last_x, last_y = input.mouse_x, input.mouse_y
-			changed = true   // the panel shows hover and presses
+		if raw.mouse_x != last_x || raw.mouse_y != last_y || raw.pressed || raw.released || raw.wheel != 0 {
+			last_x, last_y = raw.mouse_x, raw.mouse_y
+			changed = true   // the panel and modal show hover and presses
 		}
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
@@ -953,6 +958,7 @@ main :: proc() {
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
 			panel.modal = quit_prompt
+			panel.modal_all = quit_prompt
 			was := selected
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
 			if edit_message != "" {
@@ -976,6 +982,10 @@ main :: proc() {
 						unsaved.mark_clean(&s, &history, &save_mark)
 						quit_prompt = false
 						quit_after = true
+					} else {
+						notice_until = time.time_add(time.now(), 3 * time.Second)
+						status_at = {}
+						redraw_next = true
 					}
 				case .Discard:
 					quit_prompt = false

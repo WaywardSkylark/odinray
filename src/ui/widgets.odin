@@ -6,6 +6,7 @@ dropdown :: proc(
 	c: ^Context, id, x, y, w, h: int, names: []string, current: int,
 	clip: ^Rect = nil,
 ) -> int {
+	if c.modal_all do return current
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return current
@@ -42,6 +43,7 @@ dropdown :: proc(
 }
 
 draw_dropdown_overlay :: proc(c: ^Context) {
+	if c.modal_all do return
 	o := c.overlay
 	if !o.active do return
 	row_h := ROW_H
