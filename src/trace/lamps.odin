@@ -259,20 +259,13 @@ same_emitter :: proc(a, b: Flat_Shape) -> bool {
 
 @(private)
 emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Flat_Shape) -> bool {
-	for sh in fs.shapes {
-		if same_emitter(sh, emitter) do continue
-		h, ok := hit_flat(sh, Ray{o, d}, 1e-4)
-		if ok && h.t < distance - 1e-4 do return true
-	}
-	for sh in fs.planes {
-		h, ok := hit_flat(sh, Ray{o, d}, 1e-4)
-		if ok && h.t < distance - 1e-4 do return true
-	}
-	for n in fs.nodes {
-		if n.op != .Leaf do continue
-		if same_emitter(n.shape, emitter) do continue
-		h, ok := hit_flat(n.shape, Ray{o, d}, 1e-4)
-		if ok && h.t < distance - 1e-4 do return true
-	}
-	return false
+	// The scene BVH/CSG test knows every occluder. If the nearest hit is the emitter itself,
+	// it is not an occluder; compare its distance with a direct emitter hit.
+	h, ok := hit_copy(fs, Ray{o, d}, 1e-4)
+	if !ok || h.t >= distance - 1e-4 do return false
+	eh, eok := hit_flat(emitter, Ray{o, d}, 1e-4)
+	if eok && abs(eh.t - h.t) <= 1e-4 do return false
+	return true
 }
+
+

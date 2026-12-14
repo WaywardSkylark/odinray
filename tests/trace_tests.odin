@@ -1916,11 +1916,15 @@ mesh_draws_beside_a_boolean_and_inside_a_group :: proc(t: ^testing.T) {
 	grp := scene.add_node(&s, "Group", scene.Group{}, {8, 0, 0}, mat)
 	gm := scene.add_node(&s, "Group Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
 	s.nodes[gm - 1].parent = grp
+	bm := scene.add_node(&s, "Boolean Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {6, 0, 0}, mat)
+	s.nodes[bm - 1].parent = op
 	defer scene.destroy(&s)
 	_, ok1 := trace.hit_scene(&s, scene.Ray{origin = {4, 0, 5}, dir = {0, 0, -1}})
 	testing.expect(t, ok1, "mesh beside the boolean is drawn")
 	_, ok2 := trace.hit_scene(&s, scene.Ray{origin = {8, 0, 5}, dir = {0, 0, -1}})
 	testing.expect(t, ok2, "mesh inside the group is drawn")
+	_, ok3 := trace.hit_scene(&s, scene.Ray{origin = {6, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !ok3, "a mesh under a boolean is skipped, not drawn uncut")
 }
 
 @(test)
@@ -1940,4 +1944,22 @@ pick_part_reuses_a_renderer_snapshot :: proc(t: ^testing.T) {
 	root, _, _ := trace.pick_part(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}}, &r)
 	testing.expectf(t, root == op, "reuse pick returns the boolean root, got %d", root)
 	testing.expect(t, rawptr(r.snap) == before, "pick reused the renderer snapshot")
+}
+
+@(test)
+lamp_occlusion_blocks_with_the_bvh :: proc(t: ^testing.T) {
+	s: scene.Scene
+	floor := scene.add_material(&s, scene.Material{color = {1, 1, 1}, roughness = 1})
+	glow := scene.add_material(&s, scene.Material{emission = {5, 5, 5}})
+	block := scene.add_material(&s, scene.Material{color = {0, 0, 0}, roughness = 1})
+	_ = scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Cylinder{radius = 0.5, height = 1}), {0, 2, 0}, glow)
+	ray := scene.Ray{origin = {0, 1, 0}, dir = {0, -1, 0}}
+	clear: f32
+	for seed in 0 ..< 200 do clear += trace.sample_seed(&s, ray, u64(seed)).r
+	_ = scene.add_node(&s, "Blocker", scene.Shape(scene.Box{size = {2, 0.2, 2}}), {0, 1.2, 0}, block)
+	blocked: f32
+	for seed in 0 ..< 200 do blocked += trace.sample_seed(&s, ray, u64(seed)).r
+	testing.expectf(t, blocked < clear * 0.5, "blocker cuts the lamp (%v vs %v)", blocked, clear)
+	defer scene.destroy(&s)
 }

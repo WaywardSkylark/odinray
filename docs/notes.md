@@ -42,6 +42,15 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: lamp shadows through the speed-up tree (lanturn, trace25)
+
+- Lamp shadow rays tested every shape in turn; they now ask the scene's tree for the nearest hit
+  and ignore it when it is the lamp itself. Red room, Normal, 640x360: lanturn 135 s -> 58 s
+  (load 2-3); lead re-run 71 s at load 4-6 (181 s before). The lead's picture before and after
+  is identical to the pixel.
+- A mesh inside a boolean is now left out (not drawn uncut); meshes are not boolean operands.
+- 216 tests.
+
 ### 2026-12-13: split edges, join points
 
 - `mesh_split_edge` puts a point in the middle of an edge, in both faces that share it.
