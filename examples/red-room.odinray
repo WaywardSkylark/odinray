@@ -1,0 +1,478 @@
+odinray scene 1
+camera target 0 1.15 -0.8 yaw 0 pitch 0.13 distance 6.2 fov 48
+sky top 0.012 0.002 0.002 horizon 0.035 0.006 0.006
+atmosphere sun 0 glow 0 horizon 0 haze 0
+light sun dir 0 1 0.45 color 0.34 0.28 0.25
+material color 0.86 0.82 0.70 roughness 0.45 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.55 0.02 0.03 roughness 0.85 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.36 0.01 0.02 roughness 0.9 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.035 0.03 0.03 roughness 0.3 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 1 0.78 0.5 roughness 0.5 metal 0 ior 0 transmission 0 emission 4.5 2.9 1.5
+material color 0.75 0.58 0.28 roughness 0.3 metal 1 ior 0 transmission 0 emission 0 0 0
+material color 1 0.9 0.7 roughness 0.5 metal 0 ior 0 transmission 0 emission 5 4.2 3
+material color 0.86 0.84 0.78 roughness 0.6 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.16 0.005 0.01 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+pattern 0 zigzag color 0.03 0.03 0.035 scale 0.42
+node "Zigzag Floor" plane
+  position 0 0 0
+  material 0
+node "Wall Back" box size 9.4 4.6 0.2
+  position 0 2.3 -4.45
+  material 8
+node "Wall Left" box size 0.2 4.6 9.4
+  position -4.45 2.3 0
+  material 8
+node "Wall Right" box size 0.2 4.6 9.4
+  position 4.45 2.3 0
+  material 8
+node "Fold Back 1" cylinder radius 0.150 height 4.6
+  position -4.2 2.3 -4.2
+  material 2
+node "Fold Back 2" cylinder radius 0.196 height 4.6
+  position -3.95 2.3 -4.16271
+  material 1
+node "Fold Back 3" cylinder radius 0.160 height 4.6
+  position -3.7 2.3 -4.24968
+  material 1
+node "Fold Back 4" cylinder radius 0.137 height 4.6
+  position -3.45 2.3 -4.17108
+  material 2
+node "Fold Back 5" cylinder radius 0.181 height 4.6
+  position -3.2 2.3 -4.18886
+  material 1
+node "Fold Back 6" cylinder radius 0.181 height 4.6
+  position -2.95 2.3 -4.24377
+  material 1
+node "Fold Back 7" cylinder radius 0.117 height 4.6
+  position -2.7 2.3 -4.15282
+  material 2
+node "Fold Back 8" cylinder radius 0.111 height 4.6
+  position -2.45 2.3 -4.2191
+  material 1
+node "Fold Back 9" cylinder radius 0.160 height 4.6
+  position -2.2 2.3 -4.22173
+  material 1
+node "Fold Back 10" cylinder radius 0.148 height 4.6
+  position -1.95 2.3 -4.15194
+  material 2
+node "Fold Back 11" cylinder radius 0.111 height 4.6
+  position -1.7 2.3 -4.24231
+  material 1
+node "Fold Back 12" cylinder radius 0.151 height 4.6
+  position -1.45 2.3 -4.19168
+  material 1
+node "Fold Back 13" cylinder radius 0.201 height 4.6
+  position -1.2 2.3 -4.16878
+  material 2
+node "Fold Back 14" cylinder radius 0.166 height 4.6
+  position -0.95 2.3 -4.24992
+  material 1
+node "Fold Back 15" cylinder radius 0.133 height 4.6
+  position -0.7 2.3 -4.16469
+  material 1
+node "Fold Back 16" cylinder radius 0.171 height 4.6
+  position -0.45 2.3 -4.19713
+  material 2
+node "Fold Back 17" cylinder radius 0.177 height 4.6
+  position -0.2 2.3 -4.23914
+  material 1
+node "Fold Back 18" cylinder radius 0.116 height 4.6
+  position 0.05 2.3 -4.15072
+  material 1
+node "Fold Back 19" cylinder radius 0.105 height 4.6
+  position 0.3 2.3 -4.22653
+  material 2
+node "Fold Back 20" cylinder radius 0.159 height 4.6
+  position 0.55 2.3 -4.21393
+  material 1
+node "Fold Back 21" cylinder radius 0.158 height 4.6
+  position 0.8 2.3 -4.15491
+  material 1
+node "Fold Back 22" cylinder radius 0.119 height 4.6
+  position 1.05 2.3 -4.24616
+  material 2
+node "Fold Back 23" cylinder radius 0.152 height 4.6
+  position 1.3 2.3 -4.18358
+  material 1
+node "Fold Back 24" cylinder radius 0.203 height 4.6
+  position 1.55 2.3 -4.17572
+  material 1
+node "Fold Back 25" cylinder radius 0.171 height 4.6
+  position 1.8 2.3 -4.24877
+  material 2
+node "Fold Back 26" cylinder radius 0.128 height 4.6
+  position 2.05 2.3 -4.15929
+  material 1
+node "Fold Back 27" cylinder radius 0.160 height 4.6
+  position 2.3 2.3 -4.20548
+  material 1
+node "Fold Back 28" cylinder radius 0.173 height 4.6
+  position 2.55 2.3 -4.23341
+  material 2
+node "Fold Back 29" cylinder radius 0.116 height 4.6
+  position 2.8 2.3 -4.15
+  material 1
+node "Fold Back 30" cylinder radius 0.101 height 4.6
+  position 3.05 2.3 -4.23321
+  material 1
+node "Fold Back 31" cylinder radius 0.158 height 4.6
+  position 3.3 2.3 -4.20574
+  material 2
+node "Fold Back 32" cylinder radius 0.168 height 4.6
+  position 3.55 2.3 -4.15914
+  material 1
+node "Fold Back 33" cylinder radius 0.128 height 4.6
+  position 3.8 2.3 -4.24871
+  material 1
+node "Fold Back 34" cylinder radius 0.151 height 4.6
+  position 4.05 2.3 -4.17595
+  material 2
+node "Fold Left 1" cylinder radius 0.150 height 4.6
+  position -4.2 2.3 -4.2
+  material 2
+node "Fold Left 2" cylinder radius 0.196 height 4.6
+  position -4.16271 2.3 -3.95
+  material 1
+node "Fold Left 3" cylinder radius 0.160 height 4.6
+  position -4.24968 2.3 -3.7
+  material 1
+node "Fold Left 4" cylinder radius 0.137 height 4.6
+  position -4.17108 2.3 -3.45
+  material 2
+node "Fold Left 5" cylinder radius 0.181 height 4.6
+  position -4.18886 2.3 -3.2
+  material 1
+node "Fold Left 6" cylinder radius 0.181 height 4.6
+  position -4.24377 2.3 -2.95
+  material 1
+node "Fold Left 7" cylinder radius 0.117 height 4.6
+  position -4.15282 2.3 -2.7
+  material 2
+node "Fold Left 8" cylinder radius 0.111 height 4.6
+  position -4.2191 2.3 -2.45
+  material 1
+node "Fold Left 9" cylinder radius 0.160 height 4.6
+  position -4.22173 2.3 -2.2
+  material 1
+node "Fold Left 10" cylinder radius 0.148 height 4.6
+  position -4.15194 2.3 -1.95
+  material 2
+node "Fold Left 11" cylinder radius 0.111 height 4.6
+  position -4.24231 2.3 -1.7
+  material 1
+node "Fold Left 12" cylinder radius 0.151 height 4.6
+  position -4.19168 2.3 -1.45
+  material 1
+node "Fold Left 13" cylinder radius 0.201 height 4.6
+  position -4.16878 2.3 -1.2
+  material 2
+node "Fold Left 14" cylinder radius 0.166 height 4.6
+  position -4.24992 2.3 -0.95
+  material 1
+node "Fold Left 15" cylinder radius 0.133 height 4.6
+  position -4.16469 2.3 -0.7
+  material 1
+node "Fold Left 16" cylinder radius 0.171 height 4.6
+  position -4.19713 2.3 -0.45
+  material 2
+node "Fold Left 17" cylinder radius 0.177 height 4.6
+  position -4.23914 2.3 -0.2
+  material 1
+node "Fold Left 18" cylinder radius 0.116 height 4.6
+  position -4.15072 2.3 0.05
+  material 1
+node "Fold Left 19" cylinder radius 0.105 height 4.6
+  position -4.22653 2.3 0.3
+  material 2
+node "Fold Left 20" cylinder radius 0.159 height 4.6
+  position -4.21393 2.3 0.55
+  material 1
+node "Fold Left 21" cylinder radius 0.158 height 4.6
+  position -4.15491 2.3 0.8
+  material 1
+node "Fold Left 22" cylinder radius 0.119 height 4.6
+  position -4.24616 2.3 1.05
+  material 2
+node "Fold Left 23" cylinder radius 0.152 height 4.6
+  position -4.18358 2.3 1.3
+  material 1
+node "Fold Left 24" cylinder radius 0.203 height 4.6
+  position -4.17572 2.3 1.55
+  material 1
+node "Fold Left 25" cylinder radius 0.171 height 4.6
+  position -4.24877 2.3 1.8
+  material 2
+node "Fold Left 26" cylinder radius 0.128 height 4.6
+  position -4.15929 2.3 2.05
+  material 1
+node "Fold Left 27" cylinder radius 0.160 height 4.6
+  position -4.20548 2.3 2.3
+  material 1
+node "Fold Left 28" cylinder radius 0.173 height 4.6
+  position -4.23341 2.3 2.55
+  material 2
+node "Fold Left 29" cylinder radius 0.116 height 4.6
+  position -4.15 2.3 2.8
+  material 1
+node "Fold Left 30" cylinder radius 0.101 height 4.6
+  position -4.23321 2.3 3.05
+  material 1
+node "Fold Left 31" cylinder radius 0.158 height 4.6
+  position -4.20574 2.3 3.3
+  material 2
+node "Fold Left 32" cylinder radius 0.168 height 4.6
+  position -4.15914 2.3 3.55
+  material 1
+node "Fold Left 33" cylinder radius 0.128 height 4.6
+  position -4.24871 2.3 3.8
+  material 1
+node "Fold Left 34" cylinder radius 0.151 height 4.6
+  position -4.17595 2.3 4.05
+  material 2
+node "Fold Right 1" cylinder radius 0.150 height 4.6
+  position 4.2 2.3 -4.2
+  material 2
+node "Fold Right 2" cylinder radius 0.196 height 4.6
+  position 4.23729 2.3 -3.95
+  material 1
+node "Fold Right 3" cylinder radius 0.160 height 4.6
+  position 4.15032 2.3 -3.7
+  material 1
+node "Fold Right 4" cylinder radius 0.137 height 4.6
+  position 4.22892 2.3 -3.45
+  material 2
+node "Fold Right 5" cylinder radius 0.181 height 4.6
+  position 4.21114 2.3 -3.2
+  material 1
+node "Fold Right 6" cylinder radius 0.181 height 4.6
+  position 4.15623 2.3 -2.95
+  material 1
+node "Fold Right 7" cylinder radius 0.117 height 4.6
+  position 4.24718 2.3 -2.7
+  material 2
+node "Fold Right 8" cylinder radius 0.111 height 4.6
+  position 4.1809 2.3 -2.45
+  material 1
+node "Fold Right 9" cylinder radius 0.160 height 4.6
+  position 4.17827 2.3 -2.2
+  material 1
+node "Fold Right 10" cylinder radius 0.148 height 4.6
+  position 4.24806 2.3 -1.95
+  material 2
+node "Fold Right 11" cylinder radius 0.111 height 4.6
+  position 4.15769 2.3 -1.7
+  material 1
+node "Fold Right 12" cylinder radius 0.151 height 4.6
+  position 4.20832 2.3 -1.45
+  material 1
+node "Fold Right 13" cylinder radius 0.201 height 4.6
+  position 4.23122 2.3 -1.2
+  material 2
+node "Fold Right 14" cylinder radius 0.166 height 4.6
+  position 4.15008 2.3 -0.95
+  material 1
+node "Fold Right 15" cylinder radius 0.133 height 4.6
+  position 4.23531 2.3 -0.7
+  material 1
+node "Fold Right 16" cylinder radius 0.171 height 4.6
+  position 4.20287 2.3 -0.45
+  material 2
+node "Fold Right 17" cylinder radius 0.177 height 4.6
+  position 4.16086 2.3 -0.2
+  material 1
+node "Fold Right 18" cylinder radius 0.116 height 4.6
+  position 4.24928 2.3 0.05
+  material 1
+node "Fold Right 19" cylinder radius 0.105 height 4.6
+  position 4.17347 2.3 0.3
+  material 2
+node "Fold Right 20" cylinder radius 0.159 height 4.6
+  position 4.18607 2.3 0.55
+  material 1
+node "Fold Right 21" cylinder radius 0.158 height 4.6
+  position 4.24509 2.3 0.8
+  material 1
+node "Fold Right 22" cylinder radius 0.119 height 4.6
+  position 4.15384 2.3 1.05
+  material 2
+node "Fold Right 23" cylinder radius 0.152 height 4.6
+  position 4.21642 2.3 1.3
+  material 1
+node "Fold Right 24" cylinder radius 0.203 height 4.6
+  position 4.22428 2.3 1.55
+  material 1
+node "Fold Right 25" cylinder radius 0.171 height 4.6
+  position 4.15123 2.3 1.8
+  material 2
+node "Fold Right 26" cylinder radius 0.128 height 4.6
+  position 4.24071 2.3 2.05
+  material 1
+node "Fold Right 27" cylinder radius 0.160 height 4.6
+  position 4.19452 2.3 2.3
+  material 1
+node "Fold Right 28" cylinder radius 0.173 height 4.6
+  position 4.16659 2.3 2.55
+  material 2
+node "Fold Right 29" cylinder radius 0.116 height 4.6
+  position 4.25 2.3 2.8
+  material 1
+node "Fold Right 30" cylinder radius 0.101 height 4.6
+  position 4.16679 2.3 3.05
+  material 1
+node "Fold Right 31" cylinder radius 0.158 height 4.6
+  position 4.19426 2.3 3.3
+  material 2
+node "Fold Right 32" cylinder radius 0.168 height 4.6
+  position 4.24086 2.3 3.55
+  material 1
+node "Fold Right 33" cylinder radius 0.128 height 4.6
+  position 4.15129 2.3 3.8
+  material 1
+node "Fold Right 34" cylinder radius 0.151 height 4.6
+  position 4.22405 2.3 4.05
+  material 2
+node "Armchair Left" group
+  position -1.75 0 -1.3
+  rotation 0 0.223106 0 0.974794
+  material 3
+node "Armchair Left Seat" box size 0.95 0.42 0.85
+  parent 107
+  position 0 0.21 0
+  material 3
+node "Armchair Left Cushion" box size 0.7 0.12 0.66
+  parent 107
+  position 0 0.48 0.06
+  material 3
+node "Armchair Left Back" box size 0.95 0.95 0.2
+  parent 107
+  position 0 0.72 -0.4
+  material 3
+node "Armchair Left Back Top" cylinder radius 0.1 height 0.2
+  parent 107
+  position 0 1.2 -0.4
+  material 3
+node "Armchair Left Arm Left" box size 0.2 0.3 0.85
+  parent 107
+  position -0.46 0.57 0
+  material 3
+node "Armchair Left Arm Right" box size 0.2 0.3 0.85
+  parent 107
+  position 0.46 0.57 0
+  material 3
+node "Armchair Right" group
+  position 1.75 0 -1.3
+  rotation 0 -0.223106 0 0.974794
+  material 3
+node "Armchair Right Seat" box size 0.95 0.42 0.85
+  parent 114
+  position 0 0.21 0
+  material 3
+node "Armchair Right Cushion" box size 0.7 0.12 0.66
+  parent 114
+  position 0 0.48 0.06
+  material 3
+node "Armchair Right Back" box size 0.95 0.95 0.2
+  parent 114
+  position 0 0.72 -0.4
+  material 3
+node "Armchair Right Back Top" cylinder radius 0.1 height 0.2
+  parent 114
+  position 0 1.2 -0.4
+  material 3
+node "Armchair Right Arm Left" box size 0.2 0.3 0.85
+  parent 114
+  position -0.46 0.57 0
+  material 3
+node "Armchair Right Arm Right" box size 0.2 0.3 0.85
+  parent 114
+  position 0.46 0.57 0
+  material 3
+node "Armchair Far" group
+  position 0 0 -2.6
+  rotation 0 0 0 1
+  material 3
+node "Armchair Far Seat" box size 0.95 0.42 0.85
+  parent 121
+  position 0 0.21 0
+  material 3
+node "Armchair Far Cushion" box size 0.7 0.12 0.66
+  parent 121
+  position 0 0.48 0.06
+  material 3
+node "Armchair Far Back" box size 0.95 0.95 0.2
+  parent 121
+  position 0 0.72 -0.4
+  material 3
+node "Armchair Far Back Top" cylinder radius 0.1 height 0.2
+  parent 121
+  position 0 1.2 -0.4
+  material 3
+node "Armchair Far Arm Left" box size 0.2 0.3 0.85
+  parent 121
+  position -0.46 0.57 0
+  material 3
+node "Armchair Far Arm Right" box size 0.2 0.3 0.85
+  parent 121
+  position 0.46 0.57 0
+  material 3
+node "Floor Lamp" group
+  position -0.85 0 -2.2
+  material 5
+node "Floor Lamp Foot" cylinder radius 0.2 height 0.04
+  parent 128
+  position 0 0.02 0
+  material 5
+node "Floor Lamp Stem" cylinder radius 0.025 height 1.65
+  parent 128
+  position 0 0.85 0
+  material 5
+node "Floor Lamp Shade" cylinder radius 0.2 height 0.28
+  parent 128
+  position 0 1.78 0
+  material 4
+node "Side Table" group
+  position 0.9 0 -1.9
+  material 3
+node "Side Table Top" cylinder radius 0.34 height 0.05
+  parent 132
+  position 0 0.62 0
+  material 3
+node "Side Table Leg" cylinder radius 0.04 height 0.6
+  parent 132
+  position 0 0.3 0
+  material 3
+node "Side Table Foot" cylinder radius 0.22 height 0.04
+  parent 132
+  position 0 0.02 0
+  material 3
+node "Ringed Lamp Stand" cylinder radius 0.03 height 0.12
+  parent 132
+  position 0 0.7 0
+  material 5
+node "Ringed Lamp Globe" sphere radius 0.12
+  parent 132
+  position 0 0.87 0
+  material 6
+node "Ringed Lamp Ring" torus major 0.2 minor 0.012
+  parent 132
+  position 0 0.87 0
+  material 5
+node "Statue" group
+  position -2.9 0 -2.9
+  material 7
+node "Statue Plinth" box size 0.5 0.9 0.5
+  parent 139
+  position 0 0.45 0
+  material 7
+node "Statue Body" cone radius 0.2 height 0.8
+  parent 139
+  position 0 1.3 0
+  material 7
+node "Statue Shoulders" sphere radius 0.17
+  parent 139
+  position 0 1.52 0
+  material 7
+node "Statue Head" sphere radius 0.1
+  parent 139
+  position 0 1.78 0
+  material 7

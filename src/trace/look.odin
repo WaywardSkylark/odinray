@@ -85,6 +85,10 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 		return p.color_b if int(math.floor(h.local.x / scale)) & 1 != 0 else h.color
 	case .Noise:
 		return h.color + (p.color_b - h.color) * value_noise(h.local / scale)
+	case .Zigzag:
+		x := h.local.x / scale
+		v := h.local.z / scale + abs((x - math.floor(x)) * 2 - 1)
+		return p.color_b if int(math.floor(v)) & 1 != 0 else h.color
 	case .Terrain:
 		low := p.low
 		high := p.high if p.high > p.low else p.low + 1

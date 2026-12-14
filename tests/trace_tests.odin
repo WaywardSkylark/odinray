@@ -1348,13 +1348,13 @@ quality_presets_have_the_expected_options :: proc(t: ^testing.T) {
 	scale, refine, passes, lamps, diffuse = trace.quality_options(.Normal)
 	testing.expect(t, scale == 1 && !refine && passes == trace.MAX_PASSES && lamps == 1 && !diffuse, "normal preset")
 	scale, refine, passes, lamps, diffuse = trace.quality_options(.Fine)
-	testing.expect(t, scale == 1 && !refine && passes == 128 && lamps == 4 && !diffuse, "fine preset")
+	testing.expect(t, scale == 1 && !refine && passes == 128 && lamps == 2 && !diffuse, "fine preset")
 	r := trace.make_renderer_quality(16, 16, .Draft)
 	defer trace.destroy(&r)
 	testing.expect(t, r.scale == 2 && r.max_passes == 16 && r.lamp_samples == 1 && !r.diffuse_bounce, "quality renderer fields")
 	f := trace.make_renderer_quality(16, 16, .Fine)
 	defer trace.destroy(&f)
-	testing.expect(t, f.scale == 1 && f.max_passes == 128 && f.lamp_samples == 4 && !f.settle, "fine runs all 128 passes")
+	testing.expect(t, f.scale == 1 && f.max_passes == 128 && f.lamp_samples == 2 && !f.settle, "fine runs all 128 passes")
 }
 
 @(test)
@@ -1725,4 +1725,144 @@ pick_part_hits_a_mesh :: proc(t: ^testing.T) {
 	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0, 0}, dir = {-1, 0, 0}})
 	testing.expectf(t, root == id && child == id, "mesh pick root %d child %d, want %d", root, child, id)
 	testing.expectf(t, abs(point.x - 1) < 1e-3, "mesh pick point x=%v", point.x)
+}
+
+pick_through_a_boolean_hole_does_not_hit_the_cutter :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	box := scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	s.nodes[box - 1].parent = op
+	hole := scene.add_node(&s, "Hole", scene.Shape(scene.Cylinder{radius = 0.3, height = 3}), {0, 0, 0}, mat)
+	s.nodes[hole - 1].parent = op
+	defer scene.destroy(&s)
+	id, child, _ := trace.pick_part(&s, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}})
+	testing.expectf(t, id == 0 && child == 0, "the hole picks nothing, got root %d child %d", id, child)
+}
+
+@(test)
+pick_on_an_overlap_returns_the_surface_child :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Intersection", scene.Node_Kind(scene.CSG_Op.Intersection), {0, 0, 0}, mat)
+	a := scene.add_node(&s, "A", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+	s.nodes[a - 1].parent = op
+	b := scene.add_node(&s, "B", scene.Shape(scene.Sphere{radius = 1}), {1, 0, 0}, mat)
+	s.nodes[b - 1].parent = op
+	defer scene.destroy(&s)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0.5, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == op && child == a, "picked root %d child %d, want %d/%d", root, child, op, a)
+	testing.expectf(t, abs(point.x - math.sqrt(f32(0.75))) < 1e-3, "surface point x=%v, want 0.866", point.x)
+}
+
+@(test)
+rotated_scaled_boolean_matches_world_placed_shapes :: proc(t: ^testing.T) {
+	make_scene :: proc(with_parent: bool) -> scene.Scene {
+		s: scene.Scene
+		s.camera = scene.Camera{target = {1, 2, 0}, yaw = 0.5, pitch = 0.25, distance = 7, fov_y = 0.8}
+		s.sky = scene.Sky{top = {0.3, 0.5, 0.85}, horizon = {0.8, 0.87, 0.95}}
+		append(&s.lights, scene.Light{dir = maths.normalize({0.4, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+		mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+		x := scene.Transform{
+			position = {1, 2, 0},
+			rotation = linalg.quaternion_from_euler_angle_y_f32(0.6),
+			scale = {1.5, 1, 0.8},
+		}
+		op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+		outer := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+		s.nodes[outer - 1].parent = op
+		inner := scene.add_node(&s, "Inner", scene.Shape(scene.Sphere{radius = 0.7}), {0.5, 0, 0}, mat)
+		s.nodes[inner - 1].parent = op
+		if with_parent {
+			s.nodes[op - 1].xform = x
+		} else {
+			// Same shapes with the parent transform folded into the children.
+			s.nodes[outer - 1].xform = x
+			p := x.position + linalg.quaternion_mul_vector3(x.rotation, {0.5, 0, 0} * x.scale)
+			s.nodes[inner - 1].xform = scene.Transform{position = p, rotation = x.rotation, scale = x.scale}
+		}
+		return s
+	}
+	a := make_scene(true)
+	defer scene.destroy(&a)
+	b := make_scene(false)
+	defer scene.destroy(&b)
+	render :: proc(s: ^scene.Scene) -> []u32 {
+		r := trace.make_renderer(32, 32, true, true, 2, 0, false, 1, false, 4, false)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 32 * 32)
+		trace.resolve(&r, out)
+		return out
+	}
+	pa := render(&a)
+	defer delete(pa)
+	pb := render(&b)
+	defer delete(pb)
+	diff := 0
+	for p, i in pa {
+		q := pb[i]
+		if abs(int(p >> 16 & 255) - int(q >> 16 & 255)) > 2 ||
+		   abs(int(p >> 8 & 255) - int(q >> 8 & 255)) > 2 ||
+		   abs(int(p & 255) - int(q & 255)) > 2 {
+			diff += 1
+		}
+	}
+	testing.expectf(t, diff <= 32 * 32 / 200, "parent and world transforms differ in %d pixels", diff)
+	ra, ca, point_a := trace.pick_part(&a, scene.Ray{origin = {3, 2, 0}, dir = {-1, 0, 0}})
+	rb, cb, point_b := trace.pick_part(&b, scene.Ray{origin = {3, 2, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ra == rb && ca == cb, "parent and world transforms pick the same part")
+	testing.expectf(t, abs(point_a.x - point_b.x) < 1e-4 && abs(point_a.y - point_b.y) < 1e-4 && abs(point_a.z - point_b.z) < 1e-4, "picked points differ: %v vs %v", point_a, point_b)
+}
+
+@(test)
+pick_on_a_boolean_plane_cut_face_selects_it :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	box := scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	s.nodes[box - 1].parent = op
+	plane := scene.add_node(&s, "Cut Plane", scene.Shape(scene.Plane{}), {0, 0, 0}, mat)
+	s.nodes[plane - 1].parent = op
+	defer scene.destroy(&s)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {0, -5, 0}, dir = {0, 1, 0}})
+	testing.expectf(t, root == op && child == plane, "plane cut picked root %d child %d, want %d/%d", root, child, op, plane)
+	testing.expectf(t, abs(point.y) < 1e-3, "cut face is at y=0, got %v", point.y)
+}
+
+@(test)
+plain_shapes_are_still_picked_in_a_scene_that_has_a_boolean :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, m)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, m)
+	scene.find_node(&s, ball).parent = op
+	front := scene.add_node(&s, "Front", scene.Shape(scene.Sphere{radius = 0.5}), {0, 0, 4}, m)
+	aside := scene.add_node(&s, "Aside", scene.Shape(scene.Box{size = {1, 1, 1}}), {6, 0, 0}, m)
+	id, _, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, id == front, "a plain shape in front of a boolean is the one picked")
+	id2, _, _ := trace.pick_part(&s, scene.Ray{origin = {6, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, id2 == aside, "a plain shape away from the boolean is picked")
+	scene.find_node(&s, front).hidden = true
+	id3, part, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, id3 == op && part == ball, "and the boolean when nothing is in front")
+}
+
+@(test)
+a_group_places_its_shapes_without_any_boolean_in_the_scene :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	s.sky = scene.Sky{top = {1, 1, 1}, horizon = {1, 1, 1}}
+	m := scene.add_material(&s, scene.Material{color = {1, 0, 0}, roughness = 1})
+	g := scene.add_node(&s, "Group", scene.Group{}, {5, 0, 0}, m)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, m)
+	scene.find_node(&s, ball).parent = g
+	at_group := trace.sample(&s, scene.Ray{origin = {5, 0, 10}, dir = {0, 0, -1}})
+	at_origin := trace.sample(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, at_group.y < 0.5 * at_group.x, "the ball is drawn where its group is")
+	testing.expect(t, at_origin.y > 0.5, "and not at the origin, where the sky shows")
 }

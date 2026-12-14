@@ -227,6 +227,12 @@ csg_consider :: proc(fs: ^Flat_Scene, root: int, r: Ray, t_min: f32, best: ^f32,
 
 @(private)
 csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	h, ok, _ := csg_hit_index(fs, r, t_min)
+	return h, ok
+}
+
+@(private)
+csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
 	best := f32(INF)
 	best_n: Vec3
 	shape_index := -1
@@ -257,7 +263,7 @@ csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 	}
 	for root in fs.csg_direct do csg_consider(fs, root, r, t_min, &best, &best_n, &shape_index)
-	if shape_index < 0 do return {}, false
+	if shape_index < 0 do return {}, false, -1
 	sh := fs.nodes[shape_index].shape
 	lr := to_local(sh, r)
 	return Hit{
@@ -265,7 +271,7 @@ csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		color = sh.color, emission = sh.emission,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
-	}, true
+	}, true, shape_index
 }
 
 @(private)
@@ -274,6 +280,9 @@ build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
 	for n in s.nodes {
 		if !n.hidden {
 			if _, ok := n.kind.(scene.CSG_Op); ok do has_op = true
+			// shortcut: a group sends the whole scene down this path, because the plain path does not
+			// place children by their parents; flatten groups there when group-only scenes get big.
+			if _, ok := n.kind.(scene.Group); ok do has_op = true
 		}
 	}
 	if !has_op do return
@@ -295,6 +304,7 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 	if n.hidden do return -1
 	xf := compose_xform(parent, n.xform)
 	node: Flat_Node
+	node.source = n.id
 	node.bounds = AABB{{INF, INF, INF}, {-INF, -INF, -INF}}
 	if _, is_op := n.kind.(scene.CSG_Op); is_op {
 		switch n.kind.(scene.CSG_Op) {
