@@ -5,6 +5,7 @@ package scenefile
 import "core:fmt"
 import "core:math"
 import "core:os"
+import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 import "src:maths"
@@ -21,7 +22,7 @@ VEC_EPS :: 1e-6
 // and context.temp_allocator for its line/token scratch.  The returned message is owned by the
 // caller, who must delete it when it is not "".
 
-Writer :: struct { b: ^strings.Builder }
+Writer :: struct { b: ^strings.Builder, base: string }   // base: the scene file's folder, absolute
 
 wstr :: proc(w: Writer, s: string) { strings.write_string(w.b, s) }
 wbyte :: proc(w: Writer, c: byte) { strings.write_byte(w.b, c) }
@@ -53,9 +54,12 @@ write_escaped :: proc(w: Writer, name: string) {
 	}
 }
 
-write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
+// With `base_dir` (the folder the scene is saved in), model files inside it are written relative
+// to it, so the scene and its models can move together.
+write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -> string {
 	b := strings.builder_make(allocator)
-	w := Writer{&b}
+	w := Writer{&b, ""}
+	if base_dir != "" do w.base, _ = filepath.abs(base_dir, context.temp_allocator)
 	wstr(w, "odinray scene 1")
 	wline(w)
 	wkey(w, "camera target")
@@ -148,7 +152,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 		written += 1
 		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
 		source := ""
-		if ref, ok := shape.(scene.Mesh_Ref); ok do source = scene.find_mesh(s, ref.mesh).source
+		if ref, ok := shape.(scene.Mesh_Ref); ok do source = path_from(w.base, scene.find_mesh(s, ref.mesh).source)
 		write_node(w, node, mapping, source)
 	}
 	return strings.to_string(b)
@@ -236,6 +240,7 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 Reader :: struct {
 	fields:        []string,
 	rest:          string,   // the node line after its name, for the quoted mesh path
+	base:          string,   // the scene file's folder, where model paths start
 	line:          int,
 	err:           string,
 	parent_line:   [dynamic]int,
@@ -397,14 +402,19 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Group{}, xform = scene.IDENTITY})
 	case "mesh":
-		// shortcut: the file is looked for as written (from the current folder); upgrade to
-		// paths beside the scene file when scenes move about.
 		path, _, path_ok := read_name(r.rest, len("mesh"))   // unescapes, so Windows backslashes come back single
 		if !path_ok {
 			fail(r, "mesh needs a quoted file name")
 			return false
 		}
 		defer delete(path)
+		if r.base != "" && !filepath.is_abs(path) {
+			beside, _ := filepath.join({r.base, path}, context.temp_allocator)
+			if os.exists(beside) {
+				delete(path)
+				path = strings.clone(beside)
+			}
+		}
 		m, ok, message := meshio.load_mesh(path)
 		if !ok {
 			fail(r, fmt.tprintf("mesh file %s: %s", path, message))
@@ -555,7 +565,9 @@ validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
 	}
 }
 
-read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
+// `base_dir` is the scene file's folder: a model path that is not absolute is looked for there
+// first, then from the current folder (how older scene files were written).
+read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, message: string) {
 	lines := strings.split(text, "\n", context.temp_allocator)
 	first := -1
 	for raw, i in lines {
@@ -575,7 +587,7 @@ read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
 		return false, fmt.aprintf("line %d: expected \"odinray scene 1\"", first + 1)
 	}
 	tmp: scene.Scene
-	r := Reader{}
+	r := Reader{base = base_dir}
 	defer delete(r.parent_line)
 	defer delete(r.material_line)
 	current := -1
@@ -705,8 +717,21 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	return true
 }
 
+// A model's path as the scene file should hold it: relative to the scene's folder (with / so
+// it reads on every system) when the model is inside it, otherwise absolute.
+@(private)
+path_from :: proc(base, source: string) -> string {
+	if base == "" do return source
+	full, err := filepath.abs(source, context.temp_allocator)
+	if err != nil do return source
+	r, rerr := filepath.rel(base, full, context.temp_allocator)
+	if rerr != .None || r == ".." || strings.has_prefix(r, "../") || strings.has_prefix(r, "..\\") do return full
+	out, _ := strings.replace_all(r, "\\", "/", context.temp_allocator)
+	return out
+}
+
 save :: proc(path: string, s: ^scene.Scene) -> bool {
-	text := write(s)
+	text := write(s, context.allocator, filepath.dir(path))
 	defer delete(text)
 	return os.write_entire_file(path, transmute([]byte)text) == nil
 }
@@ -715,5 +740,5 @@ load :: proc(path: string, s: ^scene.Scene) -> (ok: bool, message: string) {
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != nil do return false, fmt.aprintf("cannot read %s: %v", path, err)
 	defer delete(data)
-	return read(string(data), s)
+	return read(string(data), s, filepath.dir(path))
 }

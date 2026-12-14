@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: scenes find their models beside them
+
+- Saving writes a model's path relative to the scene's folder when the model is inside it (with
+  `/`, so it reads on every system), otherwise absolute. Loading looks beside the scene first,
+  then from the current folder, so older scene files still load. Before, a scene opened from
+  another folder (say, double-clicked on Windows) could not find its models.
+
 ### 2026-12-14: panel rows clear of the hints; build.bat (knob's ui3fix)
 
 - Edit-mode rows now come from `src/editlayout` (a package of its own so a test can check that

@@ -108,7 +108,7 @@ a_scene_with_a_mesh_saves_and_loads :: proc(t: ^testing.T) {
 	ref, is_mesh := last.kind.(scene.Shape).(scene.Mesh_Ref)
 	testing.expect(t, is_mesh && last.name == "Cube", "the mesh node is back")
 	if got := scene.find_mesh(&back, ref.mesh); got != nil {
-		testing.expect(t, len(got.faces) == 6 && got.source == obj, "with its six faces and its file")
+		testing.expect(t, len(got.faces) == 6 && strings.has_suffix(got.source, "odinray  test-cube.obj"), "with its six faces and its file")
 	} else {
 		testing.expect(t, false, "the mesh itself is back")
 	}
@@ -407,4 +407,34 @@ moving_points_moves_every_animation_frame_alike :: proc(t: ^testing.T) {
 	testing.expect(t, m.positions[7] == {1, 1, 1} && m.frames[0][7] == {1, 6, 1}, "undo puts every frame back")
 	scene.redo(&s, &h)
 	testing.expect(t, m.frames[0][7] == {1, 8, 1}, "and redo moves them again")
+}
+
+@(test)
+a_scene_finds_its_models_beside_it_from_any_folder :: proc(t: ^testing.T) {
+	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	dir := strings.concatenate({tmp, "/odinray-beside-test"}, context.temp_allocator)
+	_ = os.make_directory(dir)
+	obj := strings.concatenate({dir, "/cube.obj"}, context.temp_allocator)
+	file := strings.concatenate({dir, "/room.odinray"}, context.temp_allocator)
+	defer os.remove(dir)
+	defer os.remove(obj)
+	defer os.remove(file)
+	testing.expect(t, os.write_entire_file(obj, transmute([]u8)string(CUBE_OBJ)) == nil, "the cube file is written")
+
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	m, ok, _ := meshio.load_obj(obj)
+	testing.expect(t, ok, "the cube loads")
+	id := scene.add_mesh(&s, m)
+	scene.add_node(&s, "Cube", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 1, 0}, 0)
+	testing.expect(t, scenefile.save(file, &s), "the scene saves")
+	text, _ := os.read_entire_file(file, context.temp_allocator)
+	testing.expect(t, strings.contains(string(text), "mesh \"cube.obj\""), "the model is named relative to the scene")
+
+	// The tests run from the project folder, where there is no cube.obj: only the scene's folder has it.
+	back: scene.Scene
+	defer scene.destroy(&back)
+	ok2, message := scenefile.load(file, &back)
+	testing.expectf(t, ok2, "the scene loads from elsewhere: %s", message)
+	if message != "" do delete(message)
 }
