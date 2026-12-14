@@ -326,3 +326,20 @@ tools_keep_every_animation_frame_in_step :: proc(t: ^testing.T) {
 	defer scene.mesh_destroy(&c)
 	testing.expect(t, len(c.frames) == 1 && &c.frames[0][0] != &m.frames[0][0], "a copy has its own frames")
 }
+
+@(test)
+deleting_a_face_leaves_no_corner_behind :: proc(t: ^testing.T) {
+	// Found by the stress test: a deleted face's corners stayed in the list, so after its points
+	// were dropped they named points that were gone.
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	scene.mesh_inset_face(&m, 0, 0.5)   // the inner face's four points are used by it and its ring only
+	for len(m.faces) > 1 do scene.mesh_delete_face(&m, len(m.faces) - 1)
+	scene.mesh_delete_face(&m, 0)
+	testing.expect(t, len(m.faces) == 0 && len(m.corners) == 0 && len(m.positions) == 0, "nothing is left over")
+	b := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&b)
+	scene.mesh_delete_face(&b, 2)
+	testing.expect(t, len(b.corners) == 20 && len(b.positions) == 8, "the other faces keep their corners and all eight points")
+	for f in b.faces do for k in f.first ..< f.first + f.count do testing.expect(t, int(k) < len(b.corners) && int(b.corners[k].vertex) < len(b.positions), "every face names real corners and points")
+}

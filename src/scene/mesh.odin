@@ -232,7 +232,12 @@ mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 // Remove a face, leaving a hole. Its points stay while other faces use them.
 mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
-	ordered_remove(&m.faces, face)   // its corners stay in the list unused; saving leaves them out
+	// Its corners go too, and later faces move down: no corner is ever left over that names a
+	// point the clean-up below has dropped.
+	f := m.faces[face]
+	remove_range(&m.corners, int(f.first), int(f.first + f.count))
+	ordered_remove(&m.faces, face)
+	for &g in m.faces do if g.first > f.first do g.first -= f.count
 	m.version += 1
 	mesh_drop_unused(m)              // a face on its own leaves no stray points behind
 	return true
@@ -432,7 +437,7 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 mesh_drop_unused :: proc(m: ^Mesh) -> []int {
 	remap := make([]int, len(m.positions), context.temp_allocator)
 	for &r in remap do r = -1
-	for c in m.corners do remap[c.vertex] = 0
+	for f in m.faces do for k in f.first ..< f.first + f.count do remap[m.corners[k].vertex] = 0
 	next := 0
 	for &r in remap {
 		if r < 0 do continue
