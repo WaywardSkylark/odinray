@@ -1567,3 +1567,34 @@ picking_finds_a_shape_inside_a_moved_boolean :: proc(t: ^testing.T) {
 	miss, _, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
 	testing.expect(t, miss == 0, "and nothing where the ball would be without its parent")
 }
+
+@(test)
+pick_through_a_boolean_hole_does_not_hit_the_cutter :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	box := scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	s.nodes[box - 1].parent = op
+	hole := scene.add_node(&s, "Hole", scene.Shape(scene.Cylinder{radius = 0.3, height = 3}), {0, 0, 0}, mat)
+	s.nodes[hole - 1].parent = op
+	defer scene.destroy(&s)
+	id, child, _ := trace.pick_part(&s, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}})
+	testing.expectf(t, id == 0 && child == 0, "the hole picks nothing, got root %d child %d", id, child)
+}
+
+@(test)
+pick_on_an_overlap_returns_the_surface_child :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Union", scene.Node_Kind(scene.CSG_Op.Union), {0, 0, 0}, mat)
+	a := scene.add_node(&s, "A", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+	s.nodes[a - 1].parent = op
+	b := scene.add_node(&s, "B", scene.Shape(scene.Sphere{radius = 1}), {1, 0, 0}, mat)
+	s.nodes[b - 1].parent = op
+	defer scene.destroy(&s)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == op && child == b, "picked root %d child %d, want %d/%d", root, child, op, b)
+	testing.expectf(t, abs(point.x - 2) < 1e-3, "surface point x=%v, want 2", point.x)
+}

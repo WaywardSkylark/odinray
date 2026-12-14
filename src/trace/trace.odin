@@ -80,6 +80,7 @@ BVH_Node :: struct {
 
 // A flat CSG tree. A leaf has op == .Leaf and one shape; an op node has children.
 Flat_Node :: struct {
+	source:   scene.Node_ID,
 	op:       CSG_Kind,
 	shape:    Flat_Shape,
 	children: [8]int,

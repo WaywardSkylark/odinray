@@ -6,7 +6,37 @@ import "src:scene"
 
 // The nearest visible node the ray hits, and where. Planes are not picked, so a click on the
 // ground selects nothing. Returns id 0 when nothing is hit.
+@(private)
+top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
+	root := n
+	for root.parent != 0 {
+		parent := scene.find_node(s, root.parent)
+		if parent == nil do break
+		root = parent^
+	}
+	return root.id
+}
+
 pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
+	cache: [dynamic]Height_Cache
+	defer free_height_cache(&cache)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache)
+	defer free_snapshot(snap)
+	if snap.scene.has_csg {
+		t_min := f32(1e-4)
+		for _ in 0 ..< 8 {
+			h, ok, index := csg_hit_index(&snap.scene, r, t_min)
+			if !ok || index < 0 do return {}, {}, {}
+			source := snap.scene.nodes[index].source
+			n := scene.find_node(s, source)
+			if n == nil do return {}, {}, {}
+			if _, is_plane := n.kind.(scene.Shape).(scene.Plane); !is_plane {
+				return top_node(s, n^), source, h.point
+			}
+			t_min = h.t + 1e-4
+		}
+		return {}, {}, {}
+	}
 	nearest := f32(1e30)
 	for n in s.nodes {
 		if n.hidden do continue
