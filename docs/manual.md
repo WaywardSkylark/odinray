@@ -19,6 +19,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Click a shape | select it: its name shows in the status line and a yellow outline marks it |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
+| Esc or closing the window, with unsaved changes | asks first: Save, Don't save, or Cancel. A `*` after "Scene" at the top of the panel means there are unsaved changes (turning the camera does not count) |
 | Ctrl+Z, or Undo at the top of the panel | undo the last change (Redo, or Ctrl+Y, brings it back) |
 | F, or Look at it | turn the camera onto the selected shape, or in edit mode onto the picked parts (the whole shape when none are picked) |
 | G, or X-ray | in edit mode: see through the shape, so hidden points, edges and faces show; Shift+drag then picks hidden parts too |

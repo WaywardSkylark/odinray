@@ -41,8 +41,9 @@ Edit :: struct {
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
 History :: struct {
-	edits: [dynamic]Edit,
-	at:    int,
+	edits:  [dynamic]Edit,
+	at:     int,
+	serial: u64,   // counts new steps; with `at`, tells whether anything changed since a save
 }
 
 history_destroy :: proc(h: ^History) {
@@ -135,6 +136,7 @@ apply_mesh_shape :: proc(s: ^Scene, id: Mesh_ID, to: Mesh) {
 // Throw away the steps that had been undone: a new edit replaces them.
 @(private)
 drop_undone :: proc(h: ^History) {
+	h.serial += 1   // every new step comes through here first
 	for i in h.at ..< len(h.edits) do edit_free(h.edits[i])
 	resize(&h.edits, h.at)
 }

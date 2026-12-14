@@ -43,6 +43,15 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: ask before losing unsaved work (knob's ui10quit)
+
+- Esc and closing the window used to quit at once. With unsaved changes a box now asks Save /
+  Don't save / Cancel (Save quits only if saving worked), and "Scene *" shows unsaved changes.
+- Changed in review: knob compared `edit_count` and mesh versions, which turning the camera or
+  playing an animation also bump, so just looking round asked to save. Now it is the undo
+  history (every change to what the file holds is a step): `History.serial` counts new steps
+  (in `drop_undone`, which every new step passes) and the mark keeps it with `at`.
+
 ### 2026-12-14: join two models (lanturn's edit12)
 
 - `mesh_attach(dst, src, xf)`: src's points through xf (mirrors reverse the winding), faces,

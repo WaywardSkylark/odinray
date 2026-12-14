@@ -625,3 +625,25 @@ toggle_reports_the_new_state_both_ways :: proc(t: ^testing.T) {
 	release_at(&ctx, 20, 12)
 	testing.expect(t, ui.toggle(&ctx, 5, 5, 5, 60, 22, "X-ray", false), "clicking an off toggle returns true")
 }
+
+@(test)
+external_modal_blocks_a_dropdown_and_its_overlay :: proc(t: ^testing.T) {
+	all, c := canvas_make(200, 90)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 200, h = 90, modal = true, modal_all = true}
+	names := [2]string{"One", "Two"}
+	press_at(&ctx, 20, 12)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names[:], 0)
+	testing.expect(t, ctx.open_id == 0, "an external modal does not open a dropdown")
+	ctx.open_id = 7
+	ctx.overlay = ui.Overlay{active = true, id = 7, rect = {5, 5, 120, 18}, count = 2}
+	ctx.overlay.names[0] = names[0]
+	ctx.overlay.names[1] = names[1]
+	press_at(&ctx, 20, 30)
+	_ = ui.dropdown(&ctx, 7, 5, 5, 120, 18, names[:], 0)
+	ui.dropdown_overlay(&ctx)
+	ctx.pointer.released = true
+	ctx.pointer.pressed = false
+	ui.dropdown_overlay(&ctx)
+	testing.expect(t, ctx.pending_id == 0 && ctx.overlay.active, "an external modal does not act on the open list")
+}

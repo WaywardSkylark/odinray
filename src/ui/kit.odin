@@ -45,6 +45,7 @@ Context :: struct {
 	drag_value:  f32,
 	open_id:     int,
 	modal:       bool,
+	modal_all:   bool,   // an external dialog blocks even dropdowns and their overlays
 	overlay:     Overlay,
 	pending_id:  int,
 	pending_choice: int,
