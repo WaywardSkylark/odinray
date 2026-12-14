@@ -79,6 +79,35 @@ is_mesh_node :: proc(n: ^scene.Node) -> bool {
 	return is_mesh
 }
 
+// True for a mesh, and for a plain shape that has a mesh form.
+can_edit_shape :: proc(n: ^scene.Node) -> bool {
+	if n == nil do return false
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return false
+	#partial switch _ in shape {
+	case scene.Mesh_Ref, scene.Box, scene.Sphere, scene.Cylinder, scene.Cone, scene.Torus: return true
+	}
+	return false
+}
+
+// A plain shape becomes a mesh of the same form, as one undo step, so its faces can be edited.
+// True when the node is (now) a mesh.
+make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID) -> bool {
+	n := scene.find_node(s, id)
+	if n == nil || n.hidden do return false
+	if is_mesh_node(n) do return true
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return false
+	m, ok := scene.mesh_from_shape(shape)
+	if !ok do return false
+	// After an undo the mesh stays in the list unused; an unused mesh costs nothing and is not saved.
+	mesh := scene.add_mesh(s, m)
+	v := scene.node_values(n)
+	v.kind = scene.Shape(scene.Mesh_Ref{mesh = mesh})
+	scene.set_node(s, history, id, v)
+	return true
+}
+
 edit_enter :: proc(id: scene.Node_ID) {
 	edit.on, edit.node, edit.changed = true, id, true
 	clear(&edit.selected)

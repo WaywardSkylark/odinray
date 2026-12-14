@@ -157,7 +157,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		_, plain_shape := n.kind.(scene.Shape)
 		can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
-		can_edit := is_mesh_node(n)                  // a mesh shares it with Edit shape
+		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
 		if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
@@ -170,7 +170,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
 		}
 		if can_edit {
-			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") do edit_enter(selected)
+			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
+				make_editable(s, history, selected)
+				edit_enter(selected)
+			}
 			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
@@ -285,7 +288,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Click", "a shape: select it"},
 			{"Drag", "a shape: slide it on the ground"},
 			{"R", "raytrace / back to viewport"},
-			{"Tab", "a mesh: edit its points, edges, faces"},
+			{"Tab", "a shape: edit its points, edges, faces"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
 			{"Ctrl+S", "save the scene"},
@@ -499,7 +502,7 @@ main :: proc() {
 		if input.edit_mode {
 			if edit.on {
 				edit_leave()
-			} else if is_mesh_node(scene.find_node(&s, selected)) {
+			} else if make_editable(&s, &history, selected) {
 				edit_enter(selected)
 			}
 		}
@@ -608,7 +611,7 @@ main :: proc() {
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
 				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked   Tab or Esc: done", mode, n.name, len(edit.selected))
 			} else if n != nil {
-				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if is_mesh_node(n) else "%s   %s selected: drag to move", mode, n.name)
+				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if can_edit_shape(n) else "%s   %s selected: drag to move", mode, n.name)
 			} else {
 				status = fmt.bprintf(status_buf[:], "%s", mode)
 			}

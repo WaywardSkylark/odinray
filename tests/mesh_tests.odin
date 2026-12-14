@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package tests
 
+import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -236,4 +237,39 @@ an_element_names_the_points_it_moves_with :: proc(t: ^testing.T) {
 	clear(&pts)
 	scene.mesh_element_points(m, .Point, 99, &pts)
 	testing.expect(t, len(pts) == 0, "a stale index adds nothing")
+}
+
+@(test)
+plain_shapes_become_closed_meshes_that_face_outwards :: proc(t: ^testing.T) {
+	volume :: proc(m: scene.Mesh) -> f32 {   // positive only when the faces look outwards
+		v: f32
+		for f in m.faces {
+			a := m.positions[m.corners[f.first].vertex]
+			for k in 1 ..< f.count - 1 {
+				b := m.positions[m.corners[f.first + k].vertex]
+				c := m.positions[m.corners[f.first + k + 1].vertex]
+				v += linalg.dot(a, linalg.cross(b, c)) / 6
+			}
+		}
+		return v
+	}
+	Case :: struct { shape: scene.Shape, want: f32 }
+	cases := [?]Case{
+		{scene.Box{size = {1, 2, 3}}, 6},
+		{scene.Sphere{radius = 1}, 4.18879},
+		{scene.Cylinder{radius = 1, height = 2}, 6.28319},
+		{scene.Cone{radius = 1, height = 3}, 3.14159},
+		{scene.Torus{major = 2, minor = 0.5}, 9.8696},
+	}
+	for c in cases {
+		m, ok := scene.mesh_from_shape(c.shape)
+		defer scene.mesh_destroy(&m)
+		testing.expectf(t, ok, "%v has a mesh form", c.shape)
+		v := volume(m)
+		testing.expectf(t, v > 0.93 * c.want && v <= 1.001 * c.want, "%v: volume %v, want about %v", c.shape, v, c.want)
+		lo, hi := scene.mesh_bounds(m)
+		testing.expectf(t, abs(lo.y + hi.y) < 1e-4, "%v is centred like the plain shape", c.shape)
+	}
+	_, ok := scene.mesh_from_shape(scene.Plane{})
+	testing.expect(t, !ok, "a plane has no mesh form")
 }

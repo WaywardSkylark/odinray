@@ -42,6 +42,16 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: any plain shape can be edited
+
+- `scene.mesh_from_shape`: box, sphere (24 x 12), cylinder and cone (24 sides, flat caps, smooth
+  sides) and torus (24 x 12) as meshes of the same size and placement. Tested: each is closed,
+  faces outwards (positive volume) and is within 7% of the true volume.
+- Tab or "Edit shape" on such a shape turns it into that mesh (one undo step, via the node's kind)
+  and opens edit mode. After an undo the mesh stays in the list unused; unused meshes are not saved.
+- Checked live on the default sphere: point dragged out, face extruded, three undos back to the
+  plain sphere, and edit mode closes itself when its node stops being a mesh.
+
 ### 2026-12-13: edit mode in the window (plan step 3)
 
 - Tab or the Shape tab's "Edit shape" (on a mesh) opens edit mode; Tab, Esc or Done leaves it.
