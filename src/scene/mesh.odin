@@ -1084,9 +1084,7 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 	if len(corners) == 0 || width <= 0 do return false
 	pairs: [dynamic][2]u32
 	defer delete(pairs)
-	touching := false
 	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
-	used := make(map[u32]bool, context.temp_allocator)
 	for c in corners {
 		pts: [dynamic]u32
 		mesh_element_points(m^, .Edge, c, &pts)
@@ -1095,29 +1093,12 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 		key := mesh_edge_key(pts[0], pts[1])
 		if key in seen do continue
 		seen[key] = true
-		if pts[0] in used || pts[1] in used do touching = true
-		used[pts[0]], used[pts[1]] = true, true
 		append(&pairs, [2]u32{pts[0], pts[1]})
 	}
 	was_closed := mesh_edges_closed(m)
-	if touching {
-		trial := mesh_clone(m^)
-		defer mesh_destroy(&trial)
-		if !mesh_bevel_touching(&trial, pairs[:], width) do return false
-		if was_closed && !mesh_edges_closed(&trial) do return false
-		mesh_destroy(m)
-		m^ = mesh_clone(trial)
-		return true
-	}
-	// Try every edge on a copy first, so a refusal part-way leaves the mesh untouched.
 	trial := mesh_clone(m^)
 	defer mesh_destroy(&trial)
-	for i in 0 ..< len(pairs) {
-		remap, ok := mesh_bevel_one(&trial, pairs[i][0], pairs[i][1], width)
-		if !ok do return false
-		// Point numbers move as corner points go: carry the later edges along.
-		for &q in pairs[i + 1:] do q = {u32(remap[q[0]]), u32(remap[q[1]])}
-	}
+	if !mesh_bevel_touching(&trial, pairs[:], width) do return false
 	if was_closed && !mesh_edges_closed(&trial) do return false
 	mesh_destroy(m)
 	m^ = mesh_clone(trial)
