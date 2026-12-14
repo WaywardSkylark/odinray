@@ -235,7 +235,25 @@ draw_mesh_points :: proc(
 
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
-	for p, point_index in mesh.positions {
+	// Draw the picked outline first, then every normal point.  This avoids scanning the
+	// selected set once per point, which became quadratic on a select-all of a large mesh.
+	for index in picked {
+		if index < 0 || index >= len(mesh.positions) do continue
+		world := mesh_edit_world_point(node, mesh.positions[index])
+		view_p := linalg.matrix_mul_vector(view, [4]f32{world.x, world.y, world.z, 1})
+		if view_p.z > -scene.NEAR do continue
+		screen, depth, ok := project(vp, world, target.w, target.h)
+		if !ok || depth <= 0 do continue
+		if screen.x < -1 || screen.x > f32(target.w) || screen.y < -1 || screen.y > f32(target.h) do continue
+		cx := int(math.floor(screen.x))
+		cy := int(math.floor(screen.y))
+		inv_depth := 1 / depth
+		for oy in -2 ..= 2 do for ox in -2 ..= 2 {
+			if ox >= -1 && ox <= 1 && oy >= -1 && oy <= 1 do continue
+			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, picked_colour)
+		}
+	}
+	for p in mesh.positions {
 		world := mesh_edit_world_point(node, p)
 		view_p := linalg.matrix_mul_vector(view, [4]f32{world.x, world.y, world.z, 1})
 		if view_p.z > -scene.NEAR do continue
@@ -245,12 +263,6 @@ draw_mesh_points :: proc(
 		cx := int(math.floor(screen.x))
 		cy := int(math.floor(screen.y))
 		inv_depth := 1 / depth
-		is_picked := false
-		for index in picked do if index == point_index { is_picked = true; break }
-		if is_picked {
-			// A bigger outlined handle, so a picked point reads at a glance.
-			for oy in -2 ..= 2 do for ox in -2 ..= 2 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, picked_colour)
-		}
 		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
 	}
 }
@@ -259,6 +271,7 @@ draw_mesh_points :: proc(
 // the same edge index convention as pick_mesh_edge.
 draw_mesh_edges_picked :: proc(
 	target: ^Target, s: ^scene.Scene, node: ^scene.Node, edges: []int, colour: u32,
+	width: int = 2,
 ) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
@@ -274,7 +287,8 @@ draw_mesh_edges_picked :: proc(
 		if edge < 0 || edge >= len(mesh.corners) do continue
 		face_index := -1
 		for f, fi in mesh.faces {
-			if edge >= int(f.first) && edge < int(f.first) + int(f.count) { face_index = fi; break }
+			if edge >= int(f.first) && edge < int(f.first) + int(f.count) &&
+		   int(f.first) + int(f.count) <= len(mesh.corners) { face_index = fi; break }
 		}
 		if face_index < 0 do continue
 		f := mesh.faces[face_index]
@@ -285,6 +299,6 @@ draw_mesh_edges_picked :: proc(
 		if int(va) >= len(mesh.positions) || int(vb) >= len(mesh.positions) do continue
 		a := mesh_edit_world_point(node, mesh.positions[int(va)])
 		b := mesh_edit_world_point(node, mesh.positions[int(vb)])
-		mesh_edit_world_line(target, vp, view, a, b, colour, 2)
+		mesh_edit_world_line(target, vp, view, a, b, colour, width)
 	}
 }
