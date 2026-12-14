@@ -42,6 +42,11 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Import in the window
+
+- The Add tab has a Model file field and an Import button (OBJ or MD3 by ending), one undo step;
+  `--import` uses the same routine. Checked live with an OpenArena flag base: imported, undone.
+
 ### 2026-12-14: mesh tool stress test (lanturn, trace26) and the bug it found
 
 - `tests/mesh_fuzz_tests.odin`: 3,200 random tool steps (4 seeds x 5 shapes x 160) checking that

@@ -57,6 +57,9 @@ safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_save: bool    // the Save button was pressed
 PATH_FIELD :: 77
+IMPORT_FIELD :: 79
+import_buf: [160]u8   // the Add tab's Model file field
+import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
 
 // Ground planes and terrain: endless or open, so they take no part in booleans.
@@ -86,6 +89,24 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
 	scene.destroy(&kept)
 	if saved do safe_len = copy(safe_buf[:], path)
 	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+}
+
+// Bring a model file into the scene as a new node standing on the ground at the camera's target.
+// With a history, adding it is an undo step. Returns the node, or a message saying what went wrong.
+import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (scene.Node_ID, string) {
+	m, ok, message := meshio.load_mesh(path)
+	if !ok do return 0, message
+	lo, _ := scene.mesh_bounds(m)
+	grey := scene.add_material(s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
+	id := scene.add_mesh(s, m)
+	name := filepath.short_stem(path)
+	// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
+	size: f32 = 1.0 / 32 if meshio.is_quake_model(path) else 1
+	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
+	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
+	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
+	scene.find_node(s, node).xform.scale = size
+	return node, ""
 }
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
@@ -271,6 +292,20 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
 			selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
 		}
+		// A model file: OBJ or a Quake model, by its ending.
+		ui.label(c, X, 226, "Model file")
+		ui.text_field(c, IMPORT_FIELD, X, 238, W, 18, import_buf[:], &import_len)
+		if ui.button(c, 61, X, 260, W, 18, "Import") && import_len > 0 {
+			path := string(import_buf[:import_len])
+			node, message := import_model(s, history, path)
+			if node != 0 {
+				selected = node
+				edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", path)
+			} else {
+				edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
+			}
+		}
+		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj or .md3 model")
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
@@ -407,20 +442,10 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
-		m, ok, message := meshio.load_mesh(import_path)
-		if !ok {
+		if _, message := import_model(&s, nil, import_path); message != "" {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
 		}
-		lo, hi := scene.mesh_bounds(m)
-		grey := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
-		id := scene.add_mesh(&s, m)
-		name := filepath.short_stem(import_path)
-		// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
-		size: f32 = 1.0 / 32 if meshio.is_quake_model(import_path) else 1
-		node := scene.add_node(&s, name, scene.Shape(scene.Mesh_Ref{mesh = id}), {0, -lo.y * size, 0}, grey)
-		scene.find_node(&s, node).xform.scale = size
-		_ = hi
 	}
 	if save_path != "" {
 		if !scenefile.save(save_path, &s) {
