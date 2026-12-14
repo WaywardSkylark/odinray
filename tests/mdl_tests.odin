@@ -27,6 +27,11 @@ an_mdl_keeps_frames_names_and_faces :: proc(t: ^testing.T) {
 	testing.expect(t, len(back.frames) == 1 && len(back.frames[0]) == len(back.positions), "both frames, every point")
 	testing.expect(t, len(back.frame_names) == 2 && back.frame_names[1] == "grown", "frame names")
 	testing.expect(t, len(back.groups) == 1 && back.group_images[0] == "", "one blank MDL skin")
+	f32_at :: proc(b: []u8, at: int) -> f32 {
+		bits := u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
+		return transmute(f32)i32(bits)
+	}
+	testing.expectf(t, abs(f32_at(bytes, 80) - f32(len(bytes))) < 1, "MDL size field is the file length, got %v", f32_at(bytes, 80))
 	lo, hi := scene.mesh_bounds(back)
 	testing.expectf(t, linalg.length(lo - scene.Vec3{-10, -20, -5}) < 0.3 && linalg.length(hi - scene.Vec3{10, 20, 5}) < 0.3, "points come back in Y-up axes: %v %v", lo, hi)
 }

@@ -37,19 +37,17 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	skin_w := int(get_i32(&b, 52)); skin_h := int(get_i32(&b, 56))
 	num_verts := int(get_i32(&b, 60)); num_tris := int(get_i32(&b, 64)); num_frames := int(get_i32(&b, 68))
 	num_skins := int(get_i32(&b, 48))
-	if num_frames < 1 || num_frames > MDL_MAX_FRAMES || num_verts < 0 || num_tris < 0 || num_skins < 0 ||
-	   skin_w < 0 || skin_h < 0 {
+	if num_frames < 1 || num_frames > MDL_MAX_FRAMES || num_verts < 0 || num_verts > 65535 ||
+	   num_tris < 0 || num_tris > 65535 || num_skins < 0 || num_skins > 1024 || skin_w < 0 || skin_h < 0 {
 		return fail(&m, "the model's counts are out of range")
 	}
+	skin_bytes := skin_w * skin_h
+	if skin_w != 0 && skin_bytes / skin_w != skin_h do return fail(&m, "the skin size overflows")
 	at := MDL_HEADER
-	// One skin group. A group skin has a count and frames; only the first picture is used here.
-	if num_skins > 0 {
+	for _ in 0 ..< num_skins {
 		if !in_range(&b, at, 4) do return fail(&m, "the skin is damaged")
 		group := get_i32(&b, at); at += 4
 		if group != 0 do return fail(&m, "grouped MDL skins are not supported")
-	}
-	skin_bytes := skin_w * skin_h
-	if skin_bytes > 0 {
 		if !in_range(&b, at, skin_bytes) do return fail(&m, "the skin is damaged")
 		at += skin_bytes
 	}
@@ -70,10 +68,10 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		at += 16
 	}
 	for f in 0 ..< num_frames {
-		if !in_range(&b, at, 4 + 6 + 16) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+		if !in_range(&b, at, 4 + 8 + 16) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
 		_ = get_i32(&b, at)   // frame type (single)
 		at += 4
-		at += 6             // bbox bytes, not needed: points carry their positions
+		at += 8             // bboxmin/bboxmax: 3 position bytes + normal index each
 		name := get_name(&b, at, 16); at += 16
 		append(&m.frame_names, name)
 		if f > 0 do append(&m.frames, make([dynamic]scene.Vec3))
@@ -88,7 +86,6 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		}
 	}
 	for tr in tris {
-		// reverse clockwise triangles
 		vs := []u32{u32(tr[0]), u32(tr[2]), u32(tr[1])}
 		us := [][2]f32{uvs[tr[0]], uvs[tr[2]], uvs[tr[1]]}
 		scene.mesh_add_face(&m, vs, us, 0, true)
@@ -101,19 +98,43 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, message: string) {
 	frames := 1 + len(m.frames)
 	if frames > MDL_MAX_FRAMES do return nil, false, "more than 1024 frames"
-	if len(m.positions) > 65535 do return nil, false, "more than 65535 points"
 	frame_pos := make([][]scene.Vec3, frames, context.temp_allocator)
 	frame_pos[0] = m.positions[:]
 	for f, i in m.frames {
 		if len(f) != len(m.positions) do return nil, false, "an animation frame does not match the model's points"
 		frame_pos[i + 1] = f[:]
 	}
+	// Quake stores one texture position per point, so split a point where faces use different UVs.
+	Key :: struct { vertex: u32, uv: [2]f32 }
+	key_index := make(map[Key]int, context.temp_allocator)
+	keys: [dynamic]Key
+	key_at :: proc(m: scene.Mesh, corner: u32, keys: ^[dynamic]Key, map_: ^map[Key]int) -> int {
+		k := Key{m.corners[corner].vertex, m.corners[corner].uv}
+		if i, found := map_[k]; found do return i
+		map_[k] = len(keys^)
+		append(keys, k)
+		return len(keys^) - 1
+	}
+	tris: [dynamic][3]int
+	for f in m.faces {
+		for k in 1 ..< f.count - 1 {
+			a := key_at(m, f.first, &keys, &key_index)
+			c := key_at(m, f.first + u32(k), &keys, &key_index)
+			b := key_at(m, f.first + u32(k) + 1, &keys, &key_index)
+			append(&tris, {a, b, c})   // clockwise for Quake
+		}
+	}
+	defer delete(keys)
+	defer delete(tris)
+	if len(keys) > 65535 || len(tris) > 65535 do return nil, false, "more than 65535 points or triangles"
 	// Pick one scale/origin for every frame, as the MDL header does.
 	lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
+	radius := f32(0)
 	for f in frame_pos do for p in f {
 		q := to_quake(p)
 		lo = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}
 		hi = {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
+		radius = max(radius, math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z))
 	}
 	if len(m.positions) == 0 do lo, hi = {}, {}
 	scale := [3]f32{1, 1, 1}
@@ -122,64 +143,40 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		scale[i] = span / 255 if span > 1e-6 else 1
 	}
 	origin := lo
-	// Build triangles and texture positions for all corners.
-	tris: [dynamic][2][3]int
-	defer delete(tris)
-	for f in m.faces {
-		for k in 1 ..< f.count - 1 {
-			a := int(m.corners[f.first].vertex)
-			c := int(m.corners[f.first + u32(k)].vertex)
-			b := int(m.corners[f.first + u32(k) + 1].vertex)
-			append(&tris, [2][3]int{{a, b, c}, {a, c, b}})
-		}
-	}
-	if len(tris) > 65535 do return nil, false, "more than 65535 triangles"
 	skin_w, skin_h := MDL_SKIN_SIZE, MDL_SKIN_SIZE
-	ofs_skins := MDL_HEADER
-	ofs_st := ofs_skins + 4 + skin_w * skin_h
-	ofs_tris := ofs_st + len(m.positions) * 12
-	ofs_frames := ofs_tris + len(tris) * 16
-	frame_size := 4 + 6 + 16 + len(m.positions) * 4
 	out: [dynamic]u8
 	put_name(&out, "IDPO", 4); out[3] = 'O'
 	put_i32(&out, 6)
 	for i in 0 ..< 3 do put_f32(&out, scale[i])
 	for i in 0 ..< 3 do put_f32(&out, origin[i])
-	put_f32(&out, math.sqrt(max(hi.x * hi.x + hi.y * hi.y + hi.z * hi.z, 0)))
+	put_f32(&out, radius)
 	for _ in 0 ..< 3 do put_f32(&out, 0)   // eye position
 	put_i32(&out, 1); put_i32(&out, i32(skin_w)); put_i32(&out, i32(skin_h))
-	put_i32(&out, i32(len(m.positions))); put_i32(&out, i32(len(tris))); put_i32(&out, i32(frames))
+	put_i32(&out, i32(len(keys))); put_i32(&out, i32(len(tris))); put_i32(&out, i32(frames))
 	put_i32(&out, 0); put_i32(&out, 0); put_f32(&out, 0)
 	put_i32(&out, 0)   // single skin group
 	for _ in 0 ..< skin_w * skin_h do append(&out, 0)
-	// Texture positions are per point. MDL's t runs down the picture.
-	for p, i in m.positions {
-		uv := [2]f32{}
-		for c in m.corners do if int(c.vertex) == i { uv = c.uv; break }
-		_ = p
+	for k in keys {
 		put_i32(&out, 0)
-		put_i32(&out, i32(math.round(uv.x * f32(skin_w))))
-		put_i32(&out, i32(math.round((1 - uv.y) * f32(skin_h))))
+		put_i32(&out, i32(math.round(k.uv.x * f32(skin_w))))
+		put_i32(&out, i32(math.round((1 - k.uv.y) * f32(skin_h))))
 	}
 	for tri in tris {
 		put_i32(&out, 1)   // facesfront
-		for v in tri[0] do put_i32(&out, i32(v))
+		for v in tri do put_i32(&out, i32(v))
 	}
 	for f in 0 ..< frames {
 		put_i32(&out, 0)   // single frame
-		fmin, fmax := [3]u8{}, [3]u8{}
-		for i in 0 ..< 3 {
-			fmin[i] = 0; fmax[i] = 255
-		}
-		append(&out, fmin[0], fmin[1], fmin[2], fmax[0], fmax[1], fmax[2])
+		// bboxmin and bboxmax are four-byte mdL_vertex_t values: three positions + normal.
+		append(&out, 0, 0, 0, 0, 255, 255, 255, 0)
 		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)
-		for p in frame_pos[f] {
-			q := to_quake(p)
+		for k in keys {
+			q := to_quake(frame_pos[f][k.vertex])
 			for i in 0 ..< 3 do append(&out, u8(clamp(math.round((q[i] - origin[i]) / scale[i]), 0, 255)))
-			append(&out, 0)   // normal index: the Quake palette/normals are not copied
+			append(&out, 0)   // normal index: no Quake palette or normal table is copied
 		}
 	}
-	_ = ofs_frames
+	set_i32(&out, 80, transmute(i32)f32(len(out)))
 	return out[:], true, ""
 }
 
