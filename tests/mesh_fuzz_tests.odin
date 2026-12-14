@@ -64,6 +64,7 @@ fuzz_report :: proc(seed: u64, shape: string, step: int, what: string) {
 @(private)
 fuzz_check :: proc(s: ^scene.Scene, m: ^scene.Mesh, seed: u64, shape: string, step: int) -> string {
 	for p in m.positions do if !fuzz_finite(p) do return "a point is NaN or infinite"
+	for f, fi in m.frames do if len(f) != len(m.positions) do return fmt.tprintf("animation frame %d is not in step with %d points", fi + 1, len(m.positions))
 	for c in m.corners do if int(c.vertex) >= len(m.positions) do return "a corner names a missing point"
 	for f, fi in m.faces {
 		if f.first + f.count > u32(len(m.corners)) do return fmt.tprintf("face %d runs past the corner list", fi)
