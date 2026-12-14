@@ -134,3 +134,27 @@ mesh_wire_does_not_draw_triangle_diagonals :: proc(t: ^testing.T) {
 	centre := v.color[(v.h / 2) * v.w + v.w / 2]
 	testing.expect(t, centre != MESH_EDIT_WIRE_COLOUR, "the triangle fan's diagonal through the middle is not drawn")
 }
+
+
+@(test)
+mesh_wire_on_a_flat_quad_is_solid :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 6, fov_y = math.to_radians_f32(45)}
+	m: scene.Mesh
+	append(&m.positions, scene.Vec3{-1, -1, 0}, scene.Vec3{1, -1, 0}, scene.Vec3{1, 1, 0}, scene.Vec3{-1, 1, 0})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3})
+	mid := scene.add_mesh(&s, m)
+	id := scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	raster.draw_mesh_wire(&v, &s, node, MESH_EDIT_WIRE_COLOUR)
+	on := mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR)
+	for &d in v.depth do d = 1 / scene.FAR
+	raster.draw_mesh_wire(&v, &s, node, MESH_EDIT_WIRE_COLOUR)
+	// The far pass overwrites the same colour; count just needs to be the same at both depths.
+	far := mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR)
+	testing.expectf(t, far == on, "quad wire is solid: on %d far %d", on, far)
+}

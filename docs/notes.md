@@ -42,6 +42,18 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: faster edge clicks, solid wire, 50k timing (knob's raster16); Smooth/Flat, Pick all
+
+- Edge picking finds the nearest edge in one pass and names only the winner: 11 ms per click on
+  a 51,200-triangle mesh at 960x540 (load 5.8), from growing with faces squared.
+- The wire lies solid on its own faces (depth allowance 1e-4 -> 0.005) and stays hidden behind
+  other surfaces; tested.
+- Viewport with a 51,200-triangle smooth mesh at 960x540: 29 ms a frame, 28 of it filling
+  (load 5.8-6.0).
+- Lead: edit mode's Smooth / Flat set the shading of picked faces (one undo step); Pick all picks
+  every point, edge (each shared edge once) or face. Checked live on the sphere: 288 faces picked,
+  solid yellow wire. 218 tests.
+
 ### 2026-12-13: lamp shadows through the speed-up tree (lanturn, trace25)
 
 - Lamp shadow rays tested every shape in turn; they now ask the scene's tree for the nearest hit

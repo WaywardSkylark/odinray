@@ -11,7 +11,7 @@ import "src:scene"
 // Depth is 1/view-distance and larger is nearer.  Overlay lines sit exactly on the surface
 // they outline, so allow them a hair of depth before the surface hides them.  An occluder in
 // front is still much nearer than this.
-mesh_edit_depth_bias :: f32(1e-4)
+mesh_edit_depth_bias :: f32(0.005)
 
 // A mesh point in world space under the node's own transform (the overlay edits top-level nodes).
 mesh_edit_world_point :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {

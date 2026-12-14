@@ -47,6 +47,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, a click on empty space clears; dragging a picked part moves it across the screen |
 | Edit mode: Extrude, Inset, Delete faces | with faces picked: push them out with new sides, put a smaller face inside each, or remove them. Each is one undo step |
 | Edit mode: Split edges, Join points | with edges picked: put a new point in the middle of each. With two or more points picked: make them one point, halfway between them |
+| Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
 | Edit mode: Save as OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
 
