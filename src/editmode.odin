@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: MIT
 // Edit mode: change a mesh's own points, edges and faces in the viewport.
 //
-// shortcut: edit mode places a mesh by its own transform only, like raster's mesh picking; a
-// mesh inside a group is edited as if the group were not moved. Follow parents when groups of
-// meshes are common.
 package main
 
 import "core:fmt"
@@ -61,7 +58,11 @@ export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 	return fmt.bprintf(edit_message_buf[:], "%s %s", "wrote" if ok else "COULD NOT WRITE", path)
 }
 
-// The node and mesh being edited, or nil when edit mode has nothing valid to edit.
+// A copy of the edited node carrying its place in the world (its parents' moves included), so
+// picking, drawing and dragging line up with what the viewport shows. Read-only.
+edit_placed: scene.Node
+
+// The node (as placed in the world) and mesh being edited, or nil when there is nothing to edit.
 edit_target :: proc(s: ^scene.Scene) -> (^scene.Node, ^scene.Mesh) {
 	n := scene.find_node(s, edit.node)
 	if n == nil || n.hidden do return nil, nil
@@ -71,7 +72,14 @@ edit_target :: proc(s: ^scene.Scene) -> (^scene.Node, ^scene.Mesh) {
 	if !is_mesh do return nil, nil
 	m := scene.find_mesh(s, ref.mesh)
 	if m == nil do return nil, nil
-	return n, m
+	edit_placed = n^
+	for up := n.parent; up != 0; {
+		p := scene.find_node(s, up)
+		if p == nil do break
+		edit_placed.xform = scene.compose(p.xform, edit_placed.xform)
+		up = p.parent
+	}
+	return &edit_placed, m
 }
 
 is_mesh_node :: proc(n: ^scene.Node) -> bool {

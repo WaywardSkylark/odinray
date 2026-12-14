@@ -47,6 +47,9 @@ language in the scene file.
 - Edit mode: Shift+drag from empty space draws a rectangle; on release every visible point,
   edge or face whose middle is inside is added (checked against the viewport's depth, so the
   far side of a shape is not picked: 34 faces on the sphere where 68 were taken before).
+- Edit mode follows parents: the edited mesh is placed with its groups' moves, turns and sizes
+  (a placed copy of the node goes to the pickers and wire drawing), so the shortcut is gone.
+  Checked live: a box in a moved, turned group; wire and face pick line up.
 - Flip turns picked faces round (`scene.mesh_flip_face`, tested). Delete and Flip share a row.
 - Checked live: Play on a generated eight-frame bouncing MD3 cycles and loops; rectangle
   picking on the sphere. 225 tests.
