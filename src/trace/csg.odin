@@ -278,6 +278,9 @@ build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
 	for n in s.nodes {
 		if !n.hidden {
 			if _, ok := n.kind.(scene.CSG_Op); ok do has_op = true
+			// shortcut: a group sends the whole scene down this path, because the plain path does not
+			// place children by their parents; flatten groups there when group-only scenes get big.
+			if _, ok := n.kind.(scene.Group); ok do has_op = true
 		}
 	}
 	if !has_op do return

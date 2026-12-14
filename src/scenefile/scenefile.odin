@@ -455,7 +455,7 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 	s.sky = scene.Sky{top = vec3(r, 2), horizon = vec3(r, 6)}
 }
 
-PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain"}
+PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag"}
 
 read_atmosphere :: proc(r: ^Reader, s: ^scene.Scene) {
 	if !need(r, 9) || !words(r, 1, "sun") || !words(r, 3, "glow") || !words(r, 5, "horizon") || !words(r, 7, "haze") do return
@@ -484,6 +484,7 @@ read_pattern :: proc(r: ^Reader, s: ^scene.Scene) {
 	case "checker": p.kind = .Checker
 	case "stripes": p.kind = .Stripes
 	case "noise":   p.kind = .Noise
+	case "zigzag":  p.kind = .Zigzag
 	case "terrain": p.kind = .Terrain
 	case:
 		fail(r, fmt.tprintf("unknown pattern \"%s\"", r.fields[2]))

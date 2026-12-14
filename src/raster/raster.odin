@@ -202,6 +202,10 @@ pattern_color :: proc(base: maths.Vec3, p: scene.Pattern, local, normal: maths.V
 		return p.color_b if int(math.floor(local.x / scale)) & 1 != 0 else base
 	case .Noise:
 		return base + (p.color_b - base) * value_noise3(local / scale)
+	case .Zigzag:
+		x := local.x / scale
+		v := local.z / scale + abs((x - math.floor(x)) * 2 - 1)
+		return p.color_b if int(math.floor(v)) & 1 != 0 else base
 	case .Terrain:
 		high := p.high if p.high > p.low else p.low + 1
 		height := clamp((local.y - p.low) / (high - p.low), 0, 1)
@@ -580,7 +584,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		out[i].node = u32(n.id)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
-		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise
+		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
 	}
 }
 

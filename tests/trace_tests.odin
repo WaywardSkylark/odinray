@@ -1693,3 +1693,18 @@ plain_shapes_are_still_picked_in_a_scene_that_has_a_boolean :: proc(t: ^testing.
 	id3, part, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
 	testing.expect(t, id3 == op && part == ball, "and the boolean when nothing is in front")
 }
+
+@(test)
+a_group_places_its_shapes_without_any_boolean_in_the_scene :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	s.sky = scene.Sky{top = {1, 1, 1}, horizon = {1, 1, 1}}
+	m := scene.add_material(&s, scene.Material{color = {1, 0, 0}, roughness = 1})
+	g := scene.add_node(&s, "Group", scene.Group{}, {5, 0, 0}, m)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, m)
+	scene.find_node(&s, ball).parent = g
+	at_group := trace.sample(&s, scene.Ray{origin = {5, 0, 10}, dir = {0, 0, -1}})
+	at_origin := trace.sample(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, at_group.y < 0.5 * at_group.x, "the ball is drawn where its group is")
+	testing.expect(t, at_origin.y > 0.5, "and not at the origin, where the sky shows")
+}

@@ -31,7 +31,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
 | Shape, Look, Add, Sky tabs in the panel | choose what the lower half of the panel shows |
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
-| Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
+| Look tab: pattern list and Size | give the material a checker, stripes, noise, terrain or zigzag colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
 | Click a boolean that is already selected | selects the part under the pointer; click again for the whole boolean |
 | Shape tab: Take apart | shown for a boolean: frees the shapes inside it, where they are |
