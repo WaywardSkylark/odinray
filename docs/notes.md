@@ -42,6 +42,17 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: groups take the fast path; no child is dropped (lanturn, trace23 items 4-5)
+
+- The plain path now places shapes by their parents, so a group no longer sends the whole scene
+  down the boolean path (the lead's shortcut is gone).
+- A boolean or group keeps every child (the list was fixed at eight); tested with forty.
+- Red room, Normal, 640x360: lanturn measured 180 s before, 135 s after at load 2. The lead's
+  re-run took 181 s at load 13, so not comparable; the picture is unchanged.
+- Picking: a plain mesh is hit through its own tree without building the render copy.
+- Still open: a mesh does not show in a scene with a boolean (checked: lamp example plus an
+  imported OBJ shows no mesh). 198 tests.
+
 ### 2026-12-13: first mesh tools, and edited meshes are saved
 
 - **Tools (scene side only, no window controls yet):** `mesh_extrude_face` pushes a face out

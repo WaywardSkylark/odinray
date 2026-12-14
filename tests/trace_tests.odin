@@ -1867,3 +1867,37 @@ pick_part_hits_a_mesh :: proc(t: ^testing.T) {
 	testing.expectf(t, root == id && child == id, "mesh pick root %d child %d, want %d", root, child, id)
 	testing.expectf(t, abs(point.x - 1) < 1e-3, "mesh pick point x=%v", point.x)
 }
+
+
+@(test)
+plain_group_flattens_all_children :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}})
+	group := scene.add_node(&s, "Many", scene.Group{}, {0, 0, 0}, mat)
+	for i in 0 ..< 40 {
+		id := scene.add_node(&s, "Child", scene.Shape(scene.Sphere{radius = 0.2}), {f32(i) * 0.6, 0, 0}, mat)
+		s.nodes[id - 1].parent = group
+	}
+	defer scene.destroy(&s)
+	for i in 0 ..< 40 {
+		x := f32(i) * 0.6
+		_, ok := trace.hit_scene(&s, scene.Ray{origin = {x, 0, 5}, dir = {0, 0, -1}})
+		testing.expectf(t, ok, "group child %d is rendered", i)
+	}
+}
+
+@(test)
+plain_group_applies_parent_transform :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}})
+	group := scene.add_node(&s, "Moved", scene.Group{}, {4, 2, 0}, mat)
+	s.nodes[group - 1].xform.rotation = linalg.quaternion_from_euler_angle_y_f32(0.6)
+	s.nodes[group - 1].xform.scale = {2, 2, 2}
+	child := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.5}), {1, 0, 0}, mat)
+	s.nodes[child - 1].parent = group
+	defer scene.destroy(&s)
+	center := scene.Vec3{4, 2, 0} + linalg.quaternion_mul_vector3(s.nodes[group - 1].xform.rotation, scene.Vec3{1, 0, 0} * 2)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = center + scene.Vec3{0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok, "child of a moved group is hit")
+	testing.expectf(t, abs(h.point.z - (center.z + 1)) < 0.3, "child is placed by the group transform, got %v", h.point)
+}

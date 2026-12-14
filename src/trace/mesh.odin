@@ -169,27 +169,30 @@ free_meshes :: proc(fs: ^Flat_Scene, cache: ^[dynamic]Mesh_Cache) {
 }
 
 @(private)
-own_meshes :: proc(fs: ^Flat_Scene, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cache) {
-	attach :: proc(sh: ^Flat_Shape, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cache) {
-		if sh.kind != .Mesh do return
-		m := scene.find_mesh(sc, sh.mesh_id)
-		if m == nil do return
-		for &c in cache^ {
-			if c.mesh == rawptr(m) && c.version == m.version {
-				c.refs += 1
-				sh.mesh = c.geom
-				return
-			}
+mesh_attach :: proc(sh: ^Flat_Shape, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cache) {
+	if sh.kind != .Mesh do return
+	m := scene.find_mesh(sc, sh.mesh_id)
+	if m == nil do return
+	for &c in cache^ {
+		if c.mesh == rawptr(m) && c.version == m.version {
+			c.refs += 1
+			sh.mesh = c.geom
+			return
 		}
-		g := build_mesh_geometry(m)
-		prune_mesh_cache(cache)
-		append(cache, Mesh_Cache{mesh = rawptr(m), version = m.version, geom = g, refs = 1})
-		sh.mesh = g
 	}
-	for &sh in fs.shapes do attach(&sh, sc, cache)
-	for &sh in fs.planes do attach(&sh, sc, cache)
-	for &n in fs.nodes do if n.op == .Leaf do attach(&n.shape, sc, cache)
+	g := build_mesh_geometry(m)
+	prune_mesh_cache(cache)
+	append(cache, Mesh_Cache{mesh = rawptr(m), version = m.version, geom = g, refs = 1})
+	sh.mesh = g
 }
+
+@(private)
+own_meshes :: proc(fs: ^Flat_Scene, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cache) {
+	for &sh in fs.shapes do mesh_attach(&sh, sc, cache)
+	for &sh in fs.planes do mesh_attach(&sh, sc, cache)
+	for &n in fs.nodes do if n.op == .Leaf do mesh_attach(&n.shape, sc, cache)
+}
+
 
 @(private)
 hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
