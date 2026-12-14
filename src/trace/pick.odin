@@ -24,16 +24,19 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 	defer free_snapshot(snap)
 	if snap.scene.has_csg {
 		t_min := f32(1e-4)
-		for _ in 0 ..< 8 {
+		for _ in 0 ..< 64 {
 			h, ok, index := csg_hit_index(&snap.scene, r, t_min)
 			if !ok || index < 0 do return {}, {}, {}
 			source := snap.scene.nodes[index].source
 			n := scene.find_node(s, source)
 			if n == nil do return {}, {}, {}
-			if _, is_plane := n.kind.(scene.Shape).(scene.Plane); !is_plane {
+			_, is_plane := n.kind.(scene.Shape).(scene.Plane)
+			// A top-level plane is scenery, not a pickable object. A plane that is a
+			// boolean operand is part of the result and must be pickable.
+			if !is_plane || n.parent != 0 {
 				return top_node(s, n^), source, h.point
 			}
-			t_min = h.t + 1e-4
+			t_min = h.t + max(1e-4, abs(h.t) * 1e-5)
 		}
 		return {}, {}, {}
 	}

@@ -1588,15 +1588,15 @@ pick_on_an_overlap_returns_the_surface_child :: proc(t: ^testing.T) {
 	s: scene.Scene
 	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
 	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
-	op := scene.add_node(&s, "Union", scene.Node_Kind(scene.CSG_Op.Union), {0, 0, 0}, mat)
+	op := scene.add_node(&s, "Intersection", scene.Node_Kind(scene.CSG_Op.Intersection), {0, 0, 0}, mat)
 	a := scene.add_node(&s, "A", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
 	s.nodes[a - 1].parent = op
 	b := scene.add_node(&s, "B", scene.Shape(scene.Sphere{radius = 1}), {1, 0, 0}, mat)
 	s.nodes[b - 1].parent = op
 	defer scene.destroy(&s)
-	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0, 0}, dir = {-1, 0, 0}})
-	testing.expectf(t, root == op && child == b, "picked root %d child %d, want %d/%d", root, child, op, b)
-	testing.expectf(t, abs(point.x - 2) < 1e-3, "surface point x=%v, want 2", point.x)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0.5, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == op && child == a, "picked root %d child %d, want %d/%d", root, child, op, a)
+	testing.expectf(t, abs(point.x - math.sqrt(f32(0.75))) < 1e-3, "surface point x=%v, want 0.866", point.x)
 }
 
 @(test)
@@ -1615,7 +1615,7 @@ rotated_scaled_boolean_matches_world_placed_shapes :: proc(t: ^testing.T) {
 		op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
 		outer := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
 		s.nodes[outer - 1].parent = op
-		inner := scene.add_node(&s, "Inner", scene.Shape(scene.Sphere{radius = 0.5}), {0.5, 0, 0}, mat)
+		inner := scene.add_node(&s, "Inner", scene.Shape(scene.Sphere{radius = 0.7}), {0.5, 0, 0}, mat)
 		s.nodes[inner - 1].parent = op
 		if with_parent {
 			s.nodes[op - 1].xform = x
@@ -1653,4 +1653,24 @@ rotated_scaled_boolean_matches_world_placed_shapes :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expectf(t, diff <= 32 * 32 / 200, "parent and world transforms differ in %d pixels", diff)
+	ra, ca, point_a := trace.pick_part(&a, scene.Ray{origin = {3, 2, 0}, dir = {-1, 0, 0}})
+	rb, cb, point_b := trace.pick_part(&b, scene.Ray{origin = {3, 2, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ra == rb && ca == cb, "parent and world transforms pick the same part")
+	testing.expectf(t, abs(point_a.x - point_b.x) < 1e-4 && abs(point_a.y - point_b.y) < 1e-4 && abs(point_a.z - point_b.z) < 1e-4, "picked points differ: %v vs %v", point_a, point_b)
+}
+
+@(test)
+pick_on_a_boolean_plane_cut_face_selects_it :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.2, pitch = 0.1, distance = 6, fov_y = 0.7}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	box := scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	s.nodes[box - 1].parent = op
+	plane := scene.add_node(&s, "Cut Plane", scene.Shape(scene.Plane{}), {0, 0, 0}, mat)
+	s.nodes[plane - 1].parent = op
+	defer scene.destroy(&s)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {0, -5, 0}, dir = {0, 1, 0}})
+	testing.expectf(t, root == op && child == plane, "plane cut picked root %d child %d, want %d/%d", root, child, op, plane)
+	testing.expectf(t, abs(point.y) < 1e-3, "cut face is at y=0, got %v", point.y)
 }
