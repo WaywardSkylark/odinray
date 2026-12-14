@@ -44,11 +44,11 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Tab | with a shape selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done. A sphere, box, cylinder, cone or torus first becomes a mesh of the same form (one undo step) |
-| Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, Shift+drag from empty space adds everything inside a rectangle, a click on empty space clears; dragging a picked part moves it across the screen |
+| Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, Shift+drag from empty space adds everything inside a rectangle, a click on empty space clears; dragging a picked part moves it across the screen; press X, Y or Z while dragging to move it along that axis only (the same key again frees it) |
 | Edit mode: Extrude, Inset, Delete, Flip | with faces picked: push them out with new sides, put a smaller face inside each, remove them, or turn them round to look the other way. Each is one undo step |
-| Edit mode: Split edges, Join points | with edges picked: put a new point in the middle of each. With two or more points picked: make them one point, halfway between them |
+| Edit mode: Split, Loop cut, Subdivide, Join points | Split puts a new point in the middle of each picked edge; Loop cut cuts the ring of faces across the first picked edge in two; Subdivide splits each picked face into smaller ones. With two or more points picked: make them one point, halfway between them |
 | Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
-| Add tab: Model file, Import | type the path of an .obj or .md3 file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). One undo step |
+| Add tab: Model file, Import | type the path of an .obj, .md3 (Quake III), .md2 (Quake II) or .mdl (Quake) file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). One undo step |
 | Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model; edit mode always edits frame 0 |
 | Edit mode: Save as OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |

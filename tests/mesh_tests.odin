@@ -377,3 +377,12 @@ flipping_a_face_turns_it_round :: proc(t: ^testing.T) {
 	scene.mesh_flip_face(&m, 1)
 	testing.expect(t, scene.mesh_face_normal(m, 1) == before, "twice is where it started")
 }
+
+@(test)
+a_face_whose_first_corners_lie_on_a_line_still_has_a_direction :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	before := scene.mesh_face_normal(m, 0)
+	scene.mesh_split_edge(&m, int(m.faces[0].first))   // a point between face 0's first two corners
+	testing.expect(t, linalg.length(scene.mesh_face_normal(m, 0) - before) < 1e-5, "the face still looks the same way")
+}

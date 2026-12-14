@@ -3,6 +3,7 @@
 package tests
 
 import "core:math"
+import "core:strings"
 import "core:testing"
 import "src:maths"
 import "src:scene"
@@ -240,4 +241,22 @@ a_boolean_can_be_taken_apart_and_the_sky_can_be_undone :: proc(t: ^testing.T) {
 	testing.expect(t, s.sky.haze == 0, "one undo takes back the whole drag")
 	scene.redo(&s, &h)
 	testing.expect(t, s.sky.haze == 0.08, "redo brings it back")
+}
+
+@(test)
+renaming_is_an_undo_step :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id := s.nodes[1].id
+	old := strings.clone(s.nodes[1].name, context.temp_allocator)
+	scene.rename_step(&s, &h, id, "Ball")
+	testing.expect(t, scene.find_node(&s, id).name == "Ball", "renamed")
+	scene.undo(&s, &h)
+	testing.expect(t, scene.find_node(&s, id).name == old, "undo gives the old name back")
+	scene.redo(&s, &h)
+	testing.expect(t, scene.find_node(&s, id).name == "Ball", "redo renames again")
+	scene.rename_step(&s, &h, id, "Ball")
+	testing.expect(t, h.at == 1, "the same name again is not a step")
 }

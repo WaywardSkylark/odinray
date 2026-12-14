@@ -42,6 +42,42 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: loop cut and subdivide (lanturn's edit1), and a face-direction bug
+
+- `mesh_loop_cut` cuts a ring of quads through the middle, from a picked edge; `mesh_subdivide_face`
+  splits a face into one quad per corner with a middle point. Both keep every animation frame in
+  step, give new corners sensible texture positions, insert edge points into neighbours so
+  nothing tears, and are in the stress test.
+- Lead fix on merge: the loop cut walked only one way from the picked edge, so on an open strip
+  half was left and the face across the picked edge got five corners; it now walks both ways
+  (tested on a three-quad strip).
+- Bug found live: a face whose first three corners lie on one line (any face next to a split or
+  subdivided edge) had no direction, so the viewport skipped it and a hole showed. Face
+  directions now come from all corners (Newell's sum, `scene.mesh_face_direction`) in the
+  scene tools, the viewport and the raytracer's smooth normals. Tested.
+- Edit mode: Split | Loop cut with edges picked; Subdivide with faces picked; the lower buttons
+  moved down a row. Checked live on the box. 239 tests.
+
+### 2026-12-14: renaming can be undone
+
+- `scene.rename_step`: a rename is one undo step (the panel's name field uses it); a field drag
+  never merges into a rename step. Tested. 233 tests.
+
+### 2026-12-14: Quake II MD2 and Quake I MDL (lanturn's quake1)
+
+- `src/meshio/md2.odin`, `mdl.odin`: read and write, every frame and frame name, the same axis
+  and winding rules as MD3, bounds-checked readers, limits checked before allocating. The format
+  is picked by file ending everywhere (`load_mesh`, `save_mesh`, Import, scene files); Quake
+  models import at 1/32.
+- No id data copied: written normals are index 0 (so the game's own lighting of a model written
+  here is flat-ish) and an MDL gets a blank skin picture. An MD2 skin is only a path, so it is kept.
+- Lead fixes on merge: MDL seam points take the back half of the skin on back-facing triangles
+  (as Quake I does); MDL frame groups are refused with a message instead of misread (shortcut
+  noted); MD2 texture positions are shared, so models past ~21,800 triangles no longer overflow
+  the 16-bit numbers; the MD2 skin path is written back. Tests for each. 232 tests.
+- Not checked against real Quake I or II files (none are free to download); MD3 was checked
+  against OpenArena's.
+
 ### 2026-12-14: the interface restyle (knob's ui1)
 
 - In the spirit of late-90s / Y2K edutainment software the user named (our own palette, nothing
@@ -60,6 +96,9 @@ language in the scene file.
 - Edit mode follows parents: the edited mesh is placed with its groups' moves, turns and sizes
   (a placed copy of the node goes to the pickers and wire drawing), so the shortcut is gone.
   Checked live: a box in a moved, turned group; wire and face pick line up.
+- X, Y or Z during an edit-mode drag keeps the move on that world axis (nearest point of the
+  axis line to the pointer's ray); the same key again frees it; the status line says "along Y".
+  Checked live: the box's top face rises straight up. The status line takes the panel colours.
 - Flip turns picked faces round (`scene.mesh_flip_face`, tested). Delete and Flip share a row.
 - Checked live: Play on a generated eight-frame bouncing MD3 cycles and loops; rectangle
   picking on the sphere. 225 tests.

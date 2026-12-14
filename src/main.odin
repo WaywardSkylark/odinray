@@ -155,7 +155,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
 		if name_editing && c.focus_id != NAME_FIELD {
 			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
-				scene.rename_node(s, name_for, string(name_buf[:name_len]))
+				scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
 			}
 		}
 		name_editing = c.focus_id == NAME_FIELD
@@ -323,7 +323,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
 			}
 		}
-		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj or .md3 model")
+		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .md3, .md2 or .mdl model")
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
@@ -615,6 +615,10 @@ main :: proc() {
 		if !input.held do grabbing, edit.grabbing = false, false
 		if edit.boxing && !input.held do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
+		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
+			edit.axis = 0 if edit.axis == input.axis else input.axis
+			status_at = {}
+		}
 		if edit.boxing && dragged {
 			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
 			edit.changed = true
@@ -670,7 +674,9 @@ main :: proc() {
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
-				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked   Tab or Esc: done", mode, n.name, len(edit.selected))
+				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}
+				along := alongs[edit.axis if edit.grabbing else 0]
+				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done", mode, n.name, len(edit.selected), along)
 			} else if n != nil {
 				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if can_edit_shape(n) else "%s   %s selected: drag to move", mode, n.name)
 			} else {
@@ -688,8 +694,11 @@ main :: proc() {
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, n.xform.position)
-			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
-			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
+			// The status line in the panel's colours: a cream strip with a dark edge on top.
+			bar_y := h - ui.GLYPH_H - 4
+			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
+			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, 1, ui.COLORS.border)
+			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, ui.COLORS.text)
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}

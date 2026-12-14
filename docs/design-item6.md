@@ -35,7 +35,7 @@ in `notes.md` records what has landed.
 | 3 | Edit mode: select points, edges and faces; move them; undo | Done |
 | 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Extrude, inset, delete, Mesh box, any plain shape to a mesh, split edges, join points: done |
 | 5 | Saving an edited mesh; OBJ export from the window | Done: meshes saved beside the scene; Save as OBJ in edit mode |
-| 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | MD3 read and write done; MD2, MDL next |
+| 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | Done: all three read and written, frames kept, frames playable in the window |
 | 7 | glTF 2.0, the format current engines take | |
 | 8 | Textures on meshes in both renderers | |
 | 9 | Paint on the model | |

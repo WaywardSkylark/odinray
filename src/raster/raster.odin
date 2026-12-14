@@ -395,11 +395,8 @@ ensure_triangles :: proc(t: ^Target, needed: int) {
 
 mesh_face_normal :: proc(m: ^scene.Mesh, f: scene.Mesh_Face) -> maths.Vec3 {
 	if f.count < 3 do return {}
-	pts := scene.mesh_points(m^)   // the animation frame on show
-	a := pts[m.corners[int(f.first)].vertex]
-	b := pts[m.corners[int(f.first) + 1].vertex]
-	c := pts[m.corners[int(f.first) + 2].vertex]
-	return maths.normalize(maths.cross(b - a, c - a))
+	// All corners count, so a face whose first three lie on one line is still drawn.
+	return scene.mesh_face_direction(m^, scene.mesh_points(m^), f)
 }
 
 // One tessellation procedure per shape; adding a shape means another case here and nothing else.

@@ -31,6 +31,7 @@ Input :: struct {
 	edit_mode:     bool,   // Tab
 	leave:         bool,   // Esc when no text field has the keyboard: the program leaves edit mode or quits
 	shift:         bool,   // a Shift key is held
+	axis:          int,    // X, Y or Z was pressed: 1, 2 or 3
 	// While a text field has the keyboard (poll's `typing`): what was typed, and the editing keys.
 	text:          [32]u8,
 	text_len:      int,
@@ -113,6 +114,9 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			switch e.key.key {
 			case sdl.K_ESCAPE: input.leave = true
 			case sdl.K_TAB:    input.edit_mode = true
+			case sdl.K_X:      input.axis = 1
+			case sdl.K_Y:      input.axis = 2
+			case sdl.K_Z:      input.axis = 3
 			case sdl.K_R:      input.toggle_render = true
 			case sdl.K_F12:    input.save_png = true
 			case sdl.K_F1:     input.help = true

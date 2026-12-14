@@ -163,15 +163,27 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 	return all_ok
 }
 
-// Read a model by its file name's ending: .md3 is a Quake III model, anything else is OBJ.
+// Read a model by its file name's ending: Quake formats, otherwise OBJ.
 load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	if is_quake_model(path) do return load_md3(path)
+	lower := strings.to_lower(path, context.temp_allocator)
+	if strings.has_suffix(lower, ".md2") do return load_md2(path)
+	if strings.has_suffix(lower, ".mdl") do return load_mdl(path)
+	if strings.has_suffix(lower, ".md3") do return load_md3(path)
 	return load_obj(path)
 }
 
 // Write a mesh in the format its file name asks for.
 save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
-	if is_quake_model(path) {
+	lower := strings.to_lower(path, context.temp_allocator)
+	if strings.has_suffix(lower, ".md2") {
+		ok, _ := save_md2(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".mdl") {
+		ok, _ := save_mdl(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".md3") {
 		ok, _ := save_md3(path, m)
 		return ok
 	}
@@ -179,5 +191,6 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 }
 
 is_quake_model :: proc(path: string) -> bool {
-	return strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".md3")
+	lower := strings.to_lower(path, context.temp_allocator)
+	return strings.has_suffix(lower, ".md2") || strings.has_suffix(lower, ".mdl") || strings.has_suffix(lower, ".md3")
 }
