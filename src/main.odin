@@ -22,6 +22,7 @@ import "src:terrain"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
+import "src:focus"
 import "src:snapping"
 
 FB_W :: 640
@@ -117,6 +118,133 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> 
 	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
 	scene.find_node(s, node).xform.scale = size
 	return node, ""
+}
+
+Focus_Anim :: struct {
+	active:        bool,
+	from_target, to_target: maths.Vec3,
+	from_distance, to_distance: f32,
+	started:       time.Time,
+}
+focus_anim: Focus_Anim
+
+shape_local_bounds :: proc(s: ^scene.Scene, shape: scene.Shape) -> (lo, hi: maths.Vec3, ok: bool) {
+	switch sh in shape {
+	case scene.Sphere:
+		r := sh.radius; return {-r, -r, -r}, {r, r, r}, true
+	case scene.Box:
+		h := sh.size * 0.5; return -h, h, true
+	case scene.Cylinder:
+		return {-sh.radius, -sh.height * 0.5, -sh.radius}, {sh.radius, sh.height * 0.5, sh.radius}, true
+	case scene.Cone:
+		return {-sh.radius, -sh.height * 0.5, -sh.radius}, {sh.radius, sh.height * 0.5, sh.radius}, true
+	case scene.Torus:
+		r := sh.major + sh.minor
+		return {-r, -sh.minor, -r}, {r, sh.minor, r}, true
+	case scene.Plane:
+		// A plane is infinite; frame a small patch around its origin instead.
+		return {-1, -0.01, -1}, {1, 0.01, 1}, true
+	case scene.Heightfield:
+		return {-sh.size.x * 0.5, 0, -sh.size.z * 0.5}, {sh.size.x * 0.5, sh.size.y, sh.size.z * 0.5}, true
+	case scene.Mesh_Ref:
+		m := scene.find_mesh(s, sh.mesh)
+		if m == nil do return
+		lo, hi = scene.mesh_bounds(m^)
+		if len(m.positions) == 0 do return {}, {}, false
+		return lo, hi, true
+	}
+	return
+}
+
+transform_bounds :: proc(xf: scene.Transform, lo, hi: maths.Vec3) -> (out_lo, out_hi: maths.Vec3, ok: bool) {
+	corners: [8]maths.Vec3 = {
+		{lo.x, lo.y, lo.z}, {hi.x, lo.y, lo.z}, {lo.x, hi.y, lo.z}, {hi.x, hi.y, lo.z},
+		{lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {hi.x, hi.y, hi.z},
+	}
+	for c, i in corners {
+		p := linalg.quaternion_mul_vector3(xf.rotation, c * xf.scale) + xf.position
+		if i == 0 { out_lo, out_hi = p, p } else {
+			out_lo = {math.min(out_lo.x, p.x), math.min(out_lo.y, p.y), math.min(out_lo.z, p.z)}
+			out_hi = {math.max(out_hi.x, p.x), math.max(out_hi.y, p.y), math.max(out_hi.z, p.z)}
+		}
+	}
+	return out_lo, out_hi, true
+}
+
+node_parent_xform :: proc(s: ^scene.Scene, n: ^scene.Node) -> scene.Transform {
+	ids: [64]scene.Node_ID
+	count := 0
+	cur := n.parent
+	for cur != 0 && count < len(ids) {
+		p := scene.find_node(s, cur)
+		if p == nil do break
+		ids[count] = cur; count += 1
+		cur = p.parent
+	}
+	xf := scene.IDENTITY
+	for i := count - 1; i >= 0; i -= 1 {
+		p := scene.find_node(s, ids[i])
+		if p != nil do xf = scene.compose(xf, p.xform)
+	}
+	return xf
+}
+
+node_bounds_at :: proc(s: ^scene.Scene, n: ^scene.Node, parent: scene.Transform) -> (lo, hi: maths.Vec3, ok: bool) {
+	if n.hidden do return
+	xf := scene.compose(parent, n.xform)
+	if shape, is_shape := n.kind.(scene.Shape); is_shape {
+		llo, lhi, lok := shape_local_bounds(s, shape)
+		if !lok do return
+		return transform_bounds(xf, llo, lhi)
+	}
+	if _, is_op := n.kind.(scene.CSG_Op); is_op {
+		for &ch in s.nodes {
+			if ch.hidden || ch.parent != n.id do continue
+			clo, chi, cok := node_bounds_at(s, &ch, xf)
+			if !cok do continue
+			if !ok { lo, hi, ok = clo, chi, true } else {
+				lo = {min(lo.x, clo.x), min(lo.y, clo.y), min(lo.z, clo.z)}
+				hi = {max(hi.x, chi.x), max(hi.y, chi.y), max(hi.z, chi.z)}
+			}
+		}
+		return
+	}
+	if _, is_group := n.kind.(scene.Group); is_group {
+		for &ch in s.nodes {
+			if ch.hidden || ch.parent != n.id do continue
+			clo, chi, cok := node_bounds_at(s, &ch, xf)
+			if !cok do continue
+			if !ok { lo, hi, ok = clo, chi, true } else {
+				lo = {min(lo.x, clo.x), min(lo.y, clo.y), min(lo.z, clo.z)}
+				hi = {max(hi.x, chi.x), max(hi.y, chi.y), max(hi.z, chi.z)}
+			}
+		}
+	}
+	return
+}
+
+node_bounds :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (lo, hi: maths.Vec3, ok: bool) {
+	n := scene.find_node(s, id)
+	if n == nil || n.hidden do return
+	return node_bounds_at(s, n, node_parent_xform(s, n))
+}
+
+request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
+	lo, hi: maths.Vec3
+	ok := false
+	if edit.on {
+		lo, hi, ok = edit_focus_bounds(s)
+	} else if selected != 0 {
+		lo, hi, ok = node_bounds(s, selected)
+	}
+	if !ok do return
+	target, distance := focus.frame_camera(s.camera, lo, hi, f32(w) / f32(h))
+	focus_anim = Focus_Anim{
+		active = true,
+		from_target = s.camera.target, to_target = target,
+		from_distance = s.camera.distance, to_distance = distance,
+		started = time.now(),
+	}
 }
 
 // Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
@@ -254,6 +382,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
+		if ui.button(c, 146, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Look at it") {
+			request_focus(s, selected, c.w, c.h)
+		}
+		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
 		// Shapes can share a material: changing it changes all of them.
 		m := s.materials[n.material]
@@ -593,6 +725,16 @@ main :: proc() {
 			status_at = {}
 		}
 		if input.redo do scene.redo(&s, &history)
+		if input.focus do request_focus(&s, selected, w, h)
+		if focus_anim.active {
+			t := clamp(f32(time.duration_seconds(time.since(focus_anim.started))) / 0.3, 0, 1)
+			ease := t * t * (3 - 2 * t)
+			s.camera.target = focus_anim.from_target + (focus_anim.to_target - focus_anim.from_target) * ease
+			s.camera.distance = focus_anim.from_distance + (focus_anim.to_distance - focus_anim.from_distance) * ease
+			if t >= 1 do focus_anim.active = false
+			scene.touch(&s)
+			changed = true
+		}
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
@@ -677,7 +819,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -694,10 +836,10 @@ main :: proc() {
 					label_buf: [128]u8
 					status = fmt.bprintf(status_buf[:], "%s   %s%s", mode, snapping.format_move(label_buf[:], {edit.move.x, edit.move.y, edit.move.z}), along)
 				} else {
-					status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done", mode, n.name, len(edit.selected), along)
+					status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done   F: look at it", mode, n.name, len(edit.selected), along)
 				}
 			} else if n != nil {
-				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if can_edit_shape(n) else "%s   %s selected: drag to move", mode, n.name)
+				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape, F: look at it" if can_edit_shape(n) else "%s   %s selected: drag to move, F: look at it", mode, n.name)
 			} else {
 				status = fmt.bprintf(status_buf[:], "%s", mode)
 			}

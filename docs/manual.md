@@ -20,6 +20,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
 | Ctrl+Z, or Undo at the top of the panel | undo the last change (Redo, or Ctrl+Y, brings it back) |
+| F, or Look at it | turn the camera onto the selected shape, or in edit mode onto the picked parts (the whole shape when none are picked) |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | Click a name in the Scene list | select that shape |
 | Drag left or right on X, Y or Z | move the selected shape along that axis |

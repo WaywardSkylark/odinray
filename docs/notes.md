@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: F looks at the selection (knob's ui7focus)
+
+- F, or Look at it (Shape tab; edit panel beside Done), eases the camera over 0.3 s onto the
+  selected shape or the picked parts, filling about two thirds of the view, yaw and pitch kept.
+- Known: it centres on the whole window, part of which is under the panel, so the shape sits a
+  little left of the visible middle.
+
 ### 2026-12-14: Dissolve and Extend edges (lanturn's edit10)
 
 - `mesh_dissolve_edges` joins the two faces beside each picked edge; `mesh_extrude_edges` grows
