@@ -198,3 +198,21 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 		testing.expect(t, false, "the mesh came back")
 	}
 }
+
+@(test)
+inset_then_extrude_raises_a_panel_in_the_middle_of_a_face :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	top := -1
+	for _, i in m.faces do if scene.mesh_face_normal(m, i).y > 0.9 do top = i
+	testing.expect(t, scene.mesh_inset_face(&m, top, 0.5), "the top insets")
+	testing.expect(t, len(m.faces) == 10, "a ring of four quads is added")
+	for i in 0 ..< m.faces[top].count {
+		p := m.positions[m.corners[m.faces[top].first + i].vertex]
+		testing.expect(t, abs(p.x) == 0.5 && abs(p.z) == 0.5 && p.y == 1, "the face is half its size, still on top")
+	}
+	for i in 6 ..< 10 do testing.expect(t, scene.mesh_face_normal(m, i).y > 0.99, "the ring lies flat on top")
+	scene.mesh_extrude_face(&m, top, 0.5)
+	_, hi := scene.mesh_bounds(m)
+	testing.expect(t, hi.y == 1.5 && len(m.faces) == 14, "and the panel rises")
+}

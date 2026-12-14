@@ -154,6 +154,30 @@ mesh_extrude_face :: proc(m: ^Mesh, face: int, distance: f32) -> bool {
 	return true
 }
 
+// Shrink a face towards its middle, leaving a ring of quads around it: with extrude, the usual
+// way to raise a panel or cut a window. amount 0 keeps the face, 1 shrinks it to a point.
+mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	middle: Vec3
+	for i in 0 ..< f.count do middle += m.positions[m.corners[f.first + i].vertex]
+	middle /= f32(f.count)
+	old := make([]u32, f.count, context.temp_allocator)
+	base := u32(len(m.positions))
+	for i in 0 ..< f.count {
+		old[i] = m.corners[f.first + i].vertex
+		p := m.positions[old[i]]
+		append(&m.positions, p + (middle - p) * clamp(amount, 0, 1))
+		m.corners[f.first + i].vertex = base + i
+	}
+	for i in 0 ..< f.count {
+		j := (i + 1) % f.count
+		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
+	}
+	m.version += 1
+	return true
+}
+
 // Remove a face, leaving a hole. Its points stay (other faces may use them).
 mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
