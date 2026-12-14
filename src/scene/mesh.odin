@@ -1704,6 +1704,16 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 		}
 		append(&faces, Mesh_Face{first, u32(len(patch)), m.faces[cycle[0]].group, m.faces[cycle[0]].smooth})
 	}
+	for f in faces {
+		seen := 0
+		for i in 0 ..< f.count {
+			dup := false
+			for j in 0 ..< i do if corners[f.first + i].vertex == corners[f.first + j].vertex do dup = true
+			if !dup do seen += 1
+		}
+		if seen < 3 do return false
+	}
+
 	delete(m.corners)
 	delete(m.faces)
 	m.corners, m.faces = corners, faces
