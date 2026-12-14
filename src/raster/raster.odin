@@ -66,6 +66,7 @@ World_Tri :: struct {
 	pattern: scene.Pattern,
 	pattern_base: maths.Vec3,
 	pattern_pixel: bool,
+	back_dark: bool,
 }
 
 MAX_POLY :: 8
@@ -295,11 +296,11 @@ shade_node_local :: proc(
 }
 
 flat_tri :: proc(a, b, c, normal, color: maths.Vec3, two_sided: bool) -> World_Tri {
-	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color, false}
+	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color, false, false}
 }
 
 smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
-	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}, false}
+	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}, false, false}
 }
 
 push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node) {
@@ -567,6 +568,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 	case scene.Mesh_Ref:
 		m := scene.find_mesh(s, sh.mesh)
 		if m == nil do break
+		mesh_start := count^
 		// Smooth points average the face normals of the smooth faces that meet there.
 		point_n: []maths.Vec3
 		if len(m.positions) > 0 {
@@ -606,6 +608,10 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					add_tri(out, count, flat_tri(pw[0], pw[1], pw[2], face, c, false))
 				}
 			}
+		}
+		for i in mesh_start ..< count^ {
+			out[i].two_sided = true
+			out[i].back_dark = true
 		}
 		delete(point_n)
 	case scene.Cone:
@@ -669,9 +675,17 @@ project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
 }
 
 // Sutherland-Hodgman against the view-space near plane, then project the resulting fan.
-draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri: World_Tri, s: ^scene.Scene, view: maths.Mat4) {
-	// Closed shapes are culled before touching the clipper or any pixel.
-	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, scene.camera_eye(s.camera) - tri.a) <= 0 do return
+draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4) {
+	tri := tri_arg
+	eye := scene.camera_eye(s.camera)
+	// Closed plain shapes are culled before touching the clipper or any pixel. Meshes are
+	// two-sided: their back faces are drawn darker so an open or flipped face does not vanish.
+	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, eye - tri.a) <= 0 do return
+	if tri.back_dark && maths.dot(tri.normal, eye - tri.a) < 0 {
+		tri.c0 *= 0.42
+		tri.c1 *= 0.42
+		tri.c2 *= 0.42
+	}
 	t.triangles_drawn += 1
 	node := &s.nodes[0]
 	if tri.pattern.kind != .None {

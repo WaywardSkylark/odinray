@@ -134,6 +134,88 @@ draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colo
 	}
 }
 
+// Fill one screen triangle for the picked-face tint. Depth is 1/view-distance, which is linear
+// in screen space, so the barycentric weights interpolate it directly.  The triangle only tests
+// the depth buffer: the tint is an overlay and must not occlude the wire drawn after it.
+mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths.Vec3, colour: u32) {
+	va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
+	vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
+	vc := linalg.matrix_mul_vector(view, [4]f32{c.x, c.y, c.z, 1})
+	if va.z > -scene.NEAR || vb.z > -scene.NEAR || vc.z > -scene.NEAR do return
+
+	pa, wa, oka := project(vp, a, t.w, t.h)
+	pb, wb, okb := project(vp, b, t.w, t.h)
+	pc, wc, okc := project(vp, c, t.w, t.h)
+	if !oka || !okb || !okc || wa <= 0 || wb <= 0 || wc <= 0 do return
+	area := (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x)
+	if math.abs(area) < 1e-5 do return
+	if area < 0 {
+		pb, pc = pc, pb
+		wb, wc = wc, wb
+		area = -area
+	}
+
+	min_x := max(int(math.floor(min(pa.x, min(pb.x, pc.x)))), 0)
+	max_x := min(int(math.ceil(max(pa.x, max(pb.x, pc.x)))), t.w - 1)
+	min_y := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
+	max_y := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
+	if min_x > max_x || min_y > max_y do return
+
+	inva, invb, invc := 1 / wa, 1 / wb, 1 / wc
+	for y in min_y ..= max_y {
+		py := f32(y) + 0.5
+		for x in min_x ..= max_x {
+			px := f32(x) + 0.5
+			w0 := ((pb.y - pc.y) * (px - pc.x) + (pc.x - pb.x) * (py - pc.y)) / area
+			w1 := ((pc.y - pa.y) * (px - pc.x) + (pa.x - pc.x) * (py - pc.y)) / area
+			w2 := 1 - w0 - w1
+			if w0 < 0 || w1 < 0 || w2 < 0 do continue
+			i := y * t.w + x
+			if !mesh_edit_depth_visible(t, i, inva * w0 + invb * w1 + invc * w2) do continue
+			// See-through: blend the picked tint over the shaded picture instead of replacing it.
+			base := t.color[i]
+			a := f32(0.45)
+			r := f32((base >> 16) & 0xff) * (1 - a) + f32((colour >> 16) & 0xff) * a
+			g := f32((base >> 8) & 0xff) * (1 - a) + f32((colour >> 8) & 0xff) * a
+			b := f32(base & 0xff) * (1 - a) + f32(colour & 0xff) * a
+			t.color[i] = u32(clamp(r, 0, 255)) << 16 | u32(clamp(g, 0, 255)) << 8 | u32(clamp(b, 0, 255))
+		}
+	}
+}
+
+// Tint the picked faces: fan each n-gon from its first corner, as mesh_triangles does, and fill
+// every resulting triangle on screen.  An invalid face or point is skipped, never allocated for.
+draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, faces: []int, colour: u32) {
+	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
+	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(s, ref.mesh)
+	if mesh == nil do return
+
+	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+	view := scene.camera_view(s.camera)
+	tint := colour & 0x00ffffff
+	for fi in faces {
+		if fi < 0 || fi >= len(mesh.faces) do continue
+		face := mesh.faces[fi]
+		first := int(face.first)
+		count := int(face.count)
+		if count < 3 || first < 0 || first + count > len(mesh.corners) do continue
+		corners := mesh.corners[first:first + count]
+		if int(corners[0].vertex) >= len(mesh.positions) do continue
+		a := mesh_edit_world_point(node, mesh.positions[int(corners[0].vertex)])
+		for k in 1 ..< count - 1 {
+			if int(corners[k].vertex) >= len(mesh.positions) || int(corners[k + 1].vertex) >= len(mesh.positions) do continue
+			b := mesh_edit_world_point(node, mesh.positions[int(corners[k].vertex)])
+			c := mesh_edit_world_point(node, mesh.positions[int(corners[k + 1].vertex)])
+			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint)
+		}
+	}
+}
+
 // Draw every mesh point as a 3x3 square, depth-tested against the same buffer.
 draw_mesh_points :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return

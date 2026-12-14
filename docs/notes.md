@@ -42,6 +42,16 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: picked faces tinted, mesh insides visible (knob's raster17)
+
+- `draw_mesh_faces_tint`: picked faces get a see-through fill (45%) under the wire, with the
+  wire's depth rule. Edit mode uses it in Faces.
+- Meshes are drawn two-sided in the viewport: a face seen from behind is shaded at 42% instead
+  of culled, so a flipped face or the inside of an open shape stays visible. Plain shapes still
+  cull. Checked live: faces box-picked on the sphere show tinted; deleted, the hole shows the
+  dark inside. knob stopped without reporting; the lead found both commits and merged them.
+  261 tests.
+
 ### 2026-12-14: Round: Catmull-Clark smoothing (lanturn's edit6)
 
 - `mesh_smooth`: one Catmull-Clark step over the whole mesh; boundaries kept (open corners fixed),

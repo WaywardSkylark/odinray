@@ -291,6 +291,7 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	n, m := edit_target(s)
 	if n == nil do return
 	edit_clean(m)
+	if edit.kind == .Face do raster.draw_mesh_faces_tint(view, s, n, edit.selected[:], EDIT_PICKED)   // under the wire
 	raster.draw_mesh_wire(view, s, n, EDIT_WIRE)
 	if edit.boxing {   // the rectangle being dragged out, drawn over everything
 		x0, x1 := clamp(min(edit.box_a.x, edit.box_b.x), 0, view.w - 1), clamp(max(edit.box_a.x, edit.box_b.x), 0, view.w - 1)
