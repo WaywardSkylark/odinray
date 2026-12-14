@@ -173,6 +173,9 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
 	}
 	switch sh.kind {
+	case .Mesh:
+		h, a, ok := mesh_surface(sh, rng)
+		return h, a, ok
 	case .Box:
 		h := sh.params * 0.5
 		a: [3]f32 = {4 * h.y * h.z, 4 * h.x * h.z, 4 * h.x * h.y}
