@@ -107,3 +107,28 @@ a_50k_mesh_draws_at_viewport_size :: proc(t: ^testing.T) {
 	for p in v.color do if p != maths.pack_rgb(scene.sky_color(s.sky, {0, 0, -1})) do non_sky += 1
 	testing.expect(t, non_sky > 1000, "the 50k triangle mesh draws at viewport size")
 }
+
+@(test)
+flipped_mesh_face_draws_darker_from_behind :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.3, 0.5, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.5, 0.25}})
+	m: scene.Mesh
+	append(&m.positions, scene.Vec3{-1, -1, 0}, scene.Vec3{1, -1, 0}, scene.Vec3{1, 1, 0}, scene.Vec3{-1, 1, 0})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3})
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	front := v.color[45 * 160 + 80]
+	mesh := scene.find_mesh(&s, mid)
+	testing.expect(t, scene.mesh_flip_face(mesh, 0), "the face flips")
+	raster.draw(&v, &s)
+	back := v.color[45 * 160 + 80]
+	luma :: proc(p: u32) -> f32 { return f32((p >> 16) & 0xff) + f32((p >> 8) & 0xff) + f32(p & 0xff) }
+	testing.expect(t, back != front, "the flipped face still draws")
+	testing.expectf(t, luma(back) < luma(front) * 0.7, "the back face is duller: front %08x back %08x", front, back)
+}
