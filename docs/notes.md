@@ -42,6 +42,20 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: picking a boolean by its real surface (lanturn's trace22, repaired by the lead)
+
+- A click on a boolean is tested against the real result, so a click in a hole goes through it
+  and the part returned is the one whose surface shows.
+- **Repaired before merging:** as delivered, any scene with a boolean picked only booleans, so a
+  plain shape could not be clicked, and every click built a render copy of the whole scene
+  (terrain tables included). Now plain shapes are tested one by one as before, the render copy
+  is built only when the scene has a boolean, and the nearer of the two hits wins. Test added.
+- A rotated, unevenly scaled boolean renders and picks the same as the same shapes placed
+  directly in the world.
+- **Fine uses two lamp samples, not four:** lanturn measured every example at all three presets
+  (640x360, load 3.7-5.9). Fine on the lamp example took 204 s for 2.6 times less noise than
+  Normal's 35 s. Draft runs 1-3 s, Normal 13-45 s. 189 tests.
+
 ### 2026-12-13: mesh editing groundwork
 
 - `scene.mesh_box` makes a box of six quads to start editing from.
@@ -185,8 +199,8 @@ language in the scene file.
 ### 2026-12-13: quality presets; lamps tint the viewport; every example tested (trace19, tests2)
 
 - **Quality presets (lanturn, wired in by the lead):** `trace.Quality` is Draft (half size, 16
-  passes), Normal (full size, 64 passes, early stop) or Fine (128 passes, four lamp samples per
-  hit). The Sky tab has the switch; `--draft` and `--fine` pick one on the command line. Changing
+  passes), Normal (full size, 64 passes, early stop) or Fine (128 passes, two lamp samples per
+  hit; four until later the same day). The Sky tab has the switch; `--draft` and `--fine` pick one on the command line. Changing
   it throws the renderer away and makes a new one, so the picture starts again.
   Lamp example at 640x360, load about 2.5: Draft 0.8 s, Normal 12.5 s, Fine 47 s.
 - **Changed:** `--draft` in the window used to sharpen to the full picture afterwards. It now

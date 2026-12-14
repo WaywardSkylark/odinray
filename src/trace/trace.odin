@@ -80,6 +80,7 @@ BVH_Node :: struct {
 
 // A flat CSG tree. A leaf has op == .Leaf and one shape; an op node has children.
 Flat_Node :: struct {
+	source:   scene.Node_ID,
 	op:       CSG_Kind,
 	shape:    Flat_Shape,
 	children: [8]int,
@@ -1490,7 +1491,7 @@ quality_options :: proc(q: Quality) -> (scale: int, refine: bool, max_passes: in
 	switch q {
 	case .Draft:  return 2, false, 16, 1, false
 	case .Normal: return 1, false, MAX_PASSES, 1, false
-	case .Fine:   return 1, false, 128, 4, false
+	case .Fine:   return 1, false, 128, 2, false   // four lamp samples took 200 s on the lamp example for little gain
 	}
 	return 1, false, MAX_PASSES, 1, false
 }
