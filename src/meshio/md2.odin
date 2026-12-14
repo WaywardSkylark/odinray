@@ -48,20 +48,8 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		return fail(&m, "the model's counts are out of range")
 	}
 	if !in_range(&b, 0, ofs_end) || ofs_end > len(data) do return fail(&m, "the file is shorter than its header says")
-	for _ in 0 ..< num_skins {
-		append(&m.groups, strings.clone("skin"))
-		_ = m
-	}
-	if num_skins > 0 {
-		append(&m.group_images, get_name(&b, ofs_skins, 64))
-	} else {
-		append(&m.group_images, strings.clone(""))
-	}
-	if len(m.groups) == 0 do append(&m.groups, strings.clone("skin"))
-	for s in 0 ..< num_st {
-		// Texture positions are skin-pixel coordinates; odinray's v runs up from the bottom.
-		_ = s
-	}
+	append(&m.groups, strings.clone("skin"))
+	append(&m.group_images, get_name(&b, ofs_skins, 64) if num_skins > 0 else strings.clone(""))
 	_ = num_glcmds
 	_ = ofs_glcmds
 	for f in 0 ..< num_frames {

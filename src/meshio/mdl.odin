@@ -101,7 +101,7 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, message: string) {
 	frames := 1 + len(m.frames)
 	if frames > MDL_MAX_FRAMES do return nil, false, "more than 1024 frames"
-	if len(m.positions) > 255 do return nil, false, "more than 255 points"
+	if len(m.positions) > 65535 do return nil, false, "more than 65535 points"
 	frame_pos := make([][]scene.Vec3, frames, context.temp_allocator)
 	frame_pos[0] = m.positions[:]
 	for f, i in m.frames {
