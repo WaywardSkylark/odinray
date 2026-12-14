@@ -510,26 +510,24 @@ csg_child_honours_the_op_transform :: proc(t: ^testing.T) {
 }
 
 @(test)
-difference_draws_a_dark_checker_ghost :: proc(t: ^testing.T) {
-	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}})
-	defer scene.destroy(&s)
+cut_box_shows_the_background_through_the_hole :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.2, 0.2}})
 	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
-	s.nodes[0].parent = op
-	m := scene.add_material(&s, scene.Material{color = {0.2, 0.3, 0.9}})
-	box := scene.add_node(&s, "Ghost", scene.Shape(scene.Box{size = {1.4, 1.4, 1.4}}), {0, 1, 0}, m)
-	s.nodes[int(box)-1].parent = op
+	a := scene.add_node(&s, "Solid", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	b := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.6, 0.6, 4}}), {0, 0, 0}, mat)
+	s.nodes[int(a) - 1].parent = op
+	s.nodes[int(b) - 1].parent = op
+	defer scene.destroy(&s)
 	v := raster.target_make(160, 90)
 	defer raster.target_destroy(&v)
 	raster.draw(&v, &s)
-	even, odd := 0, 0
-	for p, i in v.color {
-		b := int(p & 0xff)
-		if b > int((p >> 16) & 0xff) + 20 {
-			if (i % v.w + i / v.w) % 2 == 0 do even += 1
-			else do odd += 1
-		}
-	}
-	testing.expect(t, even > 20 && odd == 0, "the subtracted child is a checkerboard ghost")
+	x, y, ok := project_point(s.camera, {0, 0, 0}, v.w, v.h)
+	sky := maths.pack_rgb(scene.sky_color(s.sky, scene.camera_ray(s.camera, (f32(x) + .5) / f32(v.w), (f32(y) + .5) / f32(v.h), f32(v.w) / f32(v.h)).dir))
+	testing.expect(t, ok && v.color[y * v.w + x] == sky, "the cut box leaves the background visible through its hole")
 }
 
 @(test)
