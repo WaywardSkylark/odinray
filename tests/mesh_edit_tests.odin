@@ -11,6 +11,7 @@ import "src:scene"
 
 MESH_EDIT_WIRE_COLOUR :: u32(0x0012ef34)
 MESH_EDIT_POINT_COLOUR :: u32(0x00f0a020)
+MESH_EDIT_TINT_COLOUR :: u32(0x003366cc)
 
 mesh_edit_test_fill_far :: proc(v: ^raster.Target) {
 	for &d in v.depth do d = 1 / scene.FAR
@@ -113,6 +114,35 @@ mesh_point_behind_an_occluder_is_not_drawn :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, hidden, "a point behind an occluder writes no pixel")
 	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR) > 0, "the other points are still drawn")
+}
+
+@(test)
+mesh_face_tint_fills_a_picked_box_face :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	raster.draw(&v, &s)   // real surface depth, so the tint is tested against the face itself
+
+	faces := [1]int{1}   // the +z box face, toward the camera
+	raster.draw_mesh_faces_tint(&v, &s, scene.find_node(&s, id), faces[:], MESH_EDIT_TINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_TINT_COLOUR) > 0, "a picked box face is tinted")
+}
+
+@(test)
+mesh_face_tint_hides_behind_an_occluder :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	raster.draw(&v, &s)
+	for &d in v.depth do d = 1.0   // an occluder at the camera hides the whole box
+
+	faces := [1]int{1}
+	raster.draw_mesh_faces_tint(&v, &s, scene.find_node(&s, id), faces[:], MESH_EDIT_TINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_TINT_COLOUR) == 0, "a tinted face behind an occluder writes no pixel")
 }
 
 @(test)
