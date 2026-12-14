@@ -1113,3 +1113,35 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 	m.version += 1
 	return true
 }
+
+// Delete many faces with one rebuild. Face numbers are original indices; out-of-range and
+// duplicate entries are ignored.
+mesh_delete_faces :: proc(m: ^Mesh, faces: []int) -> bool {
+	if len(faces) == 0 do return false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	any := false
+	for fi in faces {
+		if fi >= 0 && fi < len(m.faces) && !selected[fi] {
+			selected[fi] = true
+			any = true
+		}
+	}
+	if !any do return false
+	corners: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces_out)
+	for f, fi in m.faces {
+		if selected[fi] do continue
+		first := u32(len(corners))
+		for k in 0 ..< f.count do append(&corners, m.corners[f.first + k])
+		append(&faces_out, Mesh_Face{first, f.count, f.group, f.smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces_out
+	corners, faces_out = nil, nil
+	_ = mesh_drop_unused(m)
+	m.version += 1
+	return true
+}

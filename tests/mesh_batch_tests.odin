@@ -24,3 +24,14 @@ batch_subdivide_matches_single_faces :: proc(t: ^testing.T) {
 	testing.expect(t, scene.mesh_subdivide_face(&one, 0), "single face 0")
 	testing.expect(t, batch_same(&m, &one), "batch subdivision matches the single calls")
 }
+
+@(test)
+batch_delete_matches_single_faces :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	one := scene.mesh_clone(m)
+	defer scene.mesh_destroy(&one)
+	testing.expect(t, scene.mesh_delete_faces(&m, {0}), "batch delete succeeds")
+	testing.expect(t, scene.mesh_delete_face(&one, 0), "single delete")
+	testing.expect(t, batch_same(&m, &one), "batch deletion matches the single call")
+}
