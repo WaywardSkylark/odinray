@@ -43,6 +43,12 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: double-click picks a loop (knob's ui12loop)
+
+- In Edges, a double-click picks the edge loop (across points with four edges, stopping at
+  other points); in Faces, the ring a Loop cut would cut, across the edge nearest the click.
+  Checked live: the ring round a loop-cut box, 4 edges.
+
 ### 2026-12-14: every tool timed at 50,000 triangles (lanturn's edit15)
 
 - All 25 tools timed with big selections (Pick all, or 1,000 picks): all now under 100 ms on

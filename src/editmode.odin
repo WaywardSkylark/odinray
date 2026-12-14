@@ -181,9 +181,37 @@ edit_pick :: proc(s: ^scene.Scene, n: ^scene.Node, px, py, w, h: int) -> int {
 	return -1
 }
 
+// The edge of `face` nearest the click pixel, as a global starting corner index (-1 if off screen).
+edit_face_edge_near_pixel :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, face, px, py, w, h: int) -> int {
+	if face < 0 || face >= len(m.faces) do return -1
+	f := m.faces[face]
+	count := int(f.count)
+	if count < 3 do return -1
+	vp := linalg.matrix_mul(scene.camera_proj(s.camera, f32(w) / f32(max(h, 1))), scene.camera_view(s.camera))
+	point := raster.Vec2{f32(px) + 0.5, f32(py) + 0.5}
+	best := -1
+	best_d: f32
+	for k in 0 ..< count {
+		a := m.corners[int(f.first) + k].vertex
+		b := m.corners[int(f.first) + (k + 1) % count].vertex
+		pa, _, oka := raster.project(vp, to_world(n, m.positions[int(a)]), w, h)
+		pb, _, okb := raster.project(vp, to_world(n, m.positions[int(b)]), w, h)
+		if !oka || !okb do continue
+		ab := pb - pa
+		denom := ab.x * ab.x + ab.y * ab.y
+		t := clamp(((point.x - pa.x) * ab.x + (point.y - pa.y) * ab.y) / denom, 0, 1) if denom > 1e-9 else f32(0)
+		q := pa + ab * t
+		d := (point.x - q.x) * (point.x - q.x) + (point.y - q.y) * (point.y - q.y)
+		if best < 0 || d < best_d {
+			best, best_d = int(f.first) + k, d
+		}
+	}
+	return best
+}
+
 // A press in the viewport. Returns true when it grabbed the selection, so the drag moves it and
 // does not turn the camera.
-edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.Ray) -> bool {
+edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.Ray, double_click := false) -> bool {
 	n, m := edit_target(s)
 	if n == nil do return false
 	hit := edit_pick(s, n, px, py, w, h)
@@ -195,6 +223,24 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 		}
 		clear(&edit.selected)
 		return false
+	}
+	if double_click && hit >= 0 && (edit.kind == .Edge || edit.kind == .Face) {
+		loop: [dynamic]int
+		defer delete(loop)
+		if edit.kind == .Edge {
+			_ = scene.mesh_edge_loop(m, hit, &loop)
+		} else {
+			corner := edit_face_edge_near_pixel(s, n, m, hit, px, py, w, h)
+			if corner < 0 || !scene.mesh_face_loop(m, hit, corner, &loop) do clear(&loop)
+		}
+		if len(loop) == 0 do append(&loop, hit)
+		if !shift do clear(&edit.selected)
+		for i in loop {
+			_, found := slice.linear_search(edit.selected[:], i)
+			if !found do append(&edit.selected, i)
+		}
+		edit.changed = true
+		return false   // a double-click picks the loop; it does not start dragging it
 	}
 	at, found := slice.linear_search(edit.selected[:], hit)
 	switch {
