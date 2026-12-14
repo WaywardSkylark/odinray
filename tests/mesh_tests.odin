@@ -366,3 +366,14 @@ the_renderers_draw_the_frame_on_show :: proc(t: ^testing.T) {
 	scene.mesh_show_frame(&s, id, 9)
 	testing.expect(t, scene.find_mesh(&s, id).shown == 1, "a frame past the last shows the last")
 }
+
+@(test)
+flipping_a_face_turns_it_round :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	before := scene.mesh_face_normal(m, 1)
+	scene.mesh_flip_face(&m, 1)
+	testing.expect(t, scene.mesh_face_normal(m, 1) == -before, "the face looks the other way")
+	scene.mesh_flip_face(&m, 1)
+	testing.expect(t, scene.mesh_face_normal(m, 1) == before, "twice is where it started")
+}

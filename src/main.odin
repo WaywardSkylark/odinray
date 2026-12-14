@@ -613,8 +613,12 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
+		if edit.boxing && !input.held do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
-		if edit.grabbing && dragged {
+		if edit.boxing && dragged {
+			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
+			edit.changed = true
+		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray)
 		} else if grabbing && dragged {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
@@ -624,7 +628,7 @@ main :: proc() {
 				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
 				grab_moved = true
 			}
-		} else if dragged && !grabbing && !edit.grabbing && !panel_drag {
+		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)

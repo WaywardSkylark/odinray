@@ -42,6 +42,15 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: polygon editing refinements: rectangle picking, Flip
+
+- Edit mode: Shift+drag from empty space draws a rectangle; on release every visible point,
+  edge or face whose middle is inside is added (checked against the viewport's depth, so the
+  far side of a shape is not picked: 34 faces on the sphere where 68 were taken before).
+- Flip turns picked faces round (`scene.mesh_flip_face`, tested). Delete and Flip share a row.
+- Checked live: Play on a generated eight-frame bouncing MD3 cycles and loops; rectangle
+  picking on the sphere. 225 tests.
+
 ### 2026-12-14: animation frames on show
 
 - `Mesh.shown` and `scene.mesh_points`: the frame the renderers draw (both renderers changed by

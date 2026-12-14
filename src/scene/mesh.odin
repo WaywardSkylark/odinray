@@ -471,3 +471,13 @@ mesh_drop_unused :: proc(m: ^Mesh) -> []int {
 	m.version += 1
 	return remap
 }
+
+// Turn a face round so it looks the other way (its corners in the opposite order).
+mesh_flip_face :: proc(m: ^Mesh, face: int) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	c := m.corners[f.first:f.first + f.count]
+	for i in 0 ..< len(c) / 2 do c[i], c[len(c) - 1 - i] = c[len(c) - 1 - i], c[i]
+	m.version += 1
+	return true
+}

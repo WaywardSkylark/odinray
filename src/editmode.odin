@@ -35,6 +35,9 @@ Edit_State :: struct {
 	start:    [dynamic]maths.Vec3,
 	grab:     maths.Vec3,
 	facing:   maths.Vec3,
+	// Shift+drag from empty space: everything inside the rectangle is added to the picks.
+	boxing:       bool,
+	box_a, box_b: [2]int,
 }
 
 edit: Edit_State
@@ -163,7 +166,11 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 	hit := edit_pick(s, n, px, py, w, h)
 	edit.changed = true
 	if hit < 0 {
-		if !shift do clear(&edit.selected)
+		if shift {
+			edit.boxing, edit.box_a, edit.box_b = true, {px, py}, {px, py}
+			return true
+		}
+		clear(&edit.selected)
 		return false
 	}
 	at, found := slice.linear_search(edit.selected[:], hit)
@@ -208,12 +215,66 @@ edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray) {
 	edit.moved = true
 }
 
+// Where a point of the edited mesh lands on screen, and whether it is in front of the camera.
+// Only what the viewport shows counts: a part behind another surface is not seen, so not boxed.
+@(private)
+edit_screen :: proc(view: ^raster.Target, vp: maths.Mat4, n: ^scene.Node, p: maths.Vec3) -> ([2]f32, bool) {
+	q := to_world(n, p)
+	clip := linalg.matrix_mul_vector(vp, [4]f32{q.x, q.y, q.z, 1})
+	if clip.w <= 1e-6 do return {}, false
+	at := [2]f32{(clip.x / clip.w * 0.5 + 0.5) * f32(view.w), (0.5 - clip.y / clip.w * 0.5) * f32(view.h)}
+	x, y := int(at.x), int(at.y)
+	if x < 0 || y < 0 || x >= view.w || y >= view.h do return {}, false
+	return at, raster.mesh_edit_depth_visible(view, y * view.w + x, 1 / clip.w)
+}
+
+// The rectangle is let go: pick every element of the current kind whose middle is inside it.
+edit_box_finish :: proc(s: ^scene.Scene, view: ^raster.Target) {
+	w, h := view.w, view.h
+	edit.boxing, edit.changed = false, true
+	n, m := edit_target(s)
+	if n == nil do return
+	lo := [2]f32{f32(min(edit.box_a.x, edit.box_b.x)), f32(min(edit.box_a.y, edit.box_b.y))}
+	hi := [2]f32{f32(max(edit.box_a.x, edit.box_b.x)), f32(max(edit.box_a.y, edit.box_b.y))}
+	vp := linalg.matrix_mul(scene.camera_proj(s.camera, f32(w) / f32(h)), scene.camera_view(s.camera))
+	add :: proc(i: int) {
+		if _, found := slice.linear_search(edit.selected[:], i); !found do append(&edit.selected, i)
+	}
+	inside :: proc(p: [2]f32, lo, hi: [2]f32) -> bool { return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y }
+	switch edit.kind {
+	case .Point:
+		for p, i in m.positions do if q, ok := edit_screen(view, vp, n, p); ok && inside(q, lo, hi) do add(i)
+	case .Edge:
+		seen := make(map[[2]u32]bool, context.temp_allocator)
+		for f in m.faces do for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			key := [2]u32{min(a, b), max(a, b)}
+			if key in seen do continue
+			seen[key] = true
+			if q, ok := edit_screen(view, vp, n, (m.positions[a] + m.positions[b]) * 0.5); ok && inside(q, lo, hi) do add(int(f.first + k))
+		}
+	case .Face:
+		for f, i in m.faces {
+			middle: maths.Vec3
+			for k in f.first ..< f.first + f.count do middle += m.positions[m.corners[k].vertex]
+			if q, ok := edit_screen(view, vp, n, middle / f32(f.count)); ok && inside(q, lo, hi) do add(i)
+		}
+	}
+}
+
 // The wire, the points (when picking points) and the selection, over the viewport picture.
 edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	n, m := edit_target(s)
 	if n == nil do return
 	edit_clean(m)
 	raster.draw_mesh_wire(view, s, n, EDIT_WIRE)
+	if edit.boxing {   // the rectangle being dragged out, drawn over everything
+		x0, x1 := clamp(min(edit.box_a.x, edit.box_b.x), 0, view.w - 1), clamp(max(edit.box_a.x, edit.box_b.x), 0, view.w - 1)
+		y0, y1 := clamp(min(edit.box_a.y, edit.box_b.y), 0, view.h - 1), clamp(max(edit.box_a.y, edit.box_b.y), 0, view.h - 1)
+		for x in x0 ..= x1 do view.color[y0 * view.w + x], view.color[y1 * view.w + x] = EDIT_PICKED, EDIT_PICKED
+		for y in y0 ..= y1 do view.color[y * view.w + x0], view.color[y * view.w + x1] = EDIT_PICKED, EDIT_PICKED
+	}
 	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT)
 	aspect := f32(view.w) / f32(view.h)
 	cam_view := scene.camera_view(s.camera)
@@ -258,8 +319,8 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 		edit.changed = true
 	}
-	ui.label(c, X, 164, "Click picks, Shift+click", true)
-	ui.label(c, X, 176, "adds, drag moves", true)
+	ui.label(c, X, 164, "Click picks, Shift adds", true)
+	ui.label(c, X, 176, "or boxes, drag moves", true)
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
 	if edit.kind == .Face && len(edit.selected) > 0 {
 		half := (W - 2) / 2
@@ -283,7 +344,13 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			for f in edit.selected do scene.mesh_inset_face(m, f, 0.25)
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
-		if ui.button(c, 123, X, 216, W, 18, "Delete faces") {
+		if ui.button(c, 131, X + half + 2, 216, W - half - 2, 18, "Flip") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			for f in edit.selected do scene.mesh_flip_face(m, f)
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+		}
+		ui.tooltip(c, X + half + 2, 216, W - half - 2, 18, "Turn the faces round to look the other way")
+		if ui.button(c, 123, X, 216, half, 18, "Delete") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			slice.reverse_sort(edit.selected[:])   // from the back, so earlier numbers stay right
 			for f in edit.selected do scene.mesh_delete_face(m, f)
