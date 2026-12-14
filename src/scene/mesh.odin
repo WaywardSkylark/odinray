@@ -938,6 +938,20 @@ mesh_bevel_one :: proc(m: ^Mesh, a, b: u32, width: f32) -> (remap: []int, ok: bo
 	return remap, true
 }
 
+@(private)
+mesh_edges_closed :: proc(m: ^Mesh) -> bool {
+	uses := make(map[Mesh_Edge_Key]int, context.temp_allocator)
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			uses[mesh_edge_key(a, b)] += 1
+		}
+	}
+	for _, n in uses do if n != 2 do return false
+	return true
+}
+
 // Bevel each picked edge (named by a corner). Every edge must lie between two quads and no two
 // picked edges may share a point; otherwise nothing is changed and false is returned. The width
 // is in the mesh's own units.
@@ -960,10 +974,12 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 		used[pts[0]], used[pts[1]] = true, true
 		append(&pairs, [2]u32{pts[0], pts[1]})
 	}
+	was_closed := mesh_edges_closed(m)
 	if touching {
 		trial := mesh_clone(m^)
 		defer mesh_destroy(&trial)
 		if !mesh_bevel_touching(&trial, pairs[:], width) do return false
+		if was_closed && !mesh_edges_closed(&trial) do return false
 		mesh_destroy(m)
 		m^ = mesh_clone(trial)
 		return true
@@ -977,6 +993,7 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 		// Point numbers move as corner points go: carry the later edges along.
 		for &q in pairs[i + 1:] do q = {u32(remap[q[0]]), u32(remap[q[1]])}
 	}
+	if was_closed && !mesh_edges_closed(&trial) do return false
 	mesh_destroy(m)
 	m^ = mesh_clone(trial)
 	return true
