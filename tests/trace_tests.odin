@@ -1567,3 +1567,151 @@ picking_finds_a_shape_inside_a_moved_boolean :: proc(t: ^testing.T) {
 	miss, _, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
 	testing.expect(t, miss == 0, "and nothing where the ball would be without its parent")
 }
+
+@(test)
+mesh_cube_hits_like_a_box :: proc(t: ^testing.T) {
+	mat := scene.Material{color = {0.7, 0.5, 0.3}, roughness = 0.8}
+	box_scene: scene.Scene
+	box_scene.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.4, pitch = 0.3, distance = 6, fov_y = 0.7}
+	box_scene.sky = scene.Sky{top = {0.3, 0.5, 0.85}, horizon = {0.8, 0.87, 0.95}}
+	append(&box_scene.lights, scene.Light{dir = maths.normalize({0.4, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+	box_mat := scene.add_material(&box_scene, mat)
+	_ = scene.add_node(&box_scene, "Box", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, box_mat)
+	defer scene.destroy(&box_scene)
+
+	mesh_scene: scene.Scene
+	mesh_scene.camera = box_scene.camera
+	mesh_scene.sky = box_scene.sky
+	append(&mesh_scene.lights, scene.Light{dir = maths.normalize({0.4, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+	mesh_mat := scene.add_material(&mesh_scene, mat)
+	mid := scene.add_mesh(&mesh_scene, scene.mesh_box({2, 2, 2}))
+	_ = scene.add_node(&mesh_scene, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mesh_mat)
+	defer scene.destroy(&mesh_scene)
+
+	dirs := [6]scene.Vec3{{1,0,0},{-1,0,0},{0,1,0},{0,-1,0},{0,0,1},{0,0,-1}}
+	for dir in dirs {
+		ha, oka := trace.hit_scene(&box_scene, scene.Ray{origin = dir * 3, dir = -dir})
+		hb, okb := trace.hit_scene(&mesh_scene, scene.Ray{origin = dir * 3, dir = -dir})
+		testing.expect(t, oka == okb, "mesh and box hit agree")
+		testing.expectf(t, abs(ha.t - hb.t) < 1e-4, "mesh t=%v box t=%v", hb.t, ha.t)
+	}
+	render :: proc(s: ^scene.Scene) -> f32 {
+		r := trace.make_renderer(24, 24, true, true, 2, 0, false, 1, false, 4, false)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 24 * 24)
+		defer delete(out)
+		trace.resolve(&r, out)
+		sum := f32(0)
+		for p in out do sum += 0.2126 * f32(p >> 16 & 255) + 0.7152 * f32(p >> 8 & 255) + 0.0722 * f32(p & 255)
+		return sum / f32(len(out))
+	}
+	testing.expectf(t, abs(render(&box_scene) - render(&mesh_scene)) < 2, "mesh and box render differ")
+}
+
+@(test)
+mesh_sphere_has_smooth_normals_and_uv :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	append(&m.groups, "sphere")
+	rings, segs := 16, 32
+	for iy in 0 ..< rings + 1 {
+		theta := math.PI * f32(iy) / f32(rings)
+		for ix in 0 ..< segs {
+			phi := 2 * math.PI * f32(ix) / f32(segs)
+			append(&m.positions, {math.sin(theta) * math.cos(phi), math.cos(theta), math.sin(theta) * math.sin(phi)})
+		}
+	}
+	for iy in 0 ..< rings {
+		for ix in 0 ..< segs {
+			a := u32(iy * segs + ix)
+			b := u32(iy * segs + (ix + 1) % segs)
+			c := u32((iy + 1) * segs + (ix + 1) % segs)
+			d := u32((iy + 1) * segs + ix)
+			uv := [4][2]f32{{f32(ix)/f32(segs), f32(iy)/f32(rings)}, {f32(ix+1)/f32(segs), f32(iy)/f32(rings)}, {f32(ix+1)/f32(segs), f32(iy+1)/f32(rings)}, {f32(ix)/f32(segs), f32(iy+1)/f32(rings)}}
+			_ = scene.mesh_add_face(&m, {a, b, c, d}, uv[:], 0, true)
+		}
+	}
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.5, 0.3}})
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Sphere", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 1, 0}, mat)
+	defer scene.destroy(&s)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = {2, 1, 0}, dir = {-1, 0, 0}})
+	testing.expect(t, ok, "mesh sphere is hit")
+	testing.expectf(t, abs(h.point.x - 1) < 0.03, "mesh sphere surface x=%v", h.point.x)
+	testing.expectf(t, h.normal.x > 0.8, "smooth mesh normal points outward: %v", h.normal)
+	testing.expectf(t, h.uv.x >= 0 && h.uv.x <= 1 && h.uv.y >= 0 && h.uv.y <= 1, "mesh uv is in range: %v", h.uv)
+	// Compare direct light at the same camera ray with a real Sphere.
+	sphere_scene: scene.Scene
+	sphere_scene.camera = s.camera
+	sphere_scene.sky = s.sky
+	append(&sphere_scene.lights, scene.Light{dir = {0, 1, 0}, color = {1, 1, 1}})
+	sm := scene.add_material(&sphere_scene, scene.Material{color = {0.7, 0.5, 0.3}})
+	_ = scene.add_node(&sphere_scene, "Sphere", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, sm)
+	defer scene.destroy(&sphere_scene)
+	s.sky = sphere_scene.sky
+	s.lights = sphere_scene.lights
+	ray := scene.Ray{origin = {2, 1, 0}, dir = {-1, 0, 0}}
+	mesh_color := trace.sample_seed(&s, ray, 0)
+	sphere_color := trace.sample_seed(&sphere_scene, ray, 0)
+	testing.expectf(t, abs(mesh_color.r - sphere_color.r) < 0.1, "mesh sphere %v vs real sphere %v", mesh_color, sphere_color)
+}
+
+@(test)
+mesh_quad_lamp_has_the_expected_brightness :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	append(&m.positions, {-0.5, 0, -0.5}, {0.5, 0, -0.5}, {0.5, 0, 0.5}, {-0.5, 0, 0.5})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3}, nil, 0, false)
+	s: scene.Scene
+	floor := scene.add_material(&s, scene.Material{color = {1, 1, 1}, roughness = 1})
+	glow := scene.add_material(&s, scene.Material{emission = {5, 5, 5}})
+	_ = scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 2, 0}, glow)
+	defer scene.destroy(&s)
+	ray := scene.Ray{origin = {0, 1, 0}, dir = {0, -1, 0}}
+	sum: f32
+	for seed in 0 ..< 20000 do sum += trace.sample_seed(&s, ray, u64(seed)).r
+	got := sum / 20000
+	// Quadrature of a 1x1 quad at y=2 over the floor point.
+	want := f32(0)
+	N := 128
+	for i in 0 ..< N {
+		x := (f32(i) + 0.5) / f32(N) - 0.5
+		for j in 0 ..< N {
+			z := (f32(j) + 0.5) / f32(N) - 0.5
+			r2 := f32(x * x + z * z + 4)
+			want += 2 / (math.PI * r2 * math.sqrt(r2)) * (1 / f32(N * N))
+		}
+	}
+	want *= 5
+	testing.expectf(t, abs(got - want) / want < 0.08, "mesh lamp %v, quadrature %v", got, want)
+}
+
+@(test)
+mesh_bvh_is_reused_and_rebuilt_only_on_version_change :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.5, 0.3}})
+	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	_ = scene.add_node(&s, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 1, false, 4, false)
+	defer trace.destroy(&r)
+	_ = trace.step(&r, &s)
+	first: ^trace.Mesh_Geometry
+	for sh in r.snap.scene.shapes do if sh.kind == .Mesh { first = sh.mesh; break }
+	testing.expect(t, first != nil, "mesh geometry is attached")
+	scene.touch(&s)
+	_ = trace.step(&r, &s)
+	second: ^trace.Mesh_Geometry
+	for sh in r.snap.scene.shapes do if sh.kind == .Mesh { second = sh.mesh; break }
+	testing.expect(t, first == second, "camera/scene edit reused the mesh BVH")
+	m := scene.find_mesh(&s, mid)
+	m.positions[0].x += 0.1
+	m.version += 1
+	scene.touch(&s)
+	_ = trace.step(&r, &s)
+	third: ^trace.Mesh_Geometry
+	for sh in r.snap.scene.shapes do if sh.kind == .Mesh { third = sh.mesh; break }
+	testing.expectf(t, third != first, "mesh version change rebuilt the BVH")
+}
