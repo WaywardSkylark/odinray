@@ -48,11 +48,12 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Extrude, Inset, Delete, Flip | with faces picked: push them out with new sides, put a smaller face inside each, remove them, or turn them round to look the other way. Each is one undo step |
 | Edit mode: Split, Loop cut, Subdivide, Join points | Split puts a new point in the middle of each picked edge; Loop cut cuts the ring of faces across the first picked edge in two; Subdivide splits each picked face into smaller ones. With two or more points picked: make them one point, halfway between them |
 | Edit mode: Bevel, Weld | Bevel cuts the picked edges off with a narrow face (edges between two four-sided faces, not touching each other). Weld, in Points, joins points that sit on top of each other: imported models are often split at their texture seams |
+| Edit mode: Round | round the whole shape off: corners soften and each face becomes four, with smooth shading. Press it again to round more |
 | Edit mode: Mirror X | build the other half of the shape across its own middle (x = 0) and join the halves there. Model one half, then mirror it |
 | Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
 | Add tab: Model file, Import | type the path of an .obj, .md3 (Quake III), .md2 (Quake II) or .mdl (Quake) file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). One undo step |
 | Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model; edit mode always edits frame 0 |
-| Edit mode: Save as OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
+| Edit mode: Save OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,

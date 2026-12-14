@@ -42,6 +42,16 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Round: Catmull-Clark smoothing (lanturn's edit6)
+
+- `mesh_smooth`: one Catmull-Clark step over the whole mesh; boundaries kept (open corners fixed),
+  every frame smoothed together, texture positions interpolated, all quads after. Tests: a box
+  becomes 24 closed quads with a smaller volume; twice gives a near-round shape; an open grid
+  keeps straight sides. 144 ms at 50,000 triangles (load 3.1).
+- Edit mode: Round (with Save OBJ on its row) smooths the whole shape and turns its faces to
+  smooth shading, since a rounded shape is meant to look round. Checked live: an extruded box
+  rounded twice and raytraced. 258 tests.
+
 ### 2026-12-14: subdivide and delete many faces in one pass (lanturn's edit5)
 
 - `mesh_subdivide_faces` and `mesh_delete_faces` rebuild the mesh once for all picked faces

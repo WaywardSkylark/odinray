@@ -500,7 +500,16 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		edit.changed = true
 	}
-	if ui.button(c, 125, X, 300, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
-	ui.tooltip(c, X, 300, W, 18, "Write this shape to a file other programs open")
+	if ui.button(c, 137, X, 300, half_w, 18, "Round") {
+		// One round of Catmull-Clark smoothing over the whole shape: corners soften, faces x4.
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		scene.mesh_smooth(m)
+		for &f in m.faces do f.smooth = true   // a rounded shape is meant to look round, not faceted
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+		clear(&edit.selected)
+	}
+	ui.tooltip(c, X, 300, half_w, 18, "Round the whole shape off (four times the faces)")
+	if ui.button(c, 125, X + half_w + 2, 300, W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
+	ui.tooltip(c, X + half_w + 2, 300, W - half_w - 2, 18, "Write this shape to a file other programs open")
 	return !ui.button(c, 124, X, 320, W, 18, "Done")
 }
