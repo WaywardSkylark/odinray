@@ -40,3 +40,39 @@ tris_to_quads_refuses_a_folded_pair_and_bad_indices :: proc(t: ^testing.T) {
 	testing.expect(t, scene.mesh_tris_to_quads(&n, {99}) == 0, "bad face index is refused")
 	testing.expect(t, len(n.faces) == faces, "bad index changes nothing")
 }
+
+@(test)
+triangulate_handles_a_concave_l_shape :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	// Counter-clockwise L in the xy plane, area 3.
+	append(&m.positions, {0,0,0}, {2,0,0}, {2,1,0}, {1,1,0}, {1,2,0}, {0,2,0})
+	uvs := [6][2]f32{{0,0},{1,0},{1,0.5},{0.5,0.5},{0.5,1},{0,1}}
+	_ = scene.mesh_add_face(&m, {0,1,2,3,4,5}, uvs[:])
+	append(&m.groups, "g")
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p + {0, 0, 1})
+	append(&m.frames, moved)
+	defer scene.mesh_destroy(&m)
+	testing.expect(t, scene.mesh_triangulate(&m, {}), "the concave face triangulates")
+	testing.expect(t, len(m.faces) == 4, "six corners make four triangles")
+	area: f32
+	for f in m.faces {
+		testing.expectf(t, f.count == 3, "every output face is a triangle")
+		a := m.positions[m.corners[f.first].vertex]
+		b := m.positions[m.corners[f.first + 1].vertex]
+		c := m.positions[m.corners[f.first + 2].vertex]
+		area += (((b.x - a.x) * (c.y - a.y)) - ((b.y - a.y) * (c.x - a.x))) * 0.5
+	}
+	testing.expectf(t, abs(area - 3) < 1e-4, "triangulated area is the L area, got %v", area)
+	testing.expect(t, len(m.positions) == 6 && len(m.frames[0]) == 6, "points and frames untouched")
+	testing.expect(t, m.corners[0].uv == [2]f32{0, 0}, "UVs start unchanged")
+}
+
+@(test)
+triangulate_refuses_bad_indices_atomically :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	faces := len(m.faces)
+	testing.expect(t, !scene.mesh_triangulate(&m, {99}), "bad face index is refused")
+	testing.expect(t, len(m.faces) == faces, "refusal leaves the mesh alone")
+}

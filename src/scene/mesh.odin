@@ -2284,3 +2284,116 @@ mesh_tris_to_quads :: proc(m: ^Mesh, faces: []int) -> int {
 	m.version += 1
 	return made
 }
+
+@(private)
+tri_cross2 :: proc(a, b, c: [2]f32) -> f32 {
+	return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+@(private)
+tri_point_in :: proc(p, a, b, c: [2]f32) -> bool {
+	c1 := tri_cross2(a, b, p)
+	c2 := tri_cross2(b, c, p)
+	c3 := tri_cross2(c, a, p)
+	has_neg := c1 < -1e-9 || c2 < -1e-9 || c3 < -1e-9
+	has_pos := c1 > 1e-9 || c2 > 1e-9 || c3 > 1e-9
+	return !(has_neg && has_pos)
+}
+
+// Split picked faces (all when empty) into triangles by ear clipping, so concave polygons come
+// out correctly. UVs, groups, smoothing, points and frames are kept. Atomic on bad indices or a
+// polygon that cannot be clipped.
+mesh_triangulate :: proc(m: ^Mesh, faces: []int) -> bool {
+	if len(m.faces) == 0 do return false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	if len(faces) == 0 {
+		for fi in 0 ..< len(m.faces) do selected[fi] = true
+	} else {
+		for fi in faces {
+			if fi < 0 || fi >= len(m.faces) do return false
+			selected[fi] = true
+		}
+	}
+	corners_out: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners_out)
+	defer delete(faces_out)
+	changed := false
+	for f, fi in m.faces {
+		first := u32(len(corners_out))
+		if !selected[fi] || f.count == 3 {
+			for k in 0 ..< f.count do append(&corners_out, m.corners[f.first + k])
+			append(&faces_out, Mesh_Face{first, f.count, f.group, f.smooth})
+			continue
+		}
+		changed = true
+		// Newell normal and a 2D projection that drops its largest axis.
+		nrm: Vec3
+		for k in 0 ..< f.count {
+			p := m.positions[m.corners[f.first + k].vertex]
+			q := m.positions[m.corners[f.first + (k + 1) % f.count].vertex]
+			nrm.x += (p.y - q.y) * (p.z + q.z)
+			nrm.y += (p.z - q.z) * (p.x + q.x)
+			nrm.z += (p.x - q.x) * (p.y + q.y)
+		}
+		proj :: proc(p: Vec3, drop: int) -> [2]f32 {
+			if drop == 0 do return {p.y, p.z}
+			if drop == 1 do return {p.x, p.z}
+			return {p.x, p.y}
+		}
+		drop := 0
+		if abs(nrm.y) > abs(nrm.x) && abs(nrm.y) >= abs(nrm.z) do drop = 1
+		if abs(nrm.z) > abs(nrm.x) && abs(nrm.z) > abs(nrm.y) do drop = 2
+		poly: [dynamic]int
+		defer delete(poly)
+		for k in 0 ..< f.count do append(&poly, int(f.first + k))
+		area := f32(0)
+		for k in 0 ..< len(poly) {
+			a := proj(m.positions[m.corners[poly[k]].vertex], drop)
+			b := proj(m.positions[m.corners[poly[(k + 1) % len(poly)]].vertex], drop)
+			area += a.x * b.y - b.x * a.y
+		}
+		if abs(area) < 1e-12 do return false
+		sign := f32(1) if area > 0 else f32(-1)
+		for len(poly) > 3 {
+			found := -1
+			for i in 0 ..< len(poly) {
+				pi := (i + len(poly) - 1) % len(poly)
+				ni := (i + 1) % len(poly)
+				a := proj(m.positions[m.corners[poly[pi]].vertex], drop)
+				b := proj(m.positions[m.corners[poly[i]].vertex], drop)
+				c := proj(m.positions[m.corners[poly[ni]].vertex], drop)
+				if tri_cross2(a, b, c) * sign <= 1e-9 do continue
+				inside := false
+				for j in 0 ..< len(poly) {
+					if j == pi || j == i || j == ni do continue
+					p := proj(m.positions[m.corners[poly[j]].vertex], drop)
+					if tri_point_in(p, a, b, c) {
+						inside = true
+						break
+					}
+				}
+				if inside do continue
+				first_t := u32(len(corners_out))
+				append(&corners_out, m.corners[poly[pi]], m.corners[poly[i]], m.corners[poly[ni]])
+				append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
+				ordered_remove(&poly, i)
+				found = i
+				break
+			}
+			if found < 0 do return false
+		}
+		if len(poly) == 3 {
+			first_t := u32(len(corners_out))
+			for idx in poly do append(&corners_out, m.corners[idx])
+			append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
+		}
+	}
+	if !changed do return true
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners_out, faces_out
+	corners_out, faces_out = nil, nil
+	m.version += 1
+	return true
+}

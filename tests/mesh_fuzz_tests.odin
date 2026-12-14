@@ -196,7 +196,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 26)
+				op := int(maths.rng_u32(&rng) % 27)
 				was_closed := fuzz_closed(mesh)
 				was_volume := fuzz_volume(mesh)
 				changed := false
@@ -368,6 +368,16 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						for i in 0 ..< count do picked[i] = int(maths.rng_u32(&rng) % u32(len(mesh.faces)))
 						changed = scene.mesh_tris_to_quads(mesh, picked) > 0
 					}
+				} else if op == 26 && len(mesh.faces) > 0 && len(mesh.faces) < 500 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					if maths.rng_u32(&rng) % 5 == 0 {
+						changed = scene.mesh_triangulate(mesh, nil)
+					} else {
+						count := 1 + int(maths.rng_u32(&rng) % 4)
+						picked := make([]int, count, context.temp_allocator)
+						for i in 0 ..< count do picked[i] = int(maths.rng_u32(&rng) % u32(len(mesh.faces)))
+						changed = scene.mesh_triangulate(mesh, picked)
+					}
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
@@ -403,7 +413,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					failed = true
 					break
 				}
-				if why := fuzz_after_tool(mesh, was_closed, was_volume, !(op == 12 || op == 17 || op == 18 || op == 19 || op == 20 || op == 21 || op == 25)); why != "" {
+				if why := fuzz_after_tool(mesh, was_closed, was_volume, !(op == 12 || op == 17 || op == 18 || op == 19 || op == 20 || op == 21 || op == 25 || op == 26)); why != "" {
 					fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op))
 					failed = true
 					break
