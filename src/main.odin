@@ -571,6 +571,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		name_editing = false
 	}
 	if panel_tab != 3 && c.focus_id == PATH_FIELD do c.focus_id = 0
+	if !edit.on && c.focus_id >= 170 && c.focus_id <= 172 do c.focus_id = 0
 	ui.overlays(c)   // open lists draw over everything else
 	return selected
 }

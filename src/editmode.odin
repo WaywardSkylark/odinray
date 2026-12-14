@@ -16,6 +16,7 @@ import "src:scene"
 import "src:ui"
 import "src:snapping"
 import "src:editlayout"
+import "src:numeric"
 
 EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
@@ -39,6 +40,7 @@ Edit_State :: struct {
 	facing:   maths.Vec3,
 	axis:     int,            // 0 moves freely across the screen; 1, 2, 3 only along world X, Y, Z
 	move:     maths.Vec3,     // world move so far, for the status line
+	num_moved: bool,           // the current numeric-field drag has made its undo step
 	// Shift+drag from empty space: everything inside the rectangle is added to the picks.
 	boxing:       bool,
 	box_a, box_b: [2]int,
@@ -141,6 +143,7 @@ edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 edit_leave :: proc() {
 	edit.on, edit.grabbing, edit.changed = false, false, true
 	edit.xray = false
+	edit.num_moved = false
 	clear(&edit.selected)
 }
 
@@ -380,6 +383,35 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	}
 }
 
+// The unique mesh points touched by the current picked elements, in selection order.
+edit_picked_indices :: proc(m: ^scene.Mesh) -> (indices: [dynamic]u32) {
+	for i in edit.selected {
+		pts: [dynamic]u32
+		scene.mesh_element_points(m^, edit.kind, i, &pts)
+		for p in pts {
+			if int(p) >= len(m.positions) do continue
+			found := false
+			for q in indices do if q == p { found = true; break }
+			if !found do append(&indices, p)
+		}
+		delete(pts)
+	}
+	return
+}
+
+// Move every picked point by the same world offset, as one mesh undo step (or merging into the
+// current drag when `dragging`).
+edit_offset_picked :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node, m: ^scene.Mesh, points: []u32, delta: maths.Vec3, dragging: bool) {
+	if len(points) == 0 do return
+	ref, is_mesh := n.kind.(scene.Shape).(scene.Mesh_Ref)
+	if !is_mesh do return
+	local := to_local_offset(n, delta)
+	to := make([]maths.Vec3, len(points), context.temp_allocator)
+	for p, i in points do to[i] = m.positions[int(p)] + local
+	scene.move_mesh_points(s, history, ref.mesh, points, to, dragging = dragging)
+	edit.changed = true
+}
+
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
@@ -390,15 +422,45 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	if n == nil do return false
 	ui.label(c, X, 112, "Editing the shape of")
 	ui.label(c, X, 124, n.name, true)
+	if len(edit.selected) == 0 && c.focus_id >= 170 && c.focus_id <= 172 {
+		c.focus_id = 0
+		c.number_len = 0
+		c.number_fresh = false
+	}
 	kind := scene.Mesh_Element(ui.tabs(c, 120, X, 140, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
 	if kind != edit.kind {
 		edit.kind = kind
 		clear(&edit.selected)
 		edit.changed = true
 	}
-	ui.label(c, X, 164, "Click picks, Shift adds", true)
-	ui.label(c, X, 176, "or boxes, drag moves", true)
-	ui.label(c, X, editlayout.HINT_Y, "X Y Z: drag on one axis", true)
+	if len(edit.selected) > 0 {
+		ui.label(c, X, editlayout.PICK_HINT_Y, "Click picks, Shift adds", true)
+		pts := edit_picked_indices(m)
+		defer delete(pts)
+		world := make([]maths.Vec3, len(pts), context.temp_allocator)
+		for p, i in pts do world[i] = to_world(n, m.positions[int(p)])
+		if mid, ok := numeric.middle(world); ok {
+			if c.pointer.pressed do edit.num_moved = false
+			fw, gap, fy, fh := editlayout.FIELD_W, editlayout.FIELD_GAP, editlayout.PICK_FIELDS_Y, editlayout.PICK_FIELDS_H
+			new_x := ui.drag_number(c, 170, X, fy, fw, fh, "X", mid.x, -1000, 1000, 0.02)
+			new_y := ui.drag_number(c, 171, X + fw + gap, fy, fw, fh, "Y", mid.y, -1000, 1000, 0.02)
+			new_z := ui.drag_number(c, 172, X + 2 * (fw + gap), fy, fw, fh, "Z", mid.z, -1000, 1000, 0.02)
+			changes := [3][2]f32{{new_x, mid.x}, {new_y, mid.y}, {new_z, mid.z}}
+			for change, i in changes {
+				if change[0] == change[1] do continue
+				delta := numeric.delta(mid, i + 1, change[0])
+				drag := c.pointer.down && c.active == 170 + i && edit.num_moved
+				edit_offset_picked(s, history, n, m, pts[:], delta, dragging = drag)
+				if c.pointer.down && c.active == 170 + i do edit.num_moved = true
+			}
+			ui.tooltip(c, X, fy, fw, fh, "Middle of the picked points; type or drag the label")
+			if c.pointer.released do edit.num_moved = false
+		}
+	} else {
+		ui.label(c, X, 164, "Click picks, Shift adds", true)
+		ui.label(c, X, 176, "or boxes, drag moves", true)
+		ui.label(c, X, editlayout.HINT_Y, "X Y Z: drag on one axis", true)
+	}
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
 	if edit.kind == .Face && len(edit.selected) > 0 {
 		half := (W - 2) / 2

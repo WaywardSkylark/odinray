@@ -3,6 +3,7 @@
 package ui
 
 import "core:fmt"
+import "core:strconv"
 
 Pointer :: struct {
 	x, y:     int,
@@ -50,6 +51,10 @@ Context :: struct {
 	pending_id:  int,
 	pending_choice: int,
 	focus_id:    int,
+	number_buf:  [40]u8,
+	number_len:  int,
+	number_fresh: bool,
+	number_pressed: int,
 	text_start:  [64]u8,
 	text_start_len: int,
 	text_input:  Text_Input,
@@ -324,25 +329,115 @@ drag_number :: proc(
 	blocked := c.modal
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
-	if !blocked do if c.pointer.pressed && hit {
-		c.active = id
-		c.drag_x = c.pointer.x
-		c.drag_value = value
-		c.changed = true
-	}
+	value_x :: 62
+	label_y :: 4
+	offset := value_x if r.w >= 90 else 14
+	label_rect := Rect{r.x, r.y, offset - 4, r.h}
+	value_rect := Rect{r.x + offset - 4, r.y, r.w - offset + 4, r.h}
+	out := value
 	v := value
+
+	// A press outside an active number commits it, even if it is on another field.
+	if !blocked && c.focus_id == id && (c.pointer.pressed || c.pointer.released) && !inside(value_rect, c.pointer.x, c.pointer.y) {
+		if c.pointer.pressed || c.pointer.released {
+			if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			c.focus_id = 0
+			c.number_len = 0
+			c.number_fresh = false
+			c.changed = true
+			v = out
+		}
+	}
+	if !blocked && c.pointer.pressed {
+		if inside(value_rect, c.pointer.x, c.pointer.y) {
+			c.number_pressed = id
+			c.changed = true
+		} else {
+			if c.number_pressed == id do c.number_pressed = 0
+			if inside(label_rect, c.pointer.x, c.pointer.y) {
+				c.active = id
+				c.drag_x = c.pointer.x
+				c.drag_value = out
+				c.changed = true
+			}
+		}
+	}
 	if !blocked && c.active == id && c.pointer.down {
 		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
+		out = v
 	}
-	if !blocked && c.pointer.released && c.active == id do c.active = 0
+	if !blocked && c.pointer.released {
+		if c.number_pressed == id {
+			if inside(value_rect, c.pointer.x, c.pointer.y) {
+				if c.focus_id != id {
+					c.focus_id = id
+					text := fmt.bprintf(c.number_buf[:], "%.3g", out)
+					c.number_len = len(text)
+					c.number_fresh = true
+					c.text_start_len = 0
+					c.changed = true
+				} else {
+					c.number_fresh = true
+				}
+			}
+			c.number_pressed = 0
+		}
+		if c.active == id do c.active = 0
+	}
+
+	if !blocked && c.focus_id == id {
+		if c.text_input.cancel {
+			c.focus_id = 0
+			c.number_len = 0
+			c.number_fresh = false
+			c.changed = true
+		} else if c.text_input.submit {
+			if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			c.focus_id = 0
+			c.number_len = 0
+			c.number_fresh = false
+			c.changed = true
+		} else {
+			if c.text_input.backspace {
+				if c.number_fresh {
+					c.number_len = 0
+					c.number_fresh = false
+					c.changed = true
+				} else if c.number_len > 0 {
+					c.number_len -= 1
+					c.changed = true
+				}
+			}
+			for b in c.text_input.bytes {
+				if b < 32 || b >= 127 do continue
+				if c.number_fresh {
+					c.number_len = 0
+					c.number_fresh = false
+				}
+				if c.number_len < len(c.number_buf) {
+					c.number_buf[c.number_len] = b
+					c.number_len += 1
+					c.changed = true
+				}
+			}
+		}
+	}
+
 	draw_bevel(c, r, r, COLORS.field, false)
 	border := COLORS.border
-	if c.active == id && c.pointer.down do border = COLORS.accent
+	if (c.active == id && c.pointer.down) || c.focus_id == id do border = COLORS.accent
 	draw_border(c, r, r, border)
-	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
-	num := fmt.tprintf("%.3g", v)
-	text_at(c, r, r.x + 62, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
-	return v
+	text_at(c, r, r.x + label_y, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
+	if c.focus_id == id {
+		text := string(c.number_buf[:c.number_len])
+		text_at(c, r, r.x + offset, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
+		cx := r.x + offset + min(c.number_len, len(c.number_buf)) * GLYPH_W
+		fill_at(c, r, cx, r.y + 3, 1, r.h - 6, COLORS.accent)
+	} else {
+		num := fmt.tprintf("%.3g", out)
+		text_at(c, r, r.x + offset, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
+	}
+	return out
 }
 
 demo :: proc(fb: []u32, w, h: int) {
