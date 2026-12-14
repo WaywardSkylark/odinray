@@ -1323,54 +1323,70 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 	if len(m.faces) == 0 || len(m.positions) == 0 do return false
 	n := len(m.positions)
 	fc := len(m.faces)
-	Edge_Info :: struct { faces: [dynamic]int }
-	edge_map := make(map[Mesh_Edge_Key]^Edge_Info, context.temp_allocator)
-	edges: [dynamic]Mesh_Edge_Key
+	Edge_Info :: struct { a, b: u32, f0, f1, count: int }
+	edge_map := make(map[Mesh_Edge_Key]int, context.temp_allocator)
+	edges: [dynamic]Edge_Info
 	defer delete(edges)
-	v_edges: [][dynamic]Mesh_Edge_Key
-	v_faces: [][dynamic]int
-	v_edges = make([][dynamic]Mesh_Edge_Key, n, context.temp_allocator)
-	v_faces = make([][dynamic]int, n, context.temp_allocator)
-	add_vertex_edge :: proc(list: ^[dynamic]Mesh_Edge_Key, key: Mesh_Edge_Key) {
-		for k in list^ do if k == key do return
-		append(list, key)
-	}
-	for f, fi in m.faces {
+	v_faces_count := make([]int, n, context.temp_allocator)
+	for f in m.faces {
 		for k in 0 ..< f.count {
 			a := m.corners[f.first + k].vertex
 			b := m.corners[f.first + (k + 1) % f.count].vertex
 			key := mesh_edge_key(a, b)
-			if key not_in edge_map {
-				info := new(Edge_Info, context.temp_allocator)
-				edge_map[key] = info
-				append(&edges, key)
+			ei, has := edge_map[key]
+			if !has {
+				ei = len(edges)
+				edge_map[key] = ei
+				append(&edges, Edge_Info{a, b, -1, -1, 0})
 			}
-			append(&edge_map[key].faces, fi)
-			add_vertex_edge(&v_edges[a], key)
-			add_vertex_edge(&v_edges[b], key)
-			append(&v_faces[a], fi)
+			if edges[ei].count == 0 do edges[ei].f0 = int(f.first) // overwritten by face number below
+			edges[ei].count += 1
+			v_faces_count[a] += 1
 		}
 	}
-	// Remove duplicate face entries per point.
-	for &list, v in v_faces {
-		seen: [dynamic]int
-		unique: [dynamic]int
-		for f in list {
-			already := false
-			for x in seen do if x == f do already = true
-			if already do continue
-			append(&seen, f)
-			append(&unique, f)
+	// Rebuild face indices on edges now that every edge exists (the first pass only counted).
+	for ei in 0 ..< len(edges) do edges[ei].count = 0
+	for f, fi in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			ei := edge_map[mesh_edge_key(a, b)]
+			if edges[ei].count == 0 do edges[ei].f0 = fi
+			else if edges[ei].count == 1 do edges[ei].f1 = fi
+			edges[ei].count += 1
 		}
-		delete(seen)
-		delete(list)
-		list = unique
 	}
-	edge_index := make(map[Mesh_Edge_Key]int, context.temp_allocator)
-	for key, i in edges do edge_index[key] = i
+	// Flat vertex -> faces and vertex -> edges adjacency, built once.
+	v_face_off := make([]int, n + 1, context.temp_allocator)
+	for i in 0 ..< n do v_face_off[i + 1] = v_face_off[i] + v_faces_count[i]
+	v_faces := make([]int, v_face_off[n], context.temp_allocator)
+	v_cursor := make([]int, n, context.temp_allocator)
+	copy(v_cursor, v_face_off[:n])
+	for f, fi in m.faces {
+		for k in 0 ..< f.count {
+			v := m.corners[f.first + k].vertex
+			v_faces[v_cursor[v]] = fi
+			v_cursor[v] += 1
+		}
+	}
+	v_edge_count := make([]int, n, context.temp_allocator)
+	for e in edges {
+		v_edge_count[e.a] += 1
+		v_edge_count[e.b] += 1
+	}
+	v_edge_off := make([]int, n + 1, context.temp_allocator)
+	for i in 0 ..< n do v_edge_off[i + 1] = v_edge_off[i] + v_edge_count[i]
+	v_edges := make([]int, v_edge_off[n], context.temp_allocator)
+	copy(v_cursor, v_edge_off[:n])
+	for e, ei in edges {
+		v_edges[v_cursor[e.a]] = ei
+		v_cursor[e.a] += 1
+		v_edges[v_cursor[e.b]] = ei
+		v_cursor[e.b] += 1
+	}
 	total := n + len(edges) + fc
 	new_frames: [dynamic][dynamic]Vec3
-	for pos, frame_i in mesh_all_frames(m) {
+	for pos in mesh_all_frames(m) {
 		face_pos := make([]Vec3, fc, context.temp_allocator)
 		for f, fi in m.faces {
 			c: Vec3
@@ -1378,10 +1394,9 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			face_pos[fi] = c / f32(f.count)
 		}
 		edge_pos := make([]Vec3, len(edges), context.temp_allocator)
-		for key, ei in edges {
-			info := edge_map[key].faces
-			mid := (pos[key.a] + pos[key.b]) * 0.5
-			if len(info) >= 2 do mid = (pos[key.a] + pos[key.b] + face_pos[info[0]] + face_pos[info[1]]) * 0.25
+		for e, ei in edges {
+			mid := (pos[e.a] + pos[e.b]) * 0.5
+			if e.count >= 2 do mid = (pos[e.a] + pos[e.b] + face_pos[e.f0] + face_pos[e.f1]) * 0.25
 			edge_pos[ei] = mid
 		}
 		out: [dynamic]Vec3
@@ -1389,9 +1404,11 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 		for v in 0 ..< n {
 			boundary: [2]u32
 			bcount := 0
-			for key in v_edges[v] {
-				if len(edge_map[key].faces) == 1 {
-					other := key.b if key.a == u32(v) else key.a
+			valence := v_edge_off[v + 1] - v_edge_off[v]
+			for ei in v_edges[v_edge_off[v]:v_edge_off[v + 1]] {
+				e := edges[ei]
+				if e.count == 1 {
+					other := e.b if e.a == u32(v) else e.a
 					if bcount < 2 do boundary[bcount] = other
 					bcount += 1
 				}
@@ -1399,8 +1416,6 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			if bcount == 2 {
 				n1 := pos[boundary[0]] - pos[v]
 				n2 := pos[boundary[1]] - pos[v]
-				// A corner (the boundary turns) stays put, so an open rectangle keeps four
-				// straight sides instead of rounding its corners away.
 				if linalg.length(linalg.cross(n1, n2)) > 1e-8 * (1 + linalg.length(n1) * linalg.length(n2)) {
 					out[v] = pos[v]
 				} else {
@@ -1410,21 +1425,29 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 				out[v] = pos[v]
 			} else {
 				fsum: Vec3
-				for fi in v_faces[v] do fsum += face_pos[fi]
-				favg := fsum / f32(max(len(v_faces[v]), 1))
+				last_fi := -1
+				fcount := 0
+				for fi in v_faces[v_face_off[v]:v_face_off[v + 1]] {
+					if fi == last_fi do continue
+					last_fi = fi
+					fsum += face_pos[fi]
+					fcount += 1
+				}
+				favg := fsum / f32(max(fcount, 1))
 				rsum: Vec3
-				for key in v_edges[v] do rsum += (pos[key.a] + pos[key.b]) * 0.5
-				ravg := rsum / f32(max(len(v_edges[v]), 1))
-				valence := len(v_edges[v])
-				out[v] = (favg + ravg * 2 + pos[v] * f32(max(valence - 3, 0))) / f32(valence)
+				for ei in v_edges[v_edge_off[v]:v_edge_off[v + 1]] {
+					e := edges[ei]
+					rsum += (pos[e.a] + pos[e.b]) * 0.5
+				}
+				ravg := rsum / f32(max(valence, 1))
+				out[v] = (favg + ravg * 2 + pos[v] * f32(max(valence - 3, 0))) / f32(max(valence, 1))
 			}
 		}
-		for key, ei in edges do out[n + ei] = edge_pos[ei]
+		for e, ei in edges do out[n + ei] = edge_pos[ei]
 		for f, fi in m.faces do out[n + len(edges) + fi] = face_pos[fi]
 		append(&new_frames, out)
 	}
-	// The face point's index is per original face, so build the quads in one pass.
-	// The face point's index is per original face, so build the quads in a second pass.
+	// Build the quads and their per-corner texture positions.
 	corners: [dynamic]Mesh_Corner
 	faces: [dynamic]Mesh_Face
 	defer delete(corners)
@@ -1442,13 +1465,12 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			uvn := m.corners[f.first + (k + 1) % f.count].uv
 			uvp := m.corners[f.first + prev].uv
 			first := u32(len(corners))
-			q := [4]u32{a, u32(n + edge_index[mesh_edge_key(a, next)]), u32(n + len(edges) + fi), u32(n + edge_index[mesh_edge_key(before, a)])}
+			q := [4]u32{a, u32(n + edge_map[mesh_edge_key(a, next)]), u32(n + len(edges) + fi), u32(n + edge_map[mesh_edge_key(before, a)])}
 			uv := [4][2]f32{uv0, (uv0 + uvn) * 0.5, face_uv, (uvp + uv0) * 0.5}
 			for j in 0 ..< 4 do append(&corners, Mesh_Corner{q[j], uv[j]})
 			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
 		}
 	}
-	// Replace the mesh.
 	delete(m.positions)
 	m.positions = new_frames[0]
 	for &f in m.frames do delete(f)
@@ -1460,12 +1482,6 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 	delete(m.faces)
 	m.corners, m.faces = corners, faces
 	corners, faces = nil, nil
-	for key in edges {
-		delete(edge_map[key].faces)
-	}
-	delete(edge_map)
-	for &list in v_edges do delete(list)
-	for &list in v_faces do delete(list)
 	m.version += 1
 	return true
 }
