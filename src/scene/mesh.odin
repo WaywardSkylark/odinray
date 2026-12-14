@@ -444,7 +444,13 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 			append(&corners, c)
 		}
 		for len(corners) - first > 1 && corners[len(corners) - 1].vertex == corners[first].vertex do pop(&corners)
-		if len(corners) - first < 3 {
+		seen_count := 0
+		for i in first ..< len(corners) {
+			seen := false
+			for j in first ..< i do if corners[j].vertex == corners[i].vertex do seen = true
+			if !seen do seen_count += 1
+		}
+		if len(corners) - first < 3 || seen_count < 3 {
 			resize(&corners, first)
 			continue
 		}
@@ -1433,9 +1439,9 @@ mesh_boundary_loop :: proc(m: ^Mesh, corner: int) -> (loop: Boundary_Loop, ok: b
 // Close an open boundary loop with one face, wound opposite the faces it joins.
 mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
 	loop, ok := mesh_boundary_loop(m, corner)
-	if !ok do return false
 	defer delete(loop.verts)
 	defer delete(loop.uvs)
+	if !ok do return false
 	n := len(loop.verts)
 	vs := make([]u32, n, context.temp_allocator)
 	uvs := make([][2]f32, n, context.temp_allocator)
@@ -1454,11 +1460,11 @@ mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
 // both sides.
 mesh_bridge :: proc(m: ^Mesh, edge_a, edge_b: int) -> bool {
 	a, aok := mesh_boundary_loop(m, edge_a)
-	if !aok do return false
 	defer delete(a.verts); defer delete(a.uvs)
+	if !aok do return false
 	b, bok := mesh_boundary_loop(m, edge_b)
-	if !bok do return false
 	defer delete(b.verts); defer delete(b.uvs)
+	if !bok do return false
 	n := len(a.verts)
 	if n != len(b.verts) || n < 3 do return false
 	for v in b.verts do if v == a.verts[0] do return false   // both edges on one loop
@@ -1698,6 +1704,16 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 		}
 		append(&faces, Mesh_Face{first, u32(len(patch)), m.faces[cycle[0]].group, m.faces[cycle[0]].smooth})
 	}
+	for f in faces {
+		seen := 0
+		for i in 0 ..< f.count {
+			dup := false
+			for j in 0 ..< i do if corners[f.first + i].vertex == corners[f.first + j].vertex do dup = true
+			if !dup do seen += 1
+		}
+		if seen < 3 do return false
+	}
+
 	delete(m.corners)
 	delete(m.faces)
 	m.corners, m.faces = corners, faces

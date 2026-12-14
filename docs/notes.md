@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: fuzzing the new tools (lanturn's edit9)
+
+- The fuzz test now runs bevel on touching edges, Fill hole and Bridge, and checks that a closed
+  mesh stays closed with a sane volume. It found: a leak when a hole walk failed part-way, Join
+  leaving a face with two distinct points, and some touching bevels making such a face (now
+  refused, leaving the mesh as it was).
+
 ### 2026-12-14: hover highlight in edit mode (knob's ui4hover)
 
 - The point, edge or face under the pointer shows in a pale yellow before clicking. Picking

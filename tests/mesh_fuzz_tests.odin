@@ -5,6 +5,7 @@ package tests
 
 import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import "core:testing"
 import "src:maths"
 import "src:meshio"
@@ -63,6 +64,7 @@ fuzz_report :: proc(seed: u64, shape: string, step: int, what: string) {
 @(private)
 fuzz_check :: proc(s: ^scene.Scene, m: ^scene.Mesh, seed: u64, shape: string, step: int) -> string {
 	for p in m.positions do if !fuzz_finite(p) do return "a point is NaN or infinite"
+	for f, fi in m.frames do if len(f) != len(m.positions) do return fmt.tprintf("animation frame %d is not in step with %d points", fi + 1, len(m.positions))
 	for c in m.corners do if int(c.vertex) >= len(m.positions) do return "a corner names a missing point"
 	for f, fi in m.faces {
 		if f.first + f.count > u32(len(m.corners)) do return fmt.tprintf("face %d runs past the corner list", fi)
@@ -97,6 +99,73 @@ fuzz_check :: proc(s: ^scene.Scene, m: ^scene.Mesh, seed: u64, shape: string, st
 	return ""
 }
 
+
+@(private)
+fuzz_closed :: proc(m: ^scene.Mesh) -> bool {
+	if len(m.faces) == 0 do return true
+	Key :: struct { a, b: u32 }
+	uses := make(map[Key]int, context.temp_allocator)
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			uses[Key{min(a,b),max(a,b)}] += 1
+		}
+	}
+	for _, n in uses do if n != 2 do return false
+	return true
+}
+
+@(private)
+fuzz_volume :: proc(m: ^scene.Mesh) -> f32 {
+	v: f32
+	tris := scene.mesh_triangles(m^, context.temp_allocator)
+	for i := 0; i < len(tris); i += 3 {
+		a := m.positions[m.corners[tris[i]].vertex]
+		b := m.positions[m.corners[tris[i + 1]].vertex]
+		c := m.positions[m.corners[tris[i + 2]].vertex]
+		v += linalg.dot(a, linalg.cross(b, c)) / 6
+	}
+	return v
+}
+
+@(private)
+fuzz_boundary_corners :: proc(m: ^scene.Mesh) -> []int {
+	Key :: struct { a, b: u32 }
+	uses := make(map[Key]int, context.temp_allocator)
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			uses[Key{min(a,b),max(a,b)}] += 1
+		}
+	}
+	out: [dynamic]int
+	out.allocator = context.temp_allocator
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			if uses[Key{min(a,b),max(a,b)}] == 1 do append(&out, int(f.first) + int(k))
+		}
+	}
+	return out[:]
+}
+
+@(private)
+fuzz_after_tool :: proc(m: ^scene.Mesh, was_closed: bool, was_volume: f32, allow_open: bool) -> string {
+	for f, fi in m.frames do if len(f) != len(m.positions) do return fmt.tprintf("animation frame %d is not in step with %d points", fi + 1, len(m.positions))
+	if was_closed && !allow_open {
+		if !fuzz_closed(m) do return "a closed mesh opened during the tool"
+		v := fuzz_volume(m)
+		if abs(was_volume) >= 1e-4 {
+			if !fuzz_finite({v, 0, 0}) || abs(v) < 1e-4 do return fmt.tprintf("closed mesh has degenerate volume %v (was %v)", v, was_volume)
+			if (was_volume > 0 && v <= 0) || (was_volume < 0 && v >= 0) do return fmt.tprintf("closed mesh volume changed sign: %v -> %v", was_volume, v)
+		}
+	}
+	return ""
+}
+
 @(test)
 mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 	shapes := [5]struct{ name: string, shape: scene.Shape }{
@@ -120,7 +189,9 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 17)
+				op := int(maths.rng_u32(&rng) % 20)
+				was_closed := fuzz_closed(mesh)
+				was_volume := fuzz_volume(mesh)
 				changed := false
 				before: scene.Mesh
 				have_before := false
@@ -206,6 +277,28 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 				} else if op == 16 && len(mesh.faces) < 400 {
 					before = scene.mesh_edit_begin(&s, mid); have_before = true
 					changed = scene.mesh_smooth(mesh)
+				} else if op == 17 && len(mesh.faces) > 0 && len(mesh.corners) > 0 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					face := mesh.faces[int(maths.rng_u32(&rng) % u32(len(mesh.faces)))]
+					count := min(4, int(face.count))
+					picked: [dynamic]int
+					defer delete(picked)
+					for _ in 0 ..< count do append(&picked, int(face.first) + int(maths.rng_u32(&rng) % face.count))
+					changed = scene.mesh_bevel_edges(mesh, picked[:], 0.01 + maths.rng_f32(&rng) * 0.03)
+				} else if op == 18 && len(mesh.faces) > 0 {
+					bc := fuzz_boundary_corners(mesh)
+					if len(bc) > 0 {
+						before = scene.mesh_edit_begin(&s, mid); have_before = true
+						changed = scene.mesh_fill_hole(mesh, bc[int(maths.rng_u32(&rng) % u32(len(bc)))])
+					}
+				} else if op == 19 && len(mesh.faces) > 0 {
+					bc := fuzz_boundary_corners(mesh)
+					if len(bc) >= 2 {
+						before = scene.mesh_edit_begin(&s, mid); have_before = true
+						a := bc[int(maths.rng_u32(&rng) % u32(len(bc)))]
+						b := bc[int(maths.rng_u32(&rng) % u32(len(bc)))]
+						changed = scene.mesh_bridge(mesh, a, b)
+					}
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
@@ -237,6 +330,11 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					scene.mesh_destroy(&before)
 				}
 				if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" {
+					fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op))
+					failed = true
+					break
+				}
+				if why := fuzz_after_tool(mesh, was_closed, was_volume, !(op == 12 || op == 17 || op == 18 || op == 19)); why != "" {
 					fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op))
 					failed = true
 					break
