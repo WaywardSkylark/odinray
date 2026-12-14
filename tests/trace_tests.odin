@@ -1868,6 +1868,23 @@ a_group_places_its_shapes_without_any_boolean_in_the_scene :: proc(t: ^testing.T
 }
 
 @(test)
+plain_group_flattens_all_children :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}})
+	group := scene.add_node(&s, "Many", scene.Group{}, {0, 0, 0}, mat)
+	for i in 0 ..< 40 {
+		id := scene.add_node(&s, "Child", scene.Shape(scene.Sphere{radius = 0.2}), {f32(i) * 0.6, 0, 0}, mat)
+		s.nodes[id - 1].parent = group
+	}
+	defer scene.destroy(&s)
+	for i in 0 ..< 40 {
+		x := f32(i) * 0.6
+		_, ok := trace.hit_scene(&s, scene.Ray{origin = {x, 0, 5}, dir = {0, 0, -1}})
+		testing.expectf(t, ok, "group child %d is rendered", i)
+	}
+}
+
+@(test)
 plain_group_applies_parent_transform :: proc(t: ^testing.T) {
 	s: scene.Scene
 	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}})
