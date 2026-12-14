@@ -1867,3 +1867,24 @@ pick_part_hits_a_mesh :: proc(t: ^testing.T) {
 	testing.expectf(t, root == id && child == id, "mesh pick root %d child %d, want %d", root, child, id)
 	testing.expectf(t, abs(point.x - 1) < 1e-3, "mesh pick point x=%v", point.x)
 }
+
+@(test)
+mesh_draws_beside_a_boolean_and_inside_a_group :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.5, 0.3}})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	a := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+	s.nodes[a - 1].parent = op
+	b := scene.add_node(&s, "Bite", scene.Shape(scene.Sphere{radius = 0.4}), {0.5, 0, 0}, mat)
+	s.nodes[b - 1].parent = op
+	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	_ = scene.add_node(&s, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {4, 0, 0}, mat)
+	grp := scene.add_node(&s, "Group", scene.Group{}, {8, 0, 0}, mat)
+	gm := scene.add_node(&s, "Group Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	s.nodes[gm - 1].parent = grp
+	defer scene.destroy(&s)
+	_, ok1 := trace.hit_scene(&s, scene.Ray{origin = {4, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok1, "mesh beside the boolean is drawn")
+	_, ok2 := trace.hit_scene(&s, scene.Ray{origin = {8, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok2, "mesh inside the group is drawn")
+}
