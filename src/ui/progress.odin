@@ -9,9 +9,8 @@ progress_bar :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
-	fill_at(c, r, r.x + 1, r.y + 1, int(f32(r.w - 2) * clamp(value, 0, 1)), r.h - 2, COLORS.accent)
-	draw_border(c, r, r, COLORS.border)
+	draw_bevel(c, r, r, COLORS.background, false)
+	fill_at(c, r, r.x + 2, r.y + 2, int(f32(r.w - 4) * clamp(value, 0, 1)), r.h - 4, COLORS.accent)
 	if text != "" {
 		tw := text_width(text)
 		text_at(c, r, r.x + max((r.w - tw) / 2, PAD), r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)

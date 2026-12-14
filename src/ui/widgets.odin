@@ -29,8 +29,7 @@ dropdown :: proc(
 			c.changed = true
 		}
 	}
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
-	draw_border(c, r, r, COLORS.border)
+	draw_bevel(c, r, r, COLORS.hover if hit else COLORS.button, !(open && c.pointer.down))
 	label := names[current] if current >= 0 && current < len(names) else ""
 	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, label, COLORS.text)
 	text_at(c, r, r.x + r.w - PAD - GLYPH_W, r.y + (r.h - GLYPH_H) / 2, "v", COLORS.dim)
@@ -50,15 +49,15 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 	if list.y + list.h > c.h && o.rect.y - list.h >= 0 do list.y = o.rect.y - list.h
 	list = intersect(list, o.clip)
 	if list.w <= 0 || list.h <= 0 do return
-	fill_at(c, list, list.x, list.y, list.w, list.h, COLORS.background)
-	draw_border(c, list, list, COLORS.border)
+	draw_bevel(c, list, list, COLORS.field, false)
 	for i in 0 ..< o.count {
 		name := o.names[i]
 		ry := list.y + i * row_h
 		if ry + row_h <= list.y || ry >= list.y + list.h do continue
 		row := Rect{list.x, ry, list.w, row_h}
 		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active = o.id + 1 + i
-		if i == o.current do fill_at(c, list, row.x + 1, row.y, row.w - 2, row_h, COLORS.pressed)
+		if i == o.current do fill_at(c, list, row.x + 2, row.y, row.w - 4, row_h, COLORS.accent)
+		else if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y, row.w - 4, row_h, COLORS.hover)
 		text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.text)
 	}
 	if c.pointer.released {

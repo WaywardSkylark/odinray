@@ -246,12 +246,13 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, sc
 			if clicked >= 0 do c.changed = true
 		}
 	}
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
-	draw_border(c, r, r, COLORS.border)
+	draw_bevel(c, r, r, COLORS.field, false)
 	for text, i in rows {
 		ry := r.y + i * ROW_H - scroll^
 		if ry + ROW_H <= r.y || ry >= r.y + r.h do continue
-		if i == selected do fill_at(c, r, r.x + 1, ry, r.w - 2, ROW_H, COLORS.pressed)
+		row := Rect{r.x + 2, ry, r.w - 4, ROW_H}
+		if i == selected do fill_at(c, r, row.x, row.y, row.w, row.h, COLORS.pressed)
+		else if hit && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, r, row.x, row.y, row.w, row.h, COLORS.hover)
 		text_at(c, r, r.x + PAD, ry + 2, text, COLORS.text)
 	}
 	return clicked
@@ -304,7 +305,7 @@ drag_number :: proc(
 		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
 	}
 	if !blocked && c.pointer.released && c.active == id do c.active = 0
-	fill_at(c, r, r.x, r.y, r.w, r.h, COLORS.background)
+	draw_bevel(c, r, r, COLORS.field, false)
 	border := COLORS.border
 	if c.active == id && c.pointer.down do border = COLORS.accent
 	draw_border(c, r, r, border)

@@ -46,13 +46,12 @@ slider :: proc(
 		c.changed = true
 	}
 	if !blocked && c.pointer.released && c.active == id do c.active = 0
-	fill_at(c, r, tr.x, tr.y, tr.w, tr.h, COLORS.hover)
+	draw_bevel(c, r, tr, COLORS.field, false)
 	frac := (v - min_v) / max_v_min(min_v, max_v)
 	frac = clamp(frac, 0, 1)
-	fill_color := COLORS.dim
-	if c.active == id && c.pointer.down do fill_color = COLORS.accent
-	fill_at(c, r, tr.x, tr.y, int(f32(tr.w) * frac), tr.h, fill_color)
-	draw_border(c, r, tr, COLORS.border)
+	fill_color := COLORS.accent
+	if c.active == id && c.pointer.down do fill_color = COLORS.pressed
+	fill_at(c, r, tr.x + 2, tr.y + 2, int(f32(tr.w - 4) * frac), tr.h - 4, fill_color)
 	text_at(c, r, r.x, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
 	num := fmt.tprintf("%.3g", v)
 	text_at(c, r, r.x + r.w - SLIDER_VALUE_W, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
