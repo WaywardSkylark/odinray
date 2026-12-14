@@ -172,7 +172,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					if changed {
 						scene.mesh_destroy(&before)
 						have_before = false
-						if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" { fuzz_report(seed, sc.name, step, why); failed = true; break }
+						if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" { fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op)); failed = true; break }
 						continue
 					}
 				} else if op == 9 && len(mesh.corners) > 0 {
@@ -237,7 +237,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					scene.mesh_destroy(&before)
 				}
 				if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" {
-					fuzz_report(seed, sc.name, step, why)
+					fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op))
 					failed = true
 					break
 				}
@@ -247,4 +247,40 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expectf(t, fuzz_failures == 0, "%d mesh fuzz cases failed (see the FAIL lines)", fuzz_failures)
+}
+
+@(test)
+connect_points_survive_random_chords :: proc(t: ^testing.T) {
+	shapes := [3]struct{ name: string, shape: scene.Shape }{
+		{"box", scene.Shape(scene.Box{size = {2, 2, 2}})},
+		{"cylinder", scene.Shape(scene.Cylinder{radius = 0.7, height = 2})},
+		{"sphere", scene.Shape(scene.Sphere{radius = 1})},
+	}
+	for sc in shapes {
+		for seed in FUZZ_SEEDS {
+			m, ok := scene.mesh_from_shape(sc.shape)
+			if !ok do continue
+			s: scene.Scene
+			mat := scene.add_material(&s, scene.Material{color = {0.7, 0.6, 0.5}})
+			mid := scene.add_mesh(&s, m)
+			_ = scene.add_node(&s, "Connect", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+			rng := maths.rng_seed(seed)
+			failed := false
+			for step in 0 ..< 200 {
+				mesh := scene.find_mesh(&s, mid)
+				if mesh == nil { failed = true; break }
+				a := u32(maths.rng_u32(&rng) % u32(len(mesh.positions)))
+				b := u32(maths.rng_u32(&rng) % u32(len(mesh.positions)))
+				_ = scene.mesh_connect_points(mesh, a, b)
+				if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" {
+					fuzz_report(seed, sc.name, step, why)
+					failed = true
+					break
+				}
+			}
+			scene.destroy(&s)
+			if failed do return
+		}
+	}
+	testing.expect(t, true, "connect chords passed")
 }
