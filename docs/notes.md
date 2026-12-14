@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: hover highlight in edit mode (knob's ui4hover)
+
+- The point, edge or face under the pointer shows in a pale yellow before clicking. Picking
+  projects each point once (0.4-0.5 ms a pick at 6,144 faces on the HP).
+- Kept from before, in review: a picked edge is named by its earliest corner (knob dropped that
+  pass, trusting both faces to give the same depth; rounding can differ). Test added.
+
 ### 2026-12-14: undo memory capped
 
 - A face-changing step keeps the whole mesh before and after (about 6 MB a step at 50k

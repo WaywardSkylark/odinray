@@ -12,6 +12,7 @@ import "src:scene"
 MESH_EDIT_WIRE_COLOUR :: u32(0x0012ef34)
 MESH_EDIT_POINT_COLOUR :: u32(0x00f0a020)
 MESH_EDIT_TINT_COLOUR :: u32(0x003366cc)
+MESH_EDIT_HOVER_COLOUR :: u32(0x00ff30a0)
 
 mesh_edit_test_fill_far :: proc(v: ^raster.Target) {
 	for &d in v.depth do d = 1 / scene.FAR
@@ -264,4 +265,65 @@ mesh_picked_edges_draw_thick :: proc(t: ^testing.T) {
 	for &c in thick.color do c = 0
 	raster.mesh_edit_world_line(&thick, vp, cam_view, a, b, MESH_EDIT_TINT_COLOUR, 2)
 	testing.expect(t, mesh_edit_test_count(&thick, MESH_EDIT_TINT_COLOUR) == 0, "the thick edge obeys depth")
+}
+
+@(test)
+mesh_hover_draws_point_face_and_edge :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	testing.expect(t, node != nil, "the box node is found")
+	if node == nil do return
+
+	// Hover point 7: a 5x5 hover ring around the normal 3x3 point handles.
+	vp_t := raster.target_make(96, 64)
+	defer raster.target_destroy(&vp_t)
+	mesh_edit_test_fill_far(&vp_t)
+	raster.draw_mesh_hover(&vp_t, &s, node, .Point, 7, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&vp_t, MESH_EDIT_HOVER_COLOUR) > 0, "hover point draws its ring in the hover colour")
+	testing.expect(t, mesh_edit_test_count(&vp_t, MESH_EDIT_POINT_COLOUR) > 0, "hover point still draws the normal points")
+
+	// Hover edge 4, the Mesh.corners index starting a +z face edge.
+	ve_t := raster.target_make(96, 64)
+	defer raster.target_destroy(&ve_t)
+	mesh_edit_test_fill_far(&ve_t)
+	raster.draw_mesh_hover(&ve_t, &s, node, .Edge, 4, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&ve_t, MESH_EDIT_HOVER_COLOUR) > 0, "hover edge draws in the hover colour")
+
+	// Hover face 1, the +z face toward the camera; the tint blends at 45% over the picture.
+	vf_t := raster.target_make(96, 64)
+	defer raster.target_destroy(&vf_t)
+	mesh_edit_test_fill_far(&vf_t)
+	raster.draw_mesh_hover(&vf_t, &s, node, .Face, 1, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	a := f32(0.45)
+	tinted := u32(clamp(f32((MESH_EDIT_HOVER_COLOUR >> 16) & 0xff) * a, 0, 255)) << 16 |
+		u32(clamp(f32((MESH_EDIT_HOVER_COLOUR >> 8) & 0xff) * a, 0, 255)) << 8 |
+		u32(clamp(f32(MESH_EDIT_HOVER_COLOUR & 0xff) * a, 0, 255))
+	testing.expect(t, mesh_edit_test_count(&vf_t, tinted) > 0, "hover face draws its tint over the picture")
+}
+
+@(test)
+mesh_hover_hides_behind_an_occluder :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	testing.expect(t, node != nil, "the box node is found")
+	if node == nil do return
+
+	vp_t := raster.target_make(96, 64)
+	defer raster.target_destroy(&vp_t)
+	mesh_edit_test_fill_far(&vp_t)
+	for &d in vp_t.depth do d = 1.0   // an occluder at the camera hides the whole box
+
+	raster.draw_mesh_hover(&vp_t, &s, node, .Point, 7, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&vp_t, MESH_EDIT_HOVER_COLOUR) == 0, "a hover point behind an occluder is not drawn")
+	testing.expect(t, mesh_edit_test_count(&vp_t, MESH_EDIT_POINT_COLOUR) == 0, "normal points behind an occluder are not drawn")
+
+	raster.draw_mesh_hover(&vp_t, &s, node, .Edge, 4, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&vp_t, MESH_EDIT_HOVER_COLOUR) == 0, "a hover edge behind an occluder is not drawn")
+
+	raster.draw_mesh_hover(&vp_t, &s, node, .Face, 1, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+	any := 0
+	for p in vp_t.color do if p != 0 do any += 1
+	testing.expectf(t, any == 0, "a hover face behind an occluder writes no pixel (%d)", any)
 }

@@ -19,6 +19,7 @@ import "src:editlayout"
 EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
 EDIT_PICKED :: 0xFFD23F   // the panel's highlight yellow
+EDIT_HOVER :: 0xFFF5C4    // a lighter yellow for what the pointer is over
 
 Edit_State :: struct {
 	on:       bool,
@@ -37,6 +38,8 @@ Edit_State :: struct {
 	// Shift+drag from empty space: everything inside the rectangle is added to the picks.
 	boxing:       bool,
 	box_a, box_b: [2]int,
+	pointer_x:    int,
+	pointer_y:    int,
 }
 
 edit: Edit_State
@@ -292,7 +295,17 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	n, m := edit_target(s)
 	if n == nil do return
 	edit_clean(m)
+	hover := -1
+	if !edit.grabbing && !edit.boxing && edit.pointer_x >= 150 && edit.pointer_x < view.w &&
+	   edit.pointer_y >= 0 && edit.pointer_y < view.h {
+		hover = edit_pick(s, n, edit.pointer_x, edit.pointer_y, view.w, view.h)
+		if hover >= 0 {
+			_, selected := slice.linear_search(edit.selected[:], hover)
+			if selected do hover = -1   // the picked yellow already shows it
+		}
+	}
 	if edit.kind == .Face do raster.draw_mesh_faces_tint(view, s, n, edit.selected[:], EDIT_PICKED)   // under the wire
+	if hover >= 0 && edit.kind == .Face do raster.draw_mesh_hover(view, s, n, .Face, hover, EDIT_HOVER, EDIT_POINT)
 	raster.draw_mesh_wire(view, s, n, EDIT_WIRE)
 	if edit.boxing {   // the rectangle being dragged out, drawn over everything
 		x0, x1 := clamp(min(edit.box_a.x, edit.box_b.x), 0, view.w - 1), clamp(max(edit.box_a.x, edit.box_b.x), 0, view.w - 1)
@@ -300,6 +313,7 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 		for x in x0 ..= x1 do view.color[y0 * view.w + x], view.color[y1 * view.w + x] = EDIT_PICKED, EDIT_PICKED
 		for y in y0 ..= y1 do view.color[y * view.w + x0], view.color[y * view.w + x1] = EDIT_PICKED, EDIT_PICKED
 	}
+	if hover >= 0 && edit.kind != .Face do raster.draw_mesh_hover(view, s, n, edit.kind, hover, EDIT_HOVER, EDIT_POINT)
 	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT, edit.selected[:], EDIT_PICKED)
 	aspect := f32(view.w) / f32(view.h)
 	cam_view := scene.camera_view(s.camera)
@@ -328,6 +342,10 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
+	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
+		edit.pointer_x, edit.pointer_y = c.pointer.x, c.pointer.y
+		edit.changed = true
+	}
 	n, m := edit_target(s)
 	if n == nil do return false
 	ui.label(c, X, 112, "Editing the shape of")

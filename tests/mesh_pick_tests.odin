@@ -103,3 +103,33 @@ mesh_pick_point_finds_a_box_corner :: proc(t: ^testing.T) {
 	testing.expectf(t, raster.pick_mesh_point(&s, node, 2, 2, w, h) == -1,
 		"a pixel on the sky hits no point, got %d", raster.pick_mesh_point(&s, node, 2, 2, w, h))
 }
+
+@(test)
+a_picked_edge_is_named_by_its_earliest_corner :: proc(t: ^testing.T) {
+	s := pick_test_scene()
+	defer scene.destroy(&s)
+	s.camera.yaw, s.camera.pitch = 0.7, 0.35   // three faces in view, so shared edges show
+	node := scene.find_node(&s, 1)
+	m := &s.meshes[0]
+	w, h := 320, 240
+	picked := 0
+	for f in m.faces do for k in 0 ..< f.count {
+		a := m.positions[m.corners[f.first + k].vertex]
+		b := m.positions[m.corners[f.first + (k + 1) % f.count].vertex]
+		x, y, ok := pick_test_project(s.camera, (a + b) / 2, w, h)
+		if !ok do continue
+		got := raster.pick_mesh_edge(&s, node, x, y, w, h)
+		if got < 0 do continue
+		picked += 1
+		pts: [dynamic]u32
+		defer delete(pts)
+		scene.mesh_element_points(m^, .Edge, got, &pts)
+		for g in m.faces do for j in 0 ..< g.count {
+			c := int(g.first + j)
+			p, q := m.corners[c].vertex, m.corners[int(g.first) + int((j + 1) % g.count)].vertex
+			same := (p == pts[0] && q == pts[1]) || (p == pts[1] && q == pts[0])
+			testing.expectf(t, !same || c >= got, "edge %d-%d is also corner %d, earlier than %d", pts[0], pts[1], c, got)
+		}
+	}
+	testing.expect(t, picked > 0, "some edges were under the pointer")
+}
