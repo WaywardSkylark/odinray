@@ -286,6 +286,15 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
+		for label, i in ([2]string{"Smooth", "Flat"}) {
+			if ui.button(c, 128 + i, X + i * (half + 2), 236, half if i == 0 else W - half - 2, 18, label) {
+				before := scene.mesh_edit_begin(s, ref.mesh)
+				for f in edit.selected do m.faces[f].smooth = i == 0
+				m.version += 1
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+			}
+		}
+		ui.tooltip(c, X, 236, half, 18, "Shade the faces as one rounded surface")
 		ui.tooltip(c, X, 196, half, 18, "Push the face out, with new sides")
 		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "A smaller face inside this one")
 	}
@@ -322,7 +331,24 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 		if kept >= 0 do append(&edit.selected, kept)   // the joined point stays picked
 	}
-	if ui.button(c, 125, X, 244, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
-	ui.tooltip(c, X, 244, W, 18, "Write this shape to a file other programs open")
-	return !ui.button(c, 124, X, 266, W, 18, "Done")
+	if ui.button(c, 130, X, 264, W, 18, "Pick all") {
+		clear(&edit.selected)
+		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
+		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
+			clear(&edit.selected)
+			seen := make(map[[2]u32]bool, context.temp_allocator)
+			for f in m.faces do for k in 0 ..< f.count {
+				a := m.corners[f.first + k].vertex
+				b := m.corners[f.first + (k + 1) % f.count].vertex
+				key := [2]u32{min(a, b), max(a, b)}
+				if key in seen do continue
+				seen[key] = true
+				append(&edit.selected, int(f.first + k))
+			}
+		}
+		edit.changed = true
+	}
+	if ui.button(c, 125, X, 286, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
+	ui.tooltip(c, X, 286, W, 18, "Write this shape to a file other programs open")
+	return !ui.button(c, 124, X, 308, W, 18, "Done")
 }
