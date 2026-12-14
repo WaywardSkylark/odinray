@@ -301,6 +301,29 @@ edit_box_finish :: proc(s: ^scene.Scene, view: ^raster.Target) {
 	}
 }
 
+// Bounds of picked points/edges/faces, or the whole mesh when nothing is picked, in world space.
+edit_focus_bounds :: proc(s: ^scene.Scene) -> (lo, hi: maths.Vec3, ok: bool) {
+	n, m := edit_target(s)
+	if n == nil do return
+	add_point :: proc(p: maths.Vec3, lo, hi: ^maths.Vec3, ok: ^bool) {
+		if !ok^ { lo^, hi^, ok^ = p, p, true } else {
+			lo^ = {min(lo^.x, p.x), min(lo^.y, p.y), min(lo^.z, p.z)}
+			hi^ = {max(hi^.x, p.x), max(hi^.y, p.y), max(hi^.z, p.z)}
+		}
+	}
+	if len(edit.selected) > 0 {
+		for i in edit.selected {
+			pts: [dynamic]u32
+			scene.mesh_element_points(m^, edit.kind, i, &pts)
+			for p in pts do add_point(to_world(n, m.positions[p]), &lo, &hi, &ok)
+			delete(pts)
+		}
+	} else {
+		for p in scene.mesh_points(m^) do add_point(to_world(n, p), &lo, &hi, &ok)
+	}
+	return
+}
+
 // The wire, the points (when picking points) and the selection, over the viewport picture.
 edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	n, m := edit_target(s)
@@ -577,5 +600,8 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	ui.tooltip(c, X, editlayout.ROW_Y[5], half_w, 18, "Round the whole shape off (four times the faces)")
 	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
-	return !ui.button(c, 124, X, editlayout.ROW_Y[6], W, 18, "Done")
+	half_look := (W - 2) / 2
+	if ui.button(c, 141, X, editlayout.ROW_Y[6], half_look, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
+	ui.tooltip(c, X, editlayout.ROW_Y[6], half_look, 18, "Point the camera at the picked parts (F)")
+	return !ui.button(c, 124, X + half_look + 2, editlayout.ROW_Y[6], W - half_look - 2, 18, "Done")
 }

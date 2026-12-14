@@ -29,6 +29,7 @@ Input :: struct {
 	save_png:      bool,   // F12
 	help:          bool,   // F1
 	edit_mode:     bool,   // Tab
+	focus:         bool,   // F: look at the selection
 	leave:         bool,   // Esc when no text field has the keyboard: the program leaves edit mode or quits
 	shift:         bool,   // a Shift key is held
 	ctrl:          bool,   // a Ctrl key is held
@@ -129,6 +130,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_Z:      input.axis = 3
 			case sdl.K_R:      input.toggle_render = true
 			case sdl.K_F12:    input.save_png = true
+			case sdl.K_F:      input.focus = true
 			case sdl.K_F1:     input.help = true
 			}
 		}

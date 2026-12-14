@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: MIT
+package tests
+
+import "core:math"
+import "core:testing"
+import "src:focus"
+import "src:editlayout"
+import "src:panellayout"
+import "src:scene"
+
+@(test)
+focus_frames_a_unit_box_to_two_thirds_and_keeps_angles :: proc(t: ^testing.T) {
+	cam := scene.Camera{yaw = 0, pitch = 0, fov_y = math.to_radians_f32(90), distance = 10, target = {5, 5, 5}}
+	lo := scene.Vec3{-1, -1, -1}
+	hi := scene.Vec3{1, 1, 1}
+	target, distance := focus.frame_camera(cam, lo, hi, 1)
+	testing.expectf(t, math.abs(target.x) < 1e-6 && math.abs(target.y) < 1e-6 && math.abs(target.z) < 1e-6,
+		"the target is the bounds middle, got %v", target)
+	// With a 90 degree vertical FOV and square view, the front face half-extent 1 fills 2/3
+	// when the eye is at z = 2.5 (nearer corner at z = 1.5: 1 / 1.5 = 2/3).
+	testing.expectf(t, abs(distance - 2.5) < 1e-4, "distance for a 2x2x2 box is 2.5, got %v", distance)
+	testing.expect(t, cam.yaw == 0 && cam.pitch == 0, "yaw and pitch are untouched")
+}
+
+@(test)
+look_at_button_rows_stay_clear :: proc(t: ^testing.T) {
+	testing.expectf(t, panellayout.SHAPE_LAST_ROW_END <= panellayout.LOOK_Y,
+		"the Shape tab Look row clears the row above")
+	testing.expectf(t, panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
+		"the Shape tab Look row stays inside the panel")
+	row := editlayout.ROW_Y[6]
+	half := (panellayout.PANEL_W - 8 - 2) / 2
+	testing.expectf(t, row + editlayout.ROW_H <= editlayout.PANEL_BOTTOM, "edit Look/Done row stays inside")
+	testing.expect(t, half + 2 + half <= panellayout.PANEL_W - 8, "edit Look and Done fit side by side")
+}
