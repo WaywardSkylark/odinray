@@ -3,6 +3,7 @@
 // (quads stay quads) because editing works on faces; renderers ask for triangles.
 package scene
 
+import "core:math/linalg"
 import "core:strings"
 
 Mesh_ID :: distinct u32   // 1-based place in Scene.meshes; 0 is "no mesh"
@@ -25,6 +26,7 @@ Mesh :: struct {
 	faces:     [dynamic]Mesh_Face,
 	groups:    [dynamic]string,
 	version:   u64,      // bumped on every change, so renderers know when to rebuild what they cache
+	saved:     u64,      // the version that is in the file; different means there are unsaved changes
 }
 
 mesh_destroy :: proc(m: ^Mesh) {
@@ -38,7 +40,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 }
 
 mesh_clone :: proc(m: Mesh) -> Mesh {
-	out := Mesh{source = strings.clone(m.source), version = m.version}
+	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved}
 	append(&out.positions, ..m.positions[:])
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])
@@ -116,4 +118,46 @@ mesh_box :: proc(size: Vec3) -> Mesh {
 		mesh_add_face(&m, q[:], uvs[:])
 	}
 	return m
+}
+
+// The direction a face looks, from its first three corners (unit length; zero for a sliver).
+mesh_face_normal :: proc(m: Mesh, face: int) -> Vec3 {
+	f := m.faces[face]
+	a := m.positions[m.corners[f.first].vertex]
+	b := m.positions[m.corners[f.first + 1].vertex]
+	c := m.positions[m.corners[f.first + 2].vertex]
+	n := linalg.cross(b - a, c - a)
+	l := linalg.length(n)
+	return n / l if l > 1e-12 else Vec3{}
+}
+
+// Push a face out along its normal, leaving a wall of quads around it: the basic way to grow a
+// shape. The face keeps its place in the list; the walls are added after the last face.
+// Change a mesh this way only between mesh_edit_begin and mesh_edit_commit, so it can be undone.
+mesh_extrude_face :: proc(m: ^Mesh, face: int, distance: f32) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	n := mesh_face_normal(m^, face)
+	if n == {} do return false
+	old := make([]u32, f.count, context.temp_allocator)
+	base := u32(len(m.positions))
+	for i in 0 ..< f.count {
+		old[i] = m.corners[f.first + i].vertex
+		append(&m.positions, m.positions[old[i]] + n * distance)
+		m.corners[f.first + i].vertex = base + i
+	}
+	for i in 0 ..< f.count {
+		j := (i + 1) % f.count
+		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
+	}
+	m.version += 1
+	return true
+}
+
+// Remove a face, leaving a hole. Its points stay (other faces may use them).
+mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	ordered_remove(&m.faces, face)   // its corners stay in the list unused; saving leaves them out
+	m.version += 1
+	return true
 }

@@ -31,6 +31,10 @@ Edit :: struct {
 	mesh:          Mesh_ID,
 	points:        []u32,
 	points_before, points_after: []Vec3,
+	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
+	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
+	is_mesh_shape: bool,
+	mesh_before, mesh_after: Mesh,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -49,6 +53,40 @@ edit_free :: proc(e: Edit) {
 	delete(e.points)
 	delete(e.points_before)
 	delete(e.points_after)
+	e := e
+	mesh_destroy(&e.mesh_before)
+	mesh_destroy(&e.mesh_after)
+}
+
+// Tools that add or remove faces work like this: take a copy with mesh_edit_begin, change the
+// mesh in place, then mesh_edit_commit makes that one undo step.
+mesh_edit_begin :: proc(s: ^Scene, id: Mesh_ID) -> Mesh {
+	m := find_mesh(s, id)
+	return mesh_clone(m^) if m != nil else Mesh{}
+}
+
+mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh) {
+	m := find_mesh(s, id)
+	if m == nil {
+		before := before
+		mesh_destroy(&before)
+		return
+	}
+	drop_undone(h)
+	append(&h.edits, Edit{is_mesh_shape = true, mesh = id, mesh_before = before, mesh_after = mesh_clone(m^)})
+	h.at += 1
+	touch(s)
+}
+
+@(private)
+apply_mesh_shape :: proc(s: ^Scene, id: Mesh_ID, to: Mesh) {
+	m := find_mesh(s, id)
+	if m == nil do return
+	version := m.version
+	mesh_destroy(m)
+	m^ = mesh_clone(to)
+	m.version = version + 1   // never a version a renderer has already seen with other contents
+	touch(s)
 }
 
 // Throw away the steps that had been undone: a new edit replaces them.
@@ -167,7 +205,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -213,7 +251,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
 	e := h.edits[h.at]
-	if e.is_mesh {
+	if e.is_mesh_shape {
+		apply_mesh_shape(s, e.mesh, e.mesh_before)
+	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_before)
 	} else if e.is_sky {
 		s.sky = e.sky_before
@@ -231,7 +271,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 redo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at >= len(h.edits) do return false
 	e := h.edits[h.at]
-	if e.is_mesh {
+	if e.is_mesh_shape {
+		apply_mesh_shape(s, e.mesh, e.mesh_after)
+	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_after)
 	} else if e.is_sky {
 		s.sky = e.sky_after

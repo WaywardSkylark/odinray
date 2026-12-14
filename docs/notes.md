@@ -42,6 +42,20 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: first mesh tools, and edited meshes are saved
+
+- **Tools (scene side only, no window controls yet):** `mesh_extrude_face` pushes a face out
+  along its normal and walls the gap with quads; `mesh_delete_face` leaves a hole.
+- **Undo for tools that change faces:** `mesh_edit_begin` takes a copy, the tool changes the mesh
+  in place, `mesh_edit_commit` makes one undo step. That step keeps the whole mesh before and
+  after (shortcut noted in `edits.odin`); moving points still keeps only the points.
+- **Saving:** `meshio.save_scene_meshes` writes every changed or never-saved mesh before the
+  scene file is written. A mesh with no file gets one beside the scene, e.g.
+  `room-mesh2.obj`. `Mesh.saved` remembers which version is in the file. Points that no face
+  uses are left out of the OBJ.
+- **Add tab: "Mesh box"** adds an editable box mesh. Only the raytracer shows it until knob's
+  viewport round lands. 196 tests.
+
 ### 2026-12-13: the raytracer draws meshes (lanturn's trace23)
 
 - Ray-triangle hits with a speed-up tree per mesh, built once per mesh version and kept across

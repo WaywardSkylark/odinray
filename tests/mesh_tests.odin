@@ -140,3 +140,61 @@ a_box_mesh_faces_outwards_and_moving_its_points_can_be_undone :: proc(t: ^testin
 	scene.undo(&s, &h)
 	scene.move_mesh_points(&s, &h, id, {0}, {scene.Vec3{-2, -1, -1}})   // a new edit drops the undone one without leaking it
 }
+
+@(test)
+extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_scene :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	scene.add_node(&s, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 1, 0}, 0)
+
+	top := -1
+	for _, i in scene.find_mesh(&s, id).faces do if scene.mesh_face_normal(scene.find_mesh(&s, id)^, i).y > 0.9 do top = i
+	testing.expect(t, top >= 0, "the box has a top face")
+	before := scene.mesh_edit_begin(&s, id)
+	testing.expect(t, scene.mesh_extrude_face(scene.find_mesh(&s, id), top, 1), "the top extrudes")
+	scene.mesh_edit_commit(&s, &h, id, before)
+	m := scene.find_mesh(&s, id)
+	_, hi := scene.mesh_bounds(m^)
+	testing.expect(t, len(m.faces) == 10 && len(m.positions) == 12 && hi.y == 2, "four walls and four points more, one unit taller")
+	testing.expect(t, scene.mesh_face_normal(m^, top).y > 0.9, "the pushed face still looks up")
+	for i in 6 ..< 10 {
+		n := scene.mesh_face_normal(m^, i)
+		p := m.positions[m.corners[m.faces[i].first].vertex]
+		testing.expect(t, abs(n.y) < 0.01 && n.x * p.x + n.z * p.z > 0, "the walls look sideways and outwards")
+	}
+
+	before2 := scene.mesh_edit_begin(&s, id)
+	scene.mesh_delete_face(scene.find_mesh(&s, id), top)
+	scene.mesh_edit_commit(&s, &h, id, before2)
+	testing.expect(t, len(scene.find_mesh(&s, id).faces) == 9, "a face is deleted")
+	scene.undo(&s, &h)
+	testing.expect(t, len(scene.find_mesh(&s, id).faces) == 10, "undo brings the face back")
+	scene.undo(&s, &h)
+	testing.expect(t, len(scene.find_mesh(&s, id).faces) == 6 && len(scene.find_mesh(&s, id).positions) == 8, "undo takes back the extrude")
+	scene.redo(&s, &h)
+	testing.expect(t, len(scene.find_mesh(&s, id).faces) == 10, "redo puts it back")
+
+	dir := os.temp_directory(context.temp_allocator) or_else ""
+	file := strings.concatenate({dir, "/odinray-test-edited.odinray"}, context.temp_allocator)
+	obj := strings.concatenate({dir, "/odinray-test-edited-mesh1.obj"}, context.temp_allocator)
+	defer os.remove(file)
+	defer os.remove(obj)
+	testing.expect(t, meshio.save_scene_meshes(&s, file), "the mesh, which had no file, is written beside the scene")
+	testing.expect(t, scene.find_mesh(&s, id).source == obj, "and named after it")
+	kept := scene.without_removed(&s)
+	defer scene.destroy(&kept)
+	testing.expect(t, scenefile.save(file, &kept), "the scene saves")
+	back: scene.Scene
+	defer scene.destroy(&back)
+	ok, message := scenefile.load(file, &back)
+	testing.expectf(t, ok, "the scene loads: %s", message)
+	if message != "" do delete(message)
+	if ok && len(back.meshes) == 1 {
+		testing.expect(t, len(back.meshes[0].faces) == 10 && len(back.meshes[0].positions) == 12, "with the edited mesh")
+	} else {
+		testing.expect(t, false, "the mesh came back")
+	}
+}

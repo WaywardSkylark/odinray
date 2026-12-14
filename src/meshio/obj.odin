@@ -79,11 +79,19 @@ read_obj :: proc(text: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	return m, true, ""
 }
 
-// The caller owns the text.
+// The caller owns the text. Points no face uses are left out.
 write_obj :: proc(m: scene.Mesh) -> string {
 	b := strings.builder_make()
 	strings.write_string(&b, "# odinray mesh\n")
-	for p in m.positions do fmt.sbprintf(&b, "v %v %v %v\n", p.x, p.y, p.z)
+	number := make([]u32, len(m.positions), context.temp_allocator)   // a point's number in the file; 0 is unused
+	for f in m.faces do for i in f.first ..< f.first + f.count do number[m.corners[i].vertex] = 1
+	next: u32 = 0
+	for p, i in m.positions {
+		if number[i] == 0 do continue
+		next += 1
+		number[i] = next
+		fmt.sbprintf(&b, "v %v %v %v\n", p.x, p.y, p.z)
+	}
 	textured := false
 	for c in m.corners do if c.uv != {} {
 		textured = true
@@ -104,9 +112,9 @@ write_obj :: proc(m: scene.Mesh) -> string {
 		strings.write_string(&b, "f")
 		for i in f.first ..< f.first + f.count {
 			if textured {
-				fmt.sbprintf(&b, " %d/%d", m.corners[i].vertex + 1, i + 1)
+				fmt.sbprintf(&b, " %d/%d", number[m.corners[i].vertex], i + 1)
 			} else {
-				fmt.sbprintf(&b, " %d", m.corners[i].vertex + 1)
+				fmt.sbprintf(&b, " %d", number[m.corners[i].vertex])
 			}
 		}
 		strings.write_string(&b, "\n")
@@ -118,7 +126,10 @@ load_obj :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
 	m, ok, message = read_obj(string(data))
-	if ok do m.source = strings.clone(path)
+	if ok {
+		m.source = strings.clone(path)
+		m.saved = m.version
+	}
 	return
 }
 
@@ -126,4 +137,28 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 	text := write_obj(m)
 	defer delete(text)
 	return os.write_entire_file(path, transmute([]u8)text) == nil
+}
+
+// Before a scene is saved: write every mesh that has changed, or has never had a file, to its
+// OBJ. A mesh with no file gets one beside the scene: "room.odinray" gives "room-mesh2.obj".
+// Meshes no visible node uses are left alone.
+save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
+	all_ok := true
+	for &m, i in s.meshes {
+		used := false
+		for n in s.nodes {
+			if n.hidden do continue
+			if shape, is_shape := n.kind.(scene.Shape); is_shape {
+				if ref, is_mesh := shape.(scene.Mesh_Ref); is_mesh && int(ref.mesh) == i + 1 do used = true
+			}
+		}
+		if !used || (m.source != "" && m.saved == m.version) do continue
+		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", strings.trim_suffix(scene_path, ".odinray"), i + 1)
+		if save_obj(m.source, m) {
+			m.saved = m.version
+		} else {
+			all_ok = false
+		}
+	}
+	return all_ok
 }

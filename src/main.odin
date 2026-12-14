@@ -80,8 +80,9 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
 		return fmt.bprintf(buf, "%s exists: save again to replace it", path)
 	}
 	save_armed = false
+	meshes_saved := meshio.save_scene_meshes(s, path)   // first, so the scene file can name their files
 	kept := scene.without_removed(s)
-	saved := scenefile.save(path, &kept)
+	saved := scenefile.save(path, &kept) && meshes_saved
 	scene.destroy(&kept)
 	if saved do safe_len = copy(safe_buf[:], path)
 	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
@@ -250,6 +251,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
 				selected = scene.add_node_step(s, history, ch.name, ch.kind, at, material)
 			}
+		}
+		// A box made of faces you will be able to edit, not the plain Box shape.
+		if ui.button(c, 59, X + W / 2 + 1, 178, W - W / 2 - 1, 18, "Mesh box") {
+			id := scene.add_mesh(s, scene.mesh_box({1.5, 1.5, 1.5}))
+			material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
+			selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
 		}
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
