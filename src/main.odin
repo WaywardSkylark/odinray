@@ -247,6 +247,30 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 	}
 }
 
+// Join two top-level models: b's faces move into a's mesh where they are now, and b goes; one
+// undo step. Refused (nothing changes) for one mesh shared by both, or unmatched animation frames.
+attach_nodes :: proc(s: ^scene.Scene, history: ^scene.History, a, b: scene.Node_ID) -> bool {
+	na, nb := scene.find_node(s, a), scene.find_node(s, b)
+	if na == nil || nb == nil do return false
+	ra, a_ok := mesh_ref_of(na)
+	rb, b_ok := mesh_ref_of(nb)
+	if !a_ok || !b_ok || ra.mesh == rb.mesh do return false
+	ma, mb := scene.find_mesh(s, ra.mesh), scene.find_mesh(s, rb.mesh)
+	if ma == nil || mb == nil do return false
+	to_matrix :: proc(x: scene.Transform) -> maths.Mat4 { return linalg.matrix4_from_trs(x.position, x.rotation, x.scale) }
+	xf := linalg.matrix_mul(linalg.inverse(to_matrix(na.xform)), to_matrix(nb.xform))   // b's space into a's
+	from := history.at
+	before := scene.mesh_edit_begin(s, ra.mesh)
+	if !scene.mesh_attach(ma, mb^, xf) {
+		scene.mesh_destroy(&before)
+		return false
+	}
+	scene.mesh_edit_commit(s, history, ra.mesh, before)
+	scene.remove_node(s, history, b)
+	scene.one_action(history, from)
+	return true
+}
+
 // Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
 draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 	can_undo := history.at > 0
@@ -358,11 +382,30 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
 				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
 				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+			} else if n.parent == 0 {
+				// Another free-standing model to join into this one.
+				others := make([dynamic]string, context.temp_allocator)
+				other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+				for &o in s.nodes {
+					if o.hidden || o.parent != 0 || o.id == selected do continue
+					if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh {
+						append(&others, o.name)
+						append(&other_ids, o.id)
+					}
+				}
+				if len(others) > 0 {
+					ui.label(c, X, 301, "With")
+					combine_with = clamp(combine_with, 0, len(others) - 1)
+					if ui.button(c, 44, X, 316, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
+					ui.tooltip(c, X, 316, W, 18, "Make the two one model (animated ones need the same frames)")
+					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
+				}
 			}
 		} else if n.parent == 0 && !is_flat(n^) {
 			others := make([dynamic]string, context.temp_allocator)
 			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-			for o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
+			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
+				if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
 				append(&others, o.name)
 				append(&other_ids, o.id)
 			}

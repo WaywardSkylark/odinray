@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: join two models (lanturn's edit12)
+
+- `mesh_attach(dst, src, xf)`: src's points through xf (mirrors reverse the winding), faces,
+  groups merged by name, frames when the counts match. The Shape tab of a model that is not
+  animated shows "With [model] / Join into this one": the other model moves in where it stands
+  (inverse of this node's transform times the other's) and is removed, as one undo step. Two
+  nodes sharing one mesh are refused (src and dst would be the same memory).
+- Models are also left out of the boolean list for ordinary shapes: the raytracer skips meshes
+  inside booleans, so such a boolean would quietly lose the model.
+
 ### 2026-12-14: X-ray in edit mode (knob's ui9xray)
 
 - G or the X-ray button: faces drawn see-through, wire and points without the depth test, and

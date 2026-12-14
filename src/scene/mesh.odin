@@ -2023,3 +2023,86 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	m.version += 1
 	return part, true
 }
+
+@(private)
+mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
+	// Keep group_images parallel to groups on dst first.
+	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+	for g, gi in src.groups {
+		idx := -1
+		for d, di in dst.groups {
+			if d == g {
+				idx = di
+				break
+			}
+		}
+		if idx < 0 {
+			idx = len(dst.groups)
+			append(&dst.groups, strings.clone(g))
+			img := ""
+			if gi < len(src.group_images) do img = src.group_images[gi]
+			append(&dst.group_images, strings.clone(img))
+		} else if idx < len(dst.group_images) && dst.group_images[idx] == "" {
+			img := ""
+			if gi < len(src.group_images) do img = src.group_images[gi]
+			if img != "" do dst.group_images[idx] = strings.clone(img)
+		}
+		src_groups[gi] = idx
+	}
+	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+}
+
+// Append src's points (transformed by xf, which takes src local space into dst local space),
+// faces, corners/UVs and groups into dst. Equal frame counts append frame by frame; a source
+// with no animation frames copies its base points into every dst frame; any other mismatch is
+// refused before anything changes. A negative determinant mirrors faces and reverses winding.
+mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
+	if len(src.frames) > 0 && len(src.frames) != len(dst.frames) do return false
+	// Atomic: all validation is here before the first write to dst.
+	m00, m01, m02 := xf[0][0], xf[0][1], xf[0][2]
+	m10, m11, m12 := xf[1][0], xf[1][1], xf[1][2]
+	m20, m21, m22 := xf[2][0], xf[2][1], xf[2][2]
+	det := m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20)
+	flip := det < 0
+	transform :: proc(xf: Mat4, p: Vec3) -> Vec3 {
+		v := linalg.matrix_mul_vector(xf, [4]f32{p.x, p.y, p.z, 1})
+		if abs(v[3]) > 1e-9 && abs(v[3] - 1) > 1e-6 do return Vec3{v.x / v[3], v.y / v[3], v.z / v[3]}
+		return Vec3{v.x, v.y, v.z}
+	}
+	// Groups first (no failure below this point, so dst is changed only as a whole).
+	src_group_map := make([]int, len(src.groups), context.temp_allocator)
+	for &m in src_group_map do m = 0
+	mesh_attach_group(dst, src, src_group_map)
+	base := u32(len(dst.positions))
+	for p in src.positions do append(&dst.positions, transform(xf, p))
+	if len(src.frames) > 0 {
+		for frame, fi in src.frames {
+			for p in frame do append(&dst.frames[fi], transform(xf, p))
+		}
+	} else {
+		for &frame in dst.frames {
+			for p in src.positions do append(&frame, transform(xf, p))
+		}
+	}
+	for f in src.faces {
+		first := u32(len(dst.corners))
+		group := u16(0)
+		if int(f.group) < len(src_group_map) do group = u16(src_group_map[f.group])
+		if flip {
+			for k := int(f.count) - 1; k >= 0; k -= 1 {
+				c := src.corners[f.first + u32(k)]
+				c.vertex = base + c.vertex
+				append(&dst.corners, c)
+			}
+		} else {
+			for k in 0 ..< f.count {
+				c := src.corners[f.first + k]
+				c.vertex = base + c.vertex
+				append(&dst.corners, c)
+			}
+		}
+		append(&dst.faces, Mesh_Face{first, f.count, group, f.smooth})
+	}
+	dst.version += 1
+	return true
+}
