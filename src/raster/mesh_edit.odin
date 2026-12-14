@@ -266,3 +266,64 @@ draw_mesh_points :: proc(
 		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
 	}
 }
+
+// Draw the element under the pointer in the hover colour.  Point and face reuse the picked
+// paths (a 5x5 ring, a see-through tint); an edge is the face corner named by its Mesh.corners
+// index, drawn two pixels wide like a picked edge.  No allocation: the single-element face
+// and point lists live on the stack.
+draw_mesh_hover :: proc(
+	target: ^Target, s: ^scene.Scene, node: ^scene.Node, kind: scene.Mesh_Element, index: int,
+	colour: u32, point_colour: u32,
+) {
+	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
+	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(s, ref.mesh)
+	if mesh == nil || index < 0 do return
+
+	switch kind {
+	case .Point:
+		if index >= len(mesh.positions) do return
+		vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+		view := scene.camera_view(s.camera)
+		world := mesh_edit_world_point(node, mesh.positions[index])
+		view_p := linalg.matrix_mul_vector(view, [4]f32{world.x, world.y, world.z, 1})
+		if view_p.z > -scene.NEAR do return
+		screen, depth, ok := project(vp, world, target.w, target.h)
+		if !ok || depth <= 0 do return
+		if screen.x < -1 || screen.x > f32(target.w) || screen.y < -1 || screen.y > f32(target.h) do return
+		cx := int(math.floor(screen.x))
+		cy := int(math.floor(screen.y))
+		inv_depth := 1 / depth
+		for oy in -2 ..= 2 do for ox in -2 ..= 2 {
+			if ox >= -1 && ox <= 1 && oy >= -1 && oy <= 1 do continue
+			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
+		}
+		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, point_colour)
+	case .Edge:
+		if index >= len(mesh.corners) do return
+		vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+		view := scene.camera_view(s.camera)
+		for face in mesh.faces {
+			first := int(face.first)
+			count := int(face.count)
+			if count < 2 || first < 0 || first + count > len(mesh.corners) do continue
+			if index < first || index >= first + count do continue
+			next := first + (index - first + 1) % count
+			c0 := mesh.corners[index]
+			c1 := mesh.corners[next]
+			if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do return
+			a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
+			b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
+			mesh_edit_world_line(target, vp, view, a, b, colour, 2)
+			return
+		}
+	case .Face:
+		if index >= len(mesh.faces) do return
+		faces := [1]int{index}
+		draw_mesh_faces_tint(target, s, node, faces[:], colour)
+	}
+}

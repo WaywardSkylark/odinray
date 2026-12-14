@@ -36,7 +36,7 @@ mesh_pick_center :: proc(px, py: int) -> Vec2 {
 
 // Distance from p to segment a-b, and where along the segment the nearest point lies (0..1).
 @(private)
-mesh_pick_segment :: proc(p, a, b: Vec2) -> (dist, t: f32) {
+mesh_pick_segment :: proc(p, a, b: Vec2) -> (dist2, t: f32) {
 	ab := b - a
 	denom := ab.x * ab.x + ab.y * ab.y
 	if denom > 1e-12 {
@@ -44,7 +44,7 @@ mesh_pick_segment :: proc(p, a, b: Vec2) -> (dist, t: f32) {
 	}
 	q := a + ab * t
 	d := p - q
-	return math.sqrt(d.x * d.x + d.y * d.y), t
+	return d.x * d.x + d.y * d.y, t
 }
 
 @(private)
@@ -66,6 +66,8 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 
 	aspect := f32(w) / f32(h)
 	ray := scene.camera_ray(s.camera, (f32(px) + 0.5) / f32(w), (f32(py) + 0.5) / f32(h), aspect)
+	world := make([]scene.Vec3, len(m.positions), context.temp_allocator)
+	for pos, i in m.positions do world[i] = local_point(node, pos, 1)
 	best := -1
 	best_t: f32
 	for f, face_index in m.faces {
@@ -74,13 +76,13 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 		if count < 3 || first < 0 || first + count > len(m.corners) do continue
 		a := m.corners[first].vertex
 		if int(a) >= len(m.positions) do continue
-		w0 := local_point(node, m.positions[int(a)], 1)
+		w0 := world[int(a)]
 		for k in 1 ..< count - 1 {
 			b := m.corners[first + k].vertex
 			c := m.corners[first + k + 1].vertex
 			if int(b) >= len(m.positions) || int(c) >= len(m.positions) do continue
-			w1 := local_point(node, m.positions[int(b)], 1)
-			w2 := local_point(node, m.positions[int(c)], 1)
+			w1 := world[int(b)]
+			w2 := world[int(c)]
 			t, _, _, hit := ray_triangle(ray.origin, ray.dir, w0, w1, w2)
 			if hit && (best == -1 || t < best_t) {
 				best = face_index
@@ -104,9 +106,18 @@ pick_mesh_edge :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int, ra
 
 	vp := viewport_matrix(s, f32(w) / f32(h))
 	pixel := mesh_pick_center(px, py)
+	// Project every point once; edges then only read the cached screen positions.
+	screens := make([]Vec2, len(m.positions), context.temp_allocator)
+	depths := make([]f32, len(m.positions), context.temp_allocator)
+	seen := make([]bool, len(m.positions), context.temp_allocator)
+	for pos, i in m.positions {
+		a, d, ok := project(vp, local_point(node, pos, 1), w, h)
+		if ok {
+			screens[i], depths[i], seen[i] = a, d, true
+		}
+	}
 	best := -1
 	best_depth: f32
-	best_va, best_vb: u32
 	// Find the nearest edge once.  Shared edges are not filtered during this scan: that
 	// comparison is O(faces) per edge and made a click grow with faces squared.
 	for f, face_index in m.faces {
@@ -119,34 +130,26 @@ pick_mesh_edge :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int, ra
 			va := m.corners[first + k].vertex
 			vb := m.corners[first + next].vertex
 			if int(va) >= len(m.positions) || int(vb) >= len(m.positions) do continue
-			a, da, oka := project(vp, local_point(node, m.positions[int(va)], 1), w, h)
-			b, db, okb := project(vp, local_point(node, m.positions[int(vb)], 1), w, h)
-			if !oka || !okb do continue
-			dist, t := mesh_pick_segment(pixel, a, b)
-			if dist > f32(radius) do continue
-			depth := da + (db - da) * t
+			if !seen[int(va)] || !seen[int(vb)] do continue
+			sa := screens[int(va)]; sb := screens[int(vb)]
+			// Cheap screen-box rejection before the segment projection/distance work.
+			if max(sa.x, sb.x) < pixel.x - f32(radius) || min(sa.x, sb.x) > pixel.x + f32(radius) ||
+			   max(sa.y, sb.y) < pixel.y - f32(radius) || min(sa.y, sb.y) > pixel.y + f32(radius) {
+				continue
+			}
+			dist2, t := mesh_pick_segment(pixel, sa, sb)
+			if dist2 > f32(radius) * f32(radius) do continue
+			depth := depths[int(va)] + (depths[int(vb)] - depths[int(va)]) * t
+			// Faces are scanned in corner order.  Equal geometric edges get exactly the same
+			// depth, and the strict comparison keeps the earliest corner index; no second
+			// all-faces dedup pass is needed.
 			if best == -1 || depth < best_depth {
 				best = first + k
 				best_depth = depth
-				best_va, best_vb = va, vb
 			}
 		}
 	}
-	if best == -1 do return -1
-	// Only the winning geometric edge needs deduplication.  Return its earliest corner index.
-	earliest := best
-	for f in m.faces {
-		count := int(f.count)
-		first := int(f.first)
-		if count < 3 || first < 0 || first + count > len(m.corners) do continue
-		for k in 0 ..< count {
-			if mesh_pick_same_edge(m, f, k, best_va, best_vb) {
-				idx := first + k
-				if idx < earliest do earliest = idx
-			}
-		}
-	}
-	return earliest
+	return best
 }
 
 // Index into Mesh.positions of the nearest point within `radius` pixels, or -1.
