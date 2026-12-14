@@ -937,3 +937,50 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 	m^ = mesh_clone(trial)
 	return true
 }
+
+// Mirror every face across one mesh-space plane and reverse its winding. Points lying on the
+// plane (within a tiny distance in every frame) are shared, so a half mesh closes into one solid.
+// Texture positions are copied with their corners. All animation frames are mirrored together.
+mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
+	if axis < 0 || axis > 2 || len(m.faces) == 0 do return false
+	eps := f32(1e-5)
+	frames := mesh_all_frames(m)
+	n := len(m.positions)
+	on_plane := make([]bool, n, context.temp_allocator)
+	for i in 0 ..< n {
+		on_plane[i] = true
+		for pos in frames {
+			if abs(pos[i][axis]) > eps {
+				on_plane[i] = false
+				break
+			}
+		}
+	}
+	remap := make([]int, n, context.temp_allocator)
+	for i in 0 ..< n {
+		if on_plane[i] {
+			remap[i] = i
+			continue
+		}
+		remap[i] = len(m.positions)
+		for pos in frames {
+			p := pos[i]
+			p[axis] = -p[axis]
+			append(pos, p)
+		}
+	}
+	// Copy faces last, in reverse corner order so the mirrored side looks outwards.
+	face_count := len(m.faces)
+	for fi in 0 ..< face_count {
+		f := m.faces[fi]
+		first := u32(len(m.corners))
+		for k := int(f.count) - 1; k >= 0; k -= 1 {
+			c := m.corners[f.first + u32(k)]
+			c.vertex = u32(remap[c.vertex])
+			append(&m.corners, c)
+		}
+		append(&m.faces, Mesh_Face{first, f.count, f.group, f.smooth})
+	}
+	m.version += 1
+	return true
+}
