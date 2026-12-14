@@ -24,8 +24,13 @@ fuzz_finite :: proc(v: scene.Vec3) -> bool {
 fuzz_used_points :: proc(m: ^scene.Mesh) -> int {
 	if len(m.positions) == 0 do return 0
 	used := make([]bool, len(m.positions), context.temp_allocator)
-	for c in m.corners {
-		if int(c.vertex) < len(used) do used[c.vertex] = true
+	// Corners outside a face range are deliberately left behind by delete/split/join;
+	// only corners a face actually draws count as used.
+	for f in m.faces {
+		for i in f.first ..< f.first + f.count {
+			c := m.corners[i]
+			if int(c.vertex) < len(used) do used[c.vertex] = true
+		}
 	}
 	n := 0
 	for u in used do if u do n += 1
@@ -37,7 +42,12 @@ fuzz_mesh_same :: proc(a, b: ^scene.Mesh) -> bool {
 	if len(a.positions) != len(b.positions) || len(a.corners) != len(b.corners) || len(a.faces) != len(b.faces) do return false
 	for p, i in a.positions do if p != b.positions[i] do return false
 	for c, i in a.corners do if c != b.corners[i] do return false
-	for f, i in a.faces do if f.first != b.faces[i].first || f.count != b.faces[i].count do return false
+	for f, i in a.faces {
+		g := b.faces[i]
+		if f.first != g.first || f.count != g.count || f.group != g.group || f.smooth != g.smooth do return false
+	}
+	if len(a.groups) != len(b.groups) do return false
+	for g, i in a.groups do if g != b.groups[i] do return false
 	return true
 }
 
@@ -62,15 +72,15 @@ fuzz_check :: proc(s: ^scene.Scene, m: ^scene.Mesh, seed: u64, shape: string, st
 		}
 		if seen_count < 3 do return fmt.tprintf("face %d has fewer than 3 seen_count points", fi)
 	}
-	if fuzz_used_points(m) != len(m.positions) do return "the mesh has unused points"
+	used := fuzz_used_points(m)
 	if len(m.faces) > 0 {
 		text := meshio.write_obj(m^)
 		defer delete(text)
 		again, ok, message := meshio.read_obj(text)
 		if !ok do return fmt.tprintf("OBJ round trip failed: %s", message)
-		if len(again.faces) != len(m.faces) || len(again.positions) != len(m.positions) {
-			why := fmt.tprintf("OBJ counts changed: %d/%d faces, %d/%d points",
-				len(again.faces), len(m.faces), len(again.positions), len(m.positions))
+		if len(again.faces) != len(m.faces) || len(again.positions) != used {
+			why := fmt.tprintf("OBJ counts changed: %d/%d faces, %d/%d used points",
+				len(again.faces), len(m.faces), len(again.positions), used)
 			scene.mesh_destroy(&again)
 			return why
 		}
@@ -131,12 +141,14 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					a := u32(maths.rng_u32(&rng) % u32(len(mesh.positions)))
 					b := u32(maths.rng_u32(&rng) % u32(len(mesh.positions)))
 					if a == b do b = (b + 1) % u32(len(mesh.positions))
-					changed = scene.mesh_join_points(mesh, []u32{a, b}) >= 0
+					_ = scene.mesh_join_points(mesh, []u32{a, b})
+					changed = true
 				} else if op == 5 {
 					before = scene.mesh_edit_begin(&s, mid); have_before = true
 					_ = scene.mesh_drop_unused(mesh)
 					changed = true
 				} else if op == 6 && len(mesh.positions) > 0 {
+					before = scene.mesh_clone(mesh^); have_before = true
 					count := min(4, len(mesh.positions))
 					pts := make([]u32, count, context.temp_allocator)
 					to := make([]scene.Vec3, count, context.temp_allocator)
@@ -146,6 +158,20 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						to[i] = mesh.positions[p] + scene.Vec3{maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5} * 0.2
 					}
 					changed = scene.move_mesh_points(&s, &h, mid, pts, to)
+					if changed {
+						after := scene.mesh_clone(mesh^)
+						scene.undo(&s, &h)
+						if !fuzz_mesh_same(mesh, &before) { fuzz_report(seed, sc.name, step, "move undo did not restore"); scene.mesh_destroy(&after); failed = true; break }
+						scene.redo(&s, &h)
+						if !fuzz_mesh_same(mesh, &after) { fuzz_report(seed, sc.name, step, "move redo did not restore"); scene.mesh_destroy(&after); failed = true; break }
+						scene.mesh_destroy(&after)
+					}
+					if changed {
+						scene.mesh_destroy(&before)
+						have_before = false
+						if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" { fuzz_report(seed, sc.name, step, why); failed = true; break }
+						continue
+					}
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
