@@ -43,6 +43,14 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: X-ray in edit mode (knob's ui9xray)
+
+- G or the X-ray button: faces drawn see-through, wire and points without the depth test, and
+  Shift+drag boxes pick hidden parts too. Off when edit mode starts.
+- Changed in review: knob made a face click in X-ray pick the farthest face, which left front
+  faces unclickable; a click picks the nearest face either way (Shift+drag reaches the hidden
+  ones). The bottom row's widths were rebalanced so "Look at it" is not clipped.
+
 ### 2026-12-14: Duplicate and Separate faces (lanturn's edit11)
 
 - Faces panel: Smooth and Flat are now one button (it offers whichever applies), which frees a

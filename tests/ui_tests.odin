@@ -610,3 +610,18 @@ a_disabled_button_ignores_clicks :: proc(t: ^testing.T) {
 	release_at(&ctx, 20, 12)
 	testing.expect(t, ui.button(&ctx, 7, 5, 5, 60, 22, "Undo", nil, true), "an enabled button fires")
 }
+
+@(test)
+toggle_reports_the_new_state_both_ways :: proc(t: ^testing.T) {
+	all, c := canvas_make(120, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 120, h = 40}
+	press_at(&ctx, 20, 12)
+	_ = ui.toggle(&ctx, 5, 5, 5, 60, 22, "X-ray", true)
+	release_at(&ctx, 20, 12)
+	testing.expect(t, !ui.toggle(&ctx, 5, 5, 5, 60, 22, "X-ray", true), "clicking an on toggle returns false")
+	press_at(&ctx, 20, 12)
+	_ = ui.toggle(&ctx, 5, 5, 5, 60, 22, "X-ray", false)
+	release_at(&ctx, 20, 12)
+	testing.expect(t, ui.toggle(&ctx, 5, 5, 5, 60, 22, "X-ray", false), "clicking an off toggle returns true")
+}

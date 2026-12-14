@@ -22,10 +22,10 @@ mesh_edit_depth_visible :: proc(t: ^Target, i: int, inv_depth: f32) -> bool {
 	return inv_depth * (1 + mesh_edit_depth_bias) >= t.depth[i]
 }
 
-mesh_edit_put :: proc(t: ^Target, x, y: int, inv_depth: f32, colour: u32) {
+mesh_edit_put :: proc(t: ^Target, x, y: int, inv_depth: f32, colour: u32, depth_test: bool = true) {
 	if x < 0 || x >= t.w || y < 0 || y >= t.h do return
 	i := y * t.w + x
-	if !mesh_edit_depth_visible(t, i, inv_depth) do return
+	if depth_test && !mesh_edit_depth_visible(t, i, inv_depth) do return
 	t.color[i] = colour & 0x00ffffff
 }
 
@@ -46,7 +46,7 @@ mesh_edit_clip_edge :: proc(p, q: f32, lo, hi: ^f32) -> bool {
 
 // One-pixel line between two projected points.  Depth is interpolated as 1/view-distance,
 // which is linear in screen space, and tested against the viewport's depth buffer.
-mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f32, colour: u32, width: int = 1) {
+mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f32, colour: u32, width: int = 1, depth_test: bool = true) {
 	dx := p1.x - p0.x
 	dy := p1.y - p0.y
 	lo, hi := f32(0), f32(1)
@@ -68,24 +68,24 @@ mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f
 	ax, ay := int(math.floor(x0)), int(math.floor(y0))
 	bx, by := int(math.floor(x1)), int(math.floor(y1))
 	steps := max(abs(bx - ax), abs(by - ay))
-	put_brush :: proc(t: ^Target, x, y: int, depth: f32, colour: u32, width: int) {
+	put_brush :: proc(t: ^Target, x, y: int, depth: f32, colour: u32, width: int, depth_test: bool) {
 		o := (width - 1) / 2   // centred on the line, so a wider outline shows on both sides
-		for oy in 0 ..< width do for ox in 0 ..< width do mesh_edit_put(t, x + ox - o, y + oy - o, depth, colour)
+		for oy in 0 ..< width do for ox in 0 ..< width do mesh_edit_put(t, x + ox - o, y + oy - o, depth, colour, depth_test)
 	}
 	if steps <= 0 {
-		put_brush(t, ax, ay, d0, colour, width)
+		put_brush(t, ax, ay, d0, colour, width, depth_test)
 		return
 	}
 	for i in 0 ..= steps {
 		f := f32(i) / f32(steps)
 		x := int(math.floor(x0 + (x1 - x0) * f))
 		y := int(math.floor(y0 + (y1 - y0) * f))
-		put_brush(t, x, y, d0 + (d1 - d0) * f, colour, width)
+		put_brush(t, x, y, d0 + (d1 - d0) * f, colour, width, depth_test)
 	}
 }
 
 // Clip a world-space edge at the near plane in view space, then draw it.
-mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3, colour: u32, width: int = 1) {
+mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3, colour: u32, width: int = 1, depth_test: bool = true) {
 	va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 	vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 	a_in := va.z <= -scene.NEAR
@@ -107,11 +107,11 @@ mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3,
 	pa, wa, oka := project(vp, aw, t.w, t.h)
 	pb, wb, okb := project(vp, bw, t.w, t.h)
 	if !oka || !okb || wa <= 0 || wb <= 0 do return
-	mesh_edit_screen_line(t, pa, pb, 1 / wa, 1 / wb, colour, width)
+	mesh_edit_screen_line(t, pa, pb, 1 / wa, 1 / wb, colour, width, depth_test)
 }
 
 // Draw the mesh's real face edges: one pass around every Mesh_Face, whatever its corner count.
-draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32) {
+draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32, xray: bool = false) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
 	shape, is_shape := node.kind.(scene.Shape)
@@ -133,7 +133,7 @@ draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colo
 			if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do continue
 			a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
 			b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
-			mesh_edit_world_line(target, vp, view, a, b, colour)
+			mesh_edit_world_line(target, vp, view, a, b, colour, 1, !xray)
 		}
 	}
 }
@@ -141,7 +141,7 @@ draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colo
 // Fill one screen triangle for the picked-face tint. Depth is 1/view-distance, which is linear
 // in screen space, so the barycentric weights interpolate it directly.  The triangle only tests
 // the depth buffer: the tint is an overlay and must not occlude the wire drawn after it.
-mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths.Vec3, colour: u32) {
+mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths.Vec3, colour: u32, depth_test: bool = true, alpha: f32 = 0.45) {
 	va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 	vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 	vc := linalg.matrix_mul_vector(view, [4]f32{c.x, c.y, c.z, 1})
@@ -175,10 +175,10 @@ mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths
 			w2 := 1 - w0 - w1
 			if w0 < 0 || w1 < 0 || w2 < 0 do continue
 			i := y * t.w + x
-			if !mesh_edit_depth_visible(t, i, inva * w0 + invb * w1 + invc * w2) do continue
+			if depth_test && !mesh_edit_depth_visible(t, i, inva * w0 + invb * w1 + invc * w2) do continue
 			// See-through: blend the picked tint over the shaded picture instead of replacing it.
 			base := t.color[i]
-			a := f32(0.45)
+			a := alpha
 			r := f32((base >> 16) & 0xff) * (1 - a) + f32((colour >> 16) & 0xff) * a
 			g := f32((base >> 8) & 0xff) * (1 - a) + f32((colour >> 8) & 0xff) * a
 			b := f32(base & 0xff) * (1 - a) + f32(colour & 0xff) * a
@@ -189,7 +189,7 @@ mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths
 
 // Tint the picked faces: fan each n-gon from its first corner, as mesh_triangles does, and fill
 // every resulting triangle on screen.  An invalid face or point is skipped, never allocated for.
-draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, faces: []int, colour: u32) {
+draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, faces: []int, colour: u32, xray: bool = false, alpha: f32 = 0) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
 	shape, is_shape := node.kind.(scene.Shape)
@@ -198,6 +198,7 @@ draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 	if !is_mesh do return
 	mesh := scene.find_mesh(s, ref.mesh)
 	if mesh == nil do return
+	blend := alpha if alpha > 0 else (0.14 if xray else 0.45)
 
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
@@ -215,7 +216,37 @@ draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 			if int(corners[k].vertex) >= len(mesh.positions) || int(corners[k + 1].vertex) >= len(mesh.positions) do continue
 			b := mesh_edit_world_point(node, mesh.positions[int(corners[k].vertex)])
 			c := mesh_edit_world_point(node, mesh.positions[int(corners[k + 1].vertex)])
-			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint)
+			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint, !xray, blend)
+		}
+	}
+}
+
+// Low-opacity all-face overlay for x-ray editing: no depth test, so hidden faces show through.
+draw_mesh_faces_xray :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32, alpha: f32 = 0.14) {
+	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
+	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(s, ref.mesh)
+	if mesh == nil do return
+	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+	view := scene.camera_view(s.camera)
+	tint := colour & 0x00ffffff
+	for fi in 0 ..< len(mesh.faces) {
+		face := mesh.faces[fi]
+		first := int(face.first)
+		count := int(face.count)
+		if count < 3 || first < 0 || first + count > len(mesh.corners) do continue
+		corners := mesh.corners[first:first + count]
+		if int(corners[0].vertex) >= len(mesh.positions) do continue
+		a := mesh_edit_world_point(node, mesh.positions[int(corners[0].vertex)])
+		for k in 1 ..< count - 1 {
+			if int(corners[k].vertex) >= len(mesh.positions) || int(corners[k + 1].vertex) >= len(mesh.positions) do continue
+			b := mesh_edit_world_point(node, mesh.positions[int(corners[k].vertex)])
+			c := mesh_edit_world_point(node, mesh.positions[int(corners[k + 1].vertex)])
+			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint, false, alpha)
 		}
 	}
 }
@@ -223,7 +254,7 @@ draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 // Draw every mesh point as a 3x3 square, depth-tested against the same buffer.
 draw_mesh_points :: proc(
 	target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32,
-	picked: []int = nil, picked_colour: u32 = 0x00FFE040,
+	picked: []int = nil, picked_colour: u32 = 0x00FFE040, xray: bool = false,
 ) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
@@ -251,7 +282,7 @@ draw_mesh_points :: proc(
 		inv_depth := 1 / depth
 		for oy in -2 ..= 2 do for ox in -2 ..= 2 {
 			if ox >= -1 && ox <= 1 && oy >= -1 && oy <= 1 do continue
-			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, picked_colour)
+			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, picked_colour, !xray)
 		}
 	}
 	for p in mesh.positions {
@@ -264,7 +295,7 @@ draw_mesh_points :: proc(
 		cx := int(math.floor(screen.x))
 		cy := int(math.floor(screen.y))
 		inv_depth := 1 / depth
-		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
+		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour, !xray)
 	}
 }
 
@@ -274,7 +305,7 @@ draw_mesh_points :: proc(
 // and point lists live on the stack.
 draw_mesh_hover :: proc(
 	target: ^Target, s: ^scene.Scene, node: ^scene.Node, kind: scene.Mesh_Element, index: int,
-	colour: u32, point_colour: u32, outline_colour: u32 = 0x00101820,
+	colour: u32, point_colour: u32, outline_colour: u32 = 0x00101820, xray: bool = false,
 ) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
@@ -299,12 +330,12 @@ draw_mesh_hover :: proc(
 		cx := int(math.floor(screen.x))
 		cy := int(math.floor(screen.y))
 		inv_depth := 1 / depth
-		for oy in -3 ..= 3 do for ox in -3 ..= 3 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, outline_colour)
+		for oy in -3 ..= 3 do for ox in -3 ..= 3 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, outline_colour, !xray)
 		for oy in -2 ..= 2 do for ox in -2 ..= 2 {
 			if ox >= -1 && ox <= 1 && oy >= -1 && oy <= 1 do continue
-			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
+			mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour, !xray)
 		}
-		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, point_colour)
+		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, point_colour, !xray)
 	case .Edge:
 		if index >= len(mesh.corners) do return
 		vp := viewport_matrix(s, f32(target.w) / f32(target.h))
@@ -320,14 +351,14 @@ draw_mesh_hover :: proc(
 			if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do return
 			a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
 			b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
-			mesh_edit_world_line(target, vp, view, a, b, outline_colour, 4)
-			mesh_edit_world_line(target, vp, view, a, b, colour, 2)
+			mesh_edit_world_line(target, vp, view, a, b, outline_colour, 4, !xray)
+			mesh_edit_world_line(target, vp, view, a, b, colour, 2, !xray)
 			return
 		}
 	case .Face:
 		if index >= len(mesh.faces) do return
 		faces := [1]int{index}
-		draw_mesh_faces_tint(target, s, node, faces[:], colour)
+		draw_mesh_faces_tint(target, s, node, faces[:], colour, xray, 0.45)
 		// A dark outline keeps a pale hovered face visible on a light surface.
 		f := mesh.faces[index]
 		if int(f.first) + int(f.count) <= len(mesh.corners) && f.count >= 3 {
@@ -339,7 +370,7 @@ draw_mesh_hover :: proc(
 				if int(c0.vertex) >= len(mesh.positions) || int(c1.vertex) >= len(mesh.positions) do continue
 				a := mesh_edit_world_point(node, mesh.positions[int(c0.vertex)])
 				b := mesh_edit_world_point(node, mesh.positions[int(c1.vertex)])
-				mesh_edit_world_line(target, vp, view, a, b, outline_colour, 2)
+				mesh_edit_world_line(target, vp, view, a, b, outline_colour, 2, !xray)
 			}
 		}
 	}
