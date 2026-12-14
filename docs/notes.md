@@ -37,6 +37,21 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: the viewport shows real cuts and overlaps (knob's raster13)
+
+- **Cut and Overlap are drawn for real:** for the pixels a Difference or Intersection covers, a
+  ray is tested against the triangles of its children and the first point inside the result is
+  drawn. Union is unchanged. At 640 wide or more this runs at half resolution.
+- **Cost (knob, load 5.0, 960x540 lamp example):** 94 ms a frame against 68 ms before, so about
+  26 ms extra where 6 ms was the budget. Accepted for now because a ghost told a beginner
+  nothing; speed is knob's next item. The lead removed a needless 8 KB clear per pixel.
+- **Known wrong:** the faces left by a cut take the cutter's colour and its outward lighting, so
+  a hole in a dark sphere can look bright. Only a boolean's direct children count, so a boolean
+  inside a boolean may draw wrongly.
+- **Lamp tint** now matches the traced table within 3% (strength 0.07, falloff 0.55), and
+  surfaces lit by a lamp get no flat ambient.
+- **Text field:** tests for a full buffer, an empty submit and Esc. 171 tests.
+
 ### 2026-12-13: lamp brightness was wrong for boxes, cylinders and cones (trace20 and a fix)
 
 - **The bug (old, found while reviewing trace20):** a lamp point is picked on one part of the

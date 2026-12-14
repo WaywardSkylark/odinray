@@ -71,6 +71,9 @@ TILE :: 32
 AMBIENT :: 0.16
 POINT_LIGHTS: [4]Point_Light
 POINT_COUNT: int
+POINT_STRENGTH :: f32(0.07)
+POINT_FALLOFF :: f32(0.55)
+POINT_AMBIENT :: f32(0.0)
 
 Point_Light :: struct { pos, color: maths.Vec3 }
 
@@ -141,14 +144,15 @@ shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	out := color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	out := color * (maths.Vec3{amb, amb, amb} + light_col * d)
 	for i in 0 ..< POINT_COUNT {
 		p := POINT_LIGHTS[i]
 		v := p.pos - point
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
 		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += color * p.color * (nl * 0.6 / (1 + 0.35 * d2))
+		out += color * p.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
 	}
 	return out
 }
@@ -259,7 +263,8 @@ shade_node_local :: proc(
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	ambient := maths.Vec3{AMBIENT, AMBIENT, AMBIENT}
+	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	ambient := maths.Vec3{amb, amb, amb}
 	if _, is_hf := scene.as_heightfield(n^); is_hf {
 		slope := clamp(1 - abs(normal.y), 0, 1)
 		sky := (s.sky.top + s.sky.horizon) * 0.5
@@ -272,7 +277,7 @@ shade_node_local :: proc(
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
 		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += base * pl.color * (nl * 0.6 / (1 + 0.35 * d2))
+		out += base * pl.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
 	}
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
@@ -1103,6 +1108,165 @@ tessellate_scene_node :: proc(
 	}
 }
 
+Csg_Ancestor :: struct { id: u32, kind: scene.CSG_Op }
+
+csg_ancestor :: proc(s: ^scene.Scene, node: u32) -> Csg_Ancestor {
+	cur := scene.Node_ID(node)
+	for _ in 0 ..< len(s.nodes) {
+		found := false
+		for n in s.nodes do if n.id == cur {
+			if op, is_op := n.kind.(scene.CSG_Op); is_op do return {u32(n.id), op}
+			if n.parent == 0 do return {}
+			cur = n.parent
+			found = true
+			break
+		}
+		if !found do return {}
+	}
+	return {}
+}
+
+csg_skips_fill :: proc(s: ^scene.Scene, node: u32) -> bool {
+	a := csg_ancestor(s, node)
+	return a.id != 0 && a.kind != .Union
+}
+
+Csg_Hit :: struct { t, u, v: f32, tri: int }
+Csg_Screen :: struct { tri: int, x0, x1, y0, y1: int }
+
+ray_triangle :: proc(origin, dir, a, b, c: maths.Vec3) -> (f32, f32, f32, bool) {
+	e1 := b - a
+	e2 := c - a
+	h := maths.cross(dir, e2)
+	det := maths.dot(e1, h)
+	if math.abs(det) < 1e-7 do return 0, 0, 0, false
+	inv := 1 / det
+	s := origin - a
+	u := inv * maths.dot(s, h)
+	if u < 0 || u > 1 do return 0, 0, 0, false
+	q := maths.cross(s, e1)
+	v := inv * maths.dot(dir, q)
+	if v < 0 || u + v > 1 do return 0, 0, 0, false
+	t := inv * maths.dot(e2, q)
+	if t <= 1e-4 do return 0, 0, 0, false
+	return t, u, v, true
+}
+
+draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Mat4) {
+	_ = view
+	for op_node in s.nodes {
+		if op_node.hidden do continue
+		kind, is_op := op_node.kind.(scene.CSG_Op)
+		if !is_op || kind == .Union do continue
+		child_ids: [32]u32
+		child_count := 0
+		for ch in s.nodes {
+			if !ch.hidden && ch.parent == op_node.id && child_count < len(child_ids) {
+				child_ids[child_count] = u32(ch.id)
+				child_count += 1
+			}
+		}
+		if child_count == 0 do continue
+		// Triangles directly belonging to this op, with screen bounds so each pixel
+		// tests only the triangles that cover it.
+		idx: [4096]Csg_Screen
+		idx_count := 0
+		minx, miny := t.w, t.h
+		maxx, maxy := -1, -1
+		for tri, i in t.tris {
+			a := csg_ancestor(s, tri.node)
+			if a.id != u32(op_node.id) do continue
+			if idx_count >= len(idx) do break
+			sp_minx, sp_miny := t.w, t.h
+			sp_maxx, sp_maxy := -1, -1
+			behind := false
+			pts: [3]maths.Vec3 = {tri.a, tri.b, tri.c}
+			for p in pts {
+				sp, _, ok := project(vp, p, t.w, t.h)
+				if !ok { behind = true; break }
+				sp_minx = min(sp_minx, int(math.floor(sp.x)))
+				sp_maxx = max(sp_maxx, int(math.ceil(sp.x)))
+				sp_miny = min(sp_miny, int(math.floor(sp.y)))
+				sp_maxy = max(sp_maxy, int(math.ceil(sp.y)))
+			}
+			if behind do continue
+			idx[idx_count] = {i, sp_minx, sp_maxx, sp_miny, sp_maxy}
+			idx_count += 1
+			minx = min(minx, sp_minx); maxx = max(maxx, sp_maxx)
+			miny = min(miny, sp_miny); maxy = max(maxy, sp_maxy)
+		}
+		if idx_count == 0 || maxx < minx || maxy < miny do continue
+		minx = max(minx, 0); maxx = min(maxx, t.w - 1)
+		miny = max(miny, 0); maxy = min(maxy, t.h - 1)
+		step := 2 if t.w >= 640 else 1
+		for y in miny ..= maxy {
+			for x in minx ..= maxx {
+				if step > 1 && (x - minx) % step != 0 do continue
+				if step > 1 && (y - miny) % step != 0 do continue
+				ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
+				hits: [512]Csg_Hit = ---   // not cleared: only the first hn are read
+				hn := 0
+				for ii in 0 ..< idx_count {
+					si := idx[ii]
+					if x < si.x0 || x > si.x1 || y < si.y0 || y > si.y1 do continue
+					tri := t.tris[si.tri]
+					tt, uu, vv, ok := ray_triangle(ray.origin, ray.dir, tri.a, tri.b, tri.c)
+					if !ok do continue
+					if hn < len(hits) {
+						hits[hn] = {tt, uu, vv, si.tri}
+						hn += 1
+					}
+				}
+				if hn == 0 do continue
+				// insertion sort by distance
+				for i in 1 ..< hn {
+					h := hits[i]
+					j := i
+					for j > 0 && hits[j - 1].t > h.t {
+						hits[j] = hits[j - 1]
+						j -= 1
+					}
+					hits[j] = h
+				}
+				inside: [32]bool
+				entered := false
+				for hi in 0 ..< hn {
+					node := t.tris[hits[hi].tri].node
+					ci := -1
+					for k in 0 ..< child_count do if child_ids[k] == node { ci = k; break }
+					if ci < 0 do continue
+					inside[ci] = !inside[ci]
+					ok := true
+					if kind == .Difference {
+						ok = inside[0]
+						for k in 1 ..< child_count do if inside[k] do ok = false
+					} else {
+						for k in 0 ..< child_count do if !inside[k] do ok = false
+					}
+					if ok && !entered {
+						entered = true
+						iw := 1 / max(hits[hi].t, 1e-6)
+						tri := t.tris[hits[hi].tri]
+						w0 := 1 - hits[hi].u - hits[hi].v
+						c := tri.c0 * w0 + tri.c1 * hits[hi].u + tri.c2 * hits[hi].v
+						packed := maths.pack_rgb(c)
+						for yy in y ..< min(y + step, t.h) {
+							for xx in x ..< min(x + step, t.w) {
+								i := yy * t.w + xx
+								if iw > t.depth[i] {
+									t.color[i] = packed
+									t.depth[i] = iw
+									t.ids[i] = tri.node
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
 // Draw the scene as its camera sees it.  An optional profile records the phases; the cache keeps
 // world triangles across camera-only moves (vertex colours here do not depend on the eye).
 draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
@@ -1166,14 +1330,15 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	t.triangles_drawn = 0
 	for i in 0 ..< count {
-		if !t.tris[i].ghost && !t.tris[i].transmissive do draw_triangle(t, vp, t.tris[i], s, view)
+		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].transmissive && !t.tris[i].ghost do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].ghost do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].ghost && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
+	draw_csg_ops(t, s, vp, view)
 	if profile != nil {
 		now := time.tick_now()
 		profile.fill = time.duration_milliseconds(time.tick_diff(t0, now))
