@@ -32,8 +32,8 @@ slider :: proc(
 	if r.w <= 0 || r.h <= 0 do return value
 	blocked := c.modal
 	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	tx := r.x + SLIDER_NAME_W
-	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W, 8)
+	tx := r.x + SLIDER_NAME_W + PAD
+	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
 	if !blocked && c.pointer.pressed && hit {
