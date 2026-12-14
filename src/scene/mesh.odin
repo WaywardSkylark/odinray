@@ -1810,3 +1810,68 @@ mesh_dissolve_edges :: proc(m: ^Mesh, corners: []int) -> bool {
 	m^ = mesh_clone(trial)
 	return true
 }
+
+@(private)
+mesh_extrude_edges_internal :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> bool {
+	Edge :: struct { a, b: u32, uv_a, uv_b: [2]f32, group: u16, smooth: bool }
+	edges: [dynamic]Edge
+	defer delete(edges)
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for c in corners {
+		face, edge := mesh_corner_face(m^, c)
+		if face < 0 do return false
+		f := m.faces[face]
+		a := m.corners[f.first + u32(edge)].vertex
+		b := m.corners[f.first + u32((edge + 1) % int(f.count))].vertex
+		key := mesh_edge_key(a, b)
+		if key in seen do continue
+		seen[key] = true
+		shared := 0
+		for g in m.faces {
+			for k in 0 ..< int(g.count) {
+				p := m.corners[g.first + u32(k)].vertex
+				q := m.corners[g.first + u32((k + 1) % int(g.count))].vertex
+				if (p == a && q == b) || (p == b && q == a) do shared += 1
+			}
+		}
+		if shared != 1 do return false
+		append(&edges, Edge{a, b,
+			m.corners[f.first + u32(edge)].uv,
+			m.corners[f.first + u32((edge + 1) % int(f.count))].uv,
+			f.group, f.smooth})
+	}
+	if len(edges) == 0 do return false
+	// One new point per picked endpoint, shared where picked edges meet.
+	new_of := make(map[u32]u32, context.temp_allocator)
+	for e in edges {
+		for v in ([2]u32{e.a, e.b}) {
+			if v in new_of do continue
+			idx := u32(len(m.positions))
+			for pos in mesh_all_frames(m) do append(pos, pos[v] + offset)
+			new_of[v] = idx
+		}
+	}
+	for e in edges {
+		na := new_of[e.a]
+		nb := new_of[e.b]
+		// Face beside runs a -> b; the new quad uses b -> a to match it.
+		q := [4]u32{e.b, e.a, na, nb}
+		uv := [4][2]f32{e.uv_b, e.uv_a, e.uv_a, e.uv_b}
+		if !mesh_add_face(m, q[:], uv[:], e.group, e.smooth) do return false
+	}
+	m.version += 1
+	return true
+}
+
+// Extrude selected open (boundary) edges as quads joining the old edge to an offset copy. New
+// points are shared between picked edges that meet. Refuses the whole set unless every picked
+// edge is a boundary edge.
+mesh_extrude_edges :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> bool {
+	if len(corners) == 0 do return false
+	trial := mesh_clone(m^)
+	defer mesh_destroy(&trial)
+	if !mesh_extrude_edges_internal(&trial, corners, offset) do return false
+	mesh_destroy(m)
+	m^ = mesh_clone(trial)
+	return true
+}
