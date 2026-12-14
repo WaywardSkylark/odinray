@@ -42,6 +42,12 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: undo memory capped
+
+- A face-changing step keeps the whole mesh before and after (about 6 MB a step at 50k
+  triangles), and History had no limit. Now `history_trim` forgets the oldest actions once those
+  copies pass 256 MB (`UNDO_MESH_BUDGET`); the newest action is always kept.
+
 ### 2026-12-14: scenes find their models beside them
 
 - Saving writes a model's path relative to the scene's folder when the model is inside it (with

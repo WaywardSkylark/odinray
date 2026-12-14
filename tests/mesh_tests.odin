@@ -438,3 +438,22 @@ a_scene_finds_its_models_beside_it_from_any_folder :: proc(t: ^testing.T) {
 	testing.expectf(t, ok2, "the scene loads from elsewhere: %s", message)
 	if message != "" do delete(message)
 }
+
+@(test)
+undo_forgets_the_oldest_mesh_copies_past_its_budget :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	m := scene.find_mesh(&s, id)
+	for _ in 0 ..< 10 {
+		before := scene.mesh_edit_begin(&s, id)
+		scene.mesh_flip_face(m, 0)
+		scene.mesh_edit_commit(&s, &h, id, before)
+	}
+	testing.expect(t, h.at == 10, "ten steps under the real budget")
+	scene.history_trim(&h, 1)   // a budget nothing fits in
+	testing.expect(t, h.at == 1 && len(h.edits) == 1, "only the newest step is kept")
+	testing.expect(t, scene.undo(&s, &h) && !scene.undo(&s, &h), "and it still undoes")
+}

@@ -89,7 +89,36 @@ mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh) {
 	drop_undone(h)
 	append(&h.edits, Edit{is_mesh_shape = true, mesh = id, mesh_before = before, mesh_after = mesh_clone(m^)})
 	h.at += 1
+	history_trim(h, UNDO_MESH_BUDGET)
 	touch(s)
+}
+
+// Whole-mesh undo copies may use this much memory; past it the oldest steps are forgotten.
+UNDO_MESH_BUDGET :: 256 * 1024 * 1024
+
+@(private)
+mesh_bytes :: proc(m: Mesh) -> int {
+	n := len(m.positions) * size_of(Vec3) + len(m.corners) * size_of(Mesh_Corner) + len(m.faces) * size_of(Mesh_Face)
+	for f in m.frames do n += len(f) * size_of(Vec3)
+	return n
+}
+
+// Forget the oldest steps (a whole action at a time) while the mesh copies held for undo are over
+// `budget` bytes. The newest action is always kept.
+history_trim :: proc(h: ^History, budget: int) {
+	total := 0
+	for e in h.edits do if e.is_mesh_shape do total += mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+	for total > budget {
+		n := 1   // the oldest action: its first step and the steps that go with it
+		for n < len(h.edits) && h.edits[n].with_prev do n += 1
+		if n >= h.at do break
+		for e in h.edits[:n] {
+			if e.is_mesh_shape do total -= mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+			edit_free(e)
+		}
+		remove_range(&h.edits, 0, n)
+		h.at -= n
+	}
 }
 
 @(private)
