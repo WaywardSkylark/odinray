@@ -130,20 +130,147 @@ mesh_add_face :: proc(m: ^Mesh, vertices: []u32, uvs: [][2]f32 = nil, group: u16
 	return true
 }
 
-// Every face as triangles: three places in Mesh.corners per triangle, fanned from the face's
-// first corner (right for convex faces, which is what modelers and game formats produce).
+// One face as triangles, written as global Mesh.corners indices (three per triangle) into `out`.
+// Convex faces take a fan from the first corner; concave or degenerate faces are ear-clipped in
+// a Newell-normal projection, with a fan fallback that drops repeated-point triangles. Returns
+// the number of triangles written; `out` must have room for (f.count - 2) * 3 entries.
+mesh_face_triangles :: proc(m: Mesh, pos: []Vec3, f: Mesh_Face, out: []u32) -> int #no_bounds_check {
+	n := int(f.count)
+	if n < 3 do return 0
+	if n == 3 {
+		if len(out) < 3 do return 0
+		c0, c1, c2 := m.corners[f.first], m.corners[f.first + 1], m.corners[f.first + 2]
+		if c0.vertex == c1.vertex || c1.vertex == c2.vertex || c0.vertex == c2.vertex do return 0
+		out[0], out[1], out[2] = f.first, f.first + 1, f.first + 2
+		return 1
+	}
+	// The common quad gets a direct two-triangle test without loop overhead.
+	if n == 4 {
+		c0 := m.corners[f.first]; c1 := m.corners[f.first + 1]; c2 := m.corners[f.first + 2]; c3 := m.corners[f.first + 3]
+		if len(out) >= 6 && c0.vertex != c1.vertex && c1.vertex != c2.vertex && c2.vertex != c3.vertex && c3.vertex != c0.vertex {
+			p0 := pos[c0.vertex]; p1 := pos[c1.vertex]; p2 := pos[c2.vertex]; p3 := pos[c3.vertex]
+			na := linalg.cross(p1 - p0, p2 - p0)
+			nb := linalg.cross(p2 - p0, p3 - p0)
+			if na.x * na.x + na.y * na.y + na.z * na.z >= 1e-24 && linalg.dot(na, nb) >= 0 {
+				out[0], out[1], out[2] = f.first, f.first + 1, f.first + 2
+				out[3], out[4], out[5] = f.first, f.first + 2, f.first + 3
+				return 2
+			}
+		}
+	}
+	// Cheap convex test: all fan triangles from corner 0 must turn the same way. Only a
+	// concave/degenerate face pays for the Newell projection and ear clipping.
+	p0 := pos[m.corners[f.first].vertex]
+	base_cross := Vec3{}
+	have_cross := false
+	convex := true
+	for i in 1 ..< n - 1 {
+		a := pos[m.corners[f.first + u32(i)].vertex]
+		b := pos[m.corners[f.first + u32(i + 1)].vertex]
+		cr := linalg.cross(a - p0, b - p0)
+		if cr.x * cr.x + cr.y * cr.y + cr.z * cr.z < 1e-24 do continue
+		if !have_cross {
+			base_cross = cr
+			have_cross = true
+		} else if linalg.dot(cr, base_cross) < 0 {
+			convex = false
+			break
+		}
+	}
+	if !have_cross do convex = false
+	if convex {
+		written := 0
+		c0 := m.corners[f.first].vertex
+		for i in 1 ..< n - 1 {
+			c1 := m.corners[f.first + u32(i)].vertex
+			c2 := m.corners[f.first + u32(i + 1)].vertex
+			if c0 == c1 || c1 == c2 || c0 == c2 do continue
+			if len(out) < (written + 1) * 3 do return written
+			out[written * 3], out[written * 3 + 1], out[written * 3 + 2] = f.first, f.first + u32(i), f.first + u32(i + 1)
+			written += 1
+		}
+		return written
+	}
+	nrm: Vec3
+	for k in 0 ..< n {
+		a := pos[m.corners[f.first + u32(k)].vertex]
+		b := pos[m.corners[f.first + u32((k + 1) % n)].vertex]
+		nrm.x += (a.y - b.y) * (a.z + b.z)
+		nrm.y += (a.z - b.z) * (a.x + b.x)
+		nrm.z += (a.x - b.x) * (a.y + b.y)
+	}
+	proj :: proc(p: Vec3, drop: int) -> [2]f32 {
+		if drop == 0 do return {p.y, p.z}
+		if drop == 1 do return {p.x, p.z}
+		return {p.x, p.y}
+	}
+	drop := 0
+	if abs(nrm.y) > abs(nrm.x) && abs(nrm.y) >= abs(nrm.z) do drop = 1
+	if abs(nrm.z) > abs(nrm.x) && abs(nrm.z) > abs(nrm.y) do drop = 2
+	poly := make([]int, n, context.temp_allocator)
+	for k in 0 ..< n do poly[k] = int(f.first) + k
+	area := f32(0)
+	for k in 0 ..< n {
+		a := proj(pos[m.corners[poly[k]].vertex], drop)
+		b := proj(pos[m.corners[poly[(k + 1) % n]].vertex], drop)
+		area += a.x * b.y - b.x * a.y
+	}
+	sign := f32(1) if area > 0 else f32(-1)
+	written := 0
+	for len(poly) > 3 && abs(area) >= 1e-12 {
+		found := -1
+		for i in 0 ..< len(poly) {
+			pi := (i + len(poly) - 1) % len(poly)
+			ni := (i + 1) % len(poly)
+			a := proj(pos[m.corners[poly[pi]].vertex], drop)
+			b := proj(pos[m.corners[poly[i]].vertex], drop)
+			c := proj(pos[m.corners[poly[ni]].vertex], drop)
+			if tri_cross2(a, b, c) * sign <= 1e-9 do continue
+			inside := false
+			for j in 0 ..< len(poly) {
+				if j == pi || j == i || j == ni do continue
+				p := proj(pos[m.corners[poly[j]].vertex], drop)
+				if tri_point_in(p, a, b, c) {
+					inside = true
+					break
+				}
+			}
+			if inside do continue
+			if len(out) < (written + 1) * 3 do return written
+			out[written * 3], out[written * 3 + 1], out[written * 3 + 2] = u32(poly[pi]), u32(poly[i]), u32(poly[ni])
+			written += 1
+			for j := i; j < len(poly) - 1; j += 1 do poly[j] = poly[j + 1]
+			poly = poly[:len(poly) - 1]
+			found = i
+			break
+		}
+		if found < 0 do break
+	}
+	// The last triangle, or a fan of what ear clipping could not handle.
+	for k in 1 ..< len(poly) - 1 {
+		i0, i1, i2 := poly[0], poly[k], poly[k + 1]
+		v0, v1, v2 := m.corners[u32(i0)].vertex, m.corners[u32(i1)].vertex, m.corners[u32(i2)].vertex
+		if v0 == v1 || v1 == v2 || v0 == v2 do continue
+		if len(out) < (written + 1) * 3 do return written
+		out[written * 3], out[written * 3 + 1], out[written * 3 + 2] = u32(i0), u32(i1), u32(i2)
+		written += 1
+	}
+	return written
+}
+
+// Every face as triangles: three places in Mesh.corners per triangle. Convex faces use a fast
+// fan; concave faces use the shared ear-clipping path.
 mesh_triangles :: proc(m: Mesh, allocator := context.allocator) -> []u32 {
 	n := 0
-	for f in m.faces do n += int(f.count) - 2
+	for f in m.faces do if f.count >= 3 do n += int(f.count) - 2
 	out := make([]u32, n * 3, allocator)
 	at := 0
 	for f in m.faces {
-		for i in 1 ..< f.count - 1 {
-			out[at], out[at + 1], out[at + 2] = f.first, f.first + i, f.first + i + 1
-			at += 3
-		}
+		if f.count < 3 do continue
+		t := mesh_face_triangles(m, m.positions[:], f, out[at:])
+		at += t * 3
 	}
-	return out
+	return out[:at]
 }
 
 mesh_bounds :: proc(m: Mesh) -> (lo, hi: Vec3) {
@@ -2327,68 +2454,16 @@ mesh_triangulate :: proc(m: ^Mesh, faces: []int) -> bool {
 			continue
 		}
 		changed = true
-		// Newell normal and a 2D projection that drops its largest axis.
-		nrm: Vec3
-		for k in 0 ..< f.count {
-			p := m.positions[m.corners[f.first + k].vertex]
-			q := m.positions[m.corners[f.first + (k + 1) % f.count].vertex]
-			nrm.x += (p.y - q.y) * (p.z + q.z)
-			nrm.y += (p.z - q.z) * (p.x + q.x)
-			nrm.z += (p.x - q.x) * (p.y + q.y)
-		}
-		proj :: proc(p: Vec3, drop: int) -> [2]f32 {
-			if drop == 0 do return {p.y, p.z}
-			if drop == 1 do return {p.x, p.z}
-			return {p.x, p.y}
-		}
-		drop := 0
-		if abs(nrm.y) > abs(nrm.x) && abs(nrm.y) >= abs(nrm.z) do drop = 1
-		if abs(nrm.z) > abs(nrm.x) && abs(nrm.z) > abs(nrm.y) do drop = 2
-		poly: [dynamic]int
-		defer delete(poly)
-		for k in 0 ..< f.count do append(&poly, int(f.first + k))
-		area := f32(0)
-		for k in 0 ..< len(poly) {
-			a := proj(m.positions[m.corners[poly[k]].vertex], drop)
-			b := proj(m.positions[m.corners[poly[(k + 1) % len(poly)]].vertex], drop)
-			area += a.x * b.y - b.x * a.y
-		}
-		sign := f32(1) if area > 0 else f32(-1)
-		// A face ear clipping cannot handle (no area, repeated points) is cut as a fan instead, so
-		// one odd face in an imported model does not stop the rest.
-		for len(poly) > 3 && abs(area) >= 1e-12 {
-			found := -1
-			for i in 0 ..< len(poly) {
-				pi := (i + len(poly) - 1) % len(poly)
-				ni := (i + 1) % len(poly)
-				a := proj(m.positions[m.corners[poly[pi]].vertex], drop)
-				b := proj(m.positions[m.corners[poly[i]].vertex], drop)
-				c := proj(m.positions[m.corners[poly[ni]].vertex], drop)
-				if tri_cross2(a, b, c) * sign <= 1e-9 do continue
-				inside := false
-				for j in 0 ..< len(poly) {
-					if j == pi || j == i || j == ni do continue
-					p := proj(m.positions[m.corners[poly[j]].vertex], drop)
-					if tri_point_in(p, a, b, c) {
-						inside = true
-						break
-					}
-				}
-				if inside do continue
-				first_t := u32(len(corners_out))
-				append(&corners_out, m.corners[poly[pi]], m.corners[poly[i]], m.corners[poly[ni]])
-				append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
-				ordered_remove(&poly, i)
-				found = i
-				break
-			}
-			if found < 0 do break
-		}
-		for k in 1 ..< len(poly) - 1 {   // the last triangle, or a fan of what was left
-			a, b, c := m.corners[poly[0]].vertex, m.corners[poly[k]].vertex, m.corners[poly[k + 1]].vertex
-			if a == b || b == c || a == c do continue   // a repeated point: nothing there to keep
+		// Shared triangulation: ear-clips concave faces, fans what cannot be clipped, and drops
+		// triangles whose corners repeat a point.
+		buf := make([]u32, int(f.count - 2) * 3, context.temp_allocator)
+		tn := mesh_face_triangles(m^, m.positions[:], f, buf)
+		for ti in 0 ..< tn {
+			c0 := buf[ti * 3]
+			c1 := buf[ti * 3 + 1]
+			c2 := buf[ti * 3 + 2]
 			first_t := u32(len(corners_out))
-			append(&corners_out, m.corners[poly[0]], m.corners[poly[k]], m.corners[poly[k + 1]])
+			append(&corners_out, m.corners[c0], m.corners[c1], m.corners[c2])
 			append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
 		}
 	}

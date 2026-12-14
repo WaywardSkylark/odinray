@@ -70,20 +70,20 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 	for pos, i in m.positions do world[i] = local_point(node, pos, 1)
 	best := -1
 	best_t: f32
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	tri_buf := make([]u32, max_tris * 3, context.temp_allocator)
 	for f, face_index in m.faces {
 		count := int(f.count)
 		first := int(f.first)
 		if count < 3 || first < 0 || first + count > len(m.corners) do continue
-		a := m.corners[first].vertex
-		if int(a) >= len(m.positions) do continue
-		w0 := world[int(a)]
-		for k in 1 ..< count - 1 {
-			b := m.corners[first + k].vertex
-			c := m.corners[first + k + 1].vertex
-			if int(b) >= len(m.positions) || int(c) >= len(m.positions) do continue
-			w1 := world[int(b)]
-			w2 := world[int(c)]
-			t, _, _, hit := ray_triangle(ray.origin, ray.dir, w0, w1, w2)
+		tn := scene.mesh_face_triangles(m^, m.positions[:], f, tri_buf)
+		for ti in 0 ..< tn {
+			a := m.corners[tri_buf[ti * 3]].vertex
+			b := m.corners[tri_buf[ti * 3 + 1]].vertex
+			c := m.corners[tri_buf[ti * 3 + 2]].vertex
+			if int(a) >= len(m.positions) || int(b) >= len(m.positions) || int(c) >= len(m.positions) do continue
+			t, _, _, hit := ray_triangle(ray.origin, ray.dir, world[int(a)], world[int(b)], world[int(c)])
 			if hit && (best == -1 || t <= best_t) {   // on a tie the later face wins: a fresh Duplicate sits exactly on its original
 				best = face_index
 				best_t = t

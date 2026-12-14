@@ -580,18 +580,24 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
 		}
+		pts := scene.mesh_points(m^)
+		max_tris := 0
+		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+		tri_buf := make([]u32, max_tris * 3)
+		defer delete(tri_buf)
 		for f in m.faces {
 			if f.count < 3 do continue
 			fn := mesh_face_normal(m, f)
 			if maths.length(fn) < 1e-9 do continue
 			face_n := local_normal(n, fn)
-			for k in 1 ..< f.count - 1 {
-				ci := [3]int{int(f.first), int(f.first) + int(k), int(f.first) + int(k) + 1}
+			tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
+			for ti in 0 ..< tn {
+				ci := [3]int{int(tri_buf[ti * 3]), int(tri_buf[ti * 3 + 1]), int(tri_buf[ti * 3 + 2])}
 				pw: [3]maths.Vec3
 				nw: [3]maths.Vec3
 				for j in 0 ..< 3 {
 					c := m.corners[ci[j]]
-					pw[j] = local_point(n, scene.mesh_points(m^)[c.vertex], 1)
+					pw[j] = local_point(n, pts[c.vertex], 1)
 					ln := point_n[c.vertex] if f.smooth else fn
 					if maths.length(ln) < 1e-9 do ln = fn
 					nw[j] = local_normal(n, ln)
