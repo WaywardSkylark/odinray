@@ -554,17 +554,15 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 		for p in points do middle += pos[p]
 		pos[keep] = middle / f32(len(points))
 	}
-	is_joined :: proc(points: []u32, v: u32) -> bool {
-		for p in points do if p == v do return true
-		return false
-	}
+	joined := make([]bool, len(m.positions), context.temp_allocator)
+	for p in points do joined[p] = true
 	corners: [dynamic]Mesh_Corner
 	faces: [dynamic]Mesh_Face
 	for f in m.faces {
 		first := len(corners)
 		for k in 0 ..< f.count {
 			c := m.corners[f.first + k]
-			if is_joined(points, c.vertex) do c.vertex = keep
+			if joined[c.vertex] do c.vertex = keep
 			if len(corners) > first && corners[len(corners) - 1].vertex == c.vertex do continue
 			append(&corners, c)
 		}
