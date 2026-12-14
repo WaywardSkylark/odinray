@@ -193,3 +193,19 @@ mesh_wire_on_a_flat_quad_is_solid :: proc(t: ^testing.T) {
 	far := mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR)
 	testing.expectf(t, far == on, "quad wire is solid: on %d far %d", on, far)
 }
+
+@(test)
+mesh_picked_points_draw_bigger_outlined_handles :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	node := scene.find_node(&s, id)
+	picked := [1]int{7}
+	ui_colour := u32(0x00ff2070)
+	raster.draw_mesh_points(&v, &s, node, MESH_EDIT_POINT_COLOUR, picked[:], ui_colour)
+	testing.expect(t, mesh_edit_test_count(&v, ui_colour) > 0, "the picked point gets a highlighted outline")
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR) > 0, "the normal point colour remains")
+}
+

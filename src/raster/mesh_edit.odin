@@ -46,7 +46,7 @@ mesh_edit_clip_edge :: proc(p, q: f32, lo, hi: ^f32) -> bool {
 
 // One-pixel line between two projected points.  Depth is interpolated as 1/view-distance,
 // which is linear in screen space, and tested against the viewport's depth buffer.
-mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f32, colour: u32) {
+mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f32, colour: u32, width: int = 1) {
 	dx := p1.x - p0.x
 	dy := p1.y - p0.y
 	lo, hi := f32(0), f32(1)
@@ -68,20 +68,23 @@ mesh_edit_screen_line :: proc(t: ^Target, p0: Vec2, p1: Vec2, inv0: f32, inv1: f
 	ax, ay := int(math.floor(x0)), int(math.floor(y0))
 	bx, by := int(math.floor(x1)), int(math.floor(y1))
 	steps := max(abs(bx - ax), abs(by - ay))
+	put_brush :: proc(t: ^Target, x, y: int, depth: f32, colour: u32, width: int) {
+		for oy in 0 ..< width do for ox in 0 ..< width do mesh_edit_put(t, x + ox, y + oy, depth, colour)
+	}
 	if steps <= 0 {
-		mesh_edit_put(t, ax, ay, d0, colour)
+		put_brush(t, ax, ay, d0, colour, width)
 		return
 	}
 	for i in 0 ..= steps {
 		f := f32(i) / f32(steps)
 		x := int(math.floor(x0 + (x1 - x0) * f))
 		y := int(math.floor(y0 + (y1 - y0) * f))
-		mesh_edit_put(t, x, y, d0 + (d1 - d0) * f, colour)
+		put_brush(t, x, y, d0 + (d1 - d0) * f, colour, width)
 	}
 }
 
 // Clip a world-space edge at the near plane in view space, then draw it.
-mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3, colour: u32) {
+mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3, colour: u32, width: int = 1) {
 	va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 	vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 	a_in := va.z <= -scene.NEAR
@@ -103,7 +106,7 @@ mesh_edit_world_line :: proc(t: ^Target, vp, view: maths.Mat4, a, b: maths.Vec3,
 	pa, wa, oka := project(vp, aw, t.w, t.h)
 	pb, wb, okb := project(vp, bw, t.w, t.h)
 	if !oka || !okb || wa <= 0 || wb <= 0 do return
-	mesh_edit_screen_line(t, pa, pb, 1 / wa, 1 / wb, colour)
+	mesh_edit_screen_line(t, pa, pb, 1 / wa, 1 / wb, colour, width)
 }
 
 // Draw the mesh's real face edges: one pass around every Mesh_Face, whatever its corner count.
@@ -217,7 +220,10 @@ draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 }
 
 // Draw every mesh point as a 3x3 square, depth-tested against the same buffer.
-draw_mesh_points :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32) {
+draw_mesh_points :: proc(
+	target: ^Target, s: ^scene.Scene, node: ^scene.Node, colour: u32,
+	picked: []int = nil, picked_colour: u32 = 0x00FFE040,
+) {
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
 	shape, is_shape := node.kind.(scene.Shape)
@@ -229,7 +235,7 @@ draw_mesh_points :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, co
 
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
-	for p in mesh.positions {
+	for p, point_index in mesh.positions {
 		world := mesh_edit_world_point(node, p)
 		view_p := linalg.matrix_mul_vector(view, [4]f32{world.x, world.y, world.z, 1})
 		if view_p.z > -scene.NEAR do continue
@@ -239,6 +245,13 @@ draw_mesh_points :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, co
 		cx := int(math.floor(screen.x))
 		cy := int(math.floor(screen.y))
 		inv_depth := 1 / depth
+		is_picked := false
+		for index in picked do if index == point_index { is_picked = true; break }
+		if is_picked {
+			// A bigger outlined handle, so a picked point reads at a glance.
+			for oy in -2 ..= 2 do for ox in -2 ..= 2 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, picked_colour)
+		}
 		for oy in -1 ..= 1 do for ox in -1 ..= 1 do mesh_edit_put(target, cx + ox, cy + oy, inv_depth, colour)
 	}
 }
+
