@@ -461,6 +461,10 @@ main :: proc() {
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
 		over_panel := int(input.mouse_x) < PANEL_W
+		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
+			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
+			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
+		}
 		if input.pressed && !over_panel {
 			id, point := trace.pick(&s, mouse_ray)
 			if id != selected {

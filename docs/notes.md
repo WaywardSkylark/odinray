@@ -56,6 +56,9 @@ scripting language in the scene file, import and export of other formats (OBJ an
     the selected shape and removes the original, all in the one undo step.
   - A boolean made in the window lost its parts on save: the file needs a parent before its
     children and the writer dropped the link. `scene.without_removed` now writes parents first.
+- **Second pass, all clean:** Look sliders, dragging a number, undo, Delete and its undo, list
+  scroll and row click, F1, Sky sliders, switching quality while rendering, adding terrain, Esc.
+  One fix: a drag on the F1 keys box no longer turns the camera.
 - **Harness note:** in that hidden session the first pointer move lags; wait a second before the
   first click or it lands at the screen centre.
 - 165 tests.
