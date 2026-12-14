@@ -493,6 +493,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Shift+drag", "editing: pick all inside a box"},
 			{"X Y Z", "while moving parts: one axis only"},
 			{"Ctrl+drag", "editing: move in tidy steps"},
+			{"G", "editing: x-ray, see hidden parts"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
 			{"Ctrl+S", "save the scene"},
@@ -731,6 +732,11 @@ main :: proc() {
 		}
 		if input.redo do scene.redo(&s, &history)
 		if input.focus do request_focus(&s, selected, w, h)
+		if input.xray && edit.on {
+			edit.xray = !edit.xray
+			edit.changed = true
+			status_at = {}
+		}
 		if focus_anim.active {
 			t := clamp(f32(time.duration_seconds(time.since(focus_anim.started))) / 0.3, 0, 1)
 			ease := t * t * (3 - 2 * t)

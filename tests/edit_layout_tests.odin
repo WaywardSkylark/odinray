@@ -3,6 +3,7 @@ package tests
 
 import "core:testing"
 import "src:editlayout"
+import "src:panellayout"
 import "src:ui"
 
 @(test)
@@ -16,4 +17,10 @@ edit_mode_tool_rows_clear_the_hint_line :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, rows[len(rows) - 1] + editlayout.ROW_H <= editlayout.PANEL_BOTTOM,
 		"the last tool row stays inside the panel")
+}
+
+@(test)
+edit_look_xray_done_row_fits_the_panel :: proc(t: ^testing.T) {
+	total := editlayout.LOOK_W + editlayout.BUTTON_GAP + editlayout.XRAY_W + editlayout.BUTTON_GAP + editlayout.DONE_W
+	testing.expectf(t, total <= panellayout.PANEL_W - 8, "Look/X-ray/Done row is %d px, panel inner is %d", total, panellayout.PANEL_W - 8)
 }

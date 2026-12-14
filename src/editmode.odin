@@ -21,9 +21,11 @@ EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
 EDIT_PICKED :: 0xFFD23F   // the panel's highlight yellow
 EDIT_HOVER :: 0x0018E0FF    // bright cyan: distinct from picked yellow, outlined dark on light shapes
+EDIT_XRAY :: 0x00A8F0FF     // low-opacity face wash for x-ray
 
 Edit_State :: struct {
 	on:       bool,
+	xray:     bool,
 	node:     scene.Node_ID,
 	kind:     scene.Mesh_Element,
 	selected: [dynamic]int,   // indices of the current kind
@@ -128,6 +130,7 @@ make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 
 edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 	edit.on, edit.node, edit.changed = true, id, true
+	edit.xray = false
 	// Editing changes frame 0, so that is the frame on show.
 	if n := scene.find_node(s, id); n != nil {
 		if ref, is_mesh := mesh_ref_of(n); is_mesh do scene.mesh_show_frame(s, ref.mesh, 0)
@@ -137,6 +140,7 @@ edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 
 edit_leave :: proc() {
 	edit.on, edit.grabbing, edit.changed = false, false, true
+	edit.xray = false
 	clear(&edit.selected)
 }
 
@@ -168,7 +172,7 @@ edit_pick :: proc(s: ^scene.Scene, n: ^scene.Node, px, py, w, h: int) -> int {
 	switch edit.kind {
 	case .Point: return raster.pick_mesh_point(s, n, px, py, w, h, 5)
 	case .Edge:  return raster.pick_mesh_edge(s, n, px, py, w, h, 4)
-	case .Face:  return raster.pick_mesh_face(s, n, px, py, w, h)
+	case .Face:  return raster.pick_mesh_face(s, n, px, py, w, h, edit.xray)
 	}
 	return -1
 }
@@ -256,14 +260,15 @@ edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray, snap
 // Where a point of the edited mesh lands on screen, and whether it is in front of the camera.
 // Only what the viewport shows counts: a part behind another surface is not seen, so not boxed.
 @(private)
-edit_screen :: proc(view: ^raster.Target, vp: maths.Mat4, n: ^scene.Node, p: maths.Vec3) -> ([2]f32, bool) {
+edit_screen :: proc(view: ^raster.Target, vp: maths.Mat4, n: ^scene.Node, p: maths.Vec3, depth_test: bool = true) -> ([2]f32, bool) {
 	q := to_world(n, p)
 	clip := linalg.matrix_mul_vector(vp, [4]f32{q.x, q.y, q.z, 1})
 	if clip.w <= 1e-6 do return {}, false
 	at := [2]f32{(clip.x / clip.w * 0.5 + 0.5) * f32(view.w), (0.5 - clip.y / clip.w * 0.5) * f32(view.h)}
 	x, y := int(at.x), int(at.y)
 	if x < 0 || y < 0 || x >= view.w || y >= view.h do return {}, false
-	return at, raster.mesh_edit_depth_visible(view, y * view.w + x, 1 / clip.w)
+	if depth_test && !raster.mesh_edit_depth_visible(view, y * view.w + x, 1 / clip.w) do return {}, false
+	return at, true
 }
 
 // The rectangle is let go: pick every element of the current kind whose middle is inside it.
@@ -281,7 +286,7 @@ edit_box_finish :: proc(s: ^scene.Scene, view: ^raster.Target) {
 	inside :: proc(p: [2]f32, lo, hi: [2]f32) -> bool { return p.x >= lo.x && p.x <= hi.x && p.y >= lo.y && p.y <= hi.y }
 	switch edit.kind {
 	case .Point:
-		for p, i in m.positions do if q, ok := edit_screen(view, vp, n, p); ok && inside(q, lo, hi) do add(i)
+		for p, i in m.positions do if q, ok := edit_screen(view, vp, n, p, !edit.xray); ok && inside(q, lo, hi) do add(i)
 	case .Edge:
 		seen := make(map[[2]u32]bool, context.temp_allocator)
 		for f in m.faces do for k in 0 ..< f.count {
@@ -290,13 +295,13 @@ edit_box_finish :: proc(s: ^scene.Scene, view: ^raster.Target) {
 			key := [2]u32{min(a, b), max(a, b)}
 			if key in seen do continue
 			seen[key] = true
-			if q, ok := edit_screen(view, vp, n, (m.positions[a] + m.positions[b]) * 0.5); ok && inside(q, lo, hi) do add(int(f.first + k))
+			if q, ok := edit_screen(view, vp, n, (m.positions[a] + m.positions[b]) * 0.5, !edit.xray); ok && inside(q, lo, hi) do add(int(f.first + k))
 		}
 	case .Face:
 		for f, i in m.faces {
 			middle: maths.Vec3
 			for k in f.first ..< f.first + f.count do middle += m.positions[m.corners[k].vertex]
-			if q, ok := edit_screen(view, vp, n, middle / f32(f.count)); ok && inside(q, lo, hi) do add(i)
+			if q, ok := edit_screen(view, vp, n, middle / f32(f.count), !edit.xray); ok && inside(q, lo, hi) do add(i)
 		}
 	}
 }
@@ -338,22 +343,23 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 			if selected do hover = -1   // the picked yellow already shows it
 		}
 	}
-	if edit.kind == .Face do raster.draw_mesh_faces_tint(view, s, n, edit.selected[:], EDIT_PICKED)   // under the wire
-	if hover >= 0 && edit.kind == .Face do raster.draw_mesh_hover(view, s, n, .Face, hover, EDIT_HOVER, EDIT_POINT)
-	raster.draw_mesh_wire(view, s, n, EDIT_WIRE)
+	if edit.xray do raster.draw_mesh_faces_xray(view, s, n, EDIT_XRAY, 0.14)
+	if edit.kind == .Face do raster.draw_mesh_faces_tint(view, s, n, edit.selected[:], EDIT_PICKED, edit.xray, 0.45)   // under the wire
+	if hover >= 0 && edit.kind == .Face do raster.draw_mesh_hover(view, s, n, .Face, hover, EDIT_HOVER, EDIT_POINT, 0x00101820, edit.xray)
+	raster.draw_mesh_wire(view, s, n, EDIT_WIRE, edit.xray)
 	if edit.boxing {   // the rectangle being dragged out, drawn over everything
 		x0, x1 := clamp(min(edit.box_a.x, edit.box_b.x), 0, view.w - 1), clamp(max(edit.box_a.x, edit.box_b.x), 0, view.w - 1)
 		y0, y1 := clamp(min(edit.box_a.y, edit.box_b.y), 0, view.h - 1), clamp(max(edit.box_a.y, edit.box_b.y), 0, view.h - 1)
 		for x in x0 ..= x1 do view.color[y0 * view.w + x], view.color[y1 * view.w + x] = EDIT_PICKED, EDIT_PICKED
 		for y in y0 ..= y1 do view.color[y * view.w + x0], view.color[y * view.w + x1] = EDIT_PICKED, EDIT_PICKED
 	}
-	if hover >= 0 && edit.kind != .Face do raster.draw_mesh_hover(view, s, n, edit.kind, hover, EDIT_HOVER, EDIT_POINT)
-	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT, edit.selected[:], EDIT_PICKED)
+	if hover >= 0 && edit.kind != .Face do raster.draw_mesh_hover(view, s, n, edit.kind, hover, EDIT_HOVER, EDIT_POINT, 0x00101820, edit.xray)
+	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT, edit.selected[:], EDIT_PICKED, edit.xray)
 	aspect := f32(view.w) / f32(view.h)
 	cam_view := scene.camera_view(s.camera)
 	vp := linalg.matrix_mul(scene.camera_proj(s.camera, aspect), cam_view)
 	line :: proc(view: ^raster.Target, vp, cam_view: maths.Mat4, n: ^scene.Node, m: ^scene.Mesh, a, b: u32) {
-		raster.mesh_edit_world_line(view, vp, cam_view, to_world(n, m.positions[a]), to_world(n, m.positions[b]), EDIT_PICKED, 2)
+		raster.mesh_edit_world_line(view, vp, cam_view, to_world(n, m.positions[a]), to_world(n, m.positions[b]), EDIT_PICKED, 2, !edit.xray)
 	}
 	for i in edit.selected {
 		switch edit.kind {
@@ -639,8 +645,14 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	ui.tooltip(c, X, editlayout.ROW_Y[5], half_w, 18, "Round the whole shape off (four times the faces)")
 	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
-	half_look := (W - 2) / 2
-	if ui.button(c, 141, X, editlayout.ROW_Y[6], half_look, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
-	ui.tooltip(c, X, editlayout.ROW_Y[6], half_look, 18, "Point the camera at the picked parts (F)")
-	return !ui.button(c, 124, X + half_look + 2, editlayout.ROW_Y[6], W - half_look - 2, 18, "Done")
+	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP
+	done_x := xray_x + editlayout.XRAY_W + editlayout.BUTTON_GAP
+	if ui.button(c, 141, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
+	ui.tooltip(c, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Point the camera at the picked parts (F)")
+	if ui.toggle(c, 142, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "X-ray", edit.xray) {
+		edit.xray = !edit.xray
+		edit.changed = true
+	}
+	ui.tooltip(c, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "See hidden parts (G)")
+	return !ui.button(c, 124, done_x, editlayout.ROW_Y[6], W - (done_x - X), 18, "Done")
 }
