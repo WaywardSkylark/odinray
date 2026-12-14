@@ -216,6 +216,18 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 	na, nb := find_node(s, a), find_node(s, b)
 	if na == nil || nb == nil || a == b || na.parent != 0 || nb.parent != 0 || na.hidden || nb.hidden do return 0
 	from := h.at
+	b := b
+	// A boolean's first child in node order is the one that gets cut. When b comes first, a copy
+	// of it placed at the end takes its part and the original is removed.
+	if op == .Difference && b < a {
+		copy_id := add_node_step(s, h, nb.name, nb.kind, nb.xform.position, nb.material)
+		v := node_values(find_node(s, copy_id))
+		v.xform = find_node(s, b).xform
+		set_node(s, h, copy_id, v)
+		remove_node(s, h, b)
+		b = copy_id
+		na = find_node(s, a)
+	}
 	origin := na.xform.position
 	id := add_node_step(s, h, name, op, origin, na.material)   // may move s.nodes: look a and b up again
 	for child in ([2]Node_ID{a, b}) {
@@ -228,25 +240,30 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 	return id
 }
 
-// The scene as it should be saved: removed (hidden) nodes left out, ids and parents renumbered.
-// The result is a separate scene; free it with destroy.
+// The scene as it should be saved: removed (hidden) nodes left out, ids and parents renumbered,
+// and every parent before its children (the scene file needs that; a boolean made in the window
+// comes after the shapes it holds). Children keep their order. The result is a separate scene;
+// free it with destroy.
 without_removed :: proc(s: ^Scene) -> Scene {
 	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])
-	new_id := make([]Node_ID, len(s.nodes) + 1, context.temp_allocator)   // old id to new id; 0 is gone
-	for n in s.nodes {
-		if n.hidden do continue
+	keep :: proc(s: ^Scene, out: ^Scene, n: Node, parent: Node_ID) {
 		kept := n
 		kept.id = Node_ID(len(out.nodes) + 1)
+		kept.parent = parent
 		kept.name = strings.clone(n.name)
 		if hf, ok := as_heightfield(n); ok {   // the copy is destroyed on its own
 			hf.samples = slice.clone(hf.samples)
 			kept.kind = Shape(hf)
 		}
-		new_id[n.id] = kept.id
 		append(&out.nodes, kept)
+		for child in s.nodes do if child.parent == n.id && !child.hidden do keep(s, out, child, kept.id)
 	}
-	for &n in out.nodes do n.parent = new_id[n.parent]   // a removed parent becomes "no parent"
+	for n in s.nodes {
+		if n.hidden do continue
+		// A root, or a node whose parent was removed: that becomes "no parent".
+		if p := find_node(s, n.parent); p == nil || p.hidden do keep(s, &out, n, 0)
+	}
 	return out
 }

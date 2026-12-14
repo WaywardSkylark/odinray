@@ -166,3 +166,45 @@ combining_two_shapes_is_one_undo_step_and_keeps_them_in_place :: proc(t: ^testin
 	scene.undo(&s, &h)
 	testing.expect(t, !scene.find_node(&s, a).hidden && !scene.find_node(&s, b).hidden && !scene.find_node(&s, op).hidden, "one undo brings all three back")
 }
+
+@(test)
+cutting_with_an_earlier_node_still_cuts_the_selected_one :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	tool := scene.add_node(&s, "Tool", scene.Shape(scene.Sphere{radius = 1}), {3, 1, 0}, m)
+	body := scene.add_node(&s, "Body", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, m)
+	op := scene.combine(&s, &h, body, tool, .Difference, "Cut")
+	first: scene.Node_ID
+	for n in s.nodes do if n.parent == op && !n.hidden {
+		first = n.id
+		break
+	}
+	testing.expect(t, first == body, "the selected shape is the boolean's first child, the one that is cut")
+	testing.expect(t, scene.find_node(&s, tool).hidden, "the original tool is replaced by a copy after the body")
+	scene.undo(&s, &h)
+	testing.expect(t, !scene.find_node(&s, tool).hidden && scene.find_node(&s, tool).parent == 0 && scene.find_node(&s, body).parent == 0, "one undo puts everything back")
+	n := 0
+	for node in s.nodes do if !node.hidden do n += 1
+	testing.expect(t, n == 2, "only the two original shapes are left showing")
+}
+
+@(test)
+a_boolean_made_after_its_shapes_is_saved_before_them :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, m)
+	body := scene.add_node(&s, "Body", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, m)
+	tool := scene.add_node(&s, "Tool", scene.Shape(scene.Sphere{radius = 1}), {3, 1, 0}, m)
+	scene.combine(&s, &h, body, tool, .Difference, "Cut")
+	kept := scene.without_removed(&s)
+	defer scene.destroy(&kept)
+	testing.expect(t, len(kept.nodes) == 4, "nothing is lost")
+	testing.expect(t, kept.nodes[1].name == "Cut" && kept.nodes[2].name == "Body" && kept.nodes[3].name == "Tool", "the boolean comes first, then its shapes in order")
+	testing.expect(t, kept.nodes[2].parent == kept.nodes[1].id && kept.nodes[3].parent == kept.nodes[1].id, "both still point at it")
+}

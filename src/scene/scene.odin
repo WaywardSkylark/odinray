@@ -106,6 +106,15 @@ add_node :: proc(s: ^Scene, name: string, kind: Node_Kind, position: Vec3, mater
 	return id
 }
 
+// shortcut: a rename is not an undo step; upgrade when History learns names.
+rename_node :: proc(s: ^Scene, id: Node_ID, name: string) {
+	i := int(id) - 1
+	if i < 0 || i >= len(s.nodes) || name == "" do return
+	delete(s.nodes[i].name)
+	s.nodes[i].name = strings.clone(name)
+	touch(s)
+}
+
 add_material :: proc(s: ^Scene, m: Material) -> Material_ID {
 	append(&s.materials, m)
 	touch(s)

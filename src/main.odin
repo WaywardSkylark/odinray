@@ -42,6 +42,18 @@ show_help: bool    // F1: the keys, over the picture
 help_scroll: int
 panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
 combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
+name_buf: [40]u8   // the Shape tab's Name field
+name_len: int
+name_for: scene.Node_ID   // whose name is in name_buf
+name_editing: bool
+NAME_FIELD :: 8
+path_buf: [160]u8  // the file the scene saves to: the Sky tab's File field
+path_len: int
+safe_buf: [160]u8  // the file this scene was loaded from or last saved to: saving there needs no asking
+safe_len: int
+save_armed: bool   // the file exists and isn't ours; one more Save replaces it
+want_save: bool    // the Save button was pressed
+PATH_FIELD :: 77
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
 
 // Ground planes and terrain: endless or open, so they take no part in booleans.
@@ -52,6 +64,24 @@ is_flat :: proc(n: scene.Node) -> bool {
 	case scene.Plane, scene.Heightfield: return true
 	}
 	return false
+}
+
+// Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
+// replaced when asked a second time. Returns what to tell the user.
+try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
+	if path_len == 0 do path_len = copy(path_buf[:], "untitled.odinray")
+	if !strings.has_suffix(string(path_buf[:path_len]), ".odinray") do path_len += copy(path_buf[path_len:], ".odinray")
+	path := string(path_buf[:path_len])
+	if path != string(safe_buf[:safe_len]) && os.exists(path) && !save_armed {
+		save_armed = true
+		return fmt.bprintf(buf, "%s exists: save again to replace it", path)
+	}
+	save_armed = false
+	kept := scene.without_removed(s)
+	saved := scenefile.save(path, &kept)
+	scene.destroy(&kept)
+	if saved do safe_len = copy(safe_buf[:], path)
+	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
 }
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
@@ -79,32 +109,44 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
+		// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
+		if !name_editing {
+			name_len = copy(name_buf[:], n.name)
+			name_for = selected
+		}
+		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
+		if name_editing && c.focus_id != NAME_FIELD {
+			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
+				scene.rename_node(s, name_for, string(name_buf[:name_len]))
+			}
+		}
+		name_editing = c.focus_id == NAME_FIELD
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, 138, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, 158, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, 178, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
 		shape, _ := n.kind.(scene.Shape)
 		if _, is_plane := shape.(scene.Plane); !is_plane {
 			// One number for all three axes; a shape stretched in a file keeps its proportions.
 			was := v.xform.scale.y
-			now := ui.drag_number(c, 34, X, 198, W, 18, "Scale", was, 0.05, 100, 0.01)
+			now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
 			if now != was do v.xform.scale *= now / was
 			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
 			// change on top of the rotation, so the angles shown may jump but the shape never does.
 			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-			if now := ui.drag_number(c, 36, X, 218, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+			if now := ui.drag_number(c, 36, X, 234, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
 				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 			}
-			if now := ui.drag_number(c, 38, X, 238, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+			if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
 				v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 			}
 			v.xform.rotation = linalg.normalize(v.xform.rotation)
 		}
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		if ui.button(c, 40, X, 262, W, 18, "Delete") {
+		if ui.button(c, 40, X, 274, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
 		}
@@ -118,16 +160,16 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				append(&other_ids, o.id)
 			}
 			if len(others) > 0 {
-				ui.label(c, X, 288, "Combine with")
+				ui.label(c, X, 301, "With")   // the whole tab has to fit a 360-pixel-high window
 				combine_with = clamp(combine_with, 0, len(others) - 1)
 				third := W / 3
 				Op :: struct { label, name: string, op: scene.CSG_Op }
 				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
-					if ui.button(c, 44 + i, X + i * third, 322, third, 18, o.label) {
+					if ui.button(c, 44 + i, X + i * third, 316, third, 18, o.label) {
 						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
 					}
 				}
-				combine_with = ui.dropdown(c, 90, X, 302, W, 18, others[:], combine_with)   // last, so its list opens over the buttons
+				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
 	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
@@ -172,6 +214,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		}
 		ui.label(c, X, 226, "Render quality")
 		quality = trace.Quality(ui.tabs(c, 74, X, 240, W, {"Draft", "Normal", "Fine"}, int(quality)))
+		ui.label(c, X, 268, "File")
+		ui.text_field(c, PATH_FIELD, X, 282, W, 18, path_buf[:len(path_buf) - 8], &path_len)   // room for ".odinray"
+		if c.focus_id == PATH_FIELD do save_armed = false   // a new name is a new question
+		if ui.button(c, 78, X, 304, W, 18, "Replace file" if save_armed else "Save") do want_save = true
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
 		choices := [5]Choice{
@@ -217,6 +263,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		}
 		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(190, c.h - 40), "Keys", keys[:], &help_scroll)
 	}
+	// A text field that is no longer on show must not keep the keyboard.
+	if !(panel_tab == 0 && n != nil) {
+		if c.focus_id == NAME_FIELD do c.focus_id = 0
+		name_editing = false
+	}
+	if panel_tab != 3 && c.focus_id == PATH_FIELD do c.focus_id = 0
 	ui.overlays(c)   // open lists draw over everything else
 	return selected
 }
@@ -310,6 +362,8 @@ main :: proc() {
 			os.exit(1)
 		}
 		if message != "" do fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+		path_len = copy(path_buf[:len(path_buf) - 8], scene_path)
+		safe_len = copy(safe_buf[:], path_buf[:path_len])
 		delete(message)
 	} else {
 		s = scene.default_scene()
@@ -386,21 +440,19 @@ main :: proc() {
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	for {
-		input := platform.poll(&win)
+		input := platform.poll(&win, typing = panel.focus_id != 0)
 		if input.quit do break
-		changed := input.toggle_render
+		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
+		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape
 		if input.toggle_render do rendering = !rendering
 		if input.help {
 			show_help = !show_help
 			changed = true
 		}
 		if input.undo do scene.undo(&s, &history)
-		if input.save_scene {
-			if scene_path == "" do scene_path = "untitled.odinray"
-			kept := scene.without_removed(&s)
-			saved := scenefile.save(scene_path, &kept)
-			scene.destroy(&kept)
-			notice = fmt.bprintf(notice_buf[:], "%s %s", "saved" if saved else "COULD NOT SAVE", scene_path)
+		if input.save_scene || want_save {
+			want_save = false
+			notice = try_save(&s, notice_buf[:])
 			notice_until = time.time_add(time.now(), 3 * time.Second)
 			status_at = {}
 		}

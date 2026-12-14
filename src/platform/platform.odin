@@ -28,6 +28,10 @@ Input :: struct {
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
 	help:          bool,   // F1
+	// While a text field has the keyboard (poll's `typing`): what was typed, and the editing keys.
+	text:          [32]u8,
+	text_len:      int,
+	backspace, enter, escape: bool,
 }
 
 // A window of win_w by win_h showing a framebuffer of fb_w by fb_h, scaled up.
@@ -40,6 +44,7 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 	sdl.SetRenderVSync(w.renderer, 1)   // one present per screen refresh: no spinning, no tearing
 	sdl.SetRenderLogicalPresentation(w.renderer, c.int(fb_w), c.int(fb_h), .LETTERBOX)
 	w.fb_w, w.fb_h = fb_w, fb_h
+	_ = sdl.StartTextInput(w.window)   // typed characters arrive as text events; poll keeps them only while typing
 	return w, true
 }
 
@@ -50,7 +55,8 @@ close :: proc(w: ^Window) {
 	sdl.Quit()
 }
 
-poll :: proc(w: ^Window) -> (input: Input) {
+// While `typing`, plain keys go to the text field: R and Esc are not shortcuts, Ctrl keys still are.
+poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 	e: sdl.Event
 	for sdl.PollEvent(&e) {
 		sdl.ConvertEventToRenderCoordinates(w.renderer, &e)   // mouse events in framebuffer pixels
@@ -76,7 +82,21 @@ poll :: proc(w: ^Window) -> (input: Input) {
 			}
 		case .MOUSE_WHEEL:
 			input.wheel += e.wheel.y
+		case .TEXT_INPUT:
+			if !typing do continue
+			for b in transmute([]u8)string(e.text.text) do if input.text_len < len(input.text) {
+				input.text[input.text_len] = b
+				input.text_len += 1
+			}
 		case .KEY_DOWN:
+			if typing && e.key.mod & sdl.KMOD_CTRL == {} {
+				switch e.key.key {
+				case sdl.K_BACKSPACE:           input.backspace = true
+				case sdl.K_RETURN, sdl.K_KP_ENTER: input.enter = true
+				case sdl.K_ESCAPE:              input.escape = true
+				}
+				continue
+			}
 			if e.key.repeat do continue
 			if e.key.mod & sdl.KMOD_CTRL != {} {
 				shift := e.key.mod & sdl.KMOD_SHIFT != {}

@@ -37,6 +37,29 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: rename, save as, and a first hands-on pass in a real window
+
+- **Typing:** `platform.poll(w, typing)` collects typed text, Backspace, Enter and Esc while a text
+  field has the keyboard; plain-key shortcuts (R, Esc to quit) are off then, Ctrl keys still work.
+- **Name:** a field at the top of the Shape tab. Enter or a click elsewhere keeps the text, Esc
+  puts the old name back. `scene.rename_node`; a rename is not an undo step yet.
+- **Save as:** the Sky tab has a File field and a Save button; Ctrl+S saves to the same file.
+  `.odinray` is added if missing. A file that exists and is not the one the scene came from is
+  only replaced when asked twice (the button turns to "Replace file").
+- **Hands-on testing:** the window was driven for real (clicks, drags, typing) in a hidden sway
+  session with Xwayland and xdotool, so nothing touched the user's desktop. It found three bugs
+  that pictures and unit tests had not:
+  - The Shape tab's new rows fell off the bottom of the default 360-pixel-high window. Rows are
+    now 19 pixels apart and the "With" label shares the list's row.
+  - Cut removed the wrong shape when the other one came earlier in the scene. A boolean's first
+    child in node order is the one cut, so `scene.combine` now places a copy of the cutter after
+    the selected shape and removes the original, all in the one undo step.
+  - A boolean made in the window lost its parts on save: the file needs a parent before its
+    children and the writer dropped the link. `scene.without_removed` now writes parents first.
+- **Harness note:** in that hidden session the first pointer move lags; wait a second before the
+  first click or it lands at the screen centre.
+- 165 tests.
+
 ### 2026-12-13: booleans from the panel; one action can be several undo steps
 
 - **Combine:** the Shape tab has "Combine with" (a list of the other free-standing objects) and
