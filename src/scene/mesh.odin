@@ -799,3 +799,101 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	m.version += 1
 	return n - len(m.positions)
 }
+
+// Bevel one edge of two quads. The edge is replaced by a narrow quad between two inset points
+// on each side, and small triangles close the two ends. Returns false unless the edge is shared
+// by exactly two quads.
+@(private)
+mesh_bevel_one :: proc(m: ^Mesh, corner: int, width: f32) -> bool {
+	face, edge := mesh_corner_face(m^, corner)
+	if face < 0 || m.faces[face].count != 4 do return false
+	f := m.faces[face]
+	a := m.corners[f.first + u32(edge)].vertex
+	b := m.corners[f.first + u32((edge + 1) % 4)].vertex
+	other := -1
+	other_edge := -1
+	for g, gi in m.faces {
+		if gi == face || g.count != 4 do continue
+		for k in 0 ..< 4 {
+			p := m.corners[g.first + u32(k)].vertex
+			q := m.corners[g.first + u32((k + 1) % 4)].vertex
+			if (p == a && q == b) || (p == b && q == a) {
+				if other >= 0 do return false
+				other, other_edge = gi, int(k)
+				break
+			}
+		}
+	}
+	if other < 0 do return false
+	g := m.faces[other]
+	// Corner order with the shared edge first, in each face's own winding.
+	f_rot := [4]u32{}
+	for k in 0 ..< 4 do f_rot[k] = m.corners[f.first + u32((edge + k) % 4)].vertex
+	g_rot := [4]u32{}
+	for k in 0 ..< 4 do g_rot[k] = m.corners[g.first + u32((other_edge + k) % 4)].vertex
+	if !((f_rot[0] == g_rot[0] && f_rot[1] == g_rot[1]) || (f_rot[0] == g_rot[1] && f_rot[1] == g_rot[0])) do return false
+	// A/B may be reversed in the second face; use its own two "inside" corners.
+	base := u32(len(m.positions))
+	for pos in mesh_all_frames(m) {
+		a0, b0, c0, d0 := pos[f_rot[0]], pos[f_rot[1]], pos[f_rot[2]], pos[f_rot[3]]
+		a1, b1, c1, d1 := pos[g_rot[0]], pos[g_rot[1]], pos[g_rot[2]], pos[g_rot[3]]
+		da := d0 - a0; db := c0 - b0
+		la, lb := linalg.length(da), linalg.length(db)
+		if la < 1e-8 || lb < 1e-8 do return false
+		fa := a0 + da / la * width; fb := b0 + db / lb * width
+		da1 := d1 - a1; db1 := c1 - b1
+		la1, lb1 := linalg.length(da1), linalg.length(db1)
+		if la1 < 1e-8 || lb1 < 1e-8 do return false
+		ga := a1 + da1 / la1 * width; gb := b1 + db1 / lb1 * width
+		append(pos, fa, fb, ga, gb)   // order: F-a, F-b, G-a, G-b
+	}
+	// Replace the old edge in each adjacent quad.
+	for k in 0 ..< 4 {
+		idx := f.first + u32((edge + k) % 4)
+		if m.corners[idx].vertex == a do m.corners[idx].vertex = base
+		if m.corners[idx].vertex == b do m.corners[idx].vertex = base + 1
+	}
+	for k in 0 ..< 4 {
+		idx := g.first + u32((other_edge + k) % 4)
+		if m.corners[idx].vertex == a do m.corners[idx].vertex = base + 2
+		if m.corners[idx].vertex == b do m.corners[idx].vertex = base + 3
+	}
+	// Narrow face down the edge, and triangles closing each end.
+	_ = mesh_add_face(m, {base, base + 1, base + 3, base + 2}, nil, f.group, false)
+	_ = mesh_add_face(m, {a, base + 2, base}, nil, f.group, false)
+	_ = mesh_add_face(m, {b, base + 1, base + 3}, nil, f.group, false)
+	m.version += 1
+	return true
+}
+
+// Bevel each picked edge. All edges must be shared by exactly two quads; otherwise nothing is
+// changed and false is returned. Width is in world units.
+mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
+	if len(corners) == 0 || width <= 0 do return false
+	// Validate every edge before touching the mesh.
+	seen: [dynamic]int
+	defer delete(seen)
+	for c in corners {
+		already := false
+		for s in seen do if s == c do already = true
+		if already do continue
+		face, edge := mesh_corner_face(m^, c)
+		if face < 0 || m.faces[face].count != 4 do return false
+		f := m.faces[face]
+		a := m.corners[f.first + u32(edge)].vertex
+		b := m.corners[f.first + u32((edge + 1) % 4)].vertex
+		shared := 0
+		for g in m.faces {
+			if g.count != 4 do continue
+			for k in 0 ..< 4 {
+				p := m.corners[g.first + u32(k)].vertex
+				q := m.corners[g.first + u32((k + 1) % 4)].vertex
+				if (p == a && q == b) || (p == b && q == a) do shared += 1
+			}
+		}
+		if shared != 2 do return false
+		append(&seen, c)
+	}
+	for c in seen do if !mesh_bevel_one(m, c, width) do return false
+	return true
+}
