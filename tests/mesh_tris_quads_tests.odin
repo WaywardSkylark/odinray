@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package tests
 
+import "core:strings"
 import "core:testing"
 import "src:scene"
 
@@ -13,7 +14,7 @@ triangle_grid_becomes_quads_deterministically :: proc(t: ^testing.T) {
 		_ = scene.mesh_add_face(&m, {a, d, c})
 		_ = scene.mesh_add_face(&m, {a, c, b})
 	}
-	append(&m.groups, "g")
+	append(&m.groups, strings.clone("g"))
 	moved: [dynamic]scene.Vec3
 	for p in m.positions do append(&moved, p + {0, 1, 0})
 	append(&m.frames, moved)
@@ -48,7 +49,7 @@ triangulate_handles_a_concave_l_shape :: proc(t: ^testing.T) {
 	append(&m.positions, {0,0,0}, {2,0,0}, {2,1,0}, {1,1,0}, {1,2,0}, {0,2,0})
 	uvs := [6][2]f32{{0,0},{1,0},{1,0.5},{0.5,0.5},{0.5,1},{0,1}}
 	_ = scene.mesh_add_face(&m, {0,1,2,3,4,5}, uvs[:])
-	append(&m.groups, "g")
+	append(&m.groups, strings.clone("g"))
 	moved: [dynamic]scene.Vec3
 	for p in m.positions do append(&moved, p + {0, 0, 1})
 	append(&m.frames, moved)
