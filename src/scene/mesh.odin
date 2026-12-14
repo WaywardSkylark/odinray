@@ -5,6 +5,7 @@ package scene
 
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "core:strings"
 
 Mesh_ID :: distinct u32   // 1-based place in Scene.meshes; 0 is "no mesh"
@@ -718,15 +719,29 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	// can be close, so each point is checked against a few others, not all of them.
 	Cell :: [3]i32
 	cell_of :: proc(p: Vec3, size: f32) -> Cell { return {i32(math.floor(p.x / size)), i32(math.floor(p.y / size)), i32(math.floor(p.z / size))} }
-	grid := make(map[Cell][dynamic]int, context.temp_allocator)
-	for p, i in m.positions {
-		c := cell_of(p, distance)
-		if c not_in grid do grid[c] = make([dynamic]int, context.temp_allocator)
-		append(&grid[c], i)
+	// Points sorted by cell, and each cell's range in that order: one sort, no list per cell.
+	Placed :: struct { cell: Cell, i: int }
+	order := make([]Placed, n, context.temp_allocator)
+	for p, i in m.positions do order[i] = {cell_of(p, distance), i}
+	slice.sort_by(order, proc(a, b: Placed) -> bool {
+		if a.cell.x != b.cell.x do return a.cell.x < b.cell.x
+		if a.cell.y != b.cell.y do return a.cell.y < b.cell.y
+		return a.cell.z < b.cell.z
+	})
+	span := make(map[Cell][2]int, n, context.temp_allocator)   // a cell's first place in order, and its end
+	for k := 0; k < n; {
+		e := k + 1
+		for e < n && order[e].cell == order[k].cell do e += 1
+		span[order[k].cell] = {k, e}
+		k = e
 	}
 	for i in 0 ..< n {
 		home := cell_of(m.positions[i], distance)
-		for dx in i32(-1) ..= 1 do for dy in i32(-1) ..= 1 do for dz in i32(-1) ..= 1 do for j in grid[home + {dx, dy, dz}] {
+		for dx in i32(-1) ..= 1 do for dy in i32(-1) ..= 1 do for dz in i32(-1) ..= 1 {
+		r, found := span[home + {dx, dy, dz}]
+		if !found do continue
+		for o in order[r[0]:r[1]] {
+			j := o.i
 			if j <= i do continue
 			close := true
 			for pos in frames {
@@ -739,6 +754,7 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 			if !close do continue
 			a, b := find(parent, i), find(parent, j)
 			if a != b do parent[b] = a
+		}
 		}
 	}
 	roots := 0

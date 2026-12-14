@@ -59,3 +59,25 @@ welding_a_big_mesh_is_quick :: proc(t: ^testing.T) {
 	testing.expectf(t, gone > 0, "points are joined (%d)", gone)
 	testing.expectf(t, took < 2000, "40,000 points weld in under 2 s, took %.0f ms", took)
 }
+
+@(test)
+welding_is_quick_on_round_and_on_flat_models :: proc(t: ^testing.T) {
+	// A finely divided sphere, and a flat wall where every point has the same x: neither may
+	// fall back to comparing every point with every other.
+	sphere, _ := scene.mesh_from_shape(scene.Sphere{radius = 1})
+	defer scene.mesh_destroy(&sphere)
+	for _ in 0 ..< 2 do for f := len(sphere.faces) - 1; f >= 0; f -= 1 do scene.mesh_subdivide_face(&sphere, f)
+	wall: scene.Mesh
+	defer scene.mesh_destroy(&wall)
+	for y in 0 ..< 160 do for z in 0 ..< 160 do append(&wall.positions, scene.Vec3{0, f32(y) * 0.1, f32(z) * 0.1})
+	for y in 0 ..< 159 do for z in 0 ..< 159 {
+		a := u32(y * 160 + z)
+		scene.mesh_add_face(&wall, {a, a + 1, a + 161, a + 160})
+	}
+	for m, name in ([2]^scene.Mesh{&sphere, &wall}) {
+		start := time.now()
+		scene.mesh_weld(m, 0.001)
+		took := time.duration_milliseconds(time.since(start))
+		testing.expectf(t, took < 300, "%s (%d points) welds in under 300 ms, took %.0f ms", "sphere" if name == 0 else "wall", len(m.positions), took)
+	}
+}

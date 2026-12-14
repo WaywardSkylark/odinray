@@ -42,6 +42,17 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: tool timings at 50,000 triangles; weld kept on a grid
+
+- lanturn timed every tool once on a 50,000-triangle sphere (load 2.2): extrude 1.5 ms, inset
+  1.7, split 1.3, join 2.9, loop cut 3.3, subdivide 3.6, bevel 5.5, mirror 10.6, delete 1.4,
+  flip 0.0, weld 96. Its weld fix (points sorted along x) was not merged: on a flat wall facing
+  x every point shares an x and it compares all pairs again. The lead kept the grid but made it
+  one sort plus cell ranges; tested on a round and a flat model.
+- Found while testing: subdividing many faces at once rebuilds the mesh once per face, so Pick
+  all then Subdivide grows with faces squared (minutes on a large model). Deleting many faces
+  has the same shape. Sent to lanturn as batch versions.
+
 ### 2026-12-14: mirror (lanturn's edit3)
 
 - `mesh_mirror(m, axis)`: copies every face across x, y or z = 0 in the mesh's own space with
