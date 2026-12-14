@@ -43,6 +43,19 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: every tool timed at 50,000 triangles (lanturn's edit15)
+
+- All 25 tools timed with big selections (Pick all, or 1,000 picks): all now under 100 ms on
+  the Lenovo. Fixed: Bevel on separate edges 5,655 -> 89 ms (every bevel now takes the
+  shared-table path; the old one-edge-at-a-time `mesh_bevel_one` is removed), Split 1,556 ->
+  5.5 ms (`mesh_split_edges`, one rebuild), Loop cut 183 -> 34 ms, Smooth 174 -> 58 ms, Join
+  118 -> 3.5 ms. Slowest left: Bridge 92, Tris to quads 89, Bevel 73-89 ms.
+- Each fix has a test comparing two sizes (4x apart). Changed in review: the limit is 12x, not
+  8.5x (a 0.3 ms run flaked at 10.6x on the HP; quadratic would be about 16x), and the arena
+  helper was removed: it set `context.allocator` inside its own procedure, which in Odin ends
+  when that returns, so it did nothing but reserve 64 MB per test.
+- lanturn now builds and tests on the Lenovo (`lenovo-build`), knob and I on the HP.
+
 ### 2026-12-14: faces with a notch draw right (lanturn's edit14)
 
 - Everything that cut faces into triangles fanned them from the first corner, which is wrong
