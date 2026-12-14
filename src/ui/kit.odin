@@ -63,16 +63,25 @@ Rect :: struct { x, y, w, h: int }
 
 Colors :: struct {
 	background, border, text, dim, hover, pressed, accent: u32,
+	bevel_light, bevel_dark, title, title_text, button, field: u32,
 }
 
 COLORS :: Colors{
-	background = 0x001C1F26,
-	border     = 0x003A4150,
-	text       = 0x00E6E9EF,
-	dim        = 0x008B93A3,
-	hover      = 0x002A303B,
-	pressed    = 0x003A4456,
-	accent     = 0x00FFE040,
+	// A bright late-90s edutainment palette of our own: pale blue desktop, chunky
+	// cornflower controls, orange selection and lemon hover.
+	background = 0x00E8F1FF,
+	border     = 0x00203858,
+	text       = 0x00101828,
+	dim        = 0x003C5068,
+	hover      = 0x00FFE45C,
+	pressed    = 0x00FF9F1C,
+	accent     = 0x00FF8A3D,
+	bevel_light = 0x00FFFFFF,
+	bevel_dark  = 0x00506478,
+	title       = 0x00B8D8F8,
+	title_text  = 0x00101828,
+	button      = 0x00C6E0FA,
+	field       = 0x00F8FCFF,
 }
 
 ROW_H :: 11

@@ -573,3 +573,23 @@ text_field_full_buffer_empty_submit_and_escape :: proc(t: ^testing.T) {
 	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
 	testing.expect(t, n == 4 && buf[0] == 'a' && buf[3] == 'd', "Escape restores a full buffer")
 }
+
+@(test)
+palette_text_has_readable_contrast :: proc(t: ^testing.T) {
+	lin :: proc(v: f32) -> f32 {
+		return v / 12.92 if v <= 0.04045 else math.pow((v + 0.055) / 1.055, 2.4)
+	}
+	luma :: proc(p: u32) -> f32 {
+		return 0.2126 * lin(f32((p >> 16) & 0xff) / 255) + 0.7152 * lin(f32((p >> 8) & 0xff) / 255) + 0.0722 * lin(f32(p & 0xff) / 255)
+	}
+	ratio :: proc(a, b: u32) -> f32 {
+		hi := max(luma(a), luma(b)); lo := min(luma(a), luma(b))
+		return (hi + 0.05) / (lo + 0.05)
+	}
+	c := ui.COLORS
+	testing.expect(t, ratio(c.text, c.background) >= 4.5, "body text contrasts with the background")
+	testing.expect(t, ratio(c.text, c.hover) >= 4.5, "body text contrasts with hover")
+	testing.expect(t, ratio(c.text, c.pressed) >= 4.5, "body text contrasts with pressed")
+	testing.expect(t, ratio(c.dim, c.background) >= 4.5, "dim text still reaches 4.5:1")
+	testing.expect(t, ratio(c.title_text, c.title) >= 4.5, "title text contrasts with the title bar")
+}
