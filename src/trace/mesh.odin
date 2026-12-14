@@ -119,6 +119,7 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g.order = make([]int, len(g.tris))
 	for i in 0 ..< len(g.tris) do g.order[i] = i
 	g.bounds = AABB{{1e30, 1e30, 1e30}, {-1e30, -1e30, -1e30}}
+	delete(smooth)
 	if len(g.tris) > 0 {
 		bvh_dyn: [dynamic]BVH_Node
 		_ = mesh_bvh_build(g.tris, g.order, 0, len(g.tris), &bvh_dyn)

@@ -1612,7 +1612,6 @@ mesh_cube_hits_like_a_box :: proc(t: ^testing.T) {
 @(test)
 mesh_sphere_has_smooth_normals_and_uv :: proc(t: ^testing.T) {
 	m: scene.Mesh
-	append(&m.groups, "sphere")
 	rings, segs := 16, 32
 	for iy in 0 ..< rings + 1 {
 		theta := math.PI * f32(iy) / f32(rings)
@@ -1650,7 +1649,7 @@ mesh_sphere_has_smooth_normals_and_uv :: proc(t: ^testing.T) {
 	_ = scene.add_node(&sphere_scene, "Sphere", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, sm)
 	defer scene.destroy(&sphere_scene)
 	s.sky = sphere_scene.sky
-	s.lights = sphere_scene.lights
+	append(&s.lights, scene.Light{dir = {0, 1, 0}, color = {1, 1, 1}})
 	ray := scene.Ray{origin = {2, 1, 0}, dir = {-1, 0, 0}}
 	mesh_color := trace.sample_seed(&s, ray, 0)
 	sphere_color := trace.sample_seed(&sphere_scene, ray, 0)
