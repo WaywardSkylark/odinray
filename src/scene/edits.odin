@@ -35,6 +35,8 @@ Edit :: struct {
 	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
 	is_mesh_shape: bool,
 	mesh_before, mesh_after: Mesh,
+	is_name:       bool,
+	name_before, name_after: string,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -56,6 +58,18 @@ edit_free :: proc(e: Edit) {
 	e := e
 	mesh_destroy(&e.mesh_before)
 	mesh_destroy(&e.mesh_after)
+	delete(e.name_before)
+	delete(e.name_after)
+}
+
+// Rename a node as one undo step. Does nothing for an empty or unchanged name.
+rename_step :: proc(s: ^Scene, h: ^History, id: Node_ID, name: string) {
+	n := find_node(s, id)
+	if n == nil || name == "" || name == n.name do return
+	drop_undone(h)
+	append(&h.edits, Edit{is_name = true, node = id, name_before = strings.clone(n.name), name_after = strings.clone(name)})
+	h.at += 1
+	rename_node(s, id, name)
 }
 
 // Tools that add or remove faces work like this: take a copy with mesh_edit_begin, change the
@@ -207,7 +221,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -253,7 +267,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
 	e := h.edits[h.at]
-	if e.is_mesh_shape {
+	if e.is_name {
+		rename_node(s, e.node, e.name_before)
+	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_before)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_before)
@@ -273,7 +289,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 redo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at >= len(h.edits) do return false
 	e := h.edits[h.at]
-	if e.is_mesh_shape {
+	if e.is_name {
+		rename_node(s, e.node, e.name_after)
+	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_after)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_after)

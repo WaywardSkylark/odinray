@@ -155,7 +155,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
 		if name_editing && c.focus_id != NAME_FIELD {
 			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
-				scene.rename_node(s, name_for, string(name_buf[:name_len]))
+				scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
 			}
 		}
 		name_editing = c.focus_id == NAME_FIELD

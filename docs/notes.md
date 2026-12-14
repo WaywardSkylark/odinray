@@ -42,6 +42,11 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: renaming can be undone
+
+- `scene.rename_step`: a rename is one undo step (the panel's name field uses it); a field drag
+  never merges into a rename step. Tested. 233 tests.
+
 ### 2026-12-14: Quake II MD2 and Quake I MDL (lanturn's quake1)
 
 - `src/meshio/md2.odin`, `mdl.odin`: read and write, every frame and frame name, the same axis
