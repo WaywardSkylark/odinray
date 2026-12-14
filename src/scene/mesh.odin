@@ -481,3 +481,131 @@ mesh_flip_face :: proc(m: ^Mesh, face: int) -> bool {
 	m.version += 1
 	return true
 }
+
+// The face and local edge index containing a corner, or -1.
+@(private)
+mesh_corner_face :: proc(m: Mesh, corner: int) -> (face: int, edge: int) {
+	for f, fi in m.faces {
+		if corner >= int(f.first) && corner < int(f.first + f.count) {
+			return fi, corner - int(f.first)
+		}
+	}
+	return -1, -1
+}
+
+@(private)
+Mesh_Edge_Key :: struct { a, b: u32 }
+
+@(private)
+mesh_edge_key :: proc(a, b: u32) -> Mesh_Edge_Key {
+	return Mesh_Edge_Key{min(a, b), max(a, b)}
+}
+
+// Walk a strip of quads from the edge starting at `corner`, cutting every quad through the
+// midpoints of that edge and its opposite edge. Stops at a non-quad, a missing neighbour, or
+// when the strip closes. Frames move with the new points, and shared edges get the midpoint in
+// the neighbouring face so the mesh does not tear.
+mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
+	face, edge := mesh_corner_face(m^, corner)
+	if face < 0 || m.faces[face].count != 4 do return false
+	Step :: struct { face, edge: int }
+	steps: [dynamic]Step
+	defer delete(steps)
+	visited := make([]bool, len(m.faces), context.temp_allocator)
+	cur_face, cur_edge := face, edge
+	for !visited[cur_face] {
+		if m.faces[cur_face].count != 4 do break
+		visited[cur_face] = true
+		append(&steps, Step{cur_face, cur_edge})
+		f := m.faces[cur_face]
+		i2 := (cur_edge + 2) % 4
+		a := m.corners[f.first + u32(i2)].vertex
+		b := m.corners[f.first + u32((i2 + 1) % 4)].vertex
+		next_face, next_edge := -1, -1
+		for g, gi in m.faces {
+			if gi == cur_face || visited[gi] do continue
+			for k in 0 ..< g.count {
+				p := m.corners[g.first + k].vertex
+				q := m.corners[g.first + (k + 1) % g.count].vertex
+				if (p == a && q == b) || (p == b && q == a) {
+					next_face, next_edge = gi, int(k)
+					break
+				}
+			}
+			if next_face >= 0 do break
+		}
+		if next_face < 0 do break
+		cur_face, cur_edge = next_face, next_edge
+	}
+	if len(steps) == 0 do return false
+
+	// One new point per cut edge, in every animation frame.
+	point_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
+	for st in steps {
+		f := m.faces[st.face]
+		for which in 0 ..< 2 {
+			e := (st.edge + which * 2) % 4
+			a := m.corners[f.first + u32(e)].vertex
+			b := m.corners[f.first + u32((e + 1) % 4)].vertex
+			key := mesh_edge_key(a, b)
+			if key in point_of do continue
+			idx := u32(len(m.positions))
+			for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+			point_of[key] = idx
+		}
+	}
+	if len(point_of) == 0 do return false
+
+	// Rebuild corner/face lists: visited quads become two quads; other faces that share a cut
+	// edge get its midpoint inserted.
+	corners: [dynamic]Mesh_Corner
+	faces: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces)
+	for f, fi in m.faces {
+		step, is_step := Step{}, false
+		for st in steps do if st.face == fi { step, is_step = st, true; break }
+		if is_step {
+			old: [4]u32
+			uv: [4][2]f32
+			for k in 0 ..< 4 {
+				old[k] = m.corners[f.first + u32(k)].vertex
+				uv[k] = m.corners[f.first + u32(k)].uv
+			}
+			e := step.edge
+			i0, i1 := e, (e + 1) % 4
+			i2, i3 := (e + 2) % 4, (e + 3) % 4
+			k0 := mesh_edge_key(old[i0], old[i1]); k2 := mesh_edge_key(old[i2], old[i3])
+			m0, m2 := point_of[k0], point_of[k2]
+			q0 := [4]u32{old[i0], m0, m2, old[i3]}
+			q1 := [4]u32{m0, old[i1], old[i2], m2}
+			uv0 := [4][2]f32{uv[i0], (uv[i0] + uv[i1]) * 0.5, (uv[i2] + uv[i3]) * 0.5, uv[i3]}
+			uv1 := [4][2]f32{(uv[i0] + uv[i1]) * 0.5, uv[i1], uv[i2], (uv[i2] + uv[i3]) * 0.5}
+			first := u32(len(corners))
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{q0[k], uv0[k]})
+			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
+			first = u32(len(corners))
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{q1[k], uv1[k]})
+			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
+		} else {
+			first := u32(len(corners))
+			for k in 0 ..< f.count {
+				c := m.corners[f.first + k]
+				append(&corners, c)
+				next := m.corners[f.first + (k + 1) % f.count]
+				key := mesh_edge_key(c.vertex, next.vertex)
+				if p, found := point_of[key]; found {
+					append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5})
+				}
+			}
+			append(&faces, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})
+		}
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces
+	corners = nil
+	faces = nil
+	m.version += 1
+	return true
+}
