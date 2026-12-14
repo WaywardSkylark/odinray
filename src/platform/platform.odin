@@ -31,6 +31,7 @@ Input :: struct {
 	edit_mode:     bool,   // Tab
 	leave:         bool,   // Esc when no text field has the keyboard: the program leaves edit mode or quits
 	shift:         bool,   // a Shift key is held
+	ctrl:          bool,   // a Ctrl key is held
 	axis:          int,    // X, Y or Z was pressed: 1, 2 or 3
 	// While a text field has the keyboard (poll's `typing`): what was typed, and the editing keys.
 	text:          [32]u8,
@@ -125,6 +126,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 	}
 	input.mouse_x, input.mouse_y, input.held = w.mouse_x, w.mouse_y, w.held
 	input.shift = sdl.GetModState() & sdl.KMOD_SHIFT != {}
+	input.ctrl = sdl.GetModState() & sdl.KMOD_CTRL != {}
 	return
 }
 
