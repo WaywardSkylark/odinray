@@ -196,7 +196,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 24)
+				op := int(maths.rng_u32(&rng) % 25)
 				was_closed := fuzz_closed(mesh)
 				was_volume := fuzz_volume(mesh)
 				changed := false
@@ -345,6 +345,19 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						}
 						scene.mesh_destroy(&part)
 					}
+				} else if op == 24 && len(mesh.faces) > 0 && len(mesh.faces) < 200 && len(mesh.positions) < 600 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					src := scene.mesh_clone(mesh^)
+					if maths.rng_u32(&rng) % 2 == 0 {
+						for &fr in src.frames do delete(fr)
+						delete(src.frames)
+						src.frames = nil
+					}
+					off := scene.Vec3{(maths.rng_f32(&rng) - 0.5) * 0.5, (maths.rng_f32(&rng) - 0.5) * 0.5, (maths.rng_f32(&rng) - 0.5) * 0.5}
+					scale := scene.Vec3{-1 if maths.rng_u32(&rng) % 2 == 0 else 1, 1, 1}
+					xf := linalg.matrix_mul(linalg.matrix4_translate_f32(off), linalg.matrix4_scale_f32(scale))
+					changed = scene.mesh_attach(mesh, src, xf)
+					scene.mesh_destroy(&src)
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
