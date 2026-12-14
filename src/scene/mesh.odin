@@ -1433,9 +1433,9 @@ mesh_boundary_loop :: proc(m: ^Mesh, corner: int) -> (loop: Boundary_Loop, ok: b
 // Close an open boundary loop with one face, wound opposite the faces it joins.
 mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
 	loop, ok := mesh_boundary_loop(m, corner)
-	if !ok do return false
 	defer delete(loop.verts)
 	defer delete(loop.uvs)
+	if !ok do return false
 	n := len(loop.verts)
 	vs := make([]u32, n, context.temp_allocator)
 	uvs := make([][2]f32, n, context.temp_allocator)
@@ -1454,11 +1454,11 @@ mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
 // both sides.
 mesh_bridge :: proc(m: ^Mesh, edge_a, edge_b: int) -> bool {
 	a, aok := mesh_boundary_loop(m, edge_a)
-	if !aok do return false
 	defer delete(a.verts); defer delete(a.uvs)
+	if !aok do return false
 	b, bok := mesh_boundary_loop(m, edge_b)
-	if !bok do return false
 	defer delete(b.verts); defer delete(b.uvs)
+	if !bok do return false
 	n := len(a.verts)
 	if n != len(b.verts) || n < 3 do return false
 	for v in b.verts do if v == a.verts[0] do return false   // both edges on one loop
