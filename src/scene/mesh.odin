@@ -1192,6 +1192,7 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			append(&seen, f)
 			append(&unique, f)
 		}
+		delete(seen)
 		delete(list)
 		list = unique
 	}
@@ -1289,6 +1290,12 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 	delete(m.faces)
 	m.corners, m.faces = corners, faces
 	corners, faces = nil, nil
+	for key in edges {
+		delete(edge_map[key].faces)
+	}
+	delete(edge_map)
+	for &list in v_edges do delete(list)
+	for &list in v_faces do delete(list)
 	m.version += 1
 	return true
 }
