@@ -1866,3 +1866,19 @@ a_group_places_its_shapes_without_any_boolean_in_the_scene :: proc(t: ^testing.T
 	testing.expect(t, at_group.y < 0.5 * at_group.x, "the ball is drawn where its group is")
 	testing.expect(t, at_origin.y > 0.5, "and not at the origin, where the sky shows")
 }
+
+@(test)
+plain_group_applies_parent_transform :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}})
+	group := scene.add_node(&s, "Moved", scene.Group{}, {4, 2, 0}, mat)
+	s.nodes[group - 1].xform.rotation = linalg.quaternion_from_euler_angle_y_f32(0.6)
+	s.nodes[group - 1].xform.scale = {2, 2, 2}
+	child := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.5}), {1, 0, 0}, mat)
+	s.nodes[child - 1].parent = group
+	defer scene.destroy(&s)
+	center := scene.Vec3{4, 2, 0} + linalg.quaternion_mul_vector3(s.nodes[group - 1].xform.rotation, scene.Vec3{1, 0, 0} * 2)
+	h, ok := trace.hit_scene(&s, scene.Ray{origin = center + scene.Vec3{0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, ok, "child of a moved group is hit")
+	testing.expectf(t, abs(h.point.z - (center.z + 1)) < 0.3, "child is placed by the group transform, got %v", h.point)
+}

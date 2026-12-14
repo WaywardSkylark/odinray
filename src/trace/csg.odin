@@ -8,7 +8,7 @@ import "src:maths"
 import "src:scene"
 
 INF :: f32(1e30)
-CSG_MAX :: 16
+CSG_MAX :: 256
 
 Csg_Piece :: struct {
 	t0, t1: f32,
@@ -280,9 +280,6 @@ build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
 	for n in s.nodes {
 		if !n.hidden {
 			if _, ok := n.kind.(scene.CSG_Op); ok do has_op = true
-			// shortcut: a group sends the whole scene down this path, because the plain path does not
-			// place children by their parents; flatten groups there when group-only scenes get big.
-			if _, ok := n.kind.(scene.Group); ok do has_op = true
 		}
 	}
 	if !has_op do return
@@ -315,8 +312,8 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 		for child, ci in s.nodes {
 			if child.hidden || child.parent != n.id do continue
 			ci_idx := build_csg_node(s, ci, xf, dyn)
-			if ci_idx >= 0 && node.child_count < len(node.children) {
-				node.children[node.child_count] = ci_idx
+			if ci_idx >= 0 {
+				append(&node.children, ci_idx)
 				node.child_count += 1
 				cn := dyn^[ci_idx]
 				node.bounds = aabb_union(node.bounds, cn.bounds)
@@ -328,8 +325,8 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 		for child, ci in s.nodes {
 			if child.hidden || child.parent != n.id do continue
 			ci_idx := build_csg_node(s, ci, xf, dyn)
-			if ci_idx >= 0 && node.child_count < len(node.children) {
-				node.children[node.child_count] = ci_idx
+			if ci_idx >= 0 {
+				append(&node.children, ci_idx)
 				node.child_count += 1
 				cn := dyn^[ci_idx]
 				node.bounds = aabb_union(node.bounds, cn.bounds)
