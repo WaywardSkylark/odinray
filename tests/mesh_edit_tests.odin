@@ -193,3 +193,75 @@ mesh_wire_on_a_flat_quad_is_solid :: proc(t: ^testing.T) {
 	far := mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR)
 	testing.expectf(t, far == on, "quad wire is solid: on %d far %d", on, far)
 }
+
+@(test)
+mesh_picked_points_draw_bigger_outlined_handles :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	if node == nil do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(&s, ref.mesh)
+	if mesh == nil do return
+
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	picked := [1]int{7}
+	ui_colour := u32(0x00ff2070)
+	raster.draw_mesh_points(&v, &s, node, MESH_EDIT_POINT_COLOUR, picked[:], ui_colour)
+
+	vp := raster.viewport_matrix(&s, f32(v.w) / f32(v.h))
+	screen, _, ok := raster.project(vp, mesh_edit_test_world(node, mesh.positions[7]), v.w, v.h)
+	testing.expect(t, ok, "the picked point projects")
+	if ok {
+		cx := int(math.floor(screen.x))
+		cy := int(math.floor(screen.y))
+		testing.expectf(t, v.color[cy * v.w + cx] == MESH_EDIT_POINT_COLOUR,
+			"the picked point keeps its normal centre (%08x)", v.color[cy * v.w + cx])
+		testing.expectf(t, v.color[cy * v.w + cx + 2] == ui_colour,
+			"the picked point has a ring two pixels out (%08x)", v.color[cy * v.w + cx + 2])
+	}
+
+	// A normal-only draw must not have the outer ring.
+	v2 := raster.target_make(96, 64)
+	defer raster.target_destroy(&v2)
+	mesh_edit_test_fill_far(&v2)
+	raster.draw_mesh_points(&v2, &s, node, MESH_EDIT_POINT_COLOUR)
+	if ok {
+		cx := int(math.floor(screen.x))
+		cy := int(math.floor(screen.y))
+		testing.expect(t, v2.color[cy * v2.w + cx + 2] != ui_colour, "the ring belongs to the picked set")
+	}
+}
+
+
+@(test)
+mesh_picked_edges_draw_thick :: proc(t: ^testing.T) {
+	s, _ := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	cam_view := scene.camera_view(s.camera)
+	vp := linalg.matrix_mul(scene.camera_proj(s.camera, 96.0 / 64.0), cam_view)
+	a, b := maths.Vec3{-1, 1, 1}, maths.Vec3{1, 1, 1}   // the box's top front edge
+
+	thin := raster.target_make(96, 64)
+	defer raster.target_destroy(&thin)
+	mesh_edit_test_fill_far(&thin)
+	raster.mesh_edit_world_line(&thin, vp, cam_view, a, b, MESH_EDIT_TINT_COLOUR, 1)
+
+	thick := raster.target_make(96, 64)
+	defer raster.target_destroy(&thick)
+	mesh_edit_test_fill_far(&thick)
+	raster.mesh_edit_world_line(&thick, vp, cam_view, a, b, MESH_EDIT_TINT_COLOUR, 2)
+	thin_n := mesh_edit_test_count(&thin, MESH_EDIT_TINT_COLOUR)
+	thick_n := mesh_edit_test_count(&thick, MESH_EDIT_TINT_COLOUR)
+	testing.expectf(t, thick_n > thin_n, "the picked edge is thicker than one pixel: thin %d thick %d", thin_n, thick_n)
+
+	for &d in thick.depth do d = 1.0
+	for &c in thick.color do c = 0
+	raster.mesh_edit_world_line(&thick, vp, cam_view, a, b, MESH_EDIT_TINT_COLOUR, 2)
+	testing.expect(t, mesh_edit_test_count(&thick, MESH_EDIT_TINT_COLOUR) == 0, "the thick edge obeys depth")
+}

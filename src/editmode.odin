@@ -299,22 +299,16 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 		for x in x0 ..= x1 do view.color[y0 * view.w + x], view.color[y1 * view.w + x] = EDIT_PICKED, EDIT_PICKED
 		for y in y0 ..= y1 do view.color[y * view.w + x0], view.color[y * view.w + x1] = EDIT_PICKED, EDIT_PICKED
 	}
-	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT)
+	if edit.kind == .Point do raster.draw_mesh_points(view, s, n, EDIT_POINT, edit.selected[:], EDIT_PICKED)
 	aspect := f32(view.w) / f32(view.h)
 	cam_view := scene.camera_view(s.camera)
 	vp := linalg.matrix_mul(scene.camera_proj(s.camera, aspect), cam_view)
 	line :: proc(view: ^raster.Target, vp, cam_view: maths.Mat4, n: ^scene.Node, m: ^scene.Mesh, a, b: u32) {
-		raster.mesh_edit_world_line(view, vp, cam_view, to_world(n, m.positions[a]), to_world(n, m.positions[b]), EDIT_PICKED)
+		raster.mesh_edit_world_line(view, vp, cam_view, to_world(n, m.positions[a]), to_world(n, m.positions[b]), EDIT_PICKED, 2)
 	}
 	for i in edit.selected {
 		switch edit.kind {
-		case .Point:
-			w := to_world(n, m.positions[i])
-			clip := linalg.matrix_mul_vector(vp, [4]f32{w.x, w.y, w.z, 1})
-			if clip.w <= 1e-6 do continue
-			x := int((clip.x / clip.w * 0.5 + 0.5) * f32(view.w))
-			y := int((0.5 - clip.y / clip.w * 0.5) * f32(view.h))
-			for dy in -2 ..= 2 do for dx in -2 ..= 2 do raster.mesh_edit_put(view, x + dx, y + dy, 1 / clip.w, EDIT_PICKED)
+		case .Point:   // drawn by draw_mesh_points above
 		case .Edge:
 			pts: [dynamic]u32
 			scene.mesh_element_points(m^, .Edge, i, &pts)

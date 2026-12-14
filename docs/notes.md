@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: picked points and edges easier to see (knob's ui2)
+
+- Picked points get a yellow ring around the normal handle (`draw_mesh_points` takes the
+  picked list); picked edges draw 2 px wide (`width` on `mesh_edit_world_line`).
+- Dropped knob's `draw_mesh_edges_picked`: it searched every face for each picked edge, which
+  is slow after Pick all on a big mesh, and `edit_overlay` already knows the edge's points.
+
 ### 2026-12-14: Connect (lanturn's edit7)
 
 - `mesh_connect_points(m, a, b)`: splits the face holding both points along a new edge between
