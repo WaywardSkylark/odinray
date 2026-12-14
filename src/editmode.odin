@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:strings"
+import "core:strconv"
 import "core:math/linalg"
 import "core:slice"
 import "src:maths"
@@ -412,6 +413,29 @@ edit_offset_picked :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.N
 	edit.changed = true
 }
 
+// Commit an active edit-panel X/Y/Z text edit before a click can change the selection.  The
+// value is the absolute world coordinate of the old picks' middle, so the move applies to the
+// selection that was being edited when the field was focused.
+edit_commit_number :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
+	if !c.number_focus || c.focus_id < 170 || c.focus_id > 172 do return
+	n, m := edit_target(s)
+	if n != nil {
+		pts := edit_picked_indices(m)
+		defer delete(pts)
+		world := make([]maths.Vec3, len(pts), context.temp_allocator)
+		for p, i in pts do world[i] = to_world(n, m.positions[int(p)])
+		if mid, ok := numeric.middle(world); ok && !c.number_fresh {
+			if value, parsed := strconv.parse_f32(string(c.number_buf[:c.number_len])); parsed {
+				delta := numeric.delta(mid, int(c.focus_id) - 169, clamp(value, -1000, 1000))
+				if delta.x != 0 || delta.y != 0 || delta.z != 0 {
+					edit_offset_picked(s, history, n, m, pts[:], delta, dragging = false)
+				}
+			}
+		}
+	}
+	ui.clear_number_focus(c)
+}
+
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
@@ -422,11 +446,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	if n == nil do return false
 	ui.label(c, X, 112, "Editing the shape of")
 	ui.label(c, X, 124, n.name, true)
-	if len(edit.selected) == 0 && c.focus_id >= 170 && c.focus_id <= 172 {
-		c.focus_id = 0
-		c.number_len = 0
-		c.number_fresh = false
-	}
+	if len(edit.selected) == 0 && c.number_focus do ui.clear_number_focus(c)
 	kind := scene.Mesh_Element(ui.tabs(c, 120, X, 140, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
 	if kind != edit.kind {
 		edit.kind = kind

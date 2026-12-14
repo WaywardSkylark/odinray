@@ -25,8 +25,8 @@ numeric_drag_offset_merges_into_one_undo_step :: proc(t: ^testing.T) {
 	mesh_id := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
 	points := [1]u32{0}
 	start := s.meshes[0].positions[0]
-	to1 := [1]scene.Vec3{start + {1, 0, 0}}
-	to2 := [1]scene.Vec3{start + {2, 0, 0}}
+	to1 := [1]scene.Vec3{start + numeric.delta({}, 1, 1)}
+	to2 := [1]scene.Vec3{start + numeric.delta({}, 1, 2)}
 	scene.move_mesh_points(&s, &h, mesh_id, points[:], to1[:])
 	scene.move_mesh_points(&s, &h, mesh_id, points[:], to2[:], dragging = true)
 	testing.expectf(t, len(h.edits) == 1, "a drag stays one undo step, got %d", len(h.edits))

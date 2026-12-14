@@ -658,16 +658,17 @@ drag_number_types_a_value_and_commits_on_submit :: proc(t: ^testing.T) {
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
 	release_at(&ctx, 80, 12)
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
-	testing.expect(t, ctx.focus_id == 7, "clicking the value focuses the field")
+	testing.expect(t, ctx.focus_id == 7 && ctx.number_focus, "clicking the value focuses the field")
 	ctx.text_input.bytes = []u8{'2', '.', '5'}
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
 	ctx.text_input.bytes = nil
 	ctx.text_input.submit = true
 	v := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
 	testing.expectf(t, abs(v - 2.5) < 1e-5, "typed 2.5 commits, got %v", v)
-	testing.expect(t, ctx.focus_id == 0, "submit ends editing")
+	testing.expect(t, ctx.focus_id == 0 && !ctx.number_focus, "submit ends editing")
 	ctx.text_input.submit = false
-	// Clicking away commits too, and Escape restores.
+
+	// Clicking away commits the typed value too.
 	press_at(&ctx, 80, 12)
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
 	release_at(&ctx, 80, 12)
@@ -675,8 +676,20 @@ drag_number_types_a_value_and_commits_on_submit :: proc(t: ^testing.T) {
 	ctx.text_input.bytes = []u8{'3'}
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
 	ctx.text_input.bytes = nil
-	ctx.text_input.cancel = true
+	press_at(&ctx, 2, 2)   // outside the field
+	v = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	testing.expectf(t, abs(v - 3) < 1e-5 && ctx.focus_id == 0 && !ctx.number_focus, "click-away commits 3, got %v", v)
+
+	// Escape restores the original value, not the typed one.
+	press_at(&ctx, 80, 12)
 	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	release_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = []u8{'9'}
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = nil
+	ctx.text_input.cancel = true
+	got := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
 	ctx.text_input.cancel = false
-	testing.expect(t, ctx.focus_id == 0, "Escape ends editing")
+	testing.expectf(t, abs(got - v) < 1e-5 && ctx.focus_id == 0 && !ctx.number_focus, "Escape keeps %v, got %v", v, got)
 }

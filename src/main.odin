@@ -332,18 +332,6 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
-		// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
-		if !name_editing {
-			name_len = copy(name_buf[:], n.name)
-			name_for = selected
-		}
-		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
-		if name_editing && c.focus_id != NAME_FIELD {
-			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
-				scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
-			}
-		}
-		name_editing = c.focus_id == NAME_FIELD
 		v := scene.node_values(n)
 		p := &v.xform.position
 		p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
@@ -367,6 +355,18 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 			v.xform.rotation = linalg.normalize(v.xform.rotation)
 		}
+		// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
+		if !name_editing {
+			name_len = copy(name_buf[:], n.name)
+			name_for = selected
+		}
+		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
+		if name_editing && c.focus_id != NAME_FIELD {
+			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
+				scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
+			}
+		}
+		name_editing = c.focus_id == NAME_FIELD
 		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		_, plain_shape := n.kind.(scene.Shape)
@@ -571,7 +571,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		name_editing = false
 	}
 	if panel_tab != 3 && c.focus_id == PATH_FIELD do c.focus_id = 0
-	if !edit.on && c.focus_id >= 170 && c.focus_id <= 172 do c.focus_id = 0
+	if c.number_focus && (!edit.on || panel_tab != 0 || n == nil) do ui.clear_number_focus(c)
 	ui.overlays(c)   // open lists draw over everything else
 	return selected
 }
@@ -845,7 +845,10 @@ main :: proc() {
 			show_help = !show_help
 			changed = true
 		}
-		if input.undo do scene.undo(&s, &history)
+		if input.undo {
+			scene.undo(&s, &history)
+			ui.clear_number_focus(&panel)
+		}
 		if input.save_scene || want_save {
 			want_save = false
 			saved, message := try_save(&s, notice_buf[:])
@@ -857,7 +860,10 @@ main :: proc() {
 			}
 			status_at = {}
 		}
-		if input.redo do scene.redo(&s, &history)
+		if input.redo {
+			scene.redo(&s, &history)
+			ui.clear_number_focus(&panel)
+		}
 		if input.focus do request_focus(&s, selected, w, h)
 		if input.xray && edit.on {
 			edit.xray = !edit.xray
@@ -881,6 +887,7 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
+		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
 			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray)
 		} else if input.pressed && !over_panel {

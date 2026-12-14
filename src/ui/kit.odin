@@ -55,6 +55,7 @@ Context :: struct {
 	number_len:  int,
 	number_fresh: bool,
 	number_pressed: int,
+	number_focus: bool,
 	text_start:  [64]u8,
 	text_start_len: int,
 	text_input:  Text_Input,
@@ -319,6 +320,16 @@ number_field :: proc(
 	return v
 }
 
+// Drop any active numeric text edit without committing it (the caller may have removed the field).
+clear_number_focus :: proc(c: ^Context) {
+	if !c.number_focus do return
+	c.focus_id = 0
+	c.number_len = 0
+	c.number_fresh = false
+	c.number_focus = false
+	c.changed = true
+}
+
 drag_number :: proc(
 	c: ^Context, id, x, y, w, h: int, name: string,
 	value, min_v, max_v, per_pixel: f32, clip: ^Rect = nil,
@@ -340,10 +351,13 @@ drag_number :: proc(
 	// A press outside an active number commits it, even if it is on another field.
 	if !blocked && c.focus_id == id && (c.pointer.pressed || c.pointer.released) && !inside(value_rect, c.pointer.x, c.pointer.y) {
 		if c.pointer.pressed || c.pointer.released {
-			if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			if !c.number_fresh {
+				if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			}
 			c.focus_id = 0
 			c.number_len = 0
 			c.number_fresh = false
+			c.number_focus = false
 			c.changed = true
 			v = out
 		}
@@ -374,6 +388,7 @@ drag_number :: proc(
 					text := fmt.bprintf(c.number_buf[:], "%.3g", out)
 					c.number_len = len(text)
 					c.number_fresh = true
+					c.number_focus = true
 					c.text_start_len = 0
 					c.changed = true
 				} else {
@@ -390,12 +405,16 @@ drag_number :: proc(
 			c.focus_id = 0
 			c.number_len = 0
 			c.number_fresh = false
+			c.number_focus = false
 			c.changed = true
 		} else if c.text_input.submit {
-			if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			if !c.number_fresh {
+				if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+			}
 			c.focus_id = 0
 			c.number_len = 0
 			c.number_fresh = false
+			c.number_focus = false
 			c.changed = true
 		} else {
 			if c.text_input.backspace {
