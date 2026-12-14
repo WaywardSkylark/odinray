@@ -1598,3 +1598,59 @@ pick_on_an_overlap_returns_the_surface_child :: proc(t: ^testing.T) {
 	testing.expectf(t, root == op && child == b, "picked root %d child %d, want %d/%d", root, child, op, b)
 	testing.expectf(t, abs(point.x - 2) < 1e-3, "surface point x=%v, want 2", point.x)
 }
+
+@(test)
+rotated_scaled_boolean_matches_world_placed_shapes :: proc(t: ^testing.T) {
+	make_scene :: proc(with_parent: bool) -> scene.Scene {
+		s: scene.Scene
+		s.camera = scene.Camera{target = {1, 2, 0}, yaw = 0.5, pitch = 0.25, distance = 7, fov_y = 0.8}
+		s.sky = scene.Sky{top = {0.3, 0.5, 0.85}, horizon = {0.8, 0.87, 0.95}}
+		append(&s.lights, scene.Light{dir = maths.normalize({0.4, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+		mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+		x := scene.Transform{
+			position = {1, 2, 0},
+			rotation = linalg.quaternion_from_euler_angle_y_f32(0.6),
+			scale = {1.5, 1, 0.8},
+		}
+		op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+		outer := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+		s.nodes[outer - 1].parent = op
+		inner := scene.add_node(&s, "Inner", scene.Shape(scene.Sphere{radius = 0.5}), {0.5, 0, 0}, mat)
+		s.nodes[inner - 1].parent = op
+		if with_parent {
+			s.nodes[op - 1].xform = x
+		} else {
+			// Same shapes with the parent transform folded into the children.
+			s.nodes[outer - 1].xform = x
+			p := x.position + linalg.quaternion_mul_vector3(x.rotation, {0.5, 0, 0} * x.scale)
+			s.nodes[inner - 1].xform = scene.Transform{position = p, rotation = x.rotation, scale = x.scale}
+		}
+		return s
+	}
+	a := make_scene(true)
+	defer scene.destroy(&a)
+	b := make_scene(false)
+	defer scene.destroy(&b)
+	render :: proc(s: ^scene.Scene) -> []u32 {
+		r := trace.make_renderer(32, 32, true, true, 2, 0, false, 1, false, 4, false)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 32 * 32)
+		trace.resolve(&r, out)
+		return out
+	}
+	pa := render(&a)
+	defer delete(pa)
+	pb := render(&b)
+	defer delete(pb)
+	diff := 0
+	for p, i in pa {
+		q := pb[i]
+		if abs(int(p >> 16 & 255) - int(q >> 16 & 255)) > 2 ||
+		   abs(int(p >> 8 & 255) - int(q >> 8 & 255)) > 2 ||
+		   abs(int(p & 255) - int(q & 255)) > 2 {
+			diff += 1
+		}
+	}
+	testing.expectf(t, diff <= 32 * 32 / 200, "parent and world transforms differ in %d pixels", diff)
+}
