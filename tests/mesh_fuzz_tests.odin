@@ -154,10 +154,10 @@ fuzz_boundary_corners :: proc(m: ^scene.Mesh) -> []int {
 
 @(private)
 fuzz_after_tool :: proc(m: ^scene.Mesh, was_closed: bool, was_volume: f32, allow_open: bool) -> string {
-	{   // DEBUG: corner ranges in order and not overlapping
+	{   // faces keep their corners in order, without overlaps (mesh_corner_face searches on it)
 		last := 0
 		for f, fi in m.faces {
-			if int(f.first) < last do return fmt.tprintf("DEBUG face %d first %d before %d", fi, f.first, last)
+			if int(f.first) < last do return fmt.tprintf("face %d starts at corner %d, inside the face before (ends %d)", fi, f.first, last)
 			last = int(f.first + f.count)
 		}
 	}
