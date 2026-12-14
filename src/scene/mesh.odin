@@ -1019,3 +1019,129 @@ mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
 	m.version += 1
 	return true
 }
+
+// Subdivide many faces with one rebuild. Selected faces are subdivided together; an edge shared
+// by two selected faces gets one midpoint. This is the batch form of mesh_subdivide_face.
+mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
+	if len(faces) == 0 do return false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	any := false
+	for fi in faces {
+		if fi >= 0 && fi < len(m.faces) && !selected[fi] {
+			selected[fi] = true
+			any = true
+		}
+	}
+	if !any do return false
+	point_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
+	edges := make([][dynamic]u32, len(m.faces), context.temp_allocator)
+	centers := make([]u32, len(m.faces), context.temp_allocator)
+	order: [dynamic]int
+	defer delete(order)
+	for fi in 0 ..< len(m.faces) do if selected[fi] do append(&order, fi)
+	slice.sort(order[:])
+	for oi := len(order) - 1; oi >= 0; oi -= 1 {
+		fi := order[oi]
+		f := m.faces[fi]
+		edges[fi] = make([dynamic]u32, f.count, context.temp_allocator)
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			key := mesh_edge_key(a, b)
+			if p, found := point_of[key]; found {
+				edges[fi][k] = p
+			} else {
+				p := u32(len(m.positions))
+				for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+				point_of[key] = p
+				edges[fi][k] = p
+			}
+		}
+		centers[fi] = u32(len(m.positions))
+		for pos in mesh_all_frames(m) {
+			c: Vec3
+			for k in 0 ..< f.count do c += pos[m.corners[f.first + k].vertex]
+			append(pos, c / f32(f.count))
+		}
+	}
+	corners: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces_out)
+	// Unselected faces keep their order and receive edge points from the selection.
+	for f, fi in m.faces {
+		if selected[fi] do continue
+		first := u32(len(corners))
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			append(&corners, c)
+			a := c.vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			if p, found := point_of[mesh_edge_key(a, b)]; found {
+				next_uv := m.corners[f.first + (k + 1) % f.count].uv
+				append(&corners, Mesh_Corner{p, (c.uv + next_uv) * 0.5})
+			}
+		}
+		append(&faces_out, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})
+	}
+	// Selected quads are appended in the same descending order the single calls would use.
+	for oi := len(order) - 1; oi >= 0; oi -= 1 {
+		fi := order[oi]
+		f := m.faces[fi]
+		center := centers[fi]
+		center_uv: [2]f32
+		for k in 0 ..< f.count do center_uv += m.corners[f.first + k].uv
+		center_uv /= f32(f.count)
+		for k in 0 ..< f.count {
+			prev := (k + f.count - 1) % f.count
+			first := u32(len(corners))
+			uv0 := m.corners[f.first + k].uv
+			uvn := m.corners[f.first + (k + 1) % f.count].uv
+			uvp := m.corners[f.first + prev].uv
+			q := [4]u32{m.corners[f.first + k].vertex, edges[fi][k], center, edges[fi][prev]}
+			uv := [4][2]f32{uv0, (uv0 + uvn) * 0.5, center_uv, (uvp + uv0) * 0.5}
+			for j in 0 ..< 4 do append(&corners, Mesh_Corner{q[j], uv[j]})
+			append(&faces_out, Mesh_Face{first, 4, f.group, f.smooth})
+		}
+	}
+
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces_out
+	corners, faces_out = nil, nil
+	_ = mesh_drop_unused(m)
+	m.version += 1
+	return true
+}
+
+// Delete many faces with one rebuild. Face numbers are original indices; out-of-range and
+// duplicate entries are ignored.
+mesh_delete_faces :: proc(m: ^Mesh, faces: []int) -> bool {
+	if len(faces) == 0 do return false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	any := false
+	for fi in faces {
+		if fi >= 0 && fi < len(m.faces) && !selected[fi] {
+			selected[fi] = true
+			any = true
+		}
+	}
+	if !any do return false
+	corners: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces_out)
+	for f, fi in m.faces {
+		if selected[fi] do continue
+		first := u32(len(corners))
+		for k in 0 ..< f.count do append(&corners, m.corners[f.first + k])
+		append(&faces_out, Mesh_Face{first, f.count, f.group, f.smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces_out
+	corners, faces_out = nil, nil
+	_ = mesh_drop_unused(m)
+	m.version += 1
+	return true
+}

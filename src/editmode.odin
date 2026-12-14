@@ -376,8 +376,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		ui.tooltip(c, X + half + 2, 216, W - half - 2, 18, "Turn the faces round to look the other way")
 		if ui.button(c, 123, X, 216, half, 18, "Delete") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
-			slice.reverse_sort(edit.selected[:])   // from the back, so earlier numbers stay right
-			for f in edit.selected do scene.mesh_delete_face(m, f)
+			scene.mesh_delete_faces(m, edit.selected[:])   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
@@ -391,10 +390,8 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		ui.tooltip(c, X, 236, half, 18, "Shade the faces as one rounded surface")
 		if ui.button(c, 133, X, 256, W, 18, "Subdivide") {
-			// From the back, so the numbers of picked faces still to do stay right.
 			before := scene.mesh_edit_begin(s, ref.mesh)
-			slice.reverse_sort(edit.selected[:])
-			for f in edit.selected do scene.mesh_subdivide_face(m, f)
+			scene.mesh_subdivide_faces(m, edit.selected[:])   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}

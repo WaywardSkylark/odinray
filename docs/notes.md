@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: subdivide and delete many faces in one pass (lanturn's edit5)
+
+- `mesh_subdivide_faces` and `mesh_delete_faces` rebuild the mesh once for all picked faces
+  (same result as the single calls, tested; in the stress test). At 50,000 triangles, load 2.1:
+  Pick all + Subdivide 38 ms (85,548 faces after), Pick all + Delete 0.35 ms. Edit mode's
+  Subdivide and Delete use them. 255 tests.
+
 ### 2026-12-14: tool timings at 50,000 triangles; weld kept on a grid
 
 - lanturn timed every tool once on a 50,000-triangle sphere (load 2.2): extrude 1.5 ms, inset
