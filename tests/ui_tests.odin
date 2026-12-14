@@ -521,3 +521,40 @@ help_panel_scrolls_when_the_list_is_taller :: proc(t: ^testing.T) {
 	ui.help_panel(&ctx, 3, 5, 5, 220, 70, "Keys", pairs, &scroll)
 	testing.expect(t, scroll > 0, "the help list scrolls")
 }
+
+@(test)
+text_field_full_buffer_empty_submit_and_escape :: proc(t: ^testing.T) {
+	all, c := canvas_make(180, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 180, h = 40}
+	buf: [4]u8 = {'a', 'b', 'c', 'd'}
+	n := 4
+	press_at(&ctx, 20, 12)
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.pointer = {x = 20, y = 12}
+	ctx.text_input.bytes = []u8{'z'}
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	testing.expect(t, n == 4 && buf[3] == 'd', "a full buffer ignores extra bytes")
+	ctx.text_input.bytes = nil
+	ctx.text_input.submit = true
+	testing.expect(t, ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n), "submitting a full buffer commits")
+	ctx.text_input.submit = false
+	// Empty submit.
+	n = 0
+	press_at(&ctx, 20, 12)
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.pointer = {x = 20, y = 12}
+	ctx.text_input.submit = true
+	testing.expect(t, ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n), "an empty buffer can submit")
+	ctx.text_input.submit = false
+	// Escape restores the buffer from focus, including the full length.
+	n = 4
+	press_at(&ctx, 20, 12)
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	ctx.pointer = {x = 20, y = 12}
+	n = 1
+	ctx.text_input.bytes = nil
+	ctx.text_input.cancel = true
+	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
+	testing.expect(t, n == 4 && buf[0] == 'a' && buf[3] == 'd', "Escape restores a full buffer")
+}
