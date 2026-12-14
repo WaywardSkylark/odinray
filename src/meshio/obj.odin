@@ -191,5 +191,6 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 }
 
 is_quake_model :: proc(path: string) -> bool {
-	return strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".md3")
+	lower := strings.to_lower(path, context.temp_allocator)
+	return strings.has_suffix(lower, ".md2") || strings.has_suffix(lower, ".mdl") || strings.has_suffix(lower, ".md3")
 }
