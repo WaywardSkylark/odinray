@@ -179,11 +179,12 @@ mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 	return true
 }
 
-// Remove a face, leaving a hole. Its points stay (other faces may use them).
+// Remove a face, leaving a hole. Its points stay while other faces use them.
 mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
 	ordered_remove(&m.faces, face)   // its corners stay in the list unused; saving leaves them out
 	m.version += 1
+	mesh_drop_unused(m)              // a face on its own leaves no stray points behind
 	return true
 }
 
@@ -303,4 +304,93 @@ mesh_from_shape :: proc(shape: Shape) -> (m: Mesh, ok: bool) {
 	}
 	append(&m.groups, strings.clone("shape"))
 	return m, true
+}
+
+// Put a new point in the middle of an edge (named by its first corner), in every face that has
+// that edge, so the faces stay joined. Returns the new point, or -1.
+mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
+	pts: [dynamic]u32
+	defer delete(pts)
+	mesh_element_points(m^, .Edge, corner, &pts)
+	if len(pts) != 2 do return -1
+	a, b := pts[0], pts[1]
+	mid := u32(len(m.positions))
+	append(&m.positions, (m.positions[a] + m.positions[b]) * 0.5)
+	corners: [dynamic]Mesh_Corner
+	for &f in m.faces {
+		first := u32(len(corners))
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			next := m.corners[f.first + (k + 1) % f.count]
+			append(&corners, c)
+			if (c.vertex == a && next.vertex == b) || (c.vertex == b && next.vertex == a) {
+				append(&corners, Mesh_Corner{mid, (c.uv + next.uv) * 0.5})
+			}
+		}
+		f.first, f.count = first, u32(len(corners)) - first
+	}
+	delete(m.corners)
+	m.corners = corners
+	m.version += 1
+	return int(mid)
+}
+
+// Make several points one, at their middle. Faces lose the corners that land on the same point
+// twice in a row; a face left with fewer than three goes. Points no face uses any more are
+// dropped, so others may get new numbers: the joined point's is returned (-1 if nothing joined).
+mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
+	if len(points) < 2 do return -1
+	for p in points do if int(p) >= len(m.positions) do return -1
+	keep := points[0]
+	middle: Vec3
+	for p in points do middle += m.positions[p]
+	m.positions[keep] = middle / f32(len(points))
+	is_joined :: proc(points: []u32, v: u32) -> bool {
+		for p in points do if p == v do return true
+		return false
+	}
+	corners: [dynamic]Mesh_Corner
+	faces: [dynamic]Mesh_Face
+	for f in m.faces {
+		first := len(corners)
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			if is_joined(points, c.vertex) do c.vertex = keep
+			if len(corners) > first && corners[len(corners) - 1].vertex == c.vertex do continue
+			append(&corners, c)
+		}
+		for len(corners) - first > 1 && corners[len(corners) - 1].vertex == corners[first].vertex do pop(&corners)
+		if len(corners) - first < 3 {
+			resize(&corners, first)
+			continue
+		}
+		g := f
+		g.first, g.count = u32(first), u32(len(corners) - first)
+		append(&faces, g)
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces
+	m.version += 1
+	return mesh_drop_unused(m)[keep]
+}
+
+// Remove points that no face uses and renumber the rest. Returns each old point's new number,
+// -1 for a dropped one (temp memory).
+mesh_drop_unused :: proc(m: ^Mesh) -> []int {
+	remap := make([]int, len(m.positions), context.temp_allocator)
+	for &r in remap do r = -1
+	for c in m.corners do remap[c.vertex] = 0
+	next := 0
+	for &r, i in remap {
+		if r < 0 do continue
+		r = next
+		m.positions[next] = m.positions[i]
+		next += 1
+	}
+	if next == len(m.positions) do return remap
+	resize(&m.positions, next)
+	for &c in m.corners do c.vertex = u32(remap[c.vertex])
+	m.version += 1
+	return remap
 }

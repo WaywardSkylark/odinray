@@ -42,6 +42,15 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: split edges, join points
+
+- `mesh_split_edge` puts a point in the middle of an edge, in both faces that share it.
+  `mesh_join_points` makes picked points one at their middle; faces that collapse go.
+  `mesh_drop_unused` renumbers after join and delete so no stray points are left (seen live as a
+  dot floating where a joined point had been). Tested.
+- Edit mode: "Split edges" with edges picked, "Join points" with two or more points picked;
+  one undo step each. Checked live on a box: split a top edge, joined two top corners.
+
 ### 2026-12-13: any plain shape can be edited
 
 - `scene.mesh_from_shape`: box, sphere (24 x 12), cylinder and cone (24 sides, flat caps, smooth

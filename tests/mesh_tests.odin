@@ -273,3 +273,32 @@ plain_shapes_become_closed_meshes_that_face_outwards :: proc(t: ^testing.T) {
 	_, ok := scene.mesh_from_shape(scene.Plane{})
 	testing.expect(t, !ok, "a plane has no mesh form")
 }
+
+@(test)
+splitting_an_edge_keeps_both_faces_joined_and_joining_points_closes_faces :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	edge := int(m.faces[0].first)
+	pts: [dynamic]u32
+	defer delete(pts)
+	scene.mesh_element_points(m, .Edge, edge, &pts)
+	mid := scene.mesh_split_edge(&m, edge)
+	testing.expect(t, mid == 8 && m.positions[mid] == (m.positions[pts[0]] + m.positions[pts[1]]) * 0.5, "a new point halfway")
+	uses := 0
+	for f in m.faces do for k in f.first ..< f.first + f.count do if m.corners[k].vertex == u32(mid) do uses += 1
+	testing.expect(t, uses == 2 && len(m.corners) == 26, "both faces of the edge take it, nothing else changes")
+	for f in m.faces do for k in f.first ..< f.first + f.count do testing.expect(t, int(m.corners[k].vertex) < len(m.positions), "every corner is a real point")
+
+	// Join the new point with one end of its edge: the two faces get their four corners back.
+	kept := scene.mesh_join_points(&m, {u32(mid), pts[0]})
+	testing.expect(t, kept >= 0 && len(m.positions) == 8, "the points join and the spare one goes")
+	testing.expect(t, len(m.faces) == 6 && len(m.corners) == 24, "the faces are quads again")
+	// Join the four points of one face: that face goes, the four sides beside it become triangles.
+	f := m.faces[1]
+	top := [4]u32{m.corners[f.first].vertex, m.corners[f.first + 1].vertex, m.corners[f.first + 2].vertex, m.corners[f.first + 3].vertex}
+	scene.mesh_join_points(&m, top[:])
+	tris := 0
+	for g in m.faces do if g.count == 3 do tris += 1
+	testing.expect(t, len(m.faces) == 5 && tris == 4 && len(m.positions) == 5, "a pyramid: the face is gone, its sides meet at one point, five points left")
+	for g in m.faces do for k in g.first ..< g.first + g.count do testing.expect(t, int(m.corners[k].vertex) < len(m.positions), "every corner is a real point")
+}

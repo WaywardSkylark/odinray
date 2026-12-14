@@ -33,7 +33,7 @@ in `notes.md` records what has landed.
 | 1 | Mesh type, OBJ read and write, mesh nodes in the scene file, `--import` | Done |
 | 2 | Both renderers draw meshes, measured up to 500,000 triangles | Done (viewport timing at 50,000 still to come) |
 | 3 | Edit mode: select points, edges and faces; move them; undo | Done |
-| 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Extrude, inset, delete, Mesh box, any plain shape to a mesh: done. Split an edge, join points: next |
+| 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Extrude, inset, delete, Mesh box, any plain shape to a mesh, split edges, join points: done |
 | 5 | Saving an edited mesh; OBJ export from the window | Done: meshes saved beside the scene; Save as OBJ in edit mode |
 | 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | |
 | 7 | glTF 2.0, the format current engines take | |
