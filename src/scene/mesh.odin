@@ -937,3 +937,69 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 	m^ = mesh_clone(trial)
 	return true
 }
+
+// Mirror every face across one mesh-space plane and reverse its winding. Points lying on the
+// plane (within a tiny distance in every frame) are shared, so a half mesh closes into one solid.
+// Texture positions are copied with their corners. All animation frames are mirrored together.
+mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
+	if axis < 0 || axis > 2 || len(m.faces) == 0 do return false
+	eps := f32(1e-5)
+	frames := mesh_all_frames(m)
+	n := len(m.positions)
+	on_plane := make([]bool, n, context.temp_allocator)
+	for i in 0 ..< n {
+		on_plane[i] = true
+		for pos in frames {
+			if abs(pos[i][axis]) > eps {
+				on_plane[i] = false
+				break
+			}
+		}
+	}
+	remap := make([]int, n, context.temp_allocator)
+	for i in 0 ..< n {
+		if on_plane[i] {
+			remap[i] = i
+			continue
+		}
+		remap[i] = len(m.positions)
+		for pos in frames {
+			p := pos[i]
+			p[axis] = -p[axis]
+			append(pos, p)
+		}
+	}
+	// A face lying wholly on the plane (the cut side of a closed half) would end up inside the
+	// whole, twice: it goes instead.
+	flat_on_plane :: proc(m: ^Mesh, f: Mesh_Face, on_plane: []bool) -> bool {
+		for k in f.first ..< f.first + f.count do if !on_plane[m.corners[k].vertex] do return false
+		return true
+	}
+	for fi := len(m.faces) - 1; fi >= 0; fi -= 1 {
+		if flat_on_plane(m, m.faces[fi], on_plane) do ordered_remove(&m.faces, fi)   // its corners are dropped below
+	}
+	// Copy faces last, in reverse corner order so the mirrored side looks outwards.
+	face_count := len(m.faces)
+	for fi in 0 ..< face_count {
+		f := m.faces[fi]
+		first := u32(len(m.corners))
+		for k := int(f.count) - 1; k >= 0; k -= 1 {
+			c := m.corners[f.first + u32(k)]
+			c.vertex = u32(remap[c.vertex])
+			append(&m.corners, c)
+		}
+		append(&m.faces, Mesh_Face{first, f.count, f.group, f.smooth})
+	}
+	// Leave no corners of removed faces behind, and no points only they used.
+	corners: [dynamic]Mesh_Corner
+	for &f in m.faces {
+		first := u32(len(corners))
+		append(&corners, ..m.corners[f.first:f.first + f.count])
+		f.first = first
+	}
+	delete(m.corners)
+	m.corners = corners
+	mesh_drop_unused(m)
+	m.version += 1
+	return true
+}

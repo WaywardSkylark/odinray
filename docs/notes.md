@@ -42,6 +42,15 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: mirror (lanturn's edit3)
+
+- `mesh_mirror(m, axis)`: copies every face across x, y or z = 0 in the mesh's own space with
+  reversed winding; points on the plane are shared; all frames mirrored together.
+- Lead fix on merge: faces lying wholly on the plane (the cut side of a closed half) are dropped,
+  so none ends up inside the whole twice; corners and points they alone used go too. Tested.
+- Edit mode: Mirror X shares a row with Pick all. Meant for a model built as one half; on a
+  whole model the copy overlaps it. Checked live. 252 tests.
+
 ### 2026-12-14: weld and bevel (lanturn's edit2, bevel rewritten by the lead)
 
 - `mesh_weld(m, distance)`: joins points close in every animation frame, keeps each corner's

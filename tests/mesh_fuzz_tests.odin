@@ -188,6 +188,9 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 				} else if op == 12 && len(mesh.corners) > 0 {
 					before = scene.mesh_edit_begin(&s, mid); have_before = true
 					changed = scene.mesh_bevel_edges(mesh, []int{int(maths.rng_u32(&rng) % u32(len(mesh.corners)))}, 0.05 + maths.rng_f32(&rng) * 0.1)
+				} else if op == 13 && len(mesh.faces) > 0 && len(mesh.faces) < 200 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					changed = scene.mesh_mirror(mesh, int(maths.rng_u32(&rng) % 3))
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {

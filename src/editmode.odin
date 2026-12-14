@@ -477,7 +477,16 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 		if kept >= 0 do append(&edit.selected, kept)   // the joined point stays picked
 	}
-	if ui.button(c, 130, X, 280, W, 18, "Pick all") {
+	half_w := (W - 2) / 2
+	if ui.button(c, 136, X + half_w + 2, 280, W - half_w - 2, 18, "Mirror X") {
+		// The other half, across the shape's own middle (x = 0), joined along it.
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		scene.mesh_mirror(m, 0)
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+		clear(&edit.selected)
+	}
+	ui.tooltip(c, X + half_w + 2, 280, W - half_w - 2, 18, "Build the other half across the middle")
+	if ui.button(c, 130, X, 280, half_w, 18, "Pick all") {
 		clear(&edit.selected)
 		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
 		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
