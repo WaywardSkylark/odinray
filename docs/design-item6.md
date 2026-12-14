@@ -45,11 +45,15 @@ The interface restyle runs alongside, because it touches only `src/ui`.
 
 ## Things to settle when their step arrives
 
-- **Animation frames.** Quake models are a list of whole-mesh poses. Step 6 reads the first pose
-  only, unless the user wants frames kept; keeping them means a mesh holds several point lists.
+- **Animation frames: keep them** (user, 2026-12-13). Quake models are a list of whole-mesh
+  poses. A mesh will hold its poses as extra point lists beside `positions`, which stays "the
+  pose being shown", so renderers and tools written before step 6 need no change.
 - **Undo for mesh edits.** A step should hold only the points and faces it changed, not a copy of
   the mesh, or large meshes will make undo slow and heavy.
 - **Which "standard engine formats".** glTF 2.0 covers Godot, Unity, Unreal and Blender. FBX is a
   closed format and is not planned unless asked for.
-- **Quake levels** (`.map`, `.bsp`) are not models and are not in this plan.
+- **Quake levels** (`.map`, `.bsp`) are wanted eventually (user, 2026-12-13): odinray is to be a
+  multifunction tool for the user's own projects. Not scheduled yet; a `.map` is brushes (convex
+  solids from planes), which suits the boolean and mesh code, and a `.bsp` is a compiled level
+  that would be read as meshes with textures.
 - **Units and axes.** Quake is Z-up in inches; odinray is Y-up. Import and export convert.
