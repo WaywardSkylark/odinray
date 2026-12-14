@@ -1438,3 +1438,132 @@ box_cylinder_and_cone_lamps_have_the_right_brightness :: proc(t: ^testing.T) {
 		scene.destroy(&s)
 	}
 }
+
+@(test)
+sphere_lamp_brightness_matches_the_projected_area :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.lights[0].color = {0, 0, 0}
+	s.sky.top = {0, 0, 0}
+	s.sky.horizon = {0, 0, 0}
+	s.materials[0].color = {1, 1, 1}
+	mat := scene.add_material(&s, scene.Material{emission = {4, 4, 4}})
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Sphere{radius = 0.5}), {0, 1.5, 0}, mat)
+	ray := scene.Ray{origin = {0.6, 5, 0}, dir = {0, -1, 0}}
+	sum: scene.Vec3
+	for seed in 0 ..< 128 do sum += trace.sample_seed(&s, ray, u64(seed))
+	sum /= 128
+	d := math.sqrt(f32(0.6 * 0.6 + 1.5 * 1.5))
+	cos_s := 1.5 / d
+	want := f32(4 * 0.5 * 0.5 * cos_s / (d * d))
+	testing.expectf(t, abs(sum.r - want) / want < 0.08, "sphere lamp %v, want %v", sum.r, want)
+}
+
+@(test)
+torus_lamp_brightness_matches_quadrature :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.lights[0].color = {0, 0, 0}
+	s.sky.top = {0, 0, 0}
+	s.sky.horizon = {0, 0, 0}
+	s.materials[0].color = {1, 1, 1}
+	mat := scene.add_material(&s, scene.Material{emission = {2, 2, 2}})
+	_ = scene.add_node(&s, "Lamp", scene.Shape(scene.Torus{major = 0.6, minor = 0.2}), {0, 1.5, 0}, mat)
+	ray := scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}}
+	sum: scene.Vec3
+	for seed in 0 ..< 256 do sum += trace.sample_seed(&s, ray, u64(seed))
+	sum /= 256
+	// Numerical reference: integrate the torus area at the origin.
+	R, r, cy, L := f32(0.6), f32(0.2), f32(1.5), f32(2)
+	want := f32(0)
+	N :: 180
+	for i in 0 ..< N {
+		u := (f32(i) + 0.5) / N * 2 * math.PI
+		for j in 0 ..< N {
+			v := (f32(j) + 0.5) / N * 2 * math.PI
+			rad := R + r * math.cos(v)
+			px := rad * math.cos(u); py := cy + r * math.sin(v); pz := rad * math.sin(u)
+			nx := math.cos(v) * math.cos(u); ny := math.sin(v); nz := math.cos(v) * math.sin(u)
+			dx, dy, dz := -px, -py, -pz
+			d2 := dx * dx + dy * dy + dz * dz
+			d := math.sqrt(d2)
+			cos_s := -dy / d
+			cos_l := -(nx * dx + ny * dy + nz * dz) / d
+			if cos_s > 0 && cos_l > 0 do want += L * cos_s * cos_l / (math.PI * d2) * (r * rad) * (2 * math.PI / N) * (2 * math.PI / N)
+		}
+	}
+	testing.expectf(t, abs(sum.r - want) / want < 0.08, "torus lamp %v, quadrature %v", sum.r, want)
+}
+
+@(test)
+sun_samples_average_the_sun_direction :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	s.nodes[1].hidden = true
+	s.sky.top = {0, 0, 0}
+	s.sky.horizon = {0, 0, 0}
+	s.lights[0].dir = maths.normalize({0.4, 0.8, 0.3})
+	s.lights[0].color = {1, 1, 1}
+	s.materials[0].color = {1, 1, 1}
+	ray := scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}}
+	sum: f32
+	for seed in 0 ..< 128 do sum += trace.sample_seed(&s, ray, u64(seed)).r
+	sum /= 128
+	testing.expectf(t, abs(sum - s.lights[0].dir.y) < 0.03, "sun average %v, want %v", sum, s.lights[0].dir.y)
+}
+
+@(test)
+white_metal_and_glass_keep_all_light :: proc(t: ^testing.T) {
+	for kind in 0 ..< 2 {
+		s := scene.default_scene()
+		defer scene.destroy(&s)
+		s.nodes[1].hidden = true
+		s.lights[0].color = {0, 0, 0}
+		s.sky.top = {1, 1, 1}
+		s.sky.horizon = {1, 1, 1}
+		s.sky.haze = 0
+		s.materials[0] = {color = {1, 1, 1}, roughness = 0}
+		if kind == 0 do s.materials[0] = {color = {1, 1, 1}, metal = 1, roughness = 0}
+		if kind == 1 do s.materials[0] = {color = {1, 1, 1}, transmission = 1, ior = 1.5, roughness = 0}
+		c := trace.sample_seed(&s, scene.Ray{origin = {0, 5, 0}, dir = {0, -1, 0}}, 0)
+		testing.expectf(t, abs(c.r - 1) < 0.02, "white %s returned %v", "metal" if kind == 0 else "glass", c.r)
+	}
+}
+
+@(test)
+pick_part_returns_the_child_and_the_boolean_root :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cut" difference
+node "Ball" sphere radius 1
+  parent 1
+  material 0
+node "Bite" sphere radius 0.4
+  parent 1
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	root, child, _ := trace.pick_part(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == s.nodes[0].id, "root id %d, got %d", s.nodes[0].id, root)
+	testing.expectf(t, child == s.nodes[1].id, "child id %d, got %d", s.nodes[1].id, child)
+}
+
+@(test)
+picking_finds_a_shape_inside_a_moved_boolean :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {5, 1, 0}, m)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, m)
+	scene.find_node(&s, ball).parent = op
+	id, part, _ := trace.pick_part(&s, scene.Ray{origin = {5, 1, 10}, dir = {0, 0, -1}})
+	testing.expect(t, id == op && part == ball, "a ray at where the boolean is finds the ball inside it")
+	miss, _, _ := trace.pick_part(&s, scene.Ray{origin = {0, 0, 10}, dir = {0, 0, -1}})
+	testing.expect(t, miss == 0, "and nothing where the ball would be without its parent")
+}

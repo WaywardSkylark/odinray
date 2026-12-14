@@ -447,6 +447,7 @@ main :: proc() {
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
 	grabbing := false            // the left button went down on the selected node and is still down
 	grab_moved := false          // this grab has already made its undo step
+	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
 	grab_y: f32                  // the height the node was grabbed at
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	screen := make([]u32, w * h)
@@ -478,7 +479,9 @@ main :: proc() {
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
 		if input.pressed && !over_panel {
-			id, point := trace.pick(&s, mouse_ray)
+			id, part, point := trace.pick_part(&s, mouse_ray)
+			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
+			click_part = part if id == selected && part != id else 0
 			if id != selected {
 				selected = id
 				status_at = {}
@@ -491,6 +494,13 @@ main :: proc() {
 			}
 		}
 		if input.pressed do panel_drag = over_panel   // a drag that starts on the panel stays the panel's
+		if input.released && click_part != 0 {
+			if !grab_moved && !over_panel {
+				selected = click_part
+				status_at = {}
+			}
+			click_part = 0
+		}
 		if !input.held do grabbing = false
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if grabbing && dragged {

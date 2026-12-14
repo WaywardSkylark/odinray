@@ -37,6 +37,24 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: sampler audit; click again to reach a part (lanturn's trace21 and the lead)
+
+- **Audit (lanturn):** sphere and torus lamps, the sun, and white metal and glass under a white
+  sky all match exact values in new tests. Nothing else had the lamp-area bug.
+- **Sky light is dim on purpose:** `SKY_GAIN` is 0.22, so a white matte surface under a white
+  sky returns 0.22, not 1. It is a look setting, not a slip; making it 1 would brighten every
+  picture about 4.5 times. Left alone.
+- **Box and cone lamps** sample only the faces that can see the point. The lead narrowed the
+  cone shortcut: below the base but out to the side the slope is visible too, so the base-only
+  path is used only inside the cone's slope carried on downwards.
+- **Second click selects the part:** `trace.pick_part` also returns the leaf that was hit. A
+  click without a drag on a boolean that is already selected selects the part under the
+  pointer; another click goes back to the boolean. Dragging always moves the boolean.
+- **Picking ignored a parent's position** (found live): a shape inside a moved boolean could
+  not be clicked. `pick_part` now places shapes by their parents. Picking still tests each
+  part as a solid, so a click in a hole selects the boolean through the cutter.
+- 177 tests.
+
 ### 2026-12-13: the viewport shows real cuts and overlaps (knob's raster13)
 
 - **Cut and Overlap are drawn for real:** for the pixels a Difference or Intersection covers, a

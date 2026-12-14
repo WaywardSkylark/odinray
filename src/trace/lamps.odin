@@ -111,6 +111,67 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
 		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
 	}
+	if sh.kind == .Box {
+		h := sh.params * 0.5
+		face_area := [3]f32{4 * h.y * h.z, 4 * h.x * h.z, 4 * h.x * h.y}
+		pick_axis: [6]int
+		pick_sign: [6]f32
+		nvis := 0
+		visible_area := f32(0)
+		for axis in 0 ..< 3 {
+			for side in 0 ..< 2 {
+				sign := f32(-1) if side == 0 else f32(1)
+				center := Vec3{}
+				center[axis] = sign * h[axis]
+				normal := Vec3{}
+				normal[axis] = sign
+				if dot(normal, lp - center) > 0 {
+					pick_axis[nvis] = axis
+					pick_sign[nvis] = sign
+					nvis += 1
+					visible_area += face_area[axis]
+				}
+			}
+		}
+		if nvis > 0 {
+			u := maths.rng_f32(rng) * visible_area
+			chosen := 0
+			acc := f32(0)
+			for k in 0 ..< nvis {
+				acc += face_area[pick_axis[k]]
+				if acc >= u {
+					chosen = k
+					break
+				}
+			}
+			axis := pick_axis[chosen]
+			sign := pick_sign[chosen]
+			local = Vec3{
+				(maths.rng_f32(rng) * 2 - 1) * h.x,
+				(maths.rng_f32(rng) * 2 - 1) * h.y,
+				(maths.rng_f32(rng) * 2 - 1) * h.z,
+			}
+			local[axis] = h[axis] * sign
+			normal[axis] = sign
+			area = visible_area
+			hit.point = sh.center + mul4(sh.rot, local * sh.scale)
+			hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
+			return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+		}
+	}
+	// Below the base and inside the cone's slope carried on downwards, only the base can be seen.
+	// Further out to the side the slope shows too, and the general sampler below handles it.
+	if sh.kind == .Cone && lp.y <= -half && lp.x * lp.x + lp.z * lp.z <= math.pow(sh.params.x * (half - lp.y) / sh.params.y, 2) {
+		R := sh.params.x
+		a := maths.rng_f32(rng) * 2 * math.PI
+		rr := R * math.sqrt(maths.rng_f32(rng))
+		local = Vec3{rr * math.cos(a), -half, rr * math.sin(a)}
+		normal = {0, -1, 0}
+		area = math.PI * R * R
+		hit.point = sh.center + mul4(sh.rot, local * sh.scale)
+		hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
+		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+	}
 	switch sh.kind {
 	case .Box:
 		h := sh.params * 0.5

@@ -33,6 +33,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
 | Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
+| Click a boolean that is already selected | selects the part under the pointer; click again for the whole boolean |
 | Shape tab: Take apart | shown for a boolean: frees the shapes inside it, where they are |
 | Rest the pointer on a button | a short hint says what it does |
 | Shape tab: the name box | click it and type to rename the selected object. Enter or a click elsewhere keeps the name, Esc cancels |
