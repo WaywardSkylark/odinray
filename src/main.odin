@@ -631,6 +631,12 @@ main :: proc() {
 			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}
 			was := selected
 			selected = draw_panel(&panel, &s, &history, selected)
+			if edit_message != "" {
+				notice = edit_message
+				edit_message = ""
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				status_at = {}
+			}
 			if selected != was do status_at = {}
 			platform.present(&win, screen)
 		} else {

@@ -46,6 +46,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Tab | with a mesh selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done |
 | Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, a click on empty space clears; dragging a picked part moves it across the screen |
 | Edit mode: Extrude, Inset, Delete faces | with faces picked: push them out with new sides, put a smaller face inside each, or remove them. Each is one undo step |
+| Edit mode: Save as OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,

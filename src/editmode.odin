@@ -6,10 +6,14 @@
 // meshes are common.
 package main
 
+import "core:fmt"
 import "core:math"
+import "core:os"
+import "core:strings"
 import "core:math/linalg"
 import "core:slice"
 import "src:maths"
+import "src:meshio"
 import "src:raster"
 import "src:scene"
 import "src:ui"
@@ -34,6 +38,25 @@ Edit_State :: struct {
 }
 
 edit: Edit_State
+edit_message: string        // for the status line, set by the panel; main shows it and clears it
+edit_message_buf: [200]u8
+export_armed: string        // the existing file a second Save as OBJ will replace
+export_armed_buf: [200]u8
+
+// Write the mesh as "<name>.obj" in the current folder. Replacing an existing file takes a second
+// press, like saving a scene.
+export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
+	clean, _ := strings.replace_all(name if name != "" else "mesh", "/", "_", context.temp_allocator)
+	clean, _ = strings.replace_all(clean, "\\", "_", context.temp_allocator)
+	path := fmt.tprintf("%s.obj", clean)
+	if os.exists(path) && path != export_armed {
+		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
+		return fmt.bprintf(edit_message_buf[:], "%s exists: Save as OBJ again to replace it", path)
+	}
+	export_armed = ""
+	ok := meshio.save_obj(path, m^)
+	return fmt.bprintf(edit_message_buf[:], "%s %s", "wrote" if ok else "COULD NOT WRITE", path)
+}
 
 // The node and mesh being edited, or nil when edit mode has nothing valid to edit.
 edit_target :: proc(s: ^scene.Scene) -> (^scene.Node, ^scene.Mesh) {
@@ -237,5 +260,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		ui.tooltip(c, X, 196, half, 18, "Push the face out, with new sides")
 		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "A smaller face inside this one")
 	}
-	return !ui.button(c, 124, X, 244, W, 18, "Done")
+	if ui.button(c, 125, X, 244, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
+	ui.tooltip(c, X, 244, W, 18, "Write this shape to a file other programs open")
+	return !ui.button(c, 124, X, 266, W, 18, "Done")
 }

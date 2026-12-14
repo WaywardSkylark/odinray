@@ -55,6 +55,9 @@ language in the scene file.
 - `scene.mesh_element_points` / `mesh_element_count` (tested): what an element moves with, and
   dropping picks an undo made stale.
 - Shortcut: edit mode uses the mesh node's own transform only (noted in `src/editmode.odin`).
+- Edit mode's "Save as OBJ" writes `<node name>.obj` in the current folder, with the scene's
+  two-press guard before replacing a file (checked live: warned, file unchanged; second press
+  wrote it). It does not change which file the scene loads the mesh from.
 - Esc no longer quits straight away in edit mode: it leaves edit mode first.
 - Checked live in the hidden test session: pick, extrude, drag the new face up, undo twice back to
   the plain box, Esc out, Esc quits. Seen: the wire is drawn dashed where it lies on a surface
