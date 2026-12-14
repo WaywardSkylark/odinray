@@ -133,3 +133,16 @@ a_picked_edge_is_named_by_its_earliest_corner :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, picked > 0, "some edges were under the pointer")
 }
+
+@(test)
+pick_mesh_face_through_finds_the_hidden_back_face :: proc(t: ^testing.T) {
+	s := pick_test_scene()
+	defer scene.destroy(&s)
+	w, h := 320, 180
+	node := &s.nodes[0]
+	cx, cy, ok := pick_test_project(s.camera, {0, 0, 1}, w, h)
+	testing.expect(t, ok, "the box centre projects")
+	if !ok do return
+	testing.expect(t, raster.pick_mesh_face(&s, node, cx, cy, w, h) == 1, "normal face pick gets the front")
+	testing.expect(t, raster.pick_mesh_face(&s, node, cx, cy, w, h, true) == 0, "through pick gets the hidden back face")
+}

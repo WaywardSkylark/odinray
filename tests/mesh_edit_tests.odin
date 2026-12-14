@@ -367,3 +367,37 @@ mesh_hover_reads_on_light_and_dark_shapes :: proc(t: ^testing.T) {
 			"light/dark %v hover face changes the interior and gets a dark outline", tone)
 	}
 }
+
+@(test)
+mesh_wire_xray_draws_through_an_occluder :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	for &d in v.depth do d = 1.0
+	raster.draw_mesh_wire(&v, &s, node, MESH_EDIT_WIRE_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR) == 0, "normal wire obeys depth")
+	raster.draw_mesh_wire(&v, &s, node, MESH_EDIT_WIRE_COLOUR, true)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR) > 0, "x-ray wire ignores depth")
+}
+
+@(test)
+mesh_xray_points_and_faces_draw_through :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, id)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	for &d in v.depth do d = 1.0
+	raster.draw_mesh_points(&v, &s, node, MESH_EDIT_POINT_COLOUR, nil, 0, true)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR) > 0, "x-ray points ignore depth")
+	mesh_edit_test_fill_far(&v)
+	for &d in v.depth do d = 1.0
+	raster.draw_mesh_faces_xray(&v, &s, node, 0x00A8F0FF, 0.14)
+	changed := 0
+	for p in v.color do if p != 0 do changed += 1
+	testing.expect(t, changed > 20, "x-ray faces tint through an occluder")
+}

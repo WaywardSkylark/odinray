@@ -59,7 +59,7 @@ mesh_pick_same_edge :: proc(m: ^scene.Mesh, f: scene.Mesh_Face, k: int, va, vb: 
 
 // Index into Mesh.faces of the nearest face hit by the ray through the pixel centre, or -1.
 // Both sides of a face may be hit; the nearest hit wins.
-pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> int {
+pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int, through: bool = false) -> int {
 	if !mesh_pick_pixel_ok(px, py, w, h) do return -1
 	m := mesh_pick_mesh(s, node)
 	if m == nil do return -1
@@ -84,7 +84,7 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 			w1 := world[int(b)]
 			w2 := world[int(c)]
 			t, _, _, hit := ray_triangle(ray.origin, ray.dir, w0, w1, w2)
-			if hit && (best == -1 || t < best_t) {
+			if hit && (best == -1 || (t > best_t if through else t < best_t)) {
 				best = face_index
 				best_t = t
 			}
