@@ -441,10 +441,38 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			clear(&edit.selected)
 		} else {
 			scene.mesh_destroy(&before)
-			edit_message = "Bevel works on edges between two four-sided faces that do not meet"
+			edit_message = "Bevel works on edges between two four-sided faces"
 		}
 	}
 	if edit.kind == .Edge && len(edit.selected) > 0 do ui.tooltip(c, X, 216, W, 18, "Cut the edges off with a narrow face")
+	if edit.kind == .Edge && len(edit.selected) > 0 {
+		two := len(edit.selected) == 2
+		fill_w := (W - 2) / 2 if two else W
+		if ui.button(c, 139, X, 236, fill_w, 18, "Fill hole") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if scene.mesh_fill_hole(m, edit.selected[0]) {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				clear(&edit.selected)
+			} else {
+				scene.mesh_destroy(&before)
+				edit_message = "Fill hole needs an edge on the rim of a hole (an edge with a face on one side only)"
+			}
+		}
+		ui.tooltip(c, X, 236, fill_w, 18, "Close the hole this edge is on with one face")
+		if two {
+			if ui.button(c, 140, X + fill_w + 2, 236, W - fill_w - 2, 18, "Bridge") {
+				before := scene.mesh_edit_begin(s, ref.mesh)
+				if scene.mesh_bridge(m, edit.selected[0], edit.selected[1]) {
+					scene.mesh_edit_commit(s, history, ref.mesh, before)
+					clear(&edit.selected)
+				} else {
+					scene.mesh_destroy(&before)
+					edit_message = "Bridge needs one edge on each of two holes with the same number of points"
+				}
+			}
+			ui.tooltip(c, X + fill_w + 2, 236, W - fill_w - 2, 18, "Join two holes with a tube of faces")
+		}
+	}
 	if edit.kind == .Point && ui.button(c, 135, X, 216, W, 18, "Weld") {
 		// Points closer than a thousandth of the model's size become one: imported models are
 		// often split at every texture seam, and edits tear them apart there.

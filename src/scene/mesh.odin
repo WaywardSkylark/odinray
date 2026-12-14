@@ -923,22 +923,32 @@ mesh_bevel_one :: proc(m: ^Mesh, a, b: u32, width: f32) -> (remap: []int, ok: bo
 // Bevel each picked edge (named by a corner). Every edge must lie between two quads and no two
 // picked edges may share a point; otherwise nothing is changed and false is returned. The width
 // is in the mesh's own units.
-// shortcut: edges that meet are refused; bevel them together (a corner patch) when wanted.
 mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 	if len(corners) == 0 || width <= 0 do return false
 	pairs: [dynamic][2]u32
 	defer delete(pairs)
+	touching := false
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	used := make(map[u32]bool, context.temp_allocator)
 	for c in corners {
 		pts: [dynamic]u32
 		mesh_element_points(m^, .Edge, c, &pts)
 		defer delete(pts)
 		if len(pts) != 2 do return false
-		dup := false
-		for p in pairs {
-			if (p[0] == pts[0] && p[1] == pts[1]) || (p[0] == pts[1] && p[1] == pts[0]) { dup = true; continue }
-			if p[0] == pts[0] || p[0] == pts[1] || p[1] == pts[0] || p[1] == pts[1] do return false
-		}
-		if !dup do append(&pairs, [2]u32{pts[0], pts[1]})
+		key := mesh_edge_key(pts[0], pts[1])
+		if key in seen do continue
+		seen[key] = true
+		if pts[0] in used || pts[1] in used do touching = true
+		used[pts[0]], used[pts[1]] = true, true
+		append(&pairs, [2]u32{pts[0], pts[1]})
+	}
+	if touching {
+		trial := mesh_clone(m^)
+		defer mesh_destroy(&trial)
+		if !mesh_bevel_touching(&trial, pairs[:], width) do return false
+		mesh_destroy(m)
+		m^ = mesh_clone(trial)
+		return true
 	}
 	// Try every edge on a copy first, so a refusal part-way leaves the mesh untouched.
 	trial := mesh_clone(m^)
@@ -1367,4 +1377,332 @@ mesh_connect_points :: proc(m: ^Mesh, a, b: u32) -> bool {
 		return true
 	}
 	return false
+}
+
+@(private)
+Boundary_Loop :: struct {
+	verts: [dynamic]u32,
+	uvs:   [dynamic][2]f32,
+	group: u16,
+	smooth: bool,
+}
+
+// Boundary edges are directed as their one face walks them; the loop runs the same way.
+@(private)
+mesh_boundary_loop :: proc(m: ^Mesh, corner: int) -> (loop: Boundary_Loop, ok: bool) {
+	face, edge := mesh_corner_face(m^, corner)
+	if face < 0 do return loop, false
+	EI :: struct { count: int, from, to: u32, uv: [2]f32, face: int }
+	uses := make(map[Mesh_Edge_Key]EI, context.temp_allocator)
+	for f, fi in m.faces {
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			n := m.corners[f.first + (k + 1) % f.count]
+			key := mesh_edge_key(c.vertex, n.vertex)
+			u := uses[key]
+			u.count += 1
+			if u.count == 1 {
+				u.from, u.to, u.uv, u.face = c.vertex, n.vertex, c.uv, fi
+			}
+			uses[key] = u
+		}
+	}
+	a0 := m.corners[m.faces[face].first + u32(edge)].vertex
+	b0 := m.corners[m.faces[face].first + u32((edge + 1) % int(m.faces[face].count))].vertex
+	key0 := mesh_edge_key(a0, b0)
+	u0, found := uses[key0]
+	if !found || u0.count != 1 || u0.from != a0 || u0.to != b0 do return loop, false
+	out := make(map[u32]EI, context.temp_allocator)
+	for key, u in uses do if u.count == 1 do out[u.from] = u
+	append(&loop.verts, a0)
+	append(&loop.uvs, u0.uv)
+	loop.group, loop.smooth = m.faces[u0.face].group, m.faces[u0.face].smooth
+	cur := a0
+	next := b0
+	for _ in 0 ..< len(m.corners) {   // a loop has at most one step per corner
+		if next == a0 do return loop, len(loop.verts) >= 3
+		append(&loop.verts, next)
+		e, has := out[next]
+		if !has do return loop, false
+		append(&loop.uvs, e.uv)
+		cur, next = next, e.to
+	}
+	return loop, false
+}
+
+// Close an open boundary loop with one face, wound opposite the faces it joins.
+mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
+	loop, ok := mesh_boundary_loop(m, corner)
+	if !ok do return false
+	defer delete(loop.verts)
+	defer delete(loop.uvs)
+	n := len(loop.verts)
+	vs := make([]u32, n, context.temp_allocator)
+	uvs := make([][2]f32, n, context.temp_allocator)
+	for i in 0 ..< n {
+		j := n - 1 - i
+		vs[i] = loop.verts[j]
+		uvs[i] = loop.uvs[j]
+	}
+	if !mesh_add_face(m, vs, uvs, loop.group, loop.smooth) do return false
+	m.version += 1
+	return true
+}
+
+// Join two boundary loops with the same number of points using quads. The loops are aligned by
+// the rotation that puts corresponding points closest together, keeping the winding opposite on
+// both sides.
+mesh_bridge :: proc(m: ^Mesh, edge_a, edge_b: int) -> bool {
+	a, aok := mesh_boundary_loop(m, edge_a)
+	if !aok do return false
+	defer delete(a.verts); defer delete(a.uvs)
+	b, bok := mesh_boundary_loop(m, edge_b)
+	if !bok do return false
+	defer delete(b.verts); defer delete(b.uvs)
+	n := len(a.verts)
+	if n != len(b.verts) || n < 3 do return false
+	for v in b.verts do if v == a.verts[0] do return false   // both edges on one loop
+	// Reverse A so the bridge edge runs opposite the faces on A; B stays forward, and the
+	// quad edge on B runs opposite its faces too.
+	ar := make([]u32, n, context.temp_allocator)
+	aruv := make([][2]f32, n, context.temp_allocator)
+	for i in 0 ..< n {
+		ar[i] = a.verts[n - 1 - i]
+		aruv[i] = a.uvs[n - 1 - i]
+	}
+	// Pick the B rotation closest to A's reversed order in the first frame.
+	best_shift, best_cost := 0, f32(1e30)
+	for s in 0 ..< n {
+		cost := f32(0)
+		for i in 0 ..< n {
+			d := m.positions[ar[i]] - m.positions[b.verts[(i + s) % n]]
+			cost += d.x * d.x + d.y * d.y + d.z * d.z
+		}
+		if cost < best_cost do best_cost, best_shift = cost, s
+	}
+	for i in 0 ..< n {
+		j := (i + 1) % n
+		bi := (i + best_shift) % n
+		bj := (j + best_shift) % n
+		q := [4]u32{ar[i], ar[j], b.verts[bj], b.verts[bi]}
+		uv := [4][2]f32{aruv[i], aruv[j], b.uvs[bj], b.uvs[bi]}
+		if !mesh_add_face(m, q[:], uv[:], a.group, a.smooth) do return false
+	}
+	m.version += 1
+	return true
+}
+
+@(private)
+mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
+	selected := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for p in pairs do selected[mesh_edge_key(p[0], p[1])] = true
+	// The first two faces on each edge, found once so nothing below rescans every face.
+	edge_faces := make(map[Mesh_Edge_Key][2]int, context.temp_allocator)
+	for f, fi in m.faces {
+		for k in 0 ..< int(f.count) {
+			key := mesh_edge_key(m.corners[f.first + u32(k)].vertex, m.corners[f.first + u32((k + 1) % int(f.count))].vertex)
+			ef, has := edge_faces[key]
+			if !has do ef = {-1, -1}
+			if ef[0] < 0 do ef[0] = fi
+			else if ef[1] < 0 && ef[0] != fi do ef[1] = fi
+			edge_faces[key] = ef
+		}
+	}
+	faces_of_edge :: proc(edge_faces: map[Mesh_Edge_Key][2]int, a, b: u32) -> (int, int) {
+		ef, has := edge_faces[mesh_edge_key(a, b)]
+		return has ? ef[0] : -1, has ? ef[1] : -1
+	}
+	// Every picked edge must lie between two quads.
+	for p in pairs {
+		f0, f1 := faces_of_edge(edge_faces, p[0], p[1])
+		if f0 < 0 || f1 < 0 || m.faces[f0].count != 4 || m.faces[f1].count != 4 do return false
+	}
+	// Each face corner that touches a picked edge moves inward by width along its face.
+	FV :: struct { face: int, vertex: u32 }
+	offset := make(map[FV]u32, context.temp_allocator)
+	offset_uv := make(map[FV][2]f32, context.temp_allocator)
+	moved_to := make(map[u32][dynamic]u32, context.temp_allocator)   // new points made for each old one
+	touched := make(map[u32]int, context.temp_allocator)             // old point -> a face that moved it
+	for f, fi in m.faces {
+		for k in 0 ..< int(f.count) {
+			c := m.corners[f.first + u32(k)]
+			v := c.vertex
+			prev := m.corners[f.first + u32((k + int(f.count) - 1) % int(f.count))]
+			next := m.corners[f.first + u32((k + 1) % int(f.count))]
+			sel_prev := mesh_edge_key(prev.vertex, v) in selected
+			sel_next := mesh_edge_key(v, next.vertex) in selected
+			if !sel_prev && !sel_next do continue
+			target: [dynamic]Vec3
+			defer delete(target)
+			for pos in mesh_all_frames(m) {
+				// Slide `width` along each side whose far edge is not picked; with both picked
+				// that is width along both, where the two moved edge lines cross.
+				along :: proc(from, to: Vec3) -> Vec3 {
+					d := to - from
+					l := linalg.length(d)
+					return l > 1e-8 ? d / l : {}
+				}
+				dir := Vec3{}
+				if sel_prev do dir += along(pos[v], pos[next.vertex])
+				if sel_next do dir += along(pos[v], pos[prev.vertex])
+				append(&target, pos[v] + dir * width)
+			}
+			// Two faces meeting along an untouched edge can move a corner to the same place;
+			// share that point instead of leaving two coincident points.
+			idx := u32(0)
+			reuse := false
+			for ex_idx in moved_to[v] {
+				same := true
+				for pos, f in mesh_all_frames(m) {
+					if linalg.length(pos[ex_idx] - target[f]) > 1e-6 do same = false
+				}
+				if same { idx = ex_idx; reuse = true; break }
+			}
+			if !reuse {
+				idx = u32(len(m.positions))
+				for pos, f in mesh_all_frames(m) do append(pos, target[f])
+				list := moved_to[v]
+				if list == nil do list = make([dynamic]u32, context.temp_allocator)
+				append(&list, idx)
+				moved_to[v] = list
+			}
+			touched[v] = fi
+			offset[FV{fi, v}] = idx
+			offset_uv[FV{fi, v}] = c.uv
+		}
+	}
+	// Rebuild the original faces with their corners moved onto the new side edges.
+	corners: [dynamic]Mesh_Corner
+	faces: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces)
+	// The point the face across edge (v, w) moved v to, if it did. It lies on that edge.
+	across :: proc(m: ^Mesh, edge_faces: map[Mesh_Edge_Key][2]int, offset: map[FV]u32, fi: int, v, w: u32) -> (u32, bool) {
+		e0, e1 := faces_of_edge(edge_faces, v, w)
+		other := e0 == fi ? e1 : e0
+		if other < 0 do return 0, false
+		return offset[FV{other, v}]
+	}
+	// A face that keeps a touched point takes in its neighbours' moved points on either side; with
+	// both sides moved the old point is gone (the end of a picked chain at a box corner).
+	keeps_point :: proc(m: ^Mesh, edge_faces: map[Mesh_Edge_Key][2]int, offset: map[FV]u32, fi, k: int) -> (before: u32, had_before: bool, after: u32, had_after: bool) {
+		f := m.faces[fi]
+		v := m.corners[int(f.first) + k].vertex
+		prev := m.corners[int(f.first) + (k + int(f.count) - 1) % int(f.count)].vertex
+		next := m.corners[int(f.first) + (k + 1) % int(f.count)].vertex
+		before, had_before = across(m, edge_faces, offset, fi, v, prev)
+		after, had_after = across(m, edge_faces, offset, fi, v, next)
+		return
+	}
+	for f, fi in m.faces {
+		first := u32(len(corners))
+		for k in 0 ..< int(f.count) {
+			c := m.corners[f.first + u32(k)]
+			if idx, has := offset[FV{fi, c.vertex}]; has {
+				c.vertex = idx
+				append(&corners, c)
+			} else if c.vertex in touched {
+				// shortcut: the points taken in reuse this corner's texture position; interpolate
+				// along the edge if beveled textured models show smears.
+				b, hb, a, ha := keeps_point(m, edge_faces, offset, fi, k)
+				if hb do append(&corners, Mesh_Corner{b, c.uv})
+				if !(hb && ha) do append(&corners, c)
+				if ha do append(&corners, Mesh_Corner{a, c.uv})
+			} else {
+				append(&corners, c)
+			}
+		}
+		append(&faces, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})
+	}
+	// One narrow face per picked edge.
+	for p in pairs {
+		a, b := p[0], p[1]
+		f0, f1 := faces_of_edge(edge_faces, a, b)
+		// F contains a -> b in its winding; G contains b -> a.
+		dir_ab := false
+		{
+			f := m.faces[f0]
+			for k in 0 ..< 4 {
+				if m.corners[f.first + u32(k)].vertex == a && m.corners[f.first + u32((k + 1) % 4)].vertex == b do dir_ab = true
+			}
+		}
+		ff, gg := f0, f1
+		if !dir_ab do ff, gg = f1, f0
+		fa := offset[FV{ff, a}]; fb := offset[FV{ff, b}]
+		ga := offset[FV{gg, a}]; gb := offset[FV{gg, b}]
+		first := u32(len(corners))
+		append(&corners, Mesh_Corner{fb, offset_uv[FV{ff, b}]}, Mesh_Corner{fa, offset_uv[FV{ff, a}]},
+			Mesh_Corner{ga, offset_uv[FV{gg, a}]}, Mesh_Corner{gb, offset_uv[FV{gg, b}]})
+		append(&faces, Mesh_Face{first, 4, m.faces[ff].group, m.faces[ff].smooth})
+	}
+	// Close each touched vertex with a patch through its moved face corners.
+	for v, start in touched {
+		// Walk the faces around v through shared edges, starting at a face that moved it.
+		cycle: [dynamic]int
+		defer delete(cycle)
+		fi := start
+		for !slice.contains(cycle[:], fi) {   // the faces round one point are few
+			append(&cycle, fi)
+			f := m.faces[fi]
+			next_v: u32
+			for k in 0 ..< int(f.count) {
+				if m.corners[f.first + u32(k)].vertex == v {
+					next_v = m.corners[f.first + u32((k + 1) % int(f.count))].vertex
+					break
+				}
+			}
+			e0, e1 := faces_of_edge(edge_faces, v, next_v)
+			next_f := e0 == fi ? e1 : e0
+			if next_f < 0 do break
+			fi = next_f
+		}
+		patch: [dynamic]u32
+		patch_uv: [dynamic][2]f32
+		defer delete(patch)
+		defer delete(patch_uv)
+		for fi2 in cycle {
+			idx, has := offset[FV{fi2, v}]
+			uv := offset_uv[FV{fi2, v}]
+			if !has {   // an unmoved face: v stays in the patch only if the face kept it
+				k := 0
+				for kk in 0 ..< int(m.faces[fi2].count) do if m.corners[int(m.faces[fi2].first) + kk].vertex == v do k = kk
+				_, hb, _, ha := keeps_point(m, edge_faces, offset, fi2, k)
+				if hb && ha do continue
+				idx = v
+				uv = m.corners[int(m.faces[fi2].first) + k].uv
+			}
+			if slice.contains(patch[:], idx) do continue
+			append(&patch, idx)
+			append(&patch_uv, uv)
+		}
+		if len(patch) < 3 do continue
+		// Orient the patch outwards using the average direction of the faces around v.
+		pos := m.positions[:]
+		normal := Vec3{}
+		for fi2 in cycle {
+			if fi2 < len(m.faces) && m.faces[fi2].count >= 3 do normal += face_normal_in(m^, pos, fi2)
+		}
+		nrm: Vec3
+		for i in 0 ..< len(patch) {
+			p := m.positions[patch[i]]
+			q := m.positions[patch[(i + 1) % len(patch)]]
+			nrm.x += (p.y - q.y) * (p.z + q.z)
+			nrm.y += (p.z - q.z) * (p.x + q.x)
+			nrm.z += (p.x - q.x) * (p.y + q.y)
+		}
+		first := u32(len(corners))
+		if linalg.dot(nrm, normal) < 0 {
+			for i := len(patch) - 1; i >= 0; i -= 1 do append(&corners, Mesh_Corner{patch[i], patch_uv[i]})
+		} else {
+			for i in 0 ..< len(patch) do append(&corners, Mesh_Corner{patch[i], patch_uv[i]})
+		}
+		append(&faces, Mesh_Face{first, u32(len(patch)), m.faces[cycle[0]].group, m.faces[cycle[0]].smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces
+	corners, faces = nil, nil
+	_ = mesh_drop_unused(m)
+	m.version += 1
+	return true
 }

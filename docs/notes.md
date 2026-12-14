@@ -42,6 +42,19 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: bevel edges that meet, Fill hole, Bridge (lanturn's edit8)
+
+- Fixed in review: a corner with both its edges picked moved `width` along the diagonal instead
+  of along each edge, so the cut was uneven (test now checks the exact volume, 7.7708 for the
+  top ring); the end of a picked chain left a gap where the side face kept the old corner (seen
+  live as dark triangles; the face now takes in the new points, tests for chain ends and for a
+  line across a flat grid); Bridge took two edges of the same hole; the hole walk stopped after
+  `faces + 4` steps, too few for the rim of one big face.
+- Speed: the touching bevel rescanned every face per edge and per corner (0.35 s at 3,458 faces,
+  growing with the square); maps make it 0.12 s at 13,826 faces.
+- Moving points now moves every animation frame by the same offset, undo included.
+- Edges panel: Fill hole, and Bridge with two edges picked.
+
 ### 2026-12-14: first Windows build (Lenovo)
 
 - Odin dev-2026-12 plus the VS 2022 C++ Build Tools in `C:\tools`; `build.sh` is sh-only, so on
