@@ -42,6 +42,30 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: mirror (lanturn's edit3)
+
+- `mesh_mirror(m, axis)`: copies every face across x, y or z = 0 in the mesh's own space with
+  reversed winding; points on the plane are shared; all frames mirrored together.
+- Lead fix on merge: faces lying wholly on the plane (the cut side of a closed half) are dropped,
+  so none ends up inside the whole twice; corners and points they alone used go too. Tested.
+- Edit mode: Mirror X shares a row with Pick all. Meant for a model built as one half; on a
+  whole model the copy overlaps it. Checked live. 252 tests.
+
+### 2026-12-14: weld and bevel (lanturn's edit2, bevel rewritten by the lead)
+
+- `mesh_weld(m, distance)`: joins points close in every animation frame, keeps each corner's
+  texture position, drops collapsed faces. Lead change: a grid lookup instead of comparing every
+  pair (40,000 points in well under 2 s, tested). Checked live: an imported OpenArena model,
+  split at its texture seams, lost 129 of 273 points to one Weld.
+- `mesh_bevel_edges`: lanturn's version left the end faces untouched and laid triangles over
+  them, so a bevelled box was not closed (a volume test gave 6.58 for 7.75). Rewritten by the
+  lead: the faces round each end take the new points along their edges; at a three-face corner
+  the old point is replaced, elsewhere it stays and one triangle closes the gap. Edges that meet
+  are refused (shortcut noted). Tests: every box edge gives volume 7.75; a bevel at a four-face
+  point keeps the box closed.
+- Edit mode: Bevel (edges; a tenth of the first edge's length) and Weld (points; whole mesh,
+  a thousandth of its size). Checked live. 249 tests.
+
 ### 2026-12-14: loop cut and subdivide (lanturn's edit1), and a face-direction bug
 
 - `mesh_loop_cut` cuts a ring of quads through the middle, from a picked edge; `mesh_subdivide_face`

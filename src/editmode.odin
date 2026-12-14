@@ -437,6 +437,37 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
 		clear(&edit.selected)
 	}
+	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 134, X, 216, W, 18, "Bevel") {
+		// A tenth of the first picked edge's length: visible, and well clear of the neighbours.
+		pts: [dynamic]u32
+		scene.mesh_element_points(m^, .Edge, edit.selected[0], &pts)
+		width := 0.1 * linalg.length(m.positions[pts[1]] - m.positions[pts[0]]) if len(pts) == 2 else 0
+		delete(pts)
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		if scene.mesh_bevel_edges(m, edit.selected[:], width) {
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		} else {
+			scene.mesh_destroy(&before)
+			edit_message = "Bevel works on edges between two four-sided faces that do not meet"
+		}
+	}
+	if edit.kind == .Edge && len(edit.selected) > 0 do ui.tooltip(c, X, 216, W, 18, "Cut the edges off with a narrow face")
+	if edit.kind == .Point && ui.button(c, 135, X, 216, W, 18, "Weld") {
+		// Points closer than a thousandth of the model's size become one: imported models are
+		// often split at every texture seam, and edits tear them apart there.
+		lo, hi := scene.mesh_bounds(m^)
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		gone := scene.mesh_weld(m, 0.001 * max(linalg.length(hi - lo), 1e-6))
+		if gone > 0 {
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		} else {
+			scene.mesh_destroy(&before)
+		}
+		edit_message = fmt.bprintf(edit_message_buf[:], "Weld joined %d points", gone)
+	}
+	if edit.kind == .Point do ui.tooltip(c, X, 216, W, 18, "Join points that sit on top of each other")
 	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, 196, W, 18, "Join points") {
 		pts := make([]u32, len(edit.selected), context.temp_allocator)
 		for p, i in edit.selected do pts[i] = u32(p)
@@ -446,7 +477,16 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 		if kept >= 0 do append(&edit.selected, kept)   // the joined point stays picked
 	}
-	if ui.button(c, 130, X, 280, W, 18, "Pick all") {
+	half_w := (W - 2) / 2
+	if ui.button(c, 136, X + half_w + 2, 280, W - half_w - 2, 18, "Mirror X") {
+		// The other half, across the shape's own middle (x = 0), joined along it.
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		scene.mesh_mirror(m, 0)
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+		clear(&edit.selected)
+	}
+	ui.tooltip(c, X + half_w + 2, 280, W - half_w - 2, 18, "Build the other half across the middle")
+	if ui.button(c, 130, X, 280, half_w, 18, "Pick all") {
 		clear(&edit.selected)
 		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
 		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
