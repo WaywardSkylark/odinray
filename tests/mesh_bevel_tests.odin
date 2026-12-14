@@ -83,3 +83,47 @@ a_bevel_where_four_faces_meet_closes_its_ends_with_triangles :: proc(t: ^testing
 	testing.expectf(t, len(m.faces) == faces + 2, "the narrow face and one closing triangle at the middle point: %d -> %d", faces, len(m.faces))
 	testing.expectf(t, abs(volume(m) - 8) < 1e-3, "a bevel on a flat face leaves the box closed and its size unchanged: %v", volume(m))
 }
+
+@(test)
+bevel_all_four_top_edges_mitres_closed :: proc(t: ^testing.T) {
+	volume :: proc(m: scene.Mesh) -> f32 {
+		v: f32
+		tris := scene.mesh_triangles(m, context.temp_allocator)
+		for i := 0; i < len(tris); i += 3 {
+			a := m.positions[m.corners[tris[i]].vertex]
+			b := m.positions[m.corners[tris[i + 1]].vertex]
+			c := m.positions[m.corners[tris[i + 2]].vertex]
+			v += linalg.dot(a, linalg.cross(b, c)) / 6
+		}
+		return v
+	}
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p * 1.1)
+	append(&m.frames, moved)
+	top := -1
+	for f, fi in m.faces {
+		all := true
+		for k in 0 ..< f.count do if m.positions[m.corners[f.first + k].vertex].y < 0.99 do all = false
+		if all do top = fi
+	}
+	testing.expect(t, top >= 0, "top face found")
+	f := m.faces[top]
+	corners := [4]int{int(f.first), int(f.first) + 1, int(f.first) + 2, int(f.first) + 3}
+	testing.expect(t, scene.mesh_bevel_edges(&m, corners[:], 0.25), "touching top edges bevel")
+	Key :: struct { a, b: u32 }
+	uses := make(map[Key]int, context.temp_allocator)
+	for g in m.faces {
+		for k in 0 ..< g.count {
+			a := m.corners[g.first + k].vertex
+			b := m.corners[g.first + (k + 1) % g.count].vertex
+			uses[Key{min(a,b),max(a,b)}] += 1
+		}
+	}
+	closed := true
+	for _, n in uses do if n != 2 do closed = false
+	testing.expect(t, closed, "the mitred box stays closed")
+	testing.expectf(t, volume(m) > 0 && volume(m) < 8, "mitred box volume %v", volume(m))
+	testing.expectf(t, len(m.frames[0]) == len(m.positions), "frames stay in step")
+}
