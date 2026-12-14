@@ -209,3 +209,17 @@ mesh_picked_points_draw_bigger_outlined_handles :: proc(t: ^testing.T) {
 	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR) > 0, "the normal point colour remains")
 }
 
+@(test)
+mesh_picked_edges_draw_thick :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	node := scene.find_node(&s, id)
+	edges := [1]int{6}
+	raster.draw_mesh_edges_picked(&v, &s, node, edges[:], MESH_EDIT_TINT_COLOUR)
+	n := mesh_edit_test_count(&v, MESH_EDIT_TINT_COLOUR)
+	testing.expect(t, n > 0, "a picked edge draws")
+	testing.expectf(t, n >= 8, "the picked edge is thick (%d pixels)", n)
+}

@@ -255,3 +255,36 @@ draw_mesh_points :: proc(
 	}
 }
 
+// Draw picked edges at two pixels wide.  `edges` holds Mesh.corners indices of edge starts,
+// the same edge index convention as pick_mesh_edge.
+draw_mesh_edges_picked :: proc(
+	target: ^Target, s: ^scene.Scene, node: ^scene.Node, edges: []int, colour: u32,
+) {
+	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
+	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(s, ref.mesh)
+	if mesh == nil do return
+	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
+	view := scene.camera_view(s.camera)
+	for edge in edges {
+		if edge < 0 || edge >= len(mesh.corners) do continue
+		face_index := -1
+		for f, fi in mesh.faces {
+			if edge >= int(f.first) && edge < int(f.first) + int(f.count) { face_index = fi; break }
+		}
+		if face_index < 0 do continue
+		f := mesh.faces[face_index]
+		k := edge - int(f.first)
+		next := (k + 1) % int(f.count)
+		va := mesh.corners[edge].vertex
+		vb := mesh.corners[int(f.first) + next].vertex
+		if int(va) >= len(mesh.positions) || int(vb) >= len(mesh.positions) do continue
+		a := mesh_edit_world_point(node, mesh.positions[int(va)])
+		b := mesh_edit_world_point(node, mesh.positions[int(vb)])
+		mesh_edit_world_line(target, vp, view, a, b, colour, 2)
+	}
+}
