@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: triangles to quads and back (lanturn's edit13)
+
+- `mesh_tris_to_quads` (flat within 10 degrees, convex, flattest then squarest first) and
+  `mesh_triangulate` (ear clipping). Faces panel with nothing picked: Triangles to quads, All to
+  triangles. On OpenArena's ntrl_base.md3, 114 pairs became quads.
+- The fuzz found a touching bevel opening a closed torus; the bevel now checks its trial copy
+  and refuses if a closed mesh would open.
+- Changed in review: Triangulate gave up on the whole model at one face with no area or
+  blocked ears; such a face is now cut as a fan (triangles with a repeated point dropped).
+
 ### 2026-12-14: ask before losing unsaved work (knob's ui10quit)
 
 - Esc and closing the window used to quit at once. With unsaved changes a box now asks Save /

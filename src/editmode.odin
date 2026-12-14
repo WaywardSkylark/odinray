@@ -489,6 +489,29 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		ui.tooltip(c, X, editlayout.ROW_Y[0], half, 18, "Push the face out, with new sides")
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "A smaller face inside this one")
 	}
+	if edit.kind == .Face && len(edit.selected) == 0 {
+		// Whole-model face tools, while no face is picked (the picked-face tools use these rows).
+		if ui.button(c, 147, X, editlayout.ROW_Y[0], W, 18, "Triangles to quads") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			made := scene.mesh_tris_to_quads(m, nil)
+			if made > 0 {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+			} else {
+				scene.mesh_destroy(&before)
+			}
+			edit_message = fmt.bprintf(edit_message_buf[:], "%d pairs of triangles became four-sided faces", made)
+		}
+		ui.tooltip(c, X, editlayout.ROW_Y[0], W, 18, "Join flat pairs of triangles (Quake models), so Loop cut and Bevel work")
+		if ui.button(c, 148, X, editlayout.ROW_Y[1], W, 18, "All to triangles") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if scene.mesh_triangulate(m, nil) {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+			} else {
+				scene.mesh_destroy(&before)
+			}
+		}
+		ui.tooltip(c, X, editlayout.ROW_Y[1], W, 18, "Cut every face into triangles, as games want them")
+	}
 	if edit.kind == .Edge && len(edit.selected) > 0 {
 		half := (W - 2) / 2
 		if ui.button(c, 132, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Loop cut") {

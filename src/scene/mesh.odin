@@ -938,6 +938,20 @@ mesh_bevel_one :: proc(m: ^Mesh, a, b: u32, width: f32) -> (remap: []int, ok: bo
 	return remap, true
 }
 
+@(private)
+mesh_edges_closed :: proc(m: ^Mesh) -> bool {
+	uses := make(map[Mesh_Edge_Key]int, context.temp_allocator)
+	for f in m.faces {
+		for k in 0 ..< f.count {
+			a := m.corners[f.first + k].vertex
+			b := m.corners[f.first + (k + 1) % f.count].vertex
+			uses[mesh_edge_key(a, b)] += 1
+		}
+	}
+	for _, n in uses do if n != 2 do return false
+	return true
+}
+
 // Bevel each picked edge (named by a corner). Every edge must lie between two quads and no two
 // picked edges may share a point; otherwise nothing is changed and false is returned. The width
 // is in the mesh's own units.
@@ -960,10 +974,12 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 		used[pts[0]], used[pts[1]] = true, true
 		append(&pairs, [2]u32{pts[0], pts[1]})
 	}
+	was_closed := mesh_edges_closed(m)
 	if touching {
 		trial := mesh_clone(m^)
 		defer mesh_destroy(&trial)
 		if !mesh_bevel_touching(&trial, pairs[:], width) do return false
+		if was_closed && !mesh_edges_closed(&trial) do return false
 		mesh_destroy(m)
 		m^ = mesh_clone(trial)
 		return true
@@ -977,6 +993,7 @@ mesh_bevel_edges :: proc(m: ^Mesh, corners: []int, width: f32) -> bool {
 		// Point numbers move as corner points go: carry the later edges along.
 		for &q in pairs[i + 1:] do q = {u32(remap[q[0]]), u32(remap[q[1]])}
 	}
+	if was_closed && !mesh_edges_closed(&trial) do return false
 	mesh_destroy(m)
 	m^ = mesh_clone(trial)
 	return true
@@ -2104,5 +2121,282 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 		append(&dst.faces, Mesh_Face{first, f.count, group, f.smooth})
 	}
 	dst.version += 1
+	return true
+}
+
+// Join picked triangles in pairs sharing an edge into flat, convex quads. Pairs are tried
+// flattest first, then squarest, with face numbers breaking ties. Points, frames, UVs, groups
+// and smoothing are kept. Empty `faces` means every face. Returns how many quads were made.
+mesh_tris_to_quads :: proc(m: ^Mesh, faces: []int) -> int {
+	if len(m.faces) == 0 do return 0
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	if len(faces) == 0 {
+		for fi in 0 ..< len(m.faces) do selected[fi] = true
+	} else {
+		for fi in faces {
+			if fi < 0 || fi >= len(m.faces) do return 0
+			selected[fi] = true
+		}
+	}
+	// Edge -> up to two triangle faces. Built once in face order.
+	Pair_Info :: struct { count, a, b: int }
+	edge_map := make(map[Mesh_Edge_Key]Pair_Info, context.temp_allocator)
+	for f, fi in m.faces {
+		if !selected[fi] || f.count != 3 do continue
+		for k in 0 ..< 3 {
+			a := m.corners[f.first + u32(k)].vertex
+			b := m.corners[f.first + u32((k + 1) % 3)].vertex
+			key := mesh_edge_key(a, b)
+			pi := edge_map[key]
+			if pi.count == 0 {
+				pi.a = fi
+			} else if pi.count == 1 {
+				pi.b = fi
+			}
+			pi.count += 1
+			edge_map[key] = pi
+		}
+	}
+	Candidate :: struct {
+		f1, f2: int,
+		quad:   [4]u32,
+		uv:     [4][2]f32,
+		flat:   f32,
+		square: f32,
+	}
+	flat_cos := f32(math.cos(math.PI * 10 / 180))
+	cands: [dynamic]Candidate
+	defer delete(cands)
+	dir_edge :: proc(m: ^Mesh, fi: int, a, b: u32) -> (i: int, forward: bool) {
+		f := m.faces[fi]
+		for k in 0 ..< 3 {
+			p := m.corners[f.first + u32(k)].vertex
+			q := m.corners[f.first + u32((k + 1) % 3)].vertex
+			if p == a && q == b do return k, true
+			if p == b && q == a do return k, false
+		}
+		return -1, false
+	}
+	for f, fi in m.faces {
+		if !selected[fi] || f.count != 3 do continue
+		for k in 0 ..< 3 {
+			a := m.corners[f.first + u32(k)].vertex
+			b := m.corners[f.first + u32((k + 1) % 3)].vertex
+			pi := edge_map[mesh_edge_key(a, b)]
+			if pi.count != 2 do continue
+			other := pi.b if pi.a == fi else pi.a
+			if fi >= other do continue
+			F, G := m.faces[fi], m.faces[other]
+			if F.group != G.group || F.smooth != G.smooth do continue
+			iF, fwdF := dir_edge(m, fi, a, b)
+			iG, fwdG := dir_edge(m, other, a, b)
+			if iF < 0 || iG < 0 || fwdF == fwdG do continue
+			// F runs a -> b; G runs b -> a.
+			ff, gg := fi, other
+			if !fwdF {
+				ff, gg = other, fi
+				F, G = G, F
+			}
+			fF, fG := m.faces[ff], m.faces[gg]
+			// F cyclic a,b,c and G cyclic b,a,d; merged quad is b,c,a,d.
+			// Re-find a and b corners in F/G directly from the directed edge.
+			i_fa, _ := dir_edge(m, ff, a, b)   // a -> b
+			i_ga, _ := dir_edge(m, gg, b, a)   // b -> a
+			cF := m.corners[fF.first + u32((i_fa + 2) % 3)]
+			cG := m.corners[fG.first + u32((i_ga + 2) % 3)]
+			corner_a := m.corners[fF.first + u32(i_fa)]
+			corner_b := m.corners[fF.first + u32((i_fa + 1) % 3)]
+			quad := [4]u32{corner_b.vertex, cF.vertex, corner_a.vertex, cG.vertex}
+			uv := [4][2]f32{corner_b.uv, cF.uv, corner_a.uv, cG.uv}
+			// Flatness and convexity from the merged outline.
+			p0, p1, p2, p3 := m.positions[quad[0]], m.positions[quad[1]], m.positions[quad[2]], m.positions[quad[3]]
+			nF := linalg.cross(p1 - p0, p2 - p0)
+			nG := linalg.cross(p3 - p2, p0 - p2)
+			lF, lG := linalg.length(nF), linalg.length(nG)
+			if lF < 1e-8 || lG < 1e-8 do continue
+			dot := linalg.dot(nF / lF, nG / lG)
+			if dot < flat_cos do continue
+			// Convex: every turn goes the same way round the merged normal.
+			nrm := linalg.cross(p1 - p0, p2 - p0)
+			convex := true
+			pp := [4]Vec3{p0, p1, p2, p3}
+			for q in 0 ..< 4 {
+				e1 := pp[(q + 1) % 4] - pp[q]
+				e2 := pp[(q + 2) % 4] - pp[(q + 1) % 4]
+				if linalg.dot(linalg.cross(e1, e2), nrm) <= 1e-8 {
+					convex = false
+					break
+				}
+			}
+			if !convex do continue
+			// Squareness: all four edges nearly the same length.
+			lens := [4]f32{}
+			for q in 0 ..< 4 do lens[q] = linalg.length(pp[(q + 1) % 4] - pp[q])
+			lo, hi := lens[0], lens[0]
+			for l in lens {
+				lo = min(lo, l)
+				hi = max(hi, l)
+			}
+			if hi < 1e-8 do continue
+			append(&cands, Candidate{ff, gg, quad, uv, dot, lo / hi})
+		}
+	}
+	less :: proc(a, b: Candidate) -> bool {
+		if abs(a.flat - b.flat) > 1e-6 do return a.flat > b.flat
+		if abs(a.square - b.square) > 1e-6 do return a.square > b.square
+		if a.f1 != b.f1 do return a.f1 < b.f1
+		return a.f2 < b.f2
+	}
+	slice.sort_by(cands[:], less)
+	Merged :: struct { has: bool, quad: [4]u32, uv: [4][2]f32 }
+	merged := make([]Merged, len(m.faces), context.temp_allocator)
+	skip := make([]bool, len(m.faces), context.temp_allocator)
+	used := make([]bool, len(m.faces), context.temp_allocator)
+	made := 0
+	for c in cands {
+		if used[c.f1] || used[c.f2] do continue
+		used[c.f1], used[c.f2] = true, true
+		p, q := min(c.f1, c.f2), max(c.f1, c.f2)
+		merged[p] = Merged{true, c.quad, c.uv}
+		skip[q] = true
+		made += 1
+	}
+	if made == 0 do return 0
+	corners: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces_out)
+	for f, fi in m.faces {
+		if skip[fi] do continue
+		first := u32(len(corners))
+		if merged[fi].has {
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{merged[fi].quad[k], merged[fi].uv[k]})
+			append(&faces_out, Mesh_Face{first, 4, f.group, f.smooth})
+		} else {
+			for k in 0 ..< f.count do append(&corners, m.corners[f.first + k])
+			append(&faces_out, Mesh_Face{first, f.count, f.group, f.smooth})
+		}
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces_out
+	corners, faces_out = nil, nil
+	m.version += 1
+	return made
+}
+
+@(private)
+tri_cross2 :: proc(a, b, c: [2]f32) -> f32 {
+	return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+}
+
+@(private)
+tri_point_in :: proc(p, a, b, c: [2]f32) -> bool {
+	c1 := tri_cross2(a, b, p)
+	c2 := tri_cross2(b, c, p)
+	c3 := tri_cross2(c, a, p)
+	has_neg := c1 < -1e-9 || c2 < -1e-9 || c3 < -1e-9
+	has_pos := c1 > 1e-9 || c2 > 1e-9 || c3 > 1e-9
+	return !(has_neg && has_pos)
+}
+
+// Split picked faces (all when empty) into triangles by ear clipping, so concave polygons come
+// out correctly. UVs, groups, smoothing, points and frames are kept. Atomic on bad indices or a
+// polygon that cannot be clipped.
+mesh_triangulate :: proc(m: ^Mesh, faces: []int) -> bool {
+	if len(m.faces) == 0 do return false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	if len(faces) == 0 {
+		for fi in 0 ..< len(m.faces) do selected[fi] = true
+	} else {
+		for fi in faces {
+			if fi < 0 || fi >= len(m.faces) do return false
+			selected[fi] = true
+		}
+	}
+	corners_out: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners_out)
+	defer delete(faces_out)
+	changed := false
+	for f, fi in m.faces {
+		first := u32(len(corners_out))
+		if !selected[fi] || f.count == 3 {
+			for k in 0 ..< f.count do append(&corners_out, m.corners[f.first + k])
+			append(&faces_out, Mesh_Face{first, f.count, f.group, f.smooth})
+			continue
+		}
+		changed = true
+		// Newell normal and a 2D projection that drops its largest axis.
+		nrm: Vec3
+		for k in 0 ..< f.count {
+			p := m.positions[m.corners[f.first + k].vertex]
+			q := m.positions[m.corners[f.first + (k + 1) % f.count].vertex]
+			nrm.x += (p.y - q.y) * (p.z + q.z)
+			nrm.y += (p.z - q.z) * (p.x + q.x)
+			nrm.z += (p.x - q.x) * (p.y + q.y)
+		}
+		proj :: proc(p: Vec3, drop: int) -> [2]f32 {
+			if drop == 0 do return {p.y, p.z}
+			if drop == 1 do return {p.x, p.z}
+			return {p.x, p.y}
+		}
+		drop := 0
+		if abs(nrm.y) > abs(nrm.x) && abs(nrm.y) >= abs(nrm.z) do drop = 1
+		if abs(nrm.z) > abs(nrm.x) && abs(nrm.z) > abs(nrm.y) do drop = 2
+		poly: [dynamic]int
+		defer delete(poly)
+		for k in 0 ..< f.count do append(&poly, int(f.first + k))
+		area := f32(0)
+		for k in 0 ..< len(poly) {
+			a := proj(m.positions[m.corners[poly[k]].vertex], drop)
+			b := proj(m.positions[m.corners[poly[(k + 1) % len(poly)]].vertex], drop)
+			area += a.x * b.y - b.x * a.y
+		}
+		sign := f32(1) if area > 0 else f32(-1)
+		// A face ear clipping cannot handle (no area, repeated points) is cut as a fan instead, so
+		// one odd face in an imported model does not stop the rest.
+		for len(poly) > 3 && abs(area) >= 1e-12 {
+			found := -1
+			for i in 0 ..< len(poly) {
+				pi := (i + len(poly) - 1) % len(poly)
+				ni := (i + 1) % len(poly)
+				a := proj(m.positions[m.corners[poly[pi]].vertex], drop)
+				b := proj(m.positions[m.corners[poly[i]].vertex], drop)
+				c := proj(m.positions[m.corners[poly[ni]].vertex], drop)
+				if tri_cross2(a, b, c) * sign <= 1e-9 do continue
+				inside := false
+				for j in 0 ..< len(poly) {
+					if j == pi || j == i || j == ni do continue
+					p := proj(m.positions[m.corners[poly[j]].vertex], drop)
+					if tri_point_in(p, a, b, c) {
+						inside = true
+						break
+					}
+				}
+				if inside do continue
+				first_t := u32(len(corners_out))
+				append(&corners_out, m.corners[poly[pi]], m.corners[poly[i]], m.corners[poly[ni]])
+				append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
+				ordered_remove(&poly, i)
+				found = i
+				break
+			}
+			if found < 0 do break
+		}
+		for k in 1 ..< len(poly) - 1 {   // the last triangle, or a fan of what was left
+			a, b, c := m.corners[poly[0]].vertex, m.corners[poly[k]].vertex, m.corners[poly[k + 1]].vertex
+			if a == b || b == c || a == c do continue   // a repeated point: nothing there to keep
+			first_t := u32(len(corners_out))
+			append(&corners_out, m.corners[poly[0]], m.corners[poly[k]], m.corners[poly[k + 1]])
+			append(&faces_out, Mesh_Face{first_t, 3, f.group, f.smooth})
+		}
+	}
+	if !changed do return true
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners_out, faces_out
+	corners_out, faces_out = nil, nil
+	m.version += 1
 	return true
 }
