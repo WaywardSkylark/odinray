@@ -509,6 +509,25 @@ edit_shrink :: proc(s: ^scene.Scene) {
 	}
 }
 
+edit_connected :: proc(s: ^scene.Scene, px, py, w, h: int, add: bool) {
+	n, m := edit_target(s)
+	if n == nil || px < PANEL_W || py < 0 || py >= h do return
+	hit := edit_pick(s, n, px, py, w, h)
+	if hit < 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if !scene.mesh_connected_selection(m, edit.kind, hit, &result) do return
+	if add {
+		for i in result {
+			_, found := slice.linear_search(edit.selected[:], i)
+			if !found do append(&edit.selected, i)
+		}
+	} else {
+		edit_replace_selection(result[:])
+	}
+	edit.changed = true
+}
+
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {

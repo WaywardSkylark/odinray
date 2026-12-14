@@ -556,6 +556,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Double-click", "editing: pick an edge or face loop"},
 			{"+ / =", "editing: grow the picks"},
 			{"-", "editing: shrink the picks"},
+			{"L", "editing: pick connected piece (Shift adds)"},
 			{"X Y Z", "while moving parts: one axis only"},
 			{"Ctrl+drag", "editing: move in tidy steps"},
 			{"G", "editing: x-ray, see hidden parts"},
@@ -807,6 +808,7 @@ main :: proc() {
 			input.xray = false
 			input.grow_pick = false
 			input.shrink_pick = false
+			input.connected_pick = false
 			input.toggle_render = false
 			input.pressed = false
 			input.double_click = false
@@ -883,6 +885,10 @@ main :: proc() {
 		}
 		if input.shrink_pick && edit.on {
 			edit_shrink(&s)
+			status_at = {}
+		}
+		if input.connected_pick && edit.on {
+			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift)
 			status_at = {}
 		}
 		if focus_anim.active {

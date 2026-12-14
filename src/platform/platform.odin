@@ -40,6 +40,7 @@ Input :: struct {
 	xray:          bool,   // G: edit x-ray
 	grow_pick:     bool,   // + or =: grow the edit picks
 	shrink_pick:   bool,   // -: shrink the edit picks
+	connected_pick: bool,  // L: pick the connected piece
 	leave:         bool,   // Esc when no text field has the keyboard: the program leaves edit mode or quits
 	shift:         bool,   // a Shift key is held
 	ctrl:          bool,   // a Ctrl key is held
@@ -154,6 +155,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_G:      input.xray = true
 			case sdl.K_EQUALS, sdl.K_PLUS, sdl.K_KP_PLUS: input.grow_pick = true
 			case sdl.K_MINUS, sdl.K_KP_MINUS:            input.shrink_pick = true
+			case sdl.K_L:      input.connected_pick = true
 			case sdl.K_F1:     input.help = true
 			}
 		}

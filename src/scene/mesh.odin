@@ -2854,3 +2854,78 @@ mesh_shrink_selection :: proc(m: ^Mesh, kind: Mesh_Element, selected: []int, out
 	}
 	return true
 }
+
+// Append every element of the connected piece containing `index` (points via edges, edges via
+// shared points, faces via shared edges), in index order.  Builds adjacency once: linear time.
+mesh_connected_selection :: proc(m: ^Mesh, kind: Mesh_Element, index: int, out: ^[dynamic]int) -> bool {
+	if m == nil || out == nil do return false
+	switch kind {
+	case .Point:
+		if index < 0 || index >= len(m.positions) do return false
+		adj := geo_adj_build(m)
+		visited := make([]bool, len(m.positions), context.temp_allocator)
+		queue: [dynamic]int
+		queue.allocator = context.temp_allocator
+		append(&queue, index)
+		visited[index] = true
+		for head := 0; head < len(queue); head += 1 {
+			v := queue[head]
+			for node := adj.point_head[v]; node >= 0; node = adj.inc_next[node] {
+				other := int(geo_other_endpoint(adj.edges[adj.inc_edge[node]], u32(v)))
+				if other >= 0 && other < len(visited) && !visited[other] {
+					visited[other] = true
+					append(&queue, other)
+				}
+			}
+		}
+		for i in 0 ..< len(visited) do if visited[i] do append(out, i)
+	case .Edge:
+		adj := geo_adj_build(m)
+		if index < 0 || index >= len(adj.corner_edge) do return false
+		start := adj.corner_edge[index]
+		if start < 0 do return false
+		visited := make([]bool, len(adj.edges), context.temp_allocator)
+		queue: [dynamic]int
+		queue.allocator = context.temp_allocator
+		append(&queue, start)
+		visited[start] = true
+		for head := 0; head < len(queue); head += 1 {
+			e := adj.edges[queue[head]]
+			for v in ([2]u32{e.a, e.b}) {
+				for node := adj.point_head[v]; node >= 0; node = adj.inc_next[node] {
+					ne := adj.inc_edge[node]
+					if !visited[ne] {
+						visited[ne] = true
+						append(&queue, ne)
+					}
+				}
+			}
+		}
+		for eid in 0 ..< len(adj.edges) do if visited[eid] do append(out, adj.edges[eid].corner)
+	case .Face:
+		if index < 0 || index >= len(m.faces) do return false
+		adj := geo_adj_build(m)
+		visited := make([]bool, len(m.faces), context.temp_allocator)
+		queue: [dynamic]int
+		queue.allocator = context.temp_allocator
+		append(&queue, index)
+		visited[index] = true
+		for head := 0; head < len(queue); head += 1 {
+			f := m.faces[queue[head]]
+			for k in 0 ..< int(f.count) {
+				eid := adj.corner_edge[int(f.first) + k]
+				if eid < 0 do continue
+				e := adj.edges[eid]
+				for j in 0 ..< e.face_count {
+					other := e.faces[j]
+					if other >= 0 && other < len(visited) && !visited[other] {
+						visited[other] = true
+						append(&queue, other)
+					}
+				}
+			}
+		}
+		for i in 0 ..< len(visited) do if visited[i] do append(out, i)
+	}
+	return true
+}
