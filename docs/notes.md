@@ -42,6 +42,14 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: mesh editing groundwork
+
+- `scene.mesh_box` makes a box of six quads to start editing from.
+- `scene.move_mesh_points` moves points with undo. A mesh undo step holds only the points it
+  moved (their numbers, and where they were before and after), never a copy of the mesh; a drag
+  folds into one step. The history now frees what its steps own.
+- Not yet: any way to do this from the window. 184 tests.
+
 ### 2026-12-13: cut faces, faster cut pass, nested booleans in the viewport (knob's raster14)
 
 - A face left by a Cut takes the first child's material and is lit with the cutter's normal

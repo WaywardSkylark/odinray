@@ -111,3 +111,32 @@ a_scene_with_a_mesh_saves_and_loads :: proc(t: ^testing.T) {
 		testing.expect(t, false, "the mesh itself is back")
 	}
 }
+
+@(test)
+a_box_mesh_faces_outwards_and_moving_its_points_can_be_undone :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	m := scene.find_mesh(&s, id)
+	testing.expect(t, len(m.positions) == 8 && len(m.faces) == 6, "eight points, six quads")
+	for f in m.faces {
+		a := m.positions[m.corners[f.first].vertex]
+		b := m.positions[m.corners[f.first + 1].vertex]
+		c := m.positions[m.corners[f.first + 2].vertex]
+		n := scene.Vec3{(b.y - a.y) * (c.z - a.z) - (b.z - a.z) * (c.y - a.y), (b.z - a.z) * (c.x - a.x) - (b.x - a.x) * (c.z - a.z), (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)}
+		testing.expect(t, n.x * a.x + n.y * a.y + n.z * a.z > 0, "every face is counter-clockwise seen from outside")
+	}
+	version := m.version
+	testing.expect(t, scene.move_mesh_points(&s, &h, id, {7}, {scene.Vec3{1, 3, 1}}), "a point moves")
+	testing.expect(t, scene.move_mesh_points(&s, &h, id, {7}, {scene.Vec3{1, 4, 1}}, dragging = true), "and keeps moving in the same drag")
+	testing.expect(t, m.positions[7] == {1, 4, 1} && m.version > version, "the mesh changed and says so")
+	testing.expect(t, !scene.move_mesh_points(&s, &h, id, {99}, {scene.Vec3{}}), "a point that does not exist cannot move")
+	scene.undo(&s, &h)
+	testing.expect(t, m.positions[7] == {1, 1, 1}, "one undo takes back the whole drag")
+	scene.redo(&s, &h)
+	testing.expect(t, m.positions[7] == {1, 4, 1}, "redo brings it back")
+	scene.undo(&s, &h)
+	scene.move_mesh_points(&s, &h, id, {0}, {scene.Vec3{-2, -1, -1}})   // a new edit drops the undone one without leaking it
+}

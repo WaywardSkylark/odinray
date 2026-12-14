@@ -26,6 +26,11 @@ Edit :: struct {
 	material_before, material_after: Material,
 	is_sky:        bool,
 	sky_before, sky_after: Sky,
+	// A mesh step holds only the points it moved, so a big mesh does not make undo heavy.
+	is_mesh:       bool,
+	mesh:          Mesh_ID,
+	points:        []u32,
+	points_before, points_after: []Vec3,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -34,7 +39,55 @@ History :: struct {
 	at:    int,
 }
 
-history_destroy :: proc(h: ^History) { delete(h.edits) }
+history_destroy :: proc(h: ^History) {
+	for e in h.edits do edit_free(e)
+	delete(h.edits)
+}
+
+@(private)
+edit_free :: proc(e: Edit) {
+	delete(e.points)
+	delete(e.points_before)
+	delete(e.points_after)
+}
+
+// Throw away the steps that had been undone: a new edit replaces them.
+@(private)
+drop_undone :: proc(h: ^History) {
+	for i in h.at ..< len(h.edits) do edit_free(h.edits[i])
+	resize(&h.edits, h.at)
+}
+
+// Move points of a mesh and remember how to undo it. `to` holds one position per entry of
+// `points`. While `dragging`, a move of the same points folds into the last step.
+move_mesh_points :: proc(s: ^Scene, h: ^History, id: Mesh_ID, points: []u32, to: []Vec3, dragging := false) -> bool {
+	m := find_mesh(s, id)
+	if m == nil || len(points) == 0 || len(points) != len(to) do return false
+	for p in points do if int(p) >= len(m.positions) do return false
+	drop_undone(h)
+	last := h.at - 1
+	if dragging && last >= 0 && h.edits[last].is_mesh && h.edits[last].mesh == id && slice.equal(h.edits[last].points, points) {
+		copy(h.edits[last].points_after, to)
+	} else {
+		before := make([]Vec3, len(points))
+		for p, i in points do before[i] = m.positions[p]
+		append(&h.edits, Edit{is_mesh = true, mesh = id, points = slice.clone(points), points_before = before, points_after = slice.clone(to)})
+		h.at += 1
+	}
+	for p, i in points do m.positions[p] = to[i]
+	m.version += 1
+	touch(s)
+	return true
+}
+
+@(private)
+apply_mesh_points :: proc(s: ^Scene, e: Edit, to: []Vec3) {
+	m := find_mesh(s, e.mesh)
+	if m == nil do return
+	for p, i in e.points do m.positions[p] = to[i]
+	m.version += 1
+	touch(s)
+}
 
 find_node :: proc(s: ^Scene, id: Node_ID) -> ^Node {
 	i := int(id) - 1   // ids are positions until nodes can be deleted
@@ -113,8 +166,8 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	if n == nil do return false
 	before := node_values(n)
 	if same_values(before, v) do return true
-	resize(&h.edits, h.at)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && h.edits[last].node == id {
+	drop_undone(h)
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -129,7 +182,7 @@ set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragg
 	if int(id) < 0 || int(id) >= len(s.materials) do return false
 	before := s.materials[id]
 	if before == m do return true
-	resize(&h.edits, h.at)
+	drop_undone(h)
 	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_material && h.edits[last].material == id {
 		h.edits[last].material_after = m
 	} else {
@@ -144,7 +197,7 @@ set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragg
 // Change the sky and remember how to undo it; a drag folds into one step.
 set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 	if s.sky == sky do return true
-	resize(&h.edits, h.at)
+	drop_undone(h)
 	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_sky {
 		h.edits[last].sky_after = sky
 	} else {
@@ -160,7 +213,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
 	e := h.edits[h.at]
-	if e.is_sky {
+	if e.is_mesh {
+		apply_mesh_points(s, e, e.points_before)
+	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
 	} else if e.is_material {
@@ -176,7 +231,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 redo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at >= len(h.edits) do return false
 	e := h.edits[h.at]
-	if e.is_sky {
+	if e.is_mesh {
+		apply_mesh_points(s, e, e.points_after)
+	} else if e.is_sky {
 		s.sky = e.sky_after
 		touch(s)
 	} else if e.is_material {
@@ -210,7 +267,7 @@ add_node_step :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, pos
 	after := node_values(find_node(s, id))
 	before := after
 	before.hidden = true
-	resize(&h.edits, h.at)
+	drop_undone(h)
 	append(&h.edits, Edit{node = id, before = before, after = after})
 	h.at += 1
 	return id

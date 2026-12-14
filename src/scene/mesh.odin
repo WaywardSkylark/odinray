@@ -102,3 +102,18 @@ find_mesh :: proc(s: ^Scene, id: Mesh_ID) -> ^Mesh {
 	if i < 0 || i >= len(s.meshes) do return nil
 	return &s.meshes[i]
 }
+
+// A box of six quads, centred on its own origin: the simplest mesh to start editing from.
+mesh_box :: proc(size: Vec3) -> Mesh {
+	m: Mesh
+	h := size * 0.5
+	for i in 0 ..< 8 do append(&m.positions, Vec3{h.x if i & 1 != 0 else -h.x, h.y if i & 2 != 0 else -h.y, h.z if i & 4 != 0 else -h.z})
+	append(&m.groups, strings.clone("box"))
+	quads := [6][4]u32{{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}}
+	uvs := [4][2]f32{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
+	for q in quads {
+		q := q
+		mesh_add_face(&m, q[:], uvs[:])
+	}
+	return m
+}
