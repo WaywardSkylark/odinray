@@ -41,7 +41,18 @@ list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
 panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
+combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
+
+// Ground planes and terrain: endless or open, so they take no part in booleans.
+is_flat :: proc(n: scene.Node) -> bool {
+	shape, ok := n.kind.(scene.Shape)
+	if !ok do return false
+	#partial switch _ in shape {
+	case scene.Plane, scene.Heightfield: return true
+	}
+	return false
+}
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
@@ -96,6 +107,28 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		if ui.button(c, 40, X, 262, W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
+		}
+		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
+		// or keep only where they overlap.
+		if n.parent == 0 && !is_flat(n^) {
+			others := make([dynamic]string, context.temp_allocator)
+			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+			for o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
+				append(&others, o.name)
+				append(&other_ids, o.id)
+			}
+			if len(others) > 0 {
+				ui.label(c, X, 288, "Combine with")
+				combine_with = clamp(combine_with, 0, len(others) - 1)
+				third := W / 3
+				Op :: struct { label, name: string, op: scene.CSG_Op }
+				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
+					if ui.button(c, 44 + i, X + i * third, 322, third, 18, o.label) {
+						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
+					}
+				}
+				combine_with = ui.dropdown(c, 90, X, 302, W, 18, others[:], combine_with)   // last, so its list opens over the buttons
+			}
 		}
 	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
 		// Shapes can share a material: changing it changes all of them.

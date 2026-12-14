@@ -37,6 +37,21 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: booleans from the panel; one action can be several undo steps
+
+- **Combine:** the Shape tab has "Combine with" (a list of the other free-standing objects) and
+  Join, Cut, Overlap. `scene.combine` makes the boolean node where the selected object was and
+  moves both inside it without moving them in the world. Ground planes, terrain and objects
+  already inside a boolean are not offered.
+- **Undo groups:** `Edit.with_prev` ties a step to the one before; `scene.one_action(h, from)`
+  marks a run of steps. Combine and removing a boolean are each one undo.
+- **A node's parent is now part of `Node_Values`,** so moving in or out of a boolean is undoable.
+- **Removing a boolean removes its parts.** Before, the parts vanished from the picture but
+  stayed in the list and came back as loose shapes on save.
+- **Delete stays hide-until-save.** It is undoable and saving leaves the node out, which is all
+  a user sees of deletion; real removal would only save memory.
+- **Not done:** taking a boolean apart again (other than undo).
+
 ### 2026-12-13: quality presets; lamps tint the viewport; every example tested (trace19, tests2)
 
 - **Quality presets (lanturn, wired in by the lead):** `trace.Quality` is Draft (half size, 16

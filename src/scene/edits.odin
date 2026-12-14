@@ -6,8 +6,9 @@ import "core:slice"
 import "core:strings"
 import "src:maths"
 
-// What an edit can change about a node. Its name and its place in the tree are not here yet.
+// What an edit can change about a node. Its name is not here yet.
 Node_Values :: struct {
+	parent:   Node_ID,
 	xform:    Transform,
 	kind:     Node_Kind,
 	material: Material_ID,
@@ -19,6 +20,7 @@ Edit :: struct {
 	node:          Node_ID,
 	before, after: Node_Values,
 	is_material:   bool,
+	with_prev:     bool,   // part of one action with the step before it: they undo and redo together
 	material:      Material_ID,
 	material_before, material_after: Material,
 }
@@ -38,12 +40,12 @@ find_node :: proc(s: ^Scene, id: Node_ID) -> ^Node {
 }
 
 node_values :: proc(n: ^Node) -> Node_Values {
-	return {n.xform, n.kind, n.material, n.hidden}
+	return {n.parent, n.xform, n.kind, n.material, n.hidden}
 }
 
 // Node_Values holds unions and a slice, which Odin will not compare with ==.
 same_values :: proc(a, b: Node_Values) -> bool {
-	return a.xform == b.xform && a.material == b.material && a.hidden == b.hidden && same_kind(a.kind, b.kind)
+	return a.parent == b.parent && a.xform == b.xform && a.material == b.material && a.hidden == b.hidden && same_kind(a.kind, b.kind)
 }
 
 @(private)
@@ -97,7 +99,7 @@ same_shape :: proc(a, b: Shape) -> bool {
 apply :: proc(s: ^Scene, id: Node_ID, v: Node_Values) {
 	n := find_node(s, id)
 	if n == nil do return
-	n.xform, n.kind, n.material, n.hidden = v.xform, v.kind, v.material, v.hidden
+	n.parent, n.xform, n.kind, n.material, n.hidden = v.parent, v.xform, v.kind, v.material, v.hidden
 	touch(s)
 }
 
@@ -146,6 +148,7 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else {
 		apply(s, e.node, e.before)
 	}
+	if e.with_prev do undo(s, h)
 	return true
 }
 
@@ -159,7 +162,13 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply(s, e.node, e.after)
 	}
 	h.at += 1
+	if h.at < len(h.edits) && h.edits[h.at].with_prev do redo(s, h)
 	return true
+}
+
+// Make every step since `from` (a value of h.at taken before them) one action for undo and redo.
+one_action :: proc(h: ^History, from: int) {
+	for i in from + 1 ..< h.at do h.edits[i].with_prev = true
 }
 
 // Where a ray crosses the horizontal plane at height y: dragging slides a node across that plane.
@@ -184,13 +193,39 @@ add_node_step :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, pos
 }
 
 // shortcut: a removed node is only hidden, so ids stay positions and undo is a plain value edit;
-// upgrade to real deletion when scenes are saved from the window or get large.
+// saving leaves hidden nodes out. Upgrade to real deletion if scenes get large.
+// Removing a boolean or group removes what is inside it too, as one undo step.
 remove_node :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {
-	n := find_node(s, id)
-	if n == nil do return false
-	v := node_values(n)
-	v.hidden = true
-	return set_node(s, h, id, v)
+	if find_node(s, id) == nil do return false
+	from := h.at
+	hide :: proc(s: ^Scene, h: ^History, id: Node_ID) {
+		v := node_values(find_node(s, id))
+		v.hidden = true
+		set_node(s, h, id, v)
+		for i in 0 ..< len(s.nodes) do if s.nodes[i].parent == id && !s.nodes[i].hidden do hide(s, h, s.nodes[i].id)
+	}
+	hide(s, h, id)
+	one_action(h, from)
+	return true
+}
+
+// Combine two top-level nodes into a boolean: a joined with, cut by, or overlapped with b.
+// The new node sits where a was and both keep their place in the world. One undo step.
+// Returns 0 when the two can't be combined.
+combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string) -> Node_ID {
+	na, nb := find_node(s, a), find_node(s, b)
+	if na == nil || nb == nil || a == b || na.parent != 0 || nb.parent != 0 || na.hidden || nb.hidden do return 0
+	from := h.at
+	origin := na.xform.position
+	id := add_node_step(s, h, name, op, origin, na.material)   // may move s.nodes: look a and b up again
+	for child in ([2]Node_ID{a, b}) {
+		v := node_values(find_node(s, child))
+		v.parent = id
+		v.xform.position -= origin
+		set_node(s, h, child, v)
+	}
+	one_action(h, from)
+	return id
 }
 
 // The scene as it should be saved: removed (hidden) nodes left out, ids and parents renumbered.

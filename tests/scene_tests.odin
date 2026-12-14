@@ -105,7 +105,7 @@ saving_leaves_removed_nodes_out_and_renumbers :: proc(t: ^testing.T) {
 	defer scene.history_destroy(&h)
 	box := scene.add_node_step(&s, &h, "Box", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, 1)
 	scene.find_node(&s, box).parent = 2
-	scene.remove_node(&s, &h, 2)   // the sphere, which is the box's parent
+	s.nodes[1].hidden = true   // the sphere, which is the box's parent, gone on its own
 	kept := scene.without_removed(&s)
 	defer scene.destroy(&kept)
 	testing.expect(t, len(kept.nodes) == 2 && len(s.nodes) == 3, "two nodes are kept and the scene itself is untouched")
@@ -135,4 +135,34 @@ a_material_change_can_be_undone_and_a_drag_is_one_step :: proc(t: ^testing.T) {
 	v.xform.position.x = 5
 	scene.set_node(&s, &h, 2, v, dragging = true)
 	testing.expect(t, len(h.edits) == 2, "a node edit after a material edit is its own step")
+}
+
+@(test)
+combining_two_shapes_is_one_undo_step_and_keeps_them_in_place :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	m := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	a := scene.add_node(&s, "A", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 1, 0}, m)
+	b := scene.add_node(&s, "B", scene.Shape(scene.Sphere{radius = 1}), {3, 1, 0}, m)
+	op := scene.combine(&s, &h, a, b, .Difference, "Cut")
+	testing.expect(t, op != 0, "two top-level shapes combine")
+	na, nb, no := scene.find_node(&s, a), scene.find_node(&s, b), scene.find_node(&s, op)
+	testing.expect(t, na.parent == op && nb.parent == op, "both are inside the boolean")
+	testing.expect(t, no.xform.position + nb.xform.position == scene.Vec3{3, 1, 0}, "b is where it was")
+	testing.expect(t, no.xform.position + na.xform.position == scene.Vec3{2, 1, 0}, "a is where it was")
+	testing.expect(t, scene.combine(&s, &h, a, b, .Union, "Again") == 0, "shapes already inside a boolean do not combine")
+
+	scene.undo(&s, &h)
+	na, nb, no = scene.find_node(&s, a), scene.find_node(&s, b), scene.find_node(&s, op)
+	testing.expect(t, na.parent == 0 && nb.parent == 0 && no.hidden, "one undo takes the whole boolean apart")
+	testing.expect(t, na.xform.position == scene.Vec3{2, 1, 0} && nb.xform.position == scene.Vec3{3, 1, 0}, "and puts both back")
+	scene.redo(&s, &h)
+	testing.expect(t, scene.find_node(&s, a).parent == op && !scene.find_node(&s, op).hidden, "one redo rebuilds it")
+
+	scene.remove_node(&s, &h, op)
+	testing.expect(t, scene.find_node(&s, a).hidden && scene.find_node(&s, b).hidden, "removing a boolean removes its parts")
+	scene.undo(&s, &h)
+	testing.expect(t, !scene.find_node(&s, a).hidden && !scene.find_node(&s, b).hidden && !scene.find_node(&s, op).hidden, "one undo brings all three back")
 }
