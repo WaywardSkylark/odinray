@@ -82,7 +82,7 @@ a_broken_obj_is_refused_with_its_line :: proc(t: ^testing.T) {
 @(test)
 a_scene_with_a_mesh_saves_and_loads :: proc(t: ^testing.T) {
 	dir := os.temp_directory(context.temp_allocator) or_else ""
-	obj := strings.concatenate({dir, "/odinray-test-cube.obj"}, context.temp_allocator)
+	obj := strings.concatenate({dir, "/odinray  test-cube.obj"}, context.temp_allocator)
 	file := strings.concatenate({dir, "/odinray-test-mesh.odinray"}, context.temp_allocator)
 	defer os.remove(obj)
 	defer os.remove(file)

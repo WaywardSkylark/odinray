@@ -5,6 +5,7 @@ package tests
 import "core:math"
 import "core:math/linalg"
 import "core:testing"
+import "core:time"
 import "src:maths"
 import "src:scene"
 import "src:scenefile"
@@ -1031,7 +1032,12 @@ height_cache_is_bounded_when_terrains_change :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "hills did not load: %s", msg)
 	r := trace.make_renderer(32, 32)
 	defer trace.destroy(&r)
-	for i in 0 ..< 20 {
+	for i in 0 ..< 21 {
+		if i == 20 {
+			// Old snapshots are freed once the render threads let go of them, and the cache is
+			// pruned on the next build; give a slow machine a second before that last edit.
+			for _ in 0 ..< 100 { _ = trace.step(&r, &s); time.sleep(10 * time.Millisecond) }
+		}
 		for &n in s.nodes {
 			if hf, ok := scene.as_heightfield(n); ok {
 				hf.samples[100] = f32(i) / 20

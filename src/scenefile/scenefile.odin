@@ -235,6 +235,7 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 
 Reader :: struct {
 	fields:        []string,
+	rest:          string,   // the node line after its name, for the quoted mesh path
 	line:          int,
 	err:           string,
 	parent_line:   [dynamic]int,
@@ -396,10 +397,14 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Group{}, xform = scene.IDENTITY})
 	case "mesh":
-		// shortcut: the file is looked for as written (from the current folder), and a name with
-		// two spaces in a row is not kept; upgrade to paths beside the scene file when scenes move about.
-		if !need(r, 2) do return false
-		path := strings.trim(strings.join(r.fields[1:], " ", context.temp_allocator), "\"")
+		// shortcut: the file is looked for as written (from the current folder); upgrade to
+		// paths beside the scene file when scenes move about.
+		path, _, path_ok := read_name(r.rest, len("mesh"))   // unescapes, so Windows backslashes come back single
+		if !path_ok {
+			fail(r, "mesh needs a quoted file name")
+			return false
+		}
+		defer delete(path)
 		m, ok, message := meshio.load_mesh(path)
 		if !ok {
 			fail(r, fmt.tprintf("mesh file %s: %s", path, message))
@@ -630,6 +635,7 @@ read :: proc(text: string, s: ^scene.Scene) -> (ok: bool, message: string) {
 				break
 			}
 			r.fields = rf
+			r.rest = rest
 			if !read_node(&r, &tmp, name) {
 				delete(name)
 				// An unknown kind is not fatal: it and its indented lines are skipped.

@@ -42,6 +42,17 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: first Windows build (Lenovo)
+
+- Odin dev-2026-12 plus the VS 2022 C++ Build Tools in `C:\tools`; `build.sh` is sh-only, so on
+  Windows: `odin build src -collection:src=src -o:speed -out:odinray.exe`, with `SDL3.dll` from
+  `odin\dist\vendor\sdl3` beside it. Builds in 36 s; all 268 tests pass.
+- Fixed: a scene's `mesh "..."` path was written escaped but read back raw, so Windows
+  backslashes came back doubled and the mesh failed to load (also: two spaces in a row were lost).
+- Fixed: `height_cache_is_bounded_when_terrains_change` counted before the render threads had let
+  go of old snapshots; it now lets them finish before the last edit.
+- Red room, traced at 640x360: 26 s on the Lenovo (Ryzen 7 2700U, 8 threads), 52 s on the HP.
+
 ### 2026-12-14: picked points and edges easier to see (knob's ui2)
 
 - Picked points get a yellow ring around the normal handle (`draw_mesh_points` takes the
