@@ -24,6 +24,7 @@ import "src:ui"
 import "src:panellayout"
 import "src:focus"
 import "src:snapping"
+import "src:unsaved"
 
 FB_W :: 640
 FB_H :: 360
@@ -79,13 +80,13 @@ is_flat :: proc(n: scene.Node) -> bool {
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
 // replaced when asked a second time. Returns what to tell the user.
-try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
+try_save :: proc(s: ^scene.Scene, buf: []u8) -> (ok: bool, message: string) {
 	if path_len == 0 do path_len = copy(path_buf[:], "untitled.odinray")
 	if !strings.has_suffix(string(path_buf[:path_len]), ".odinray") do path_len += copy(path_buf[path_len:], ".odinray")
 	path := string(path_buf[:path_len])
 	if path != string(safe_buf[:safe_len]) && os.exists(path) && !save_armed {
 		save_armed = true
-		return fmt.bprintf(buf, "%s exists: save again to replace it", path)
+		return false, fmt.bprintf(buf, "%s exists: save again to replace it", path)
 	}
 	save_armed = false
 	meshes_saved := meshio.save_scene_meshes(s, path)   // first, so the scene file can name their files
@@ -93,7 +94,7 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
 	saved := scenefile.save(path, &kept) && meshes_saved
 	scene.destroy(&kept)
 	if saved do safe_len = copy(safe_buf[:], path)
-	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+	return saved, fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
 }
 
 mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
@@ -247,6 +248,24 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 	}
 }
 
+Quit_Choice :: enum { None, Save, Discard, Cancel }
+
+// The small modal shown before throwing away unsaved changes.
+draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
+	bw, bh := 320, 92
+	x := (c.w - bw) / 2
+	y := (c.h - bh) / 2
+	ui.panel(c, x, y, bw, bh, "Save changes before closing?")
+	ui.label(c, x + 12, y + 28, "Unsaved changes will be lost.", true)
+	bw_button, gap, bh_button := 92, 2, 24
+	bx := x + (bw - (3 * bw_button + 2 * gap)) / 2
+	by := y + 56
+	if ui.button(c, 160, bx, by, bw_button, bh_button, "Save") do return .Save
+	if ui.button(c, 161, bx + bw_button + gap, by, bw_button, bh_button, "Don't save") do return .Discard
+	if ui.button(c, 162, bx + 2 * (bw_button + gap), by, bw_button, bh_button, "Cancel") do return .Cancel
+	return .None
+}
+
 // Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
 draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 	can_undo := history.at > 0
@@ -260,11 +279,11 @@ draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
-draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
+draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false) -> scene.Node_ID {
 	selected := selected
 	X :: 4
 	W :: PANEL_W - 2 * X
-	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene")
+	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene *" if dirty else "Scene")
 	draw_history_buttons(c, s, history)
 
 	// Removed nodes are hidden ones, so the list leaves them out.
@@ -673,6 +692,13 @@ main :: proc() {
 	status_buf: [128]u8
 	history: scene.History       // undo steps
 	defer scene.history_destroy(&history)
+	save_mark: unsaved.Mark
+	defer unsaved.mark_destroy(&save_mark)
+	unsaved.mark_clean(&s, &history, &save_mark)
+	quit_prompt := false
+	quit_after := false
+	redraw_next := false
+	quit_ctx := ui.Context{w = w, h = h}
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
 	notice_buf: [160]u8
 	notice_until: time.Time
@@ -691,11 +717,57 @@ main :: proc() {
 	defer delete(screen)
 	defer edit_destroy()
 	for {
-		input := platform.poll(&win, typing = panel.focus_id != 0)
-		if input.quit do break
-		if input.leave {
-			if !edit.on do break
-			edit_leave()
+		raw := platform.poll(&win, typing = panel.focus_id != 0)
+		force_changed := false
+		quit_after = false
+		prompt_canceled := false
+		if quit_prompt {
+			if raw.leave {
+				quit_prompt = false
+				force_changed = true
+				prompt_canceled = true
+			}
+		} else if raw.quit || (raw.leave && !edit.on) {
+			if unsaved.is_dirty(&s, &history, &save_mark) {
+				quit_prompt = true
+				force_changed = true
+			} else {
+				break
+			}
+		}
+		input := raw
+		if prompt_canceled {
+			input.leave = false
+			input.quit = false
+		}
+		if quit_prompt {
+			// Modal: the dialog owns the pointer; nothing behind it may act.
+			input.quit = false
+			input.leave = false
+			input.edit_mode = false
+			input.help = false
+			input.undo = false
+			input.redo = false
+			input.save_scene = false
+			input.save_png = false
+			input.focus = false
+			input.xray = false
+			input.toggle_render = false
+			input.pressed = false
+			input.released = false
+			input.held = false
+			input.drag_x = 0
+			input.drag_y = 0
+			input.wheel = 0
+			input.axis = 0
+			input.shift = false
+			input.ctrl = false
+			input.text_len = 0
+			input.backspace = false
+			input.enter = false
+			input.escape = false
+		} else if raw.leave {
+			if edit.on do edit_leave()
 		}
 		if input.edit_mode {
 			if edit.on {
@@ -717,7 +789,8 @@ main :: proc() {
 			playing = false
 		}
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
-		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape
+		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape || force_changed || redraw_next
+		redraw_next = false
 		if input.toggle_render do rendering = !rendering
 		if input.help {
 			show_help = !show_help
@@ -726,8 +799,13 @@ main :: proc() {
 		if input.undo do scene.undo(&s, &history)
 		if input.save_scene || want_save {
 			want_save = false
-			notice = try_save(&s, notice_buf[:])
+			saved, message := try_save(&s, notice_buf[:])
+			notice = message
 			notice_until = time.time_add(time.now(), 3 * time.Second)
+			if saved {
+				unsaved.mark_clean(&s, &history, &save_mark)
+				changed = true
+			}
 			status_at = {}
 		}
 		if input.redo do scene.redo(&s, &history)
@@ -780,7 +858,7 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
-		if edit.boxing && !input.held do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
+		if edit.boxing && !input.held && !quit_prompt do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
 			edit.axis = 0 if edit.axis == input.axis else input.axis
@@ -873,9 +951,10 @@ main :: proc() {
 			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, ui.COLORS.text)
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
-			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}
+			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
+			panel.modal = quit_prompt
 			was := selected
-			selected = draw_panel(&panel, &s, &history, selected)
+			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
 			if edit_message != "" {
 				notice = edit_message
 				edit_message = ""
@@ -883,7 +962,32 @@ main :: proc() {
 				status_at = {}
 			}
 			if selected != was do status_at = {}
+			if quit_prompt {
+				quit_ctx.framebuffer = screen
+				quit_ctx.w, quit_ctx.h = w, h
+				quit_ctx.modal = false
+				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
+				switch draw_quit_dialog(&quit_ctx) {
+				case .Save:
+					saved, message := try_save(&s, notice_buf[:])
+					notice = message
+					notice_until = time.time_add(time.now(), 3 * time.Second)
+					if saved {
+						unsaved.mark_clean(&s, &history, &save_mark)
+						quit_prompt = false
+						quit_after = true
+					}
+				case .Discard:
+					quit_prompt = false
+					quit_after = true
+				case .Cancel:
+					quit_prompt = false
+					redraw_next = true
+				case .None:
+				}
+			}
 			platform.present(&win, screen)
+			if quit_after do break
 		} else {
 			platform.rest(8)
 		}
