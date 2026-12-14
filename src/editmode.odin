@@ -482,6 +482,33 @@ edit_commit_number :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hist
 	ui.clear_number_focus(c)
 }
 
+edit_replace_selection :: proc(result: []int) {
+	clear(&edit.selected)
+	append(&edit.selected, ..result)
+}
+
+edit_grow :: proc(s: ^scene.Scene) {
+	n, m := edit_target(s)
+	if n == nil || len(edit.selected) == 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if scene.mesh_grow_selection(m, edit.kind, edit.selected[:], &result) {
+		edit_replace_selection(result[:])
+		edit.changed = true
+	}
+}
+
+edit_shrink :: proc(s: ^scene.Scene) {
+	n, m := edit_target(s)
+	if n == nil || len(edit.selected) == 0 do return
+	result: [dynamic]int
+	defer delete(result)
+	if scene.mesh_shrink_selection(m, edit.kind, edit.selected[:], &result) {
+		edit_replace_selection(result[:])
+		edit.changed = true
+	}
+}
+
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
