@@ -1061,7 +1061,17 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 
 @(private)
 hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
-	if fs.has_csg do return csg_hit(fs, r, t_min)
+	if fs.has_csg {
+		best, found := csg_hit(fs, r, t_min)
+		for sh in fs.shapes {
+			h, ok := hit_flat(sh, r, t_min)
+			if ok && (!found || h.t < best.t) {
+				best = h
+				found = true
+			}
+		}
+		return best, found
+	}
 	if !fs.use_bvh do return hit_direct(fs, r, t_min)
 	best, found := hit_bvh(fs, r, t_min)
 	for sh in fs.planes {
@@ -1213,6 +1223,27 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 }
 
 @(private)
+flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
+	out: [dynamic]Flat_Shape
+	for n in s.nodes {
+		if !visible_node(s, n) do continue
+		shape, is_shape := n.kind.(scene.Shape)
+		if !is_shape do continue
+		if _, is_mesh := shape.(scene.Mesh_Ref); !is_mesh do continue
+		x := n.xform
+		for up := n.parent; up != 0; {
+			p := scene.find_node(s, up)
+			if p == nil do break
+			x = compose_xform(p.xform, x)
+			up = p.parent
+		}
+		sh, ok := flat_shape_x(n, x, s)
+		if ok do append(&out, sh)
+	}
+	return out
+}
+
+@(private)
 make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1, mesh_cache: ^[dynamic]Mesh_Cache = nil) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
@@ -1281,7 +1312,10 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			snap.scene.csg_direct = cb.direct
 		}
 		snap.scene.use_bvh = false
-		snap.scene.shapes = nil
+		mesh_shapes := flatten_meshes(s)
+		snap.scene.shapes = make([]Flat_Shape, len(mesh_shapes))
+		for sh, i in mesh_shapes do snap.scene.shapes[i] = sh
+		delete(mesh_shapes)
 		snap.scene.planes = nil
 		snap.scene.bvh = nil
 		snap.scene.order = nil
@@ -1297,6 +1331,10 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			if n.op != .Leaf do continue
 			if n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0 do snap.scene.has_emitters = true
 			if n.shape.transmission > 0 do snap.scene.has_glass = true
+		}
+		for sh in snap.scene.shapes {
+			if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
+			if sh.transmission > 0 do snap.scene.has_glass = true
 		}
 		apply_patterns(&snap.scene)
 		own_heightfields(&snap.scene, cache)

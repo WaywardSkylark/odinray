@@ -17,7 +17,11 @@ top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
 	return root.id
 }
 
-pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
+pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
+	// The window passes its renderer: when its render copy is up to date, the boolean picture and
+	// the mesh trees in it are used, so a click builds nothing.
+	snap: ^Snapshot
+	if reuse != nil && reuse.snap != nil && reuse.snap.edit == s.edit_count do snap = reuse.snap
 	nearest := f32(1e30)
 	any_boolean := false
 	mesh_cache: [dynamic]Mesh_Cache
@@ -39,7 +43,13 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 		if in_boolean do continue
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane do continue
-		if sh.kind == .Mesh do mesh_attach(&sh, s, &mesh_cache)
+		if sh.kind == .Mesh {
+			if snap != nil do for ms in snap.scene.shapes do if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id && ms.mesh != nil {
+				sh.mesh = ms.mesh
+				break
+			}
+			if sh.mesh == nil do mesh_attach(&sh, s, &mesh_cache)
+		}
 		h, hit := hit_flat(sh, r, 1e-4)
 		if hit && h.t < nearest {
 			nearest, point = h.t, h.point
@@ -48,11 +58,11 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 	}
 	if !any_boolean do return
 	// Booleans are picked by their real surface, so a click in a hole goes through it.
-	// The render copy is only built when the scene has a boolean; it is what the hit code needs.
 	cache: [dynamic]Height_Cache
 	defer free_height_cache(&cache)
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &mesh_cache)
-	defer free_snapshot(snap)
+	owned := snap == nil
+	if owned do snap = make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &mesh_cache)
+	defer if owned do free_snapshot(snap)
 	t_min := f32(1e-4)
 	for _ in 0 ..< 64 {
 		h, ok, index := csg_hit_index(&snap.scene, r, t_min)

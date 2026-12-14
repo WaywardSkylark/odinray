@@ -42,6 +42,17 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: meshes show in every scene; clicks reuse the render copy (lanturn, trace24)
+
+- A mesh is drawn, shadowed and picked in scenes with booleans or groups (checked by picture:
+  lamp example plus an imported OBJ). A mesh that is a child of a boolean is drawn as its own
+  object, not cut; meshes stay out of boolean maths.
+- `pick_part(s, ray, &renderer)`: when the window's render copy is current, a click uses its
+  boolean picture and mesh trees and builds nothing. The lead merged this with the earlier
+  picking code (plain meshes fall back to a per-click tree only when there is no current copy).
+- Lead also added `mesh_inset_face` (with extrude: raised panels, windows) and checked the
+  Add tab's Mesh box in a live window: added, undone, redone. 201 tests.
+
 ### 2026-12-13: groups take the fast path; no child is dropped (lanturn, trace23 items 4-5)
 
 - The plain path now places shapes by their parents, so a group no longer sends the whole scene

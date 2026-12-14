@@ -504,7 +504,7 @@ main :: proc() {
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
 		if input.pressed && !over_panel {
-			id, part, point := trace.pick_part(&s, mouse_ray)
+			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
 			click_part = part if id == selected && part != id else 0
 			if id != selected {
