@@ -39,7 +39,8 @@ in `notes.md` records what has landed.
 | 7 | glTF 2.0, the format current engines take | |
 | 8 | Textures on meshes in both renderers | |
 | 9 | Paint on the model | |
-| 10 | Terrain sculpting | |
+| 10 | Rigging: bones, weights, posing (decided 14 Dec, after textures and painting) | |
+| 11 | Terrain sculpting | |
 
 The interface restyle runs alongside, because it touches only `src/ui`.
 

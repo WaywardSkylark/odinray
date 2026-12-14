@@ -14,8 +14,9 @@ the standard formats game engines take, and the Quake family's own model formats
 earlier). Later: painting textures straight onto the model. The interface is to be styled after
 the game "Nubby's Number Factory" and what inspired it. See `design-item6.md`.
 
-**Not doing:** rigging, a GPU renderer, mesh booleans, a node editor, a macro or scripting
-language in the scene file.
+**Not doing:** a GPU renderer, mesh booleans, a node editor, a macro or scripting
+language in the scene file. (Rigging was on this list until 14 Dec; it is now step 10 of
+the plan in `design-item6.md`, after textures and painting.)
 
 ## Decisions
 
