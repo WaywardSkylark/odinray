@@ -133,3 +133,16 @@ a_picked_edge_is_named_by_its_earliest_corner :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, picked > 0, "some edges were under the pointer")
 }
+
+@(test)
+a_duplicated_face_is_picked_over_its_original :: proc(t: ^testing.T) {
+	s := pick_test_scene()
+	defer scene.destroy(&s)
+	node := scene.find_node(&s, 1)
+	m := &s.meshes[0]
+	x, y, _ := pick_test_project(s.camera, {0, 0, 1}, 320, 240)   // the middle of the front face
+	front := raster.pick_mesh_face(&s, node, x, y, 320, 240)
+	copies, ok := scene.mesh_duplicate_faces(m, {front})
+	testing.expect(t, ok, "the face copies")
+	testing.expectf(t, raster.pick_mesh_face(&s, node, x, y, 320, 240) == copies[0], "a click there now picks the copy, so dragging moves the copy")
+}

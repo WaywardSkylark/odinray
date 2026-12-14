@@ -196,7 +196,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 22)
+				op := int(maths.rng_u32(&rng) % 24)
 				was_closed := fuzz_closed(mesh)
 				was_volume := fuzz_volume(mesh)
 				changed := false
@@ -321,6 +321,29 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						for i in 0 ..< count do cs[i] = bc[int(maths.rng_u32(&rng) % u32(len(bc)))]
 						off := scene.Vec3{(maths.rng_f32(&rng) - 0.5) * 0.3, (maths.rng_f32(&rng) - 0.5) * 0.3, (maths.rng_f32(&rng) - 0.5) * 0.3}
 						changed = scene.mesh_extrude_edges(mesh, cs, off)
+					}
+				} else if op == 22 && len(mesh.faces) > 0 && len(mesh.faces) < 400 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					count := 1 + int(maths.rng_u32(&rng) % 3)
+					picked := make([]int, count, context.temp_allocator)
+					for i in 0 ..< count do picked[i] = int(maths.rng_u32(&rng) % u32(len(mesh.faces)))
+					_, ok := scene.mesh_duplicate_faces(mesh, picked)
+					changed = ok
+				} else if op == 23 && len(mesh.faces) > 0 && len(mesh.faces) < 400 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					count := 1 + int(maths.rng_u32(&rng) % 3)
+					picked := make([]int, count, context.temp_allocator)
+					for i in 0 ..< count do picked[i] = int(maths.rng_u32(&rng) % u32(len(mesh.faces)))
+					part, ok := scene.mesh_separate(mesh, picked)
+					changed = ok
+					if ok {
+						if why := fuzz_check(&s, &part, seed, sc.name, step); why != "" {
+							fuzz_report(seed, sc.name, step, fmt.tprintf("separated part: %s (op %d)", why, op))
+							scene.mesh_destroy(&part)
+							failed = true
+							break
+						}
+						scene.mesh_destroy(&part)
 					}
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)

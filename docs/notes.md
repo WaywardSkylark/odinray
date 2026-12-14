@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: Duplicate and Separate faces (lanturn's edit11)
+
+- Faces panel: Smooth and Flat are now one button (it offers whichever applies), which frees a
+  row for Duplicate | Separate. Separate adds the part as a new shape with the same parent,
+  placing and material, and the whole thing is one undo step.
+- Fixed in review: the separated part copied the original's file name, so saving the scene
+  would have written the part over the original model's file. It now starts with none.
+- Found live: right after Duplicate, a click on the copy picked the original (an exact tie went
+  to the earlier face), so the drag moved the original. Ties now go to the later face.
+
 ### 2026-12-14: hover in cyan with a dark outline (knob's ui8)
 
 - The pale-yellow hover was hard to see on light shapes; it is now cyan over a dark outline.

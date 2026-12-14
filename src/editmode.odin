@@ -428,22 +428,58 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
-		for label, i in ([2]string{"Smooth", "Flat"}) {
-			if ui.button(c, 128 + i, X + i * (half + 2), editlayout.ROW_Y[2], half if i == 0 else W - half - 2, 18, label) {
-				before := scene.mesh_edit_begin(s, ref.mesh)
-				for f in edit.selected do m.faces[f].smooth = i == 0
-				m.version += 1
-				scene.mesh_edit_commit(s, history, ref.mesh, before)
-			}
+		// One button: rounded shading if any picked face is flat, otherwise back to flat.
+		any_flat := false
+		for f in edit.selected do if !m.faces[f].smooth do any_flat = true
+		if ui.button(c, 128, X, editlayout.ROW_Y[2], half, 18, "Smooth" if any_flat else "Flat") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			for f in edit.selected do m.faces[f].smooth = any_flat
+			m.version += 1
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
-		ui.tooltip(c, X, editlayout.ROW_Y[2], half, 18, "Shade the faces as one rounded surface")
-		if ui.button(c, 133, X, editlayout.ROW_Y[3], W, 18, "Subdivide") {
+		ui.tooltip(c, X, editlayout.ROW_Y[2], half, 18, "Shade the faces as one rounded surface" if any_flat else "Shade each face flat again")
+		if ui.button(c, 133, X + half + 2, editlayout.ROW_Y[2], W - half - 2, 18, "Subdivide") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			scene.mesh_subdivide_faces(m, edit.selected[:])   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
-		ui.tooltip(c, X, editlayout.ROW_Y[3], W, 18, "Split each face into smaller ones")
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[2], W - half - 2, 18, "Split each face into smaller ones")
+		if ui.button(c, 129, X, editlayout.ROW_Y[3], half, 18, "Duplicate") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if copies, ok := scene.mesh_duplicate_faces(m, edit.selected[:]); ok {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				clear(&edit.selected)
+				append(&edit.selected, ..copies)   // the copies stay picked, ready to drag away
+				edit.changed = true
+			} else {
+				scene.mesh_destroy(&before)
+			}
+		}
+		ui.tooltip(c, X, editlayout.ROW_Y[3], half, 18, "Copy the faces in place; drag the copy away")
+		if ui.button(c, 145, X + half + 2, editlayout.ROW_Y[3], W - half - 2, 18, "Separate") {
+			from := history.at
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if part, ok := scene.mesh_separate(m, edit.selected[:]); ok {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				// A new shape where the old one is: same parent, placing and material; one undo step.
+				orig := scene.find_node(s, edit.node)^
+				pid := scene.add_mesh(s, part)
+				name := fmt.tprintf("%s part", orig.name)
+				id := scene.add_node_step(s, history, name, scene.Shape(scene.Mesh_Ref{mesh = pid}), orig.xform.position, orig.material)
+				nn := scene.find_node(s, id)
+				nn.xform, nn.parent = orig.xform, orig.parent
+				history.edits[history.at - 1].after = scene.node_values(nn)
+				history.edits[history.at - 1].before = scene.node_values(nn)
+				history.edits[history.at - 1].before.hidden = true
+				scene.one_action(history, from)
+				clear(&edit.selected)
+				edit_message = fmt.bprintf(edit_message_buf[:], "Separated into %s", name)
+			} else {
+				scene.mesh_destroy(&before)
+			}
+		}
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[3], W - half - 2, 18, "Make the faces a shape of their own")
 		ui.tooltip(c, X, editlayout.ROW_Y[0], half, 18, "Push the face out, with new sides")
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "A smaller face inside this one")
 	}

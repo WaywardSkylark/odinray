@@ -84,7 +84,7 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 			w1 := world[int(b)]
 			w2 := world[int(c)]
 			t, _, _, hit := ray_triangle(ray.origin, ray.dir, w0, w1, w2)
-			if hit && (best == -1 || t < best_t) {
+			if hit && (best == -1 || t <= best_t) {   // on a tie the later face wins: a fresh Duplicate sits exactly on its original
 				best = face_index
 				best_t = t
 			}
