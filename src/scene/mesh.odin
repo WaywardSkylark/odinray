@@ -746,7 +746,6 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 
 	positions: [dynamic]Vec3
 	extra: [dynamic][dynamic]Vec3
-	resize(&positions, roots)
 	for pos, f in frames {
 		out: [dynamic]Vec3
 		resize(&out, roots)
