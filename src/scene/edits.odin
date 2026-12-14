@@ -98,6 +98,8 @@ drop_undone :: proc(h: ^History) {
 
 // Move points of a mesh and remember how to undo it. `to` holds one position per entry of
 // `points`. While `dragging`, a move of the same points folds into the last step.
+// shortcut: moving points changes frame 0 only, so an animated model's other frames keep their
+// old shape there; move every frame by the same offset when animated models get edited often.
 move_mesh_points :: proc(s: ^Scene, h: ^History, id: Mesh_ID, points: []u32, to: []Vec3, dragging := false) -> bool {
 	m := find_mesh(s, id)
 	if m == nil || len(points) == 0 || len(points) != len(to) do return false

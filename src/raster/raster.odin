@@ -394,9 +394,10 @@ ensure_triangles :: proc(t: ^Target, needed: int) {
 
 mesh_face_normal :: proc(m: ^scene.Mesh, f: scene.Mesh_Face) -> maths.Vec3 {
 	if f.count < 3 do return {}
-	a := m.positions[m.corners[int(f.first)].vertex]
-	b := m.positions[m.corners[int(f.first) + 1].vertex]
-	c := m.positions[m.corners[int(f.first) + 2].vertex]
+	pts := scene.mesh_points(m^)   // the animation frame on show
+	a := pts[m.corners[int(f.first)].vertex]
+	b := pts[m.corners[int(f.first) + 1].vertex]
+	c := pts[m.corners[int(f.first) + 2].vertex]
 	return maths.normalize(maths.cross(b - a, c - a))
 }
 
@@ -591,7 +592,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				nw: [3]maths.Vec3
 				for j in 0 ..< 3 {
 					c := m.corners[ci[j]]
-					pw[j] = local_point(n, m.positions[c.vertex], 1)
+					pw[j] = local_point(n, scene.mesh_points(m^)[c.vertex], 1)
 					ln := point_n[c.vertex] if f.smooth else fn
 					if maths.length(ln) < 1e-9 do ln = fn
 					nw[j] = local_normal(n, ln)

@@ -8,6 +8,7 @@ import "core:testing"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
+import "src:trace"
 
 CUBE_OBJ :: `# a cube of quads
 v -1 -1 -1
@@ -301,4 +302,78 @@ splitting_an_edge_keeps_both_faces_joined_and_joining_points_closes_faces :: pro
 	for g in m.faces do if g.count == 3 do tris += 1
 	testing.expect(t, len(m.faces) == 5 && tris == 4 && len(m.positions) == 5, "a pyramid: the face is gone, its sides meet at one point, five points left")
 	for g in m.faces do for k in g.first ..< g.first + g.count do testing.expect(t, int(m.corners[k].vertex) < len(m.positions), "every corner is a real point")
+}
+
+@(test)
+tools_keep_every_animation_frame_in_step :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	// Frame 1: the same box lifted by 10.
+	f1: [dynamic]scene.Vec3
+	for p in m.positions do append(&f1, p + {0, 10, 0})
+	append(&m.frames, f1)
+	top := -1
+	for _, i in m.faces do if scene.mesh_face_normal(m, i).y > 0.9 do top = i
+	scene.mesh_inset_face(&m, top, 0.5)
+	scene.mesh_extrude_face(&m, top, 1)
+	scene.mesh_split_edge(&m, int(m.faces[0].first))
+	pts: [dynamic]u32
+	defer delete(pts)
+	scene.mesh_element_points(m, .Face, 0, &pts)
+	scene.mesh_join_points(&m, pts[:2])
+	testing.expect(t, len(m.frames[0]) == len(m.positions), "frame 1 has a point for every point")
+	for p, i in m.positions do testing.expectf(t, m.frames[0][i] == p + {0, 10, 0}, "point %d moved with its frame", i)
+	c := scene.mesh_clone(m)
+	defer scene.mesh_destroy(&c)
+	testing.expect(t, len(c.frames) == 1 && &c.frames[0][0] != &m.frames[0][0], "a copy has its own frames")
+}
+
+@(test)
+deleting_a_face_leaves_no_corner_behind :: proc(t: ^testing.T) {
+	// Found by the stress test: a deleted face's corners stayed in the list, so after its points
+	// were dropped they named points that were gone.
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	scene.mesh_inset_face(&m, 0, 0.5)   // the inner face's four points are used by it and its ring only
+	for len(m.faces) > 1 do scene.mesh_delete_face(&m, len(m.faces) - 1)
+	scene.mesh_delete_face(&m, 0)
+	testing.expect(t, len(m.faces) == 0 && len(m.corners) == 0 && len(m.positions) == 0, "nothing is left over")
+	b := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&b)
+	scene.mesh_delete_face(&b, 2)
+	testing.expect(t, len(b.corners) == 20 && len(b.positions) == 8, "the other faces keep their corners and all eight points")
+	for f in b.faces do for k in f.first ..< f.first + f.count do testing.expect(t, int(k) < len(b.corners) && int(b.corners[k].vertex) < len(b.positions), "every face names real corners and points")
+}
+
+@(test)
+the_renderers_draw_the_frame_on_show :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m := scene.mesh_box({2, 2, 2})
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p + {6, 0, 0})
+	append(&m.frames, moved)
+	id := scene.add_mesh(&s, m)
+	mat := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	scene.add_node(&s, "Box", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, mat)
+	_, at_first := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, at_first, "frame 0 is drawn at the middle")
+	scene.mesh_show_frame(&s, id, 1)
+	_, still := trace.hit_scene(&s, scene.Ray{origin = {0, 0, 5}, dir = {0, 0, -1}})
+	_, moved_hit := trace.hit_scene(&s, scene.Ray{origin = {6, 0, 5}, dir = {0, 0, -1}})
+	testing.expect(t, !still && moved_hit, "frame 1 is drawn where its points are")
+	testing.expect(t, scene.find_mesh(&s, id).positions[0].x == -1, "showing a frame does not change the model")
+	scene.mesh_show_frame(&s, id, 9)
+	testing.expect(t, scene.find_mesh(&s, id).shown == 1, "a frame past the last shows the last")
+}
+
+@(test)
+flipping_a_face_turns_it_round :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	before := scene.mesh_face_normal(m, 1)
+	scene.mesh_flip_face(&m, 1)
+	testing.expect(t, scene.mesh_face_normal(m, 1) == -before, "the face looks the other way")
+	scene.mesh_flip_face(&m, 1)
+	testing.expect(t, scene.mesh_face_normal(m, 1) == before, "twice is where it started")
 }

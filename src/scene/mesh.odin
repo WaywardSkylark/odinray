@@ -20,6 +20,14 @@ Mesh_Face :: struct {
 	smooth:       bool,   // shade as part of a curved surface, not as a flat facet
 }
 
+// A named attachment point of an animated model (a Quake 3 "tag_weapon"): where it is and which
+// way it faces, in every frame.
+Mesh_Tag :: struct {
+	name:   string,
+	frames: [dynamic]Mesh_Tag_Frame,
+}
+Mesh_Tag_Frame :: struct { origin: Vec3, axis: [3]Vec3 }
+
 Mesh :: struct {
 	source:    string,   // the file it was read from, as given; the scene file refers to it
 	positions: [dynamic]Vec3,
@@ -28,6 +36,30 @@ Mesh :: struct {
 	groups:    [dynamic]string,
 	version:   u64,      // bumped on every change, so renderers know when to rebuild what they cache
 	saved:     u64,      // the version that is in the file; different means there are unsaved changes
+	// Animation, kept whole from the model files that have it. `positions` is frame 0, the one
+	// shown and edited; `frames` holds frames 1 and on, each as long as `positions`.
+	frames:       [dynamic][dynamic]Vec3,
+	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
+	group_images: [dynamic]string,   // per group: its texture or shader path, "" for none
+	tags:         [dynamic]Mesh_Tag,
+	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
+}
+
+// The points of the frame on show.
+mesh_points :: proc(m: Mesh) -> []Vec3 {
+	if m.shown > 0 && m.shown <= len(m.frames) && len(m.frames[m.shown - 1]) == len(m.positions) do return m.frames[m.shown - 1][:]
+	return m.positions[:]
+}
+
+// Show another animation frame. Not an undo step: looking at a frame changes nothing in the model.
+mesh_show_frame :: proc(s: ^Scene, id: Mesh_ID, frame: int) {
+	m := find_mesh(s, id)
+	if m == nil do return
+	f := clamp(frame, 0, len(m.frames))
+	if f == m.shown do return
+	m.shown = f
+	m.version += 1   // the renderers redraw the mesh
+	touch(s)
 }
 
 mesh_destroy :: proc(m: ^Mesh) {
@@ -37,7 +69,27 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.faces)
 	for g in m.groups do delete(g)
 	delete(m.groups)
+	for f in m.frames do delete(f)
+	delete(m.frames)
+	for n in m.frame_names do delete(n)
+	delete(m.frame_names)
+	for g in m.group_images do delete(g)
+	delete(m.group_images)
+	for t in m.tags {
+		delete(t.name)
+		delete(t.frames)
+	}
+	delete(m.tags)
 	m^ = {}
+}
+
+// Every frame's points, frame 0 (`positions`) first: tools that add or move points change all of
+// them alike, so an animated model stays one model. Temp memory.
+mesh_all_frames :: proc(m: ^Mesh) -> []^[dynamic]Vec3 {
+	out := make([]^[dynamic]Vec3, 1 + len(m.frames), context.temp_allocator)
+	out[0] = &m.positions
+	for &f, i in m.frames do out[i + 1] = &f
+	return out
 }
 
 mesh_clone :: proc(m: Mesh) -> Mesh {
@@ -46,6 +98,18 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])
 	for g in m.groups do append(&out.groups, strings.clone(g))
+	for f in m.frames {
+		c: [dynamic]Vec3
+		append(&c, ..f[:])
+		append(&out.frames, c)
+	}
+	for n in m.frame_names do append(&out.frame_names, strings.clone(n))
+	for g in m.group_images do append(&out.group_images, strings.clone(g))
+	for t in m.tags {
+		c := Mesh_Tag{name = strings.clone(t.name)}
+		append(&c.frames, ..t.frames[:])
+		append(&out.tags, c)
+	}
 	return out
 }
 
@@ -123,10 +187,15 @@ mesh_box :: proc(size: Vec3) -> Mesh {
 
 // The direction a face looks, from its first three corners (unit length; zero for a sliver).
 mesh_face_normal :: proc(m: Mesh, face: int) -> Vec3 {
+	return face_normal_in(m, m.positions[:], face)
+}
+
+@(private)
+face_normal_in :: proc(m: Mesh, pos: []Vec3, face: int) -> Vec3 {
 	f := m.faces[face]
-	a := m.positions[m.corners[f.first].vertex]
-	b := m.positions[m.corners[f.first + 1].vertex]
-	c := m.positions[m.corners[f.first + 2].vertex]
+	a := pos[m.corners[f.first].vertex]
+	b := pos[m.corners[f.first + 1].vertex]
+	c := pos[m.corners[f.first + 2].vertex]
 	n := linalg.cross(b - a, c - a)
 	l := linalg.length(n)
 	return n / l if l > 1e-12 else Vec3{}
@@ -138,15 +207,15 @@ mesh_face_normal :: proc(m: Mesh, face: int) -> Vec3 {
 mesh_extrude_face :: proc(m: ^Mesh, face: int, distance: f32) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
 	f := m.faces[face]
-	n := mesh_face_normal(m^, face)
-	if n == {} do return false
+	if mesh_face_normal(m^, face) == {} do return false
 	old := make([]u32, f.count, context.temp_allocator)
 	base := u32(len(m.positions))
-	for i in 0 ..< f.count {
-		old[i] = m.corners[f.first + i].vertex
-		append(&m.positions, m.positions[old[i]] + n * distance)
-		m.corners[f.first + i].vertex = base + i
+	for i in 0 ..< f.count do old[i] = m.corners[f.first + i].vertex
+	for pos in mesh_all_frames(m) {   // each frame pushes the face out along its own normal
+		n := face_normal_in(m^, pos[:], face)
+		for v in old do append(pos, pos[v] + n * distance)
 	}
+	for i in 0 ..< f.count do m.corners[f.first + i].vertex = base + i
 	for i in 0 ..< f.count {
 		j := (i + 1) % f.count
 		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
@@ -160,17 +229,16 @@ mesh_extrude_face :: proc(m: ^Mesh, face: int, distance: f32) -> bool {
 mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
 	f := m.faces[face]
-	middle: Vec3
-	for i in 0 ..< f.count do middle += m.positions[m.corners[f.first + i].vertex]
-	middle /= f32(f.count)
 	old := make([]u32, f.count, context.temp_allocator)
 	base := u32(len(m.positions))
-	for i in 0 ..< f.count {
-		old[i] = m.corners[f.first + i].vertex
-		p := m.positions[old[i]]
-		append(&m.positions, p + (middle - p) * clamp(amount, 0, 1))
-		m.corners[f.first + i].vertex = base + i
+	for i in 0 ..< f.count do old[i] = m.corners[f.first + i].vertex
+	for pos in mesh_all_frames(m) {
+		middle: Vec3
+		for v in old do middle += pos[v]
+		middle /= f32(f.count)
+		for v in old do append(pos, pos[v] + (middle - pos[v]) * clamp(amount, 0, 1))
 	}
+	for i in 0 ..< f.count do m.corners[f.first + i].vertex = base + i
 	for i in 0 ..< f.count {
 		j := (i + 1) % f.count
 		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
@@ -182,7 +250,12 @@ mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 // Remove a face, leaving a hole. Its points stay while other faces use them.
 mesh_delete_face :: proc(m: ^Mesh, face: int) -> bool {
 	if face < 0 || face >= len(m.faces) do return false
-	ordered_remove(&m.faces, face)   // its corners stay in the list unused; saving leaves them out
+	// Its corners go too, and later faces move down: no corner is ever left over that names a
+	// point the clean-up below has dropped.
+	f := m.faces[face]
+	remove_range(&m.corners, int(f.first), int(f.first + f.count))
+	ordered_remove(&m.faces, face)
+	for &g in m.faces do if g.first > f.first do g.first -= f.count
 	m.version += 1
 	mesh_drop_unused(m)              // a face on its own leaves no stray points behind
 	return true
@@ -315,7 +388,7 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 	if len(pts) != 2 do return -1
 	a, b := pts[0], pts[1]
 	mid := u32(len(m.positions))
-	append(&m.positions, (m.positions[a] + m.positions[b]) * 0.5)
+	for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
 	corners: [dynamic]Mesh_Corner
 	for &f in m.faces {
 		first := u32(len(corners))
@@ -342,9 +415,11 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 	if len(points) < 2 do return -1
 	for p in points do if int(p) >= len(m.positions) do return -1
 	keep := points[0]
-	middle: Vec3
-	for p in points do middle += m.positions[p]
-	m.positions[keep] = middle / f32(len(points))
+	for pos in mesh_all_frames(m) {
+		middle: Vec3
+		for p in points do middle += pos[p]
+		pos[keep] = middle / f32(len(points))
+	}
 	is_joined :: proc(points: []u32, v: u32) -> bool {
 		for p in points do if p == v do return true
 		return false
@@ -380,17 +455,29 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 mesh_drop_unused :: proc(m: ^Mesh) -> []int {
 	remap := make([]int, len(m.positions), context.temp_allocator)
 	for &r in remap do r = -1
-	for c in m.corners do remap[c.vertex] = 0
+	for f in m.faces do for k in f.first ..< f.first + f.count do remap[m.corners[k].vertex] = 0
 	next := 0
-	for &r, i in remap {
+	for &r in remap {
 		if r < 0 do continue
 		r = next
-		m.positions[next] = m.positions[i]
 		next += 1
 	}
 	if next == len(m.positions) do return remap
-	resize(&m.positions, next)
+	for pos in mesh_all_frames(m) {
+		for r, i in remap do if r >= 0 do pos[r] = pos[i]
+		resize(pos, next)
+	}
 	for &c in m.corners do c.vertex = u32(remap[c.vertex])
 	m.version += 1
 	return remap
+}
+
+// Turn a face round so it looks the other way (its corners in the opposite order).
+mesh_flip_face :: proc(m: ^Mesh, face: int) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	c := m.corners[f.first:f.first + f.count]
+	for i in 0 ..< len(c) / 2 do c[i], c[len(c) - 1 - i] = c[len(c) - 1 - i], c[i]
+	m.version += 1
+	return true
 }

@@ -1,0 +1,88 @@
+// SPDX-License-Identifier: MIT
+package tests
+
+import "core:math/linalg"
+import "core:strings"
+import "core:testing"
+import "src:meshio"
+import "src:scene"
+
+@(private="file")
+signed_volume :: proc(m: scene.Mesh, pos: []scene.Vec3) -> f32 {
+	v: f32
+	for f in m.faces {
+		a := pos[m.corners[f.first].vertex]
+		for k in 1 ..< f.count - 1 {
+			b := pos[m.corners[f.first + k].vertex]
+			c := pos[m.corners[f.first + k + 1].vertex]
+			v += linalg.dot(a, linalg.cross(b, c)) / 6
+		}
+	}
+	return v
+}
+
+@(test)
+an_md3_keeps_its_frames_tags_parts_and_outward_faces :: proc(t: ^testing.T) {
+	m := scene.mesh_box({20, 40, 10})
+	defer scene.mesh_destroy(&m)
+	append(&m.group_images, strings.clone("models/test/box.tga"))
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p * 1.5 + {0, 5, 0})
+	append(&m.frames, moved)
+	append(&m.frame_names, strings.clone("still"), strings.clone("grown"))
+	tag := scene.Mesh_Tag{name = strings.clone("tag_weapon")}
+	append(&tag.frames, scene.Mesh_Tag_Frame{{1, 2, 3}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}, scene.Mesh_Tag_Frame{{4, 5, 6}, {{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}}})
+	append(&m.tags, tag)
+
+	bytes, ok, message := meshio.write_md3(m, "models/test/box.md3")
+	defer delete(bytes)
+	testing.expectf(t, ok, "writes: %s", message)
+	back, rok, rmessage := meshio.read_md3(bytes)
+	defer scene.mesh_destroy(&back)
+	testing.expectf(t, rok, "reads back: %s", rmessage)
+	if !rok do return
+
+	testing.expect(t, len(back.faces) == 12, "six quads come back as twelve triangles")
+	testing.expect(t, len(back.frames) == 1 && len(back.frames[0]) == len(back.positions), "both frames, each with every point")
+	testing.expect(t, len(back.frame_names) == 2 && back.frame_names[1] == "grown", "frame names")
+	testing.expect(t, len(back.groups) == 1 && back.group_images[0] == "models/test/box.tga", "the part and its texture")
+	testing.expect(t, len(back.tags) == 1 && back.tags[0].name == "tag_weapon" && len(back.tags[0].frames) == 2, "the tag in both frames")
+	if len(back.tags) == 1 && len(back.tags[0].frames) == 2 {
+		testing.expectf(t, linalg.length(back.tags[0].frames[1].origin - scene.Vec3{4, 5, 6}) < 1e-4, "tag origin comes back in odinray's axes, got %v", back.tags[0].frames[1].origin)
+		testing.expect(t, linalg.length(back.tags[0].frames[1].axis[1] - scene.Vec3{-1, 0, 0}) < 1e-4, "and its axes")
+	}
+	v0 := signed_volume(back, back.positions[:])
+	v1 := signed_volume(back, back.frames[0][:])
+	testing.expectf(t, abs(v0 - 8000) < 1 && abs(v1 - 27000) < 2, "faces look outwards with the right volume in both frames: %v %v", v0, v1)
+	lo, hi := scene.mesh_bounds(back)
+	testing.expectf(t, lo == {-10, -20, -5} && hi == {10, 20, 5}, "points come back exactly (they are whole 64ths), got %v %v", lo, hi)
+	// Same file again from what was read: the format round-trips.
+	again, aok, _ := meshio.write_md3(back, "models/test/box.md3")
+	defer delete(again)
+	testing.expect(t, aok && len(again) == len(bytes), "writing what was read gives a file of the same size")
+}
+
+@(test)
+damaged_md3_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
+	m := scene.mesh_box({8, 8, 8})
+	defer scene.mesh_destroy(&m)
+	bytes, ok, _ := meshio.write_md3(m, "box")
+	defer delete(bytes)
+	testing.expect(t, ok, "writes")
+	for cut in ([?]int{0, 3, 50, 107, 108, 200, len(bytes) / 2, len(bytes) - 1}) {
+		back, rok, message := meshio.read_md3(bytes[:cut])
+		testing.expectf(t, !rok && message != "", "a file cut at %d bytes is refused", cut)
+		scene.mesh_destroy(&back)
+	}
+	bad := make([]u8, len(bytes))
+	defer delete(bad)
+	copy(bad, bytes)
+	bad[84] = 99   // surface count past the limit
+	back, rok, _ := meshio.read_md3(bad)
+	testing.expect(t, !rok, "counts past the engine's limits are refused")
+	scene.mesh_destroy(&back)
+	far := scene.mesh_box({2000, 2, 2})
+	defer scene.mesh_destroy(&far)
+	_, fok, fmessage := meshio.write_md3(far, "far")
+	testing.expect(t, !fok && strings.contains(fmessage, "511"), "a model too big for 16-bit points is not written")
+}

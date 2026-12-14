@@ -57,6 +57,11 @@ safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_save: bool    // the Save button was pressed
 PATH_FIELD :: 77
+playing: bool        // the selected mesh's animation is playing
+play_at: time.Time   // when the last frame was shown
+IMPORT_FIELD :: 79
+import_buf: [160]u8   // the Add tab's Model file field
+import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
 
 // Ground planes and terrain: endless or open, so they take no part in booleans.
@@ -86,6 +91,30 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> string {
 	scene.destroy(&kept)
 	if saved do safe_len = copy(safe_buf[:], path)
 	return fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+}
+
+mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return {}, false
+	return shape.(scene.Mesh_Ref)
+}
+
+// Bring a model file into the scene as a new node standing on the ground at the camera's target.
+// With a history, adding it is an undo step. Returns the node, or a message saying what went wrong.
+import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (scene.Node_ID, string) {
+	m, ok, message := meshio.load_mesh(path)
+	if !ok do return 0, message
+	lo, _ := scene.mesh_bounds(m)
+	grey := scene.add_material(s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
+	id := scene.add_mesh(s, m)
+	name := filepath.short_stem(path)
+	// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
+	size: f32 = 1.0 / 32 if meshio.is_quake_model(path) else 1
+	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
+	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
+	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
+	scene.find_node(s, node).xform.scale = size
+	return node, ""
 }
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
@@ -172,13 +201,23 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		if can_edit {
 			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
 				make_editable(s, history, selected)
-				edit_enter(selected)
+				edit_enter(s, selected)
 			}
 			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
 		// or keep only where they overlap.
-		if n.parent == 0 && !is_flat(n^) {
+		// A mesh with animation frames: look through them. (Meshes take no part in booleans.)
+		if ref, is_mesh := mesh_ref_of(n); is_mesh {
+			if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
+				last := len(m.frames)
+				f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
+				if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
+				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
+				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
+				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+			}
+		} else if n.parent == 0 && !is_flat(n^) {
 			others := make([dynamic]string, context.temp_allocator)
 			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
 			for o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
@@ -271,6 +310,20 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
 			selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
 		}
+		// A model file: OBJ or a Quake model, by its ending.
+		ui.label(c, X, 226, "Model file")
+		ui.text_field(c, IMPORT_FIELD, X, 238, W, 18, import_buf[:], &import_len)
+		if ui.button(c, 61, X, 260, W, 18, "Import") && import_len > 0 {
+			path := string(import_buf[:import_len])
+			node, message := import_model(s, history, path)
+			if node != 0 {
+				selected = node
+				edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", path)
+			} else {
+				edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
+			}
+		}
+		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj or .md3 model")
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
@@ -407,17 +460,10 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
-		m, ok, message := meshio.load_obj(import_path)
-		if !ok {
+		if _, message := import_model(&s, nil, import_path); message != "" {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
 		}
-		lo, hi := scene.mesh_bounds(m)
-		grey := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
-		id := scene.add_mesh(&s, m)
-		name := filepath.short_stem(import_path)
-		scene.add_node(&s, name, scene.Shape(scene.Mesh_Ref{mesh = id}), {0, -lo.y, 0}, grey)
-		_ = hi
 	}
 	if save_path != "" {
 		if !scenefile.save(save_path, &s) {
@@ -503,10 +549,21 @@ main :: proc() {
 			if edit.on {
 				edit_leave()
 			} else if make_editable(&s, &history, selected) {
-				edit_enter(selected)
+				edit_enter(&s, selected)
 			}
 		}
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
+		// Quake models play at 10 frames a second, the rate their games use.
+		if n := scene.find_node(&s, selected); playing && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
+			if ref, is_mesh := mesh_ref_of(n); is_mesh {
+				if m := scene.find_mesh(&s, ref.mesh); m != nil && len(m.frames) > 0 {
+					scene.mesh_show_frame(&s, ref.mesh, (m.shown + 1) % (len(m.frames) + 1))
+					play_at = time.now()
+				}
+			}
+		} else if n == nil || edit.on {
+			playing = false
+		}
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape
 		if input.toggle_render do rendering = !rendering
@@ -556,8 +613,12 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
+		if edit.boxing && !input.held do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
-		if edit.grabbing && dragged {
+		if edit.boxing && dragged {
+			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
+			edit.changed = true
+		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray)
 		} else if grabbing && dragged {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
@@ -567,7 +628,7 @@ main :: proc() {
 				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
 				grab_moved = true
 			}
-		} else if dragged && !grabbing && !edit.grabbing && !panel_drag {
+		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)

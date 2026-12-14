@@ -154,11 +154,30 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		}
 		if !used || (m.source != "" && m.saved == m.version) do continue
 		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", strings.trim_suffix(scene_path, ".odinray"), i + 1)
-		if save_obj(m.source, m) {
+		if save_mesh(m.source, m) {
 			m.saved = m.version
 		} else {
 			all_ok = false
 		}
 	}
 	return all_ok
+}
+
+// Read a model by its file name's ending: .md3 is a Quake III model, anything else is OBJ.
+load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	if is_quake_model(path) do return load_md3(path)
+	return load_obj(path)
+}
+
+// Write a mesh in the format its file name asks for.
+save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
+	if is_quake_model(path) {
+		ok, _ := save_md3(path, m)
+		return ok
+	}
+	return save_obj(path, m)
+}
+
+is_quake_model :: proc(path: string) -> bool {
+	return strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".md3")
 }

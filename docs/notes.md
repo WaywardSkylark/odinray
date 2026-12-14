@@ -42,6 +42,60 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: polygon editing refinements: rectangle picking, Flip
+
+- Edit mode: Shift+drag from empty space draws a rectangle; on release every visible point,
+  edge or face whose middle is inside is added (checked against the viewport's depth, so the
+  far side of a shape is not picked: 34 faces on the sphere where 68 were taken before).
+- Edit mode follows parents: the edited mesh is placed with its groups' moves, turns and sizes
+  (a placed copy of the node goes to the pickers and wire drawing), so the shortcut is gone.
+  Checked live: a box in a moved, turned group; wire and face pick line up.
+- Flip turns picked faces round (`scene.mesh_flip_face`, tested). Delete and Flip share a row.
+- Checked live: Play on a generated eight-frame bouncing MD3 cycles and loops; rectangle
+  picking on the sphere. 225 tests.
+
+### 2026-12-14: animation frames on show
+
+- `Mesh.shown` and `scene.mesh_points`: the frame the renderers draw (both renderers changed by
+  the lead, a few lines each; tested in the raytracer). `mesh_show_frame` is not an undo step.
+- Shape tab, for a mesh with frames: Frame slider, Play (10 frames a second) and the frame's
+  number and name, in place of the boolean rows (meshes take no part in booleans). Edit mode
+  shows frame 0, the one it edits. 224 tests.
+
+### 2026-12-14: Import in the window
+
+- The Add tab has a Model file field and an Import button (OBJ or MD3 by ending), one undo step;
+  `--import` uses the same routine. Checked live with an OpenArena flag base: imported, undone.
+
+### 2026-12-14: mesh tool stress test (lanturn, trace26) and the bug it found
+
+- `tests/mesh_fuzz_tests.odin`: 3,200 random tool steps (4 seeds x 5 shapes x 160) checking that
+  corners name real points, faces have 3+ distinct points, no NaN, undo and redo restore the
+  mesh exactly, OBJ round trips keep counts, and the raytracer takes every state.
+- It found a real bug: deleting a face left its corners in the list and the clean-up counted
+  them, so a dropped point could still be named by a stale corner. Fixed in `mesh_delete_face`
+  (its corners go too) and `mesh_drop_unused` (counts face corners only), with a regression test.
+- Lead change on merge: a failing case now fails the test (it only printed SKIP). 223 tests.
+
+### 2026-12-14: Quake III models (MD3), and animation frames in meshes
+
+- `Mesh` now keeps animation: `positions` is frame 0, `frames` holds the rest (each as long),
+  plus frame names, a texture path per part (`group_images`) and tags (named attachment points
+  per frame). Extrude, inset, split, join and point clean-up change every frame alike (tested).
+  Shortcut: dragging points moves frame 0 only (noted in `edits.odin`).
+- `src/meshio/md3.odin`: read and write MD3 from the published format description: all frames,
+  tags, one part per surface with its shader path, texture positions, packed normals. Quake's
+  Z-up becomes Y-up and its clockwise faces counter-clockwise. The reader is bounds-checked;
+  damaged and over-limit files are refused with a message (tested by cutting a file at many
+  lengths). The writer refuses what Quake III cannot load (over 4096 points or 8192 triangles
+  in a part, 32 parts, 16 tags, 1024 frames, points past 511 units).
+- Checked against two real OpenArena models (GPL, from Debian's openarena-088-data, kept in
+  scratch only, not in the repo): both store their triangles clockwise, as the reader assumes,
+  and render.
+- `meshio.load_mesh` / `save_mesh` pick the format by file ending, so a scene can name an .md3,
+  `--import` takes one (scaled 1/32: Quake units to metres), and an edited MD3 is saved as MD3.
+- 221 tests.
+
 ### 2026-12-13: faster edge clicks, solid wire, 50k timing (knob's raster16); Smooth/Flat, Pick all
 
 - Edge picking finds the nearest edge in one pass and names only the winner: 11 ms per click on
