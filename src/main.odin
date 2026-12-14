@@ -488,14 +488,19 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Drag", "a shape: slide it on the ground"},
 			{"R", "raytrace / back to viewport"},
 			{"Tab", "a shape: edit its points, edges, faces"},
+			{"F", "look at the selection"},
+			{"Shift+click", "editing: add to the picks"},
+			{"Shift+drag", "editing: pick all inside a box"},
+			{"X Y Z", "while moving parts: one axis only"},
+			{"Ctrl+drag", "editing: move in tidy steps"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
 			{"Ctrl+S", "save the scene"},
 			{"F12", "save a picture"},
 			{"F1", "show or hide this help"},
-			{"Esc", "quit"},
+			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(190, c.h - 40), "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(262, c.h - 40), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == 0 && n != nil) {
