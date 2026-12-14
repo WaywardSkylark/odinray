@@ -5,6 +5,9 @@ package platform
 import "core:c"
 import sdl "vendor:sdl3"
 
+DOUBLE_CLICK_MS :: u64(350)
+DOUBLE_CLICK_PX :: f32(6)
+
 Window :: struct {
 	window:     ^sdl.Window,
 	renderer:   ^sdl.Renderer,
@@ -12,6 +15,9 @@ Window :: struct {
 	fb_w, fb_h: int,
 	mouse_x, mouse_y: f32,   // the pointer, remembered between frames
 	held:       bool,        // the left button is down
+	last_click_valid: bool,
+	last_click_ticks: u64,
+	last_click_x, last_click_y: f32,
 }
 
 // What happened since the last frame, already turned into what the program cares about.
@@ -23,6 +29,7 @@ Input :: struct {
 	pressed:       bool,   // the left button went down this frame
 	released:      bool,   // the left button came up this frame
 	held:          bool,   // the left button is down
+	double_click:  bool,   // the left button went down twice close in time and place
 	undo, redo:    bool,   // Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z
 	save_scene:    bool,   // Ctrl+S
 	toggle_render: bool,   // R
@@ -79,6 +86,16 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 		case .MOUSE_BUTTON_DOWN:
 			if e.button.button == sdl.BUTTON_LEFT {
 				w.mouse_x, w.mouse_y = e.button.x, e.button.y
+				now := sdl.GetTicks()
+				x, y := e.button.x, e.button.y
+				if w.last_click_valid && now - w.last_click_ticks <= DOUBLE_CLICK_MS &&
+				   abs(x - w.last_click_x) <= DOUBLE_CLICK_PX && abs(y - w.last_click_y) <= DOUBLE_CLICK_PX {
+					input.double_click = true
+					w.last_click_valid = false
+				} else {
+					w.last_click_valid = true
+				}
+				w.last_click_ticks, w.last_click_x, w.last_click_y = now, x, y
 				w.held = true
 				input.pressed = true
 			}

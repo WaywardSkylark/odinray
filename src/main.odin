@@ -553,6 +553,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F", "look at the selection"},
 			{"Shift+click", "editing: add to the picks"},
 			{"Shift+drag", "editing: pick all inside a box"},
+			{"Double-click", "editing: pick an edge or face loop"},
 			{"X Y Z", "while moving parts: one axis only"},
 			{"Ctrl+drag", "editing: move in tidy steps"},
 			{"G", "editing: x-ray, see hidden parts"},
@@ -563,7 +564,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(276, c.h - 40), "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(290, c.h - 40), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == 0 && n != nil) {
@@ -804,6 +805,7 @@ main :: proc() {
 			input.xray = false
 			input.toggle_render = false
 			input.pressed = false
+			input.double_click = false
 			input.released = false
 			input.held = false
 			input.drag_x = 0
@@ -890,7 +892,7 @@ main :: proc() {
 		}
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
-			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray)
+			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
 		} else if input.pressed && !over_panel {
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.

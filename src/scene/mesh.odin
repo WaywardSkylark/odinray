@@ -2400,3 +2400,203 @@ mesh_triangulate :: proc(m: ^Mesh, faces: []int) -> bool {
 	m.version += 1
 	return true
 }
+
+// --- Loop selection walks (append-only; Lanturn owns the rest of this file) ---
+
+@(private)
+Loop_Edge :: struct {
+	a, b:       u32,
+	corner:     int,      // earliest corner index, the way edit mode names an edge
+	faces:      [2]int,
+	face_count: int,
+}
+
+@(private)
+Loop_Vertex :: struct {
+	edges: [5]int,        // up to five; five or more means not a four-edge point
+	count: int,
+}
+
+// Append the geometric edge loop through the edge starting at `corner` to `out`, each edge named
+// by its earliest corner.  At a point with four edges the walk takes the opposite edge; it stops
+// at any other point or when it comes back to the start.  False when `corner` is not an edge.
+mesh_edge_loop :: proc(m: ^Mesh, corner: int, out: ^[dynamic]int) -> bool {
+	if m == nil || out == nil do return false
+	fi, _ := mesh_corner_face(m^, corner)
+	if fi < 0 do return false
+
+	edges: [dynamic]Loop_Edge
+	defer delete(edges)
+	edge_at := make(map[Mesh_Edge_Key]int, context.temp_allocator)
+	corner_edge := make([]int, len(m.corners), context.temp_allocator)
+	inc := make(map[u32]Loop_Vertex, context.temp_allocator)
+
+	add_vertex_edge :: proc(inc: ^map[u32]Loop_Vertex, v: u32, eid: int) {
+		vi := inc[v]
+		if vi.count < len(vi.edges) {
+			vi.edges[vi.count] = eid
+			vi.count += 1
+			inc[v] = vi
+		}
+	}
+
+	for f, f_idx in m.faces {
+		count := int(f.count)
+		if count < 2 do continue
+		for k in 0 ..< count {
+			ci := int(f.first) + k
+			a := m.corners[ci].vertex
+			b := m.corners[int(f.first) + (k + 1) % count].vertex
+			if a == b do continue
+			key := mesh_edge_key(a, b)
+			eid, found := edge_at[key]
+			if !found {
+				eid = len(edges)
+				edge_at[key] = eid
+				append(&edges, Loop_Edge{a = a, b = b, corner = ci, faces = {f_idx, -1}, face_count = 1})
+				add_vertex_edge(&inc, a, eid)
+				add_vertex_edge(&inc, b, eid)
+			} else {
+				e := &edges[eid]
+				if e.faces[0] != f_idx && e.faces[1] != f_idx && e.face_count < 2 {
+					e.faces[e.face_count] = f_idx
+					e.face_count += 1
+				}
+			}
+			corner_edge[ci] = eid
+		}
+	}
+	start := corner_edge[corner]
+	if start < 0 do return false
+
+	// The edge opposite `eid` at vertex `v`, or -1 when v is not a four-edge point.
+	next_at :: proc(m: ^Mesh, edges: []Loop_Edge, inc: ^map[u32]Loop_Vertex, corner_edge: []int, eid: int, v: u32) -> int {
+		vi, has := inc[v]
+		if !has || vi.count != 4 do return -1
+		e := edges[eid]
+		adj: [8]int
+		adj_n := 0
+		for fi in 0 ..< e.face_count {
+			f := m.faces[e.faces[fi]]
+			count := int(f.count)
+			for k in 0 ..< count {
+				if m.corners[int(f.first) + k].vertex != v do continue
+				prev := corner_edge[int(f.first) + (k + count - 1) % count]
+				next := corner_edge[int(f.first) + k]
+				if prev != eid && adj_n < len(adj) {
+					adj[adj_n] = prev
+					adj_n += 1
+				}
+				if next != eid && adj_n < len(adj) {
+					adj[adj_n] = next
+					adj_n += 1
+				}
+			}
+		}
+		opp := -1
+		for i in 0 ..< vi.count {
+			id := vi.edges[i]
+			if id == eid do continue
+			adjacent := false
+			for j in 0 ..< adj_n do if adj[j] == id do adjacent = true
+			if adjacent do continue
+			if opp >= 0 do return -1   // ambiguous at a non-manifold point
+			opp = id
+		}
+		return opp
+	}
+
+	visited := make([]bool, len(edges), context.temp_allocator)
+	visited[start] = true
+	append(out, edges[start].corner)
+	for endpoint in ([2]u32{edges[start].a, edges[start].b}) {
+		cur := start
+		v := endpoint
+		for {
+			ne := next_at(m, edges[:], &inc, corner_edge, cur, v)
+			if ne < 0 || ne >= len(edges) || visited[ne] do break
+			visited[ne] = true
+			append(out, edges[ne].corner)
+			e := edges[ne]
+			v = e.b if e.a == v else e.a
+			cur = ne
+		}
+	}
+	return true
+}
+
+@(private)
+Loop_Face_Edge :: struct {
+	faces: [2]int,
+	count: int,
+}
+
+// Append the face ring through `face`, crossing the edge `corner` first (the same strip a Loop
+// cut through that edge would cut), to `out`.  Stops at non-quads, boundaries, or the start.
+mesh_face_loop :: proc(m: ^Mesh, face: int, corner: int, out: ^[dynamic]int) -> bool {
+	if m == nil || out == nil || face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	if f.count != 4 do return false
+	cf, k := mesh_corner_face(m^, corner)
+	if cf != face || k < 0 || k >= 4 do return false
+
+	edge_faces := make(map[Mesh_Edge_Key]Loop_Face_Edge, context.temp_allocator)
+	for g, gi in m.faces {
+		count := int(g.count)
+		for j in 0 ..< count {
+			a := m.corners[int(g.first) + j].vertex
+			b := m.corners[int(g.first) + (j + 1) % count].vertex
+			key := mesh_edge_key(a, b)
+			rec := edge_faces[key]
+			if rec.count == 0 {
+				rec.faces[0] = gi
+				rec.count = 1
+			} else if rec.faces[0] != gi && rec.count < 2 {
+				rec.faces[1] = gi
+				rec.count = 2
+			}
+			edge_faces[key] = rec
+		}
+	}
+	across :: proc(m: ^Mesh, edge_faces: ^map[Mesh_Edge_Key]Loop_Face_Edge, from, edge: int, visited: []bool) -> (int, int) {
+		ff := m.faces[from]
+		count := int(ff.count)
+		a := m.corners[int(ff.first) + edge].vertex
+		b := m.corners[int(ff.first) + (edge + 1) % count].vertex
+		key := mesh_edge_key(a, b)
+		rec, has := edge_faces[key]
+		if !has do return -1, -1
+		next := -1
+		for i in 0 ..< rec.count {
+			nf := rec.faces[i]
+			if nf != from && nf >= 0 {
+				next = nf
+				break
+			}
+		}
+		if next < 0 || visited[next] || m.faces[next].count != 4 do return -1, -1
+		nf := m.faces[next]
+		for j in 0 ..< 4 {
+			p := m.corners[int(nf.first) + j].vertex
+			q := m.corners[int(nf.first) + (j + 1) % 4].vertex
+			if (p == a && q == b) || (p == b && q == a) do return next, j
+		}
+		return -1, -1
+	}
+
+	visited := make([]bool, len(m.faces), context.temp_allocator)
+	visited[face] = true
+	append(out, face)
+	for direction in 0 ..< 2 {
+		cur_face := face
+		cur_edge := (k + 2) % 4 if direction == 0 else k
+		for {
+			nf, ne := across(m, &edge_faces, cur_face, cur_edge, visited)
+			if nf < 0 do break
+			visited[nf] = true
+			append(out, nf)
+			cur_face, cur_edge = nf, (ne + 2) % 4
+		}
+	}
+	return true
+}
