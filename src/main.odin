@@ -238,7 +238,7 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 		lo, hi, ok = node_bounds(s, selected)
 	}
 	if !ok do return
-	target, distance := focus.frame_camera(s.camera, lo, hi, f32(w) / f32(h))
+	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, PANEL_W)
 	focus_anim = Focus_Anim{
 		active = true,
 		from_target = s.camera.target, to_target = target,
