@@ -359,7 +359,7 @@ heightfield_slope :: proc(hf: scene.Heightfield, ix, iz: int, dx, dz: f32) -> (g
 	return
 }
 
-shape_triangles :: proc(n: ^scene.Node) -> int {
+shape_triangles :: proc(s: ^scene.Scene, n: ^scene.Node) -> int {
 	if n.hidden do return 0
 	shape, ok := n.kind.(scene.Shape)
 	if !ok do return 0
@@ -374,7 +374,12 @@ shape_triangles :: proc(n: ^scene.Node) -> int {
 		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
 		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
 		return nx * nz * 2
-	case scene.Mesh_Ref: return 0
+	case scene.Mesh_Ref:
+		m := scene.find_mesh(s, sh.mesh)
+		if m == nil do return 0
+		n := 0
+		for f in m.faces do n += int(f.count) - 2
+		return n
 	}
 	return 0
 }
@@ -385,6 +390,14 @@ ensure_triangles :: proc(t: ^Target, needed: int) {
 	delete(t.tris)
 	capacity := max(needed, 1024)
 	t.tris = make([]World_Tri, capacity)
+}
+
+mesh_face_normal :: proc(m: ^scene.Mesh, f: scene.Mesh_Face) -> maths.Vec3 {
+	if f.count < 3 do return {}
+	a := m.positions[m.corners[int(f.first)].vertex]
+	b := m.positions[m.corners[int(f.first) + 1].vertex]
+	c := m.positions[m.corners[int(f.first) + 2].vertex]
+	return maths.normalize(maths.cross(b - a, c - a))
 }
 
 // One tessellation procedure per shape; adding a shape means another case here and nothing else.
@@ -554,6 +567,49 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 		}
 	case scene.Mesh_Ref:
+		m := scene.find_mesh(s, sh.mesh)
+		if m == nil do break
+		// Smooth points average the face normals of the smooth faces that meet there.
+		point_n: []maths.Vec3
+		if len(m.positions) > 0 {
+			point_n = make([]maths.Vec3, len(m.positions))
+			for f in m.faces {
+				if !f.smooth || f.count < 3 do continue
+				fn := mesh_face_normal(m, f)
+				for k in 0 ..< f.count do point_n[m.corners[int(f.first) + int(k)].vertex] += fn
+			}
+			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
+		}
+		for f in m.faces {
+			if f.count < 3 do continue
+			fn := mesh_face_normal(m, f)
+			if maths.length(fn) < 1e-9 do continue
+			face_n := local_normal(n, fn)
+			for k in 1 ..< f.count - 1 {
+				ci := [3]int{int(f.first), int(f.first) + int(k), int(f.first) + int(k) + 1}
+				pw: [3]maths.Vec3
+				nw: [3]maths.Vec3
+				for j in 0 ..< 3 {
+					c := m.corners[ci[j]]
+					pw[j] = local_point(n, m.positions[c.vertex], 1)
+					ln := point_n[c.vertex] if f.smooth else fn
+					if maths.length(ln) < 1e-9 do ln = fn
+					nw[j] = local_normal(n, ln)
+				}
+				face := maths.normalize(maths.cross(pw[1] - pw[0], pw[2] - pw[0]))
+				if maths.dot(face, face_n) < 0 do face = -face
+				if f.smooth {
+					add_tri(out, count, smooth_tri(pw[0], pw[1], pw[2], face,
+						shade_node(s, n, nw[0], pw[0]),
+						shade_node(s, n, nw[1], pw[1]),
+						shade_node(s, n, nw[2], pw[2])))
+				} else {
+					c := shade_node(s, n, face_n, pw[0])
+					add_tri(out, count, flat_tri(pw[0], pw[1], pw[2], face, c, false))
+				}
+			}
+		}
+		delete(point_n)
 	case scene.Cone:
 		col := material_color(s, n.material)
 		bottom := local_normal(n, {0, -1, 0})
@@ -1037,7 +1093,7 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
 				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
 				for sample in sh.samples do h = hf32(h, sample)
-			case scene.Mesh_Ref: h = hu32(h, u32(sh.mesh))
+			case scene.Mesh_Ref: h = hu32(h, u32(sh.mesh)); if m := scene.find_mesh(s, sh.mesh); m != nil do h = hu32(h, u32(m.version))
 			}
 		}
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
@@ -1417,7 +1473,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		count = t.cache_count
 	} else {
 		needed := 0
-		for &n in s.nodes do needed += shape_triangles(&n)
+		for &n in s.nodes do needed += shape_triangles(s, &n)
 		ensure_triangles(t, needed)
 		t.triangles_saved = 0
 		for &n in s.nodes {

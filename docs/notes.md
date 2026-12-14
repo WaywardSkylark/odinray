@@ -42,6 +42,19 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: the viewport draws meshes (knob's raster15)
+
+- Mesh nodes drawn with flat or smooth normals; their triangles count toward the budget and a
+  mesh's version is part of the viewport's change check.
+- Edit overlays: `draw_mesh_wire` (real face edges, not fan diagonals) and `draw_mesh_points`,
+  depth-tested against the viewport. `mesh_edit_world_line` is public for highlights.
+- Picking: `pick_mesh_face`, `pick_mesh_edge` (an edge is named by its first corner, shared
+  edges by the earliest one), `pick_mesh_point`. They use the node's own transform only, not
+  its parents'.
+- Known: edge picking checks each edge against all earlier faces, so it grows with the square of
+  the face count; sent back to knob. The every-example test's bad free is fixed. 212 tests.
+- Lead merged before knob's report (commits complete); 50k-triangle timing still to come.
+
 ### 2026-12-13: meshes show in every scene; clicks reuse the render copy (lanturn, trace24)
 
 - A mesh is drawn, shadowed and picked in scenes with booleans or groups (checked by picture:

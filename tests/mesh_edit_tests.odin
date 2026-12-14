@@ -1,0 +1,136 @@
+// SPDX-License-Identifier: MIT
+// Self-tests for the mesh edit overlay: real face edges, point handles and their depth test.
+package tests
+
+import "core:math"
+import "core:math/linalg"
+import "core:testing"
+import "src:maths"
+import "src:raster"
+import "src:scene"
+
+MESH_EDIT_WIRE_COLOUR :: u32(0x0012ef34)
+MESH_EDIT_POINT_COLOUR :: u32(0x00f0a020)
+
+mesh_edit_test_fill_far :: proc(v: ^raster.Target) {
+	for &d in v.depth do d = 1 / scene.FAR
+	for &c in v.color do c = 0
+}
+
+mesh_edit_test_count :: proc(v: ^raster.Target, colour: u32) -> int {
+	n := 0
+	for c in v.color do if c == colour do n += 1
+	return n
+}
+
+mesh_edit_test_world :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {
+	return linalg.quaternion_mul_vector3(n.xform.rotation, p * n.xform.scale) + n.xform.position
+}
+
+mesh_edit_test_box_scene :: proc() -> (s: scene.Scene, id: scene.Node_ID) {
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.7, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}})
+	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	id = scene.add_node(&s, "Box", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	return
+}
+
+@(test)
+mesh_wire_draws_ngon_face_edges :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+
+	raster.draw_mesh_wire(&v, &s, scene.find_node(&s, id), MESH_EDIT_WIRE_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR) > 0, "a box mesh draws its face edges")
+}
+
+@(test)
+mesh_wire_respects_the_depth_buffer :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	for &d in v.depth do d = 1.0   // an occluder at the camera hides the whole box
+
+	raster.draw_mesh_wire(&v, &s, scene.find_node(&s, id), MESH_EDIT_WIRE_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR) == 0, "wire behind an occluder is not drawn")
+}
+
+@(test)
+mesh_points_draw_small_squares :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+
+	raster.draw_mesh_points(&v, &s, scene.find_node(&s, id), MESH_EDIT_POINT_COLOUR)
+	n := mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR)
+	testing.expect(t, n > 0, "a box mesh draws point handles")
+	testing.expectf(t, n <= 8 * 9, "eight 3x3 point squares write at most 72 pixels, wrote %d", n)
+}
+
+@(test)
+mesh_point_behind_an_occluder_is_not_drawn :: proc(t: ^testing.T) {
+	s, id := mesh_edit_test_box_scene()
+	defer scene.destroy(&s)
+	v := raster.target_make(96, 64)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+
+	node := scene.find_node(&s, id)
+	if node == nil do return
+	shape, is_shape := node.kind.(scene.Shape)
+	if !is_shape do return
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	if !is_mesh do return
+	mesh := scene.find_mesh(&s, ref.mesh)
+	testing.expect(t, mesh != nil, "the box mesh is found")
+	if mesh == nil || len(mesh.positions) == 0 do return
+
+	// Find the pixel of one point, then make the depth buffer claim a near occluder there.
+	vp := raster.viewport_matrix(&s, f32(v.w) / f32(v.h))
+	screen, _, ok := raster.project(vp, mesh_edit_test_world(node, mesh.positions[0]), v.w, v.h)
+	testing.expect(t, ok, "the first point projects")
+	if !ok do return
+	cx := int(math.floor(screen.x))
+	cy := int(math.floor(screen.y))
+	if cx < 1 || cy < 1 || cx >= v.w - 1 || cy >= v.h - 1 do return
+	for yy in cy - 1 ..= cy + 1 {
+		for xx in cx - 1 ..= cx + 1 do v.depth[yy * v.w + xx] = 1.0
+	}
+
+	raster.draw_mesh_points(&v, &s, node, MESH_EDIT_POINT_COLOUR)
+	hidden := true
+	for yy in cy - 1 ..= cy + 1 {
+		for xx in cx - 1 ..= cx + 1 {
+			if v.color[yy * v.w + xx] == MESH_EDIT_POINT_COLOUR do hidden = false
+		}
+	}
+	testing.expect(t, hidden, "a point behind an occluder writes no pixel")
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_POINT_COLOUR) > 0, "the other points are still drawn")
+}
+
+@(test)
+mesh_wire_does_not_draw_triangle_diagonals :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 6, fov_y = math.to_radians_f32(45)}
+	m: scene.Mesh
+	append(&m.positions, scene.Vec3{-1, -1, 0}, scene.Vec3{1, -1, 0}, scene.Vec3{1, 1, 0}, scene.Vec3{-1, 1, 0})
+	testing.expect(t, scene.mesh_add_face(&m, {0, 1, 2, 3}), "one quad is added")
+	mid := scene.add_mesh(&s, m)
+	id := scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	defer scene.destroy(&s)
+
+	v := raster.target_make(96, 96)
+	defer raster.target_destroy(&v)
+	mesh_edit_test_fill_far(&v)
+	raster.draw_mesh_wire(&v, &s, scene.find_node(&s, id), MESH_EDIT_WIRE_COLOUR)
+	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_WIRE_COLOUR) > 0, "the quad's perimeter is drawn")
+	centre := v.color[(v.h / 2) * v.w + v.w / 2]
+	testing.expect(t, centre != MESH_EDIT_WIRE_COLOUR, "the triangle fan's diagonal through the middle is not drawn")
+}
