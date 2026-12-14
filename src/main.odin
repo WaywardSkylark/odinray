@@ -23,11 +23,12 @@ import "src:ui"
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: odinray [SCENE] [--save SCENE] [--draft] [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
   --draft          raytrace at half size: about four times faster, blockier
+  --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
@@ -40,6 +41,7 @@ list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
 panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
+quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
 
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
@@ -135,6 +137,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			s.sky = k
 			scene.touch(s)
 		}
+		ui.label(c, X, 226, "Render quality")
+		quality = trace.Quality(ui.tabs(c, 74, X, 240, W, {"Draft", "Normal", "Fine"}, int(quality)))
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
 		choices := [5]Choice{
@@ -216,7 +220,6 @@ main :: proc() {
 	shot, scene_path, save_path: string
 	use_trace := false
 	with_panel := false
-	draft := 1
 	w, h := FB_W, FB_H
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -224,7 +227,9 @@ main :: proc() {
 		case "--trace":
 			use_trace = true
 		case "--draft":   // raytrace at half size: about four times faster, blockier
-			draft = 2
+			quality = .Draft
+		case "--fine":
+			quality = .Fine
 		case "--panel":
 			with_panel = true
 		case "--tab1":   // with --panel: show the Look tab
@@ -286,7 +291,8 @@ main :: proc() {
 	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
-	render := trace.make_renderer(w, h, scale = draft, refine = shot == "")   // in the window a draft then sharpens
+	render := trace.make_renderer_quality(w, h, quality)
+	render_quality := quality
 	defer trace.destroy(&render)
 	traced := make([]u32, w * h)
 	defer delete(traced)
@@ -400,6 +406,12 @@ main :: proc() {
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
 		pixels := view.color
+		if render_quality != quality {   // a new preset means a new renderer; the picture starts again
+			trace.destroy(&render)
+			render = trace.make_renderer_quality(w, h, quality)
+			render_quality = quality
+			changed = true
+		}
 		if rendering {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)

@@ -106,6 +106,7 @@ Flat_Scene :: struct {
 	has_emitters: bool,
 	diffuse_bounce: bool,
 	has_glass: bool,
+	lamp_samples: int,
 	patterns: []Material_Pattern,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
@@ -195,6 +196,7 @@ Renderer :: struct {
 	draft_samples: int,
 	coarse:      bool,
 	settle:      bool,
+	lamp_samples: int,
 	settled:     bool,
 	settle_frames: [5]Settle_Frame,
 	preview:     []u32,
@@ -1155,7 +1157,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 }
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1175,6 +1177,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.scene.has_emitters = false
 	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
+	snap.scene.lamp_samples = lamp_samples
 	delete(snap.scene.patterns)
 	snap.scene.patterns = make([]Material_Pattern, len(s.materials))
 	for m, i in s.materials do snap.scene.patterns[i] = m.pattern
@@ -1481,7 +1484,24 @@ sample :: proc(s: ^scene.Scene, r: Ray) -> Vec3 {
 
 // ---------------------------------------------------------------- the public surface
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true) -> Renderer {
+Quality :: enum { Draft, Normal, Fine }
+
+quality_options :: proc(q: Quality) -> (scale: int, refine: bool, max_passes: int, lamp_samples: int, diffuse_bounce: bool) {
+	switch q {
+	case .Draft:  return 2, false, 16, 1, false
+	case .Normal: return 1, false, MAX_PASSES, 1, false
+	case .Fine:   return 1, false, 128, 4, false
+	}
+	return 1, false, MAX_PASSES, 1, false
+}
+
+make_renderer_quality :: proc(w, h: int, q: Quality) -> Renderer {
+	scale, refine, passes, lamps, diffuse := quality_options(q)
+	settle := q == .Normal
+	return make_renderer(w, h, true, true, passes, 0, diffuse, scale, refine, 4, settle, lamps)
+}
+
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true, lamp_samples := 1) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
@@ -1496,6 +1516,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.draft_passes = max(1, draft_passes)
 	r.coarse = coarse
 	r.settle = settle
+	r.lamp_samples = 1 if lamp_samples != 2 && lamp_samples != 4 else lamp_samples
 	r.spare = new(Snapshot)
 	r.spare.w = tw
 	r.spare.h = th
@@ -1685,7 +1706,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)

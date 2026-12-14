@@ -37,6 +37,23 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: quality presets; lamps tint the viewport; every example tested (trace19, tests2)
+
+- **Quality presets (lanturn, wired in by the lead):** `trace.Quality` is Draft (half size, 16
+  passes), Normal (full size, 64 passes, early stop) or Fine (128 passes, four lamp samples per
+  hit). The Sky tab has the switch; `--draft` and `--fine` pick one on the command line. Changing
+  it throws the renderer away and makes a new one, so the picture starts again.
+  Lamp example at 640x360, load about 2.5: Draft 0.8 s, Normal 12.5 s, Fine 47 s.
+- **Changed:** `--draft` in the window used to sharpen to the full picture afterwards. It now
+  stays a draft; choose Normal for the full picture.
+- **Four lamp samples are not the default** (lanturn's trace18 offered that): 2.3 times slower per
+  pass is too much on a weak computer. Bounced light also stays off by default.
+- **Viewport (knob):** up to four glowing shapes tint nearby surfaces, so the lamp example reads
+  as lamp-lit before raytracing. The tint is stronger than the raytraced result; to tune.
+  A selected boolean is outlined around its result, with no seams between its children.
+- **Tests (knob):** one test loads every file in `examples/`, draws it, traces two passes, saves
+  and reloads it. 162 tests.
+
 ### 2026-12-13: patterns and lamps in boolean scenes; F1 help (trace17, ui6)
 
 lanturn: `csg_hit` built its hit without pattern or local point, so any scene with a boolean

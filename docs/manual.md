@@ -34,6 +34,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Look tab: pattern list and Size | give the material a checker, stripes, noise or terrain colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
 | Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things (not undoable yet) |
+| Sky tab: Render quality | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
 | F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Esc | quit |
@@ -47,4 +48,4 @@ or how the render is getting on. It is not part of a saved picture.
 - Add `--panel` to `--shot` to include the interface in the picture.
 - `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).
-- Add `--draft` (with or without `--shot`) to raytrace at half size: about four times faster and softer, for slow computers. In the window the draft is followed by the full picture; with `--shot` you get the draft only.
+- Add `--draft` to raytrace at half size (fast, blocky, for slow computers) or `--fine` for a longer, cleaner render. Both work with or without `--shot`, and match the Render quality switch on the Sky tab.
