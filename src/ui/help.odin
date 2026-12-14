@@ -31,8 +31,7 @@ help_panel :: proc(
 	}
 	scroll^ = clamp(scroll^, 0, max(len(pairs) * HELP_ROW_H - body.h, 0))
 	draw_bevel(c, r, r, COLORS.background, true)
-	fill_at(c, r, r.x + 2, r.y + 2, r.w - 4, header - 3, COLORS.title)
-	text_at(c, r, r.x + PAD, r.y + 5, title, COLORS.title_text)
+	draw_title_bar(c, r, r, title, r.y + 5)
 	clip_save := body
 	for pair, i in pairs {
 		ry := body.y + i * HELP_ROW_H - scroll^

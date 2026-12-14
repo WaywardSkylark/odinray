@@ -63,26 +63,28 @@ Rect :: struct { x, y, w, h: int }
 
 Colors :: struct {
 	background, border, text, dim, hover, pressed, accent: u32,
-	bevel_light, bevel_dark, title, title_text, button, field, key: u32,
+	bevel_light, bevel_dark, title, title_left, title_right, title_text, button, field, key: u32,
 }
 
 COLORS :: Colors{
 	// A bright late-90s edutainment palette of our own: pale blue desktop, chunky
 	// cornflower controls, orange selection and lemon hover.
-	background = 0x00E8F1FF,
-	border     = 0x00203858,
-	text       = 0x00101828,
-	dim        = 0x003C5068,
-	hover      = 0x00FFE45C,
-	pressed    = 0x004D7AFF,
-	accent     = 0x00FF8A3D,
-	bevel_light = 0x00FFFFFF,
-	bevel_dark  = 0x00506478,
-	title       = 0x004FA8E8,
-	title_text  = 0x00101828,
-	button      = 0x00C6E0FA,
-	field       = 0x00F8FCFF,
-	key         = 0x001A56A8,
+	background = 0x004FC8C0,
+	border     = 0x00103038,
+	text       = 0x00101820,
+	dim        = 0x00203840,
+	hover      = 0x00E8FF4F,
+	pressed    = 0x00FF4F9A,
+	accent     = 0x00FF8A00,
+	bevel_light = 0x00EFFFFF,
+	bevel_dark  = 0x00285058,
+	title       = 0x005A2A9A,
+	title_left  = 0x005A2A9A,
+	title_right = 0x00D02080,
+	title_text  = 0x00FFFFFF,
+	button      = 0x00FFD84F,
+	field       = 0x00FFF6D8,
+	key         = 0x00103040,
 }
 
 ROW_H :: 11
@@ -150,16 +152,29 @@ draw_bevel :: proc(c: ^Context, clip: Rect, r: Rect, face: u32, raised: bool) {
 	draw_border(c, clip, r, COLORS.border)
 }
 
+// A two-colour title bar: saturated purple to magenta, with a one-pixel lime seam.
+draw_title_bar :: proc(c: ^Context, clip: Rect, r: Rect, title: string, text_y: int) {
+	if r.w <= 4 || r.h <= 4 do return
+	x0, y0 := r.x + 2, r.y + 2
+	w, h := r.w - 4, GLYPH_H + 2 * PAD
+	for x in 0 ..< w {
+		t := f32(x) / f32(max(w - 1, 1))
+		lr := f32((COLORS.title_left >> 16) & 0xff); lg := f32((COLORS.title_left >> 8) & 0xff); lb := f32(COLORS.title_left & 0xff)
+		rr := f32((COLORS.title_right >> 16) & 0xff); rg := f32((COLORS.title_right >> 8) & 0xff); rb := f32(COLORS.title_right & 0xff)
+		col := u32(lr + (rr - lr) * t) << 16 | u32(lg + (rg - lg) * t) << 8 | u32(lb + (rb - lb) * t)
+		fill_at(c, clip, x0 + x, y0, 1, h, col)
+	}
+	fill_at(c, clip, x0, y0 + h - 1, w, 1, COLORS.hover)
+	if title != "" do text_at(c, clip, x0 + PAD, text_y, title, COLORS.title_text)
+}
+
 panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return
 	if inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	draw_bevel(c, cr, r, COLORS.background, true)
-	if title != "" {
-		fill_at(c, r, r.x + 2, r.y + 2, r.w - 4, GLYPH_H + 2 * PAD, COLORS.title)
-		text_at(c, r, r.x + PAD, r.y + PAD, title, COLORS.title_text)
-	}
+	if title != "" do draw_title_bar(c, r, r, title, r.y + PAD)
 }
 
 label :: proc(c: ^Context, x, y: int, text: string, dim := false, clip: ^Rect = nil) {
