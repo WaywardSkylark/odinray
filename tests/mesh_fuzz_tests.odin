@@ -154,6 +154,13 @@ fuzz_boundary_corners :: proc(m: ^scene.Mesh) -> []int {
 
 @(private)
 fuzz_after_tool :: proc(m: ^scene.Mesh, was_closed: bool, was_volume: f32, allow_open: bool) -> string {
+	{   // DEBUG: corner ranges in order and not overlapping
+		last := 0
+		for f, fi in m.faces {
+			if int(f.first) < last do return fmt.tprintf("DEBUG face %d first %d before %d", fi, f.first, last)
+			last = int(f.first + f.count)
+		}
+	}
 	for f, fi in m.frames do if len(f) != len(m.positions) do return fmt.tprintf("animation frame %d is not in step with %d points", fi + 1, len(m.positions))
 	if was_closed && !allow_open {
 		if !fuzz_closed(m) do return "a closed mesh opened during the tool"
@@ -189,7 +196,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 20)
+				op := int(maths.rng_u32(&rng) % 22)
 				was_closed := fuzz_closed(mesh)
 				was_volume := fuzz_volume(mesh)
 				changed := false
@@ -299,6 +306,22 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						b := bc[int(maths.rng_u32(&rng) % u32(len(bc)))]
 						changed = scene.mesh_bridge(mesh, a, b)
 					}
+				} else if op == 20 && len(mesh.corners) > 0 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					count := 1 + int(maths.rng_u32(&rng) % 3)
+					cs := make([]int, count, context.temp_allocator)
+					for i in 0 ..< count do cs[i] = int(maths.rng_u32(&rng) % u32(len(mesh.corners)))
+					changed = scene.mesh_dissolve_edges(mesh, cs)
+				} else if op == 21 && len(mesh.faces) > 0 {
+					bc := fuzz_boundary_corners(mesh)
+					if len(bc) > 0 {
+						before = scene.mesh_edit_begin(&s, mid); have_before = true
+						count := 1 + int(maths.rng_u32(&rng) % 3)
+						cs := make([]int, count, context.temp_allocator)
+						for i in 0 ..< count do cs[i] = bc[int(maths.rng_u32(&rng) % u32(len(bc)))]
+						off := scene.Vec3{(maths.rng_f32(&rng) - 0.5) * 0.3, (maths.rng_f32(&rng) - 0.5) * 0.3, (maths.rng_f32(&rng) - 0.5) * 0.3}
+						changed = scene.mesh_extrude_edges(mesh, cs, off)
+					}
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
@@ -334,7 +357,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 					failed = true
 					break
 				}
-				if why := fuzz_after_tool(mesh, was_closed, was_volume, !(op == 12 || op == 17 || op == 18 || op == 19)); why != "" {
+				if why := fuzz_after_tool(mesh, was_closed, was_volume, !(op == 12 || op == 17 || op == 18 || op == 19 || op == 20 || op == 21)); why != "" {
 					fuzz_report(seed, sc.name, step, fmt.tprintf("%s (op %d)", why, op))
 					failed = true
 					break

@@ -214,3 +214,15 @@ bevel_a_line_of_edges_across_a_flat_grid_stays_closed :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, abs(vol - 8) < 1e-3, "a bevel on a flat face keeps the volume: %v", vol)
 }
+
+@(test)
+bevel_refuses_an_edge_folded_back_on_one_face :: proc(t: ^testing.T) {
+	// The fuzz test reached a quad [1, 2, 0, 2]: edge 1-2 is walked both ways by that one face.
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.positions, scene.Vec3{0, 0, 0}, scene.Vec3{1, 0, 0}, scene.Vec3{0, 1, 0})
+	for v in ([4]u32{1, 2, 0, 2}) do append(&m.corners, scene.Mesh_Corner{vertex = v})
+	append(&m.faces, scene.Mesh_Face{first = 0, count = 4})
+	testing.expect(t, !scene.mesh_bevel_edges(&m, []int{0}, 0.1), "a folded edge is not beveled")
+	testing.expect(t, len(m.faces) == 1 && len(m.positions) == 3, "and nothing changed")
+}

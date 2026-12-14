@@ -503,6 +503,45 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			ui.tooltip(c, X + fill_w + 2, editlayout.ROW_Y[2], W - fill_w - 2, 18, "Join two holes with a tube of faces")
 		}
 	}
+	if edit.kind == .Edge && len(edit.selected) > 0 {
+		half := (W - 2) / 2
+		if ui.button(c, 143, X, editlayout.ROW_Y[3], half, 18, "Dissolve") {
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if scene.mesh_dissolve_edges(m, edit.selected[:]) {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				clear(&edit.selected)
+			} else {
+				scene.mesh_destroy(&before)
+				edit_message = "Dissolve needs edges with a different face on each side"
+			}
+		}
+		ui.tooltip(c, X, editlayout.ROW_Y[3], half, 18, "Remove the edges, joining the faces beside them")
+		if ui.button(c, 144, X + half + 2, editlayout.ROW_Y[3], W - half - 2, 18, "Extend") {
+			// Outwards in the faces' own plane, by half the edges' length; drag on from there.
+			out, length := maths.Vec3{}, f32(0)
+			for e in edit.selected {
+				fi, k := scene.mesh_corner_face(m^, e)
+				if fi < 0 do continue
+				f := m.faces[fi]
+				a := m.positions[m.corners[int(f.first) + k].vertex]
+				b := m.positions[m.corners[int(f.first) + (k + 1) % int(f.count)].vertex]
+				middle := maths.Vec3{}
+				for j in 0 ..< f.count do middle += m.positions[m.corners[f.first + j].vertex]
+				out += (a + b) / 2 - middle / f32(f.count)
+				length += linalg.length(b - a)
+			}
+			step := 0.5 * length / f32(len(edit.selected))
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			if linalg.length(out) > 1e-6 && scene.mesh_extrude_edges(m, edit.selected[:], linalg.normalize(out) * step) {
+				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				clear(&edit.selected)
+			} else {
+				scene.mesh_destroy(&before)
+				edit_message = "Extend works on open edges (a face on one side only)"
+			}
+		}
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[3], W - half - 2, 18, "Grow new faces out from open edges")
+	}
 	if edit.kind == .Point && ui.button(c, 135, X, editlayout.ROW_Y[1], W, 18, "Weld") {
 		// Points closer than a thousandth of the model's size become one: imported models are
 		// often split at every texture seam, and edits tear them apart there.

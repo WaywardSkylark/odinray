@@ -42,6 +42,21 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Dissolve and Extend edges (lanturn's edit10)
+
+- `mesh_dissolve_edges` joins the two faces beside each picked edge; `mesh_extrude_edges` grows
+  quads from open edges. Edges panel: Dissolve | Extend (named so it is not mistaken for the
+  face tool Extrude).
+- Review: both rescanned every face per picked edge, and Dissolve removed from the middle of
+  the face list; now an edge table built once, merged faces followed instead of removed, and
+  `mesh_corner_face` / `mesh_element_points` search by `first` (faces keep their corners in
+  order; a scan stays as the fallback). Dissolving 6,146 edges of an 18k-face mesh: 71 ms.
+- The fuzz test became flaky with the new ops: Odin seeds map hashes from addresses, so map
+  iteration order changes per run, and the touching bevel's patches and the hole walk followed
+  it. Both now run in a fixed order, which made the failure repeatable: a single-edge bevel on
+  a quad folded back on itself (`[1, 2, 0, 2]`) tore the mesh. The bevel now refuses an edge
+  with the same face on both sides or a quad that repeats a point (test added).
+
 ### 2026-12-14: Ctrl snaps drags (knob's ui6snap)
 
 - Holding Ctrl while dragging picked parts snaps the move to a tidy step (about a tenth of the

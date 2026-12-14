@@ -283,13 +283,11 @@ mesh_element_points :: proc(m: Mesh, kind: Mesh_Element, index: int, out: ^[dyna
 	case .Point:
 		if index >= 0 && index < len(m.positions) do add(out, u32(index))
 	case .Edge:
-		for f in m.faces {
-			if index < int(f.first) || index >= int(f.first + f.count) do continue
-			next := int(f.first) + (index - int(f.first) + 1) % int(f.count)
-			add(out, m.corners[index].vertex)
-			add(out, m.corners[next].vertex)
-			return
-		}
+		fi, k := mesh_corner_face(m, index)
+		if fi < 0 do return
+		f := m.faces[fi]
+		add(out, m.corners[index].vertex)
+		add(out, m.corners[int(f.first) + (k + 1) % int(f.count)].vertex)
 	case .Face:
 		if index < 0 || index >= len(m.faces) do return
 		f := m.faces[index]
@@ -498,8 +496,20 @@ mesh_flip_face :: proc(m: ^Mesh, face: int) -> bool {
 }
 
 // The face and local edge index containing a corner, or -1.
-@(private)
 mesh_corner_face :: proc(m: Mesh, corner: int) -> (face: int, edge: int) {
+	// Faces keep their corners in order, so search by `first`; the scan below is the fallback.
+	lo, hi := 0, len(m.faces) - 1
+	for lo <= hi {
+		mid := (lo + hi) / 2
+		f := m.faces[mid]
+		if corner < int(f.first) {
+			hi = mid - 1
+		} else if corner >= int(f.first + f.count) {
+			lo = mid + 1
+		} else {
+			return mid, corner - int(f.first)
+		}
+	}
 	for f, fi in m.faces {
 		if corner >= int(f.first) && corner < int(f.first + f.count) {
 			return fi, corner - int(f.first)
@@ -852,12 +862,14 @@ mesh_bevel_one :: proc(m: ^Mesh, a, b: u32, width: f32) -> (remap: []int, ok: bo
 			if p == b && q == a { if gi >= 0 do return nil, false; gi, gk = i, k }
 		}
 	}
-	if fi < 0 || gi < 0 do return nil, false
+	if fi < 0 || gi < 0 || fi == gi do return nil, false   // one face on both sides is a fold, not two quads
 	F, G := m.faces[fi], m.faces[gi]
 	c := m.corners[F.first + u32((fk + 2) % 4)].vertex
 	d := m.corners[F.first + u32((fk + 3) % 4)].vertex
 	e := m.corners[G.first + u32((gk + 2) % 4)].vertex
 	h := m.corners[G.first + u32((gk + 3) % 4)].vertex
+	// Both quads need four different points (a quad that visits a point twice is folded flat).
+	if c == d || c == a || c == b || d == a || d == b || e == h || e == a || e == b || h == a || h == b do return nil, false
 	// Every frame gets the four new points; the width must leave each side something.
 	for pos in mesh_all_frames(m) {
 		for pair in ([4][2]u32{{a, d}, {b, c}, {a, e}, {b, h}}) {
@@ -1419,7 +1431,11 @@ mesh_boundary_loop :: proc(m: ^Mesh, corner: int) -> (loop: Boundary_Loop, ok: b
 	u0, found := uses[key0]
 	if !found || u0.count != 1 || u0.from != a0 || u0.to != b0 do return loop, false
 	out := make(map[u32]EI, context.temp_allocator)
-	for key, u in uses do if u.count == 1 do out[u.from] = u
+	// In face order, the first open edge out of a point wins: map order changes from run to run.
+	for f in m.faces do for k in 0 ..< f.count {
+		u := uses[mesh_edge_key(m.corners[f.first + k].vertex, m.corners[f.first + (k + 1) % f.count].vertex)]
+		if u.count == 1 && !(u.from in out) do out[u.from] = u
+	}
 	append(&loop.verts, a0)
 	append(&loop.uvs, u0.uv)
 	loop.group, loop.smooth = m.faces[u0.face].group, m.faces[u0.face].smooth
@@ -1642,7 +1658,12 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 		append(&faces, Mesh_Face{first, 4, m.faces[ff].group, m.faces[ff].smooth})
 	}
 	// Close each touched vertex with a patch through its moved face corners.
-	for v, start in touched {
+	// Patches in point order, so the result does not depend on map order (which varies per run).
+	touched_points := make([dynamic]u32, 0, len(touched), context.temp_allocator)
+	for v in touched do append(&touched_points, v)
+	slice.sort(touched_points[:])
+	for v in touched_points {
+		start := touched[v]
 		// Walk the faces around v through shared edges, starting at a face that moved it.
 		cycle: [dynamic]int
 		defer delete(cycle)
@@ -1720,5 +1741,169 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	corners, faces = nil, nil
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	return true
+}
+
+@(private)
+mesh_dissolve_internal :: proc(m: ^Mesh, corners: []int) -> bool {
+	WF :: struct { c: [dynamic]Mesh_Corner, group: u16, smooth: bool }
+	work: [dynamic]WF
+	defer {
+		for &w in work do delete(w.c)
+		delete(work)
+	}
+	for f in m.faces {
+		w := WF{group = f.group, smooth = f.smooth}
+		for k in 0 ..< f.count do append(&w.c, m.corners[f.first + k])
+		append(&work, w)
+	}
+	// Each edge's faces, found once; a merged face is followed to the face it became.
+	edge_faces := make(map[Mesh_Edge_Key][3]int, context.temp_allocator)   // two faces and a count
+	for f, fi in m.faces {
+		for k in 0 ..< f.count {
+			key := mesh_edge_key(m.corners[f.first + k].vertex, m.corners[f.first + (k + 1) % f.count].vertex)
+			e := edge_faces[key]
+			if e[2] < 2 do e[e[2]] = fi
+			e[2] += 1
+			edge_faces[key] = e
+		}
+	}
+	became := make([]int, len(m.faces), context.temp_allocator)
+	for &b, i in became do b = i
+	owner :: proc(became: []int, f: int) -> int {
+		f := f
+		for became[f] != f do f = became[f]
+		return f
+	}
+	find_edge :: proc(c: []Mesh_Corner, u, v: u32) -> int {
+		for k in 0 ..< len(c) {
+			a, b := c[k].vertex, c[(k + 1) % len(c)].vertex
+			if (a == u && b == v) || (a == v && b == u) do return k
+		}
+		return -1
+	}
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for c in corners {
+		pts: [dynamic]u32
+		mesh_element_points(m^, .Edge, c, &pts)
+		defer delete(pts)
+		if len(pts) != 2 do return false
+		key := mesh_edge_key(pts[0], pts[1])
+		if key in seen do continue
+		seen[key] = true
+		u, v := pts[0], pts[1]
+		// Exactly two faces on the edge, and not (any longer) the same face.
+		e := edge_faces[key]
+		if e[2] != 2 do return false
+		fi, gi := owner(became, e[0]), owner(became, e[1])
+		if fi == gi do return false
+		ui, vi := find_edge(work[fi].c[:], u, v), find_edge(work[gi].c[:], u, v)
+		if ui < 0 || vi < 0 do return false
+		// One face must run u -> v and the other v -> u; same direction means bad winding.
+		f := work[fi]
+		g := work[gi]
+		fu := f.c[ui].vertex
+		fv := f.c[(ui + 1) % len(f.c)].vertex
+		gu := g.c[vi].vertex
+		gv := g.c[(vi + 1) % len(g.c)].vertex
+		if fu == gu && fv == gv do return false
+		// Chain F from fv round to fu, and chain G from fu round to fv, skipping the shared ends.
+		merged: [dynamic]Mesh_Corner
+		for k in 0 ..< len(f.c) do append(&merged, f.c[(ui + 1 + k) % len(f.c)])
+		for k in 1 ..< len(g.c) - 1 do append(&merged, g.c[(vi + 1 + k) % len(g.c)])
+		delete(work[fi].c)
+		work[fi].c = merged
+		delete(work[gi].c)
+		work[gi].c = nil
+		became[gi] = fi
+	}
+	corners_out: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners_out)
+	defer delete(faces_out)
+	for w, wi in work {
+		if became[wi] != wi do continue
+		first := u32(len(corners_out))
+		for c in w.c do append(&corners_out, c)
+		append(&faces_out, Mesh_Face{first, u32(len(w.c)), w.group, w.smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners_out, faces_out
+	corners_out, faces_out = nil, nil
+	m.version += 1
+	return true
+}
+
+// Dissolve selected edges, merging the two different faces on each side. Points are left in
+// place (the simple form: no straight-line point removal). Refuses the whole set on a bad edge.
+mesh_dissolve_edges :: proc(m: ^Mesh, corners: []int) -> bool {
+	if len(corners) == 0 do return false
+	trial := mesh_clone(m^)
+	defer mesh_destroy(&trial)
+	if !mesh_dissolve_internal(&trial, corners) do return false
+	mesh_destroy(m)
+	m^ = mesh_clone(trial)
+	return true
+}
+
+@(private)
+mesh_extrude_edges_internal :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> bool {
+	Edge :: struct { a, b: u32, uv_a, uv_b: [2]f32, group: u16, smooth: bool }
+	edges: [dynamic]Edge
+	defer delete(edges)
+	uses := make(map[Mesh_Edge_Key]int, context.temp_allocator)   // faces on each edge, counted once
+	for g in m.faces do for k in 0 ..< g.count {
+		uses[mesh_edge_key(m.corners[g.first + k].vertex, m.corners[g.first + (k + 1) % g.count].vertex)] += 1
+	}
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for c in corners {
+		face, edge := mesh_corner_face(m^, c)
+		if face < 0 do return false
+		f := m.faces[face]
+		a := m.corners[f.first + u32(edge)].vertex
+		b := m.corners[f.first + u32((edge + 1) % int(f.count))].vertex
+		key := mesh_edge_key(a, b)
+		if key in seen do continue
+		seen[key] = true
+		if uses[key] != 1 do return false
+		append(&edges, Edge{a, b,
+			m.corners[f.first + u32(edge)].uv,
+			m.corners[f.first + u32((edge + 1) % int(f.count))].uv,
+			f.group, f.smooth})
+	}
+	if len(edges) == 0 do return false
+	// One new point per picked endpoint, shared where picked edges meet.
+	new_of := make(map[u32]u32, context.temp_allocator)
+	for e in edges {
+		for v in ([2]u32{e.a, e.b}) {
+			if v in new_of do continue
+			idx := u32(len(m.positions))
+			for pos in mesh_all_frames(m) do append(pos, pos[v] + offset)
+			new_of[v] = idx
+		}
+	}
+	for e in edges {
+		na := new_of[e.a]
+		nb := new_of[e.b]
+		// Face beside runs a -> b; the new quad uses b -> a to match it.
+		q := [4]u32{e.b, e.a, na, nb}
+		uv := [4][2]f32{e.uv_b, e.uv_a, e.uv_a, e.uv_b}
+		if !mesh_add_face(m, q[:], uv[:], e.group, e.smooth) do return false
+	}
+	m.version += 1
+	return true
+}
+
+// Extrude selected open (boundary) edges as quads joining the old edge to an offset copy. New
+// points are shared between picked edges that meet. Refuses the whole set unless every picked
+// edge is a boundary edge.
+mesh_extrude_edges :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> bool {
+	if len(corners) == 0 do return false
+	trial := mesh_clone(m^)
+	defer mesh_destroy(&trial)
+	if !mesh_extrude_edges_internal(&trial, corners, offset) do return false
+	mesh_destroy(m)
+	m^ = mesh_clone(trial)
 	return true
 }
