@@ -42,6 +42,25 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Quake III models (MD3), and animation frames in meshes
+
+- `Mesh` now keeps animation: `positions` is frame 0, `frames` holds the rest (each as long),
+  plus frame names, a texture path per part (`group_images`) and tags (named attachment points
+  per frame). Extrude, inset, split, join and point clean-up change every frame alike (tested).
+  Shortcut: dragging points moves frame 0 only (noted in `edits.odin`).
+- `src/meshio/md3.odin`: read and write MD3 from the published format description: all frames,
+  tags, one part per surface with its shader path, texture positions, packed normals. Quake's
+  Z-up becomes Y-up and its clockwise faces counter-clockwise. The reader is bounds-checked;
+  damaged and over-limit files are refused with a message (tested by cutting a file at many
+  lengths). The writer refuses what Quake III cannot load (over 4096 points or 8192 triangles
+  in a part, 32 parts, 16 tags, 1024 frames, points past 511 units).
+- Checked against two real OpenArena models (GPL, from Debian's openarena-088-data, kept in
+  scratch only, not in the repo): both store their triangles clockwise, as the reader assumes,
+  and render.
+- `meshio.load_mesh` / `save_mesh` pick the format by file ending, so a scene can name an .md3,
+  `--import` takes one (scaled 1/32: Quake units to metres), and an edited MD3 is saved as MD3.
+- 221 tests.
+
 ### 2026-12-13: faster edge clicks, solid wire, 50k timing (knob's raster16); Smooth/Flat, Pick all
 
 - Edge picking finds the nearest edge in one pass and names only the winner: 11 ms per click on

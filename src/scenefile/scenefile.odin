@@ -400,7 +400,7 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		// two spaces in a row is not kept; upgrade to paths beside the scene file when scenes move about.
 		if !need(r, 2) do return false
 		path := strings.trim(strings.join(r.fields[1:], " ", context.temp_allocator), "\"")
-		m, ok, message := meshio.load_obj(path)
+		m, ok, message := meshio.load_mesh(path)
 		if !ok {
 			fail(r, fmt.tprintf("mesh file %s: %s", path, message))
 			return false

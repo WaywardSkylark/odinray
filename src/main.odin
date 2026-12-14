@@ -407,7 +407,7 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
-		m, ok, message := meshio.load_obj(import_path)
+		m, ok, message := meshio.load_mesh(import_path)
 		if !ok {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
@@ -416,7 +416,10 @@ main :: proc() {
 		grey := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
 		id := scene.add_mesh(&s, m)
 		name := filepath.short_stem(import_path)
-		scene.add_node(&s, name, scene.Shape(scene.Mesh_Ref{mesh = id}), {0, -lo.y, 0}, grey)
+		// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
+		size: f32 = 1.0 / 32 if meshio.is_quake_model(import_path) else 1
+		node := scene.add_node(&s, name, scene.Shape(scene.Mesh_Ref{mesh = id}), {0, -lo.y * size, 0}, grey)
+		scene.find_node(&s, node).xform.scale = size
 		_ = hi
 	}
 	if save_path != "" {

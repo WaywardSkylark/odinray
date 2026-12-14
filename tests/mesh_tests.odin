@@ -302,3 +302,27 @@ splitting_an_edge_keeps_both_faces_joined_and_joining_points_closes_faces :: pro
 	testing.expect(t, len(m.faces) == 5 && tris == 4 && len(m.positions) == 5, "a pyramid: the face is gone, its sides meet at one point, five points left")
 	for g in m.faces do for k in g.first ..< g.first + g.count do testing.expect(t, int(m.corners[k].vertex) < len(m.positions), "every corner is a real point")
 }
+
+@(test)
+tools_keep_every_animation_frame_in_step :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	// Frame 1: the same box lifted by 10.
+	f1: [dynamic]scene.Vec3
+	for p in m.positions do append(&f1, p + {0, 10, 0})
+	append(&m.frames, f1)
+	top := -1
+	for _, i in m.faces do if scene.mesh_face_normal(m, i).y > 0.9 do top = i
+	scene.mesh_inset_face(&m, top, 0.5)
+	scene.mesh_extrude_face(&m, top, 1)
+	scene.mesh_split_edge(&m, int(m.faces[0].first))
+	pts: [dynamic]u32
+	defer delete(pts)
+	scene.mesh_element_points(m, .Face, 0, &pts)
+	scene.mesh_join_points(&m, pts[:2])
+	testing.expect(t, len(m.frames[0]) == len(m.positions), "frame 1 has a point for every point")
+	for p, i in m.positions do testing.expectf(t, m.frames[0][i] == p + {0, 10, 0}, "point %d moved with its frame", i)
+	c := scene.mesh_clone(m)
+	defer scene.mesh_destroy(&c)
+	testing.expect(t, len(c.frames) == 1 && &c.frames[0][0] != &m.frames[0][0], "a copy has its own frames")
+}
