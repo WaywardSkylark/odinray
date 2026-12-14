@@ -390,10 +390,30 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			}
 		}
 		ui.tooltip(c, X, 236, half, 18, "Shade the faces as one rounded surface")
+		if ui.button(c, 133, X, 256, W, 18, "Subdivide") {
+			// From the back, so the numbers of picked faces still to do stay right.
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			slice.reverse_sort(edit.selected[:])
+			for f in edit.selected do scene.mesh_subdivide_face(m, f)
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		}
+		ui.tooltip(c, X, 256, W, 18, "Split each face into smaller ones")
 		ui.tooltip(c, X, 196, half, 18, "Push the face out, with new sides")
 		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "A smaller face inside this one")
 	}
-	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 126, X, 196, W, 18, "Split edges") {
+	if edit.kind == .Edge && len(edit.selected) > 0 {
+		half := (W - 2) / 2
+		if ui.button(c, 132, X + half + 2, 196, W - half - 2, 18, "Loop cut") {
+			// A ring of quads through the first picked edge, cut through the middle.
+			before := scene.mesh_edit_begin(s, ref.mesh)
+			scene.mesh_loop_cut(m, edit.selected[0])
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			clear(&edit.selected)
+		}
+		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "Cut the ring of faces across this edge in two")
+	}
+	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 126, X, 196, (W - 2) / 2, 18, "Split") {
 		// Corners move when an edge is split, so find each edge again by its two points.
 		pairs: [dynamic][2]u32
 		defer delete(pairs)
@@ -426,7 +446,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 		if kept >= 0 do append(&edit.selected, kept)   // the joined point stays picked
 	}
-	if ui.button(c, 130, X, 264, W, 18, "Pick all") {
+	if ui.button(c, 130, X, 280, W, 18, "Pick all") {
 		clear(&edit.selected)
 		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
 		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
@@ -443,7 +463,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		edit.changed = true
 	}
-	if ui.button(c, 125, X, 286, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
-	ui.tooltip(c, X, 286, W, 18, "Write this shape to a file other programs open")
-	return !ui.button(c, 124, X, 308, W, 18, "Done")
+	if ui.button(c, 125, X, 300, W, 18, "Save as OBJ") do edit_message = export_mesh(m, n.name)
+	ui.tooltip(c, X, 300, W, 18, "Write this shape to a file other programs open")
+	return !ui.button(c, 124, X, 320, W, 18, "Done")
 }

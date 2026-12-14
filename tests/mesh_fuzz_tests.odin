@@ -120,7 +120,7 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 			for step in 0 ..< FUZZ_STEPS {
 				mesh := scene.find_mesh(&s, mid)
 				if mesh == nil { fuzz_report(seed, sc.name, step, "mesh disappeared"); failed = true; break }
-				op := int(maths.rng_u32(&rng) % 10)
+				op := int(maths.rng_u32(&rng) % 12)
 				changed := false
 				before: scene.Mesh
 				have_before := false
@@ -175,6 +175,12 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 						if why := fuzz_check(&s, mesh, seed, sc.name, step); why != "" { fuzz_report(seed, sc.name, step, why); failed = true; break }
 						continue
 					}
+				} else if op == 9 && len(mesh.corners) > 0 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					changed = scene.mesh_loop_cut(mesh, int(maths.rng_u32(&rng) % u32(len(mesh.corners))))
+				} else if op == 10 && len(mesh.faces) > 0 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					changed = scene.mesh_subdivide_face(mesh, int(maths.rng_u32(&rng) % u32(len(mesh.faces))))
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {

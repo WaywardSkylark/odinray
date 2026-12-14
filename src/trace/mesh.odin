@@ -87,10 +87,7 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	smooth := make([]Vec3, len(m.positions))
 	for f in m.faces {
 		if f.count < 3 do continue
-		a := pts[m.corners[f.first].vertex]
-		b := pts[m.corners[f.first + 1].vertex]
-		c := pts[m.corners[f.first + 2].vertex]
-		n := mesh_face_normal(a, b, c)
+		n := scene.mesh_face_direction(m^, pts, f)   // all corners: robust to points added mid-edge
 		for i in 0 ..< int(f.count) {
 			v := m.corners[f.first + u32(i)].vertex
 			if f.smooth do smooth[v] += n
