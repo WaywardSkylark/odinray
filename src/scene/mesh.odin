@@ -444,7 +444,13 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 			append(&corners, c)
 		}
 		for len(corners) - first > 1 && corners[len(corners) - 1].vertex == corners[first].vertex do pop(&corners)
-		if len(corners) - first < 3 {
+		seen_count := 0
+		for i in first ..< len(corners) {
+			seen := false
+			for j in first ..< i do if corners[j].vertex == corners[i].vertex do seen = true
+			if !seen do seen_count += 1
+		}
+		if len(corners) - first < 3 || seen_count < 3 {
 			resize(&corners, first)
 			continue
 		}

@@ -5,6 +5,16 @@ import "core:testing"
 import "src:scene"
 
 @(test)
+join_points_drops_a_face_left_with_two_distinct_points :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	append(&m.positions, {0,0,0}, {1,0,0}, {1,0,1}, {0,0,1})
+	_ = scene.mesh_add_face(&m, {0,1,2,1})   // a quad using point 1 twice
+	defer scene.mesh_destroy(&m)
+	_ = scene.mesh_join_points(&m, []u32{0, 2})
+	testing.expectf(t, len(m.faces) == 0, "the collapsed face is removed, %d left", len(m.faces))
+}
+
+@(test)
 failed_hole_walks_do_not_leak_or_change_the_mesh :: proc(t: ^testing.T) {
 	m: scene.Mesh
 	append(&m.positions, {0,0,0}, {1,0,0}, {1,0,1}, {0,0,1}, {0,0,2})
