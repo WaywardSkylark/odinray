@@ -327,3 +327,43 @@ mesh_hover_hides_behind_an_occluder :: proc(t: ^testing.T) {
 	for p in vp_t.color do if p != 0 do any += 1
 	testing.expectf(t, any == 0, "a hover face behind an occluder writes no pixel (%d)", any)
 }
+
+@(test)
+mesh_hover_reads_on_light_and_dark_shapes :: proc(t: ^testing.T) {
+	outline :: u32(0x00101820)
+	for tone in ([2]f32{0.85, 0.08}) {
+		s, id := mesh_edit_test_box_scene()
+		defer scene.destroy(&s)
+		s.materials[0].color = {tone, tone, tone}
+		scene.touch(&s)
+		node := scene.find_node(&s, id)
+		v := raster.target_make(160, 90)
+		defer raster.target_destroy(&v)
+		raster.draw(&v, &s)
+
+		before := make([]u32, len(v.color))
+		defer delete(before)
+		copy(before, v.color)
+		raster.draw_mesh_hover(&v, &s, node, .Point, 7, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+		hover_px, outline_px, changed := 0, 0, 0
+		for p, i in v.color {
+			if p == MESH_EDIT_HOVER_COLOUR do hover_px += 1
+			if p == outline do outline_px += 1
+			if p != before[i] do changed += 1
+		}
+		testing.expectf(t, hover_px > 0 && outline_px > 0, "light/dark %v hover point has cyan and dark outline (%d/%d)", tone, hover_px, outline_px)
+		testing.expect(t, changed > 0, "the hover changed pixels")
+
+		raster.draw_mesh_hover(&v, &s, node, .Edge, 6, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+		edge_hover := mesh_edit_test_count(&v, MESH_EDIT_HOVER_COLOUR)
+		edge_outline := mesh_edit_test_count(&v, outline)
+		testing.expectf(t, edge_hover > 0 && edge_outline > 0, "light/dark %v hover edge has cyan and dark outline (%d/%d)", tone, edge_hover, edge_outline)
+
+		before_face: [1]u32
+		before_face[0] = v.color[45 * v.w + 80]
+		raster.draw_mesh_hover(&v, &s, node, .Face, 1, MESH_EDIT_HOVER_COLOUR, MESH_EDIT_POINT_COLOUR)
+		face_outline := mesh_edit_test_count(&v, outline)
+		testing.expectf(t, face_outline > 0 && v.color[45 * v.w + 80] != before_face[0],
+			"light/dark %v hover face changes the interior and gets a dark outline", tone)
+	}
+}

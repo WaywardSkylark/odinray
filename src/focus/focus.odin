@@ -9,8 +9,11 @@ import "src:scene"
 
 FILL :: f32(2.0 / 3.0)
 
-frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, aspect: f32, fill: f32 = FILL) -> (target: maths.Vec3, distance: f32) {
-	target = (lo + hi) * 0.5
+frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, w, h: int, panel_w: int = 0, fill: f32 = FILL) -> (target: maths.Vec3, distance: f32) {
+	mid := (lo + hi) * 0.5
+	aspect := max(f32(w) / f32(max(h, 1)), 1e-4)
+	visible := clamp(1 - f32(panel_w) / f32(max(w, 1)), 0.05, 1)
+	center_ndc := f32(panel_w) / f32(max(w, 1))
 	cp := math.cos(cam.pitch)
 	dir := maths.Vec3{math.sin(cam.yaw) * cp, math.sin(cam.pitch), math.cos(cam.yaw) * cp}
 	f := -dir
@@ -19,7 +22,6 @@ frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, aspect: f32, fill: f
 	r = maths.normalize(r)
 	up := maths.cross(r, f)
 	h := math.tan(cam.fov_y * 0.5)
-	aspect := max(aspect, 1e-4)
 	fill := clamp(fill, 0.05, 1.0)
 	distance = 0
 	corners: [8]maths.Vec3 = {
@@ -27,14 +29,19 @@ frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, aspect: f32, fill: f
 		{lo.x, lo.y, hi.z}, {hi.x, lo.y, hi.z}, {lo.x, hi.y, hi.z}, {hi.x, hi.y, hi.z},
 	}
 	for corner in corners {
-		d := corner - target
+		d := corner - mid
 		x := maths.dot(d, r)
 		y := maths.dot(d, up)
 		z := maths.dot(d, f)
-		rx := abs(x) / (fill * h * aspect) - z
+		// The shape fits two thirds of the visible width (the panel covers the left part).
+		rx := abs(x) / (fill * visible * h * aspect) - z
 		ry := abs(y) / (fill * h) - z
 		distance = max(distance, max(rx, ry))
 	}
 	definitely := max(hi.x - lo.x, max(hi.y - lo.y, hi.z - lo.z))
-	return target, max(distance, max(definitely * 0.25, 0.25))
+	distance = max(distance, max(definitely * 0.25, 0.25))
+	// Slide the target left of the bounds middle so the middle lands at the centre of the
+	// visible part of the window instead of behind the panel.
+	target = mid - r * (center_ndc * distance * h * aspect)
+	return target, distance
 }

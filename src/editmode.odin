@@ -20,7 +20,7 @@ import "src:editlayout"
 EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
 EDIT_PICKED :: 0xFFD23F   // the panel's highlight yellow
-EDIT_HOVER :: 0xFFF5C4    // a lighter yellow for what the pointer is over
+EDIT_HOVER :: 0x0018E0FF    // bright cyan: distinct from picked yellow, outlined dark on light shapes
 
 Edit_State :: struct {
 	on:       bool,

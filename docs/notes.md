@@ -43,12 +43,17 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: hover in cyan with a dark outline (knob's ui8)
+
+- The pale-yellow hover was hard to see on light shapes; it is now cyan over a dark outline.
+  Review: the line brush now grows round the line, not right and down from it, so the outline
+  shows on both sides.
+
 ### 2026-12-14: F looks at the selection (knob's ui7focus)
 
 - F, or Look at it (Shape tab; edit panel beside Done), eases the camera over 0.3 s onto the
   selected shape or the picked parts, filling about two thirds of the view, yaw and pitch kept.
-- Known: it centres on the whole window, part of which is under the panel, so the shape sits a
-  little left of the visible middle.
+- ui8: it now frames the shape in the part of the window not under the panel.
 
 ### 2026-12-14: Dissolve and Extend edges (lanturn's edit10)
 
