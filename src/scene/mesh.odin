@@ -609,3 +609,73 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 	m.version += 1
 	return true
 }
+
+// Add a point in the middle of a face and one on every edge, turn the face into one quad per
+// corner, and insert each edge point into the neighbouring face so the surface stays closed.
+mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
+	if face < 0 || face >= len(m.faces) do return false
+	f := m.faces[face]
+	if f.count < 3 do return false
+	base := u32(len(m.positions))
+	// Edge points, one per edge, plus the middle.
+	keys := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
+	edge_idx := make([]u32, f.count, context.temp_allocator)
+	for k in 0 ..< f.count {
+		a := m.corners[f.first + k].vertex
+		b := m.corners[f.first + (k + 1) % f.count].vertex
+		key := mesh_edge_key(a, b)
+		if p, found := keys[key]; found {
+			edge_idx[k] = p
+		} else {
+			p := u32(len(m.positions))
+			for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+			keys[key] = p
+			edge_idx[k] = p
+		}
+	}
+	center := u32(len(m.positions))
+	for pos in mesh_all_frames(m) {
+		c: Vec3
+		for k in 0 ..< f.count do c += pos[m.corners[f.first + k].vertex]
+		append(pos, c / f32(f.count))
+	}
+	corners: [dynamic]Mesh_Corner
+	faces: [dynamic]Mesh_Face
+	defer delete(corners)
+	defer delete(faces)
+	for g, gi in m.faces {
+		if gi == face do continue
+		first := u32(len(corners))
+		for k in 0 ..< g.count {
+			c := m.corners[g.first + k]
+			append(&corners, c)
+			next := m.corners[g.first + (k + 1) % g.count]
+			if p, found := keys[mesh_edge_key(c.vertex, next.vertex)]; found {
+				append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5})
+			}
+		}
+		append(&faces, Mesh_Face{first, u32(len(corners)) - first, g.group, g.smooth})
+	}
+	// One quad per original corner.
+	center_uv: [2]f32
+	for k in 0 ..< f.count do center_uv += m.corners[f.first + k].uv
+	center_uv /= f32(f.count)
+	for k in 0 ..< f.count {
+		prev := (k + f.count - 1) % f.count
+		first := u32(len(corners))
+		q := [4]u32{m.corners[f.first + k].vertex, edge_idx[k], center, edge_idx[prev]}
+		uv0 := m.corners[f.first + k].uv
+		uvn := m.corners[f.first + (k + 1) % f.count].uv
+		uvp := m.corners[f.first + prev].uv
+		uv := [4][2]f32{uv0, (uv0 + uvn) * 0.5, center_uv, (uvp + uv0) * 0.5}
+		for j in 0 ..< 4 do append(&corners, Mesh_Corner{q[j], uv[j]})
+		append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces
+	corners = nil
+	faces = nil
+	m.version += 1
+	return true
+}

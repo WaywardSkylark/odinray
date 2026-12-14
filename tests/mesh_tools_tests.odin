@@ -30,3 +30,20 @@ loop_cut_refuses_a_non_quad :: proc(t: ^testing.T) {
 	defer scene.mesh_destroy(&m)
 	testing.expect(t, !scene.mesh_loop_cut(&m, 0), "a triangle has no quad ring to cut")
 }
+
+@(test)
+subdivide_face_makes_one_quad_per_corner :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	moved: [dynamic]scene.Vec3
+	for p in m.positions do append(&moved, p * 1.5)
+	append(&m.frames, moved)
+	before_faces, before_points := len(m.faces), len(m.positions)
+	ok := scene.mesh_subdivide_face(&m, 0)
+	testing.expect(t, ok, "the quad is subdivided")
+	testing.expectf(t, len(m.faces) == before_faces - 1 + 4, "one quad per corner: %d -> %d", before_faces, len(m.faces))
+	testing.expectf(t, len(m.positions) == before_points + 5, "center and four edge points: %d -> %d", before_points, len(m.positions))
+	testing.expectf(t, len(m.frames[0]) == len(m.positions), "animation frame follows the new points")
+	for f in m.faces do testing.expectf(t, f.count >= 3, "every face keeps three corners")
+	for c in m.corners do testing.expectf(t, c.uv.x >= 0 && c.uv.x <= 1 && c.uv.y >= 0 && c.uv.y <= 1, "UVs are sensible")
+}

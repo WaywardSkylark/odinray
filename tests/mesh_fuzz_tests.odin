@@ -178,6 +178,9 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 				} else if op == 9 && len(mesh.corners) > 0 {
 					before = scene.mesh_edit_begin(&s, mid); have_before = true
 					changed = scene.mesh_loop_cut(mesh, int(maths.rng_u32(&rng) % u32(len(mesh.corners))))
+				} else if op == 10 && len(mesh.faces) > 0 {
+					before = scene.mesh_edit_begin(&s, mid); have_before = true
+					changed = scene.mesh_subdivide_face(mesh, int(maths.rng_u32(&rng) % u32(len(mesh.faces))))
 				} else if op == 7 {
 					_ = scene.undo(&s, &h)
 				} else if op == 8 {
