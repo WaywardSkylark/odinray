@@ -708,18 +708,36 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 	steps: [dynamic]Step
 	defer delete(steps)
 	visited := make([]bool, len(m.faces), context.temp_allocator)
-	// The face across an edge of `from`, and which of its edges that is; -1 when there is none.
-	across :: proc(m: ^Mesh, from, edge: int, visited: []bool) -> (int, int) {
+	// Edge -> up to two faces, built once so the ring walk does not rescan every face per step.
+	Edge_Faces :: struct { f0, f1: int }
+	edge_faces := make(map[Mesh_Edge_Key]Edge_Faces, context.temp_allocator)
+	for g, gi in m.faces {
+		for k in 0 ..< int(g.count) {
+			a := m.corners[g.first + u32(k)].vertex
+			b := m.corners[g.first + u32((k + 1) % int(g.count))].vertex
+			key := mesh_edge_key(a, b)
+			ef, has := edge_faces[key]
+			if !has {
+				edge_faces[key] = Edge_Faces{gi, -1}
+			} else if ef.f1 < 0 && ef.f0 != gi {
+				ef.f1 = gi
+				edge_faces[key] = ef
+			}
+		}
+	}
+	across :: proc(m: ^Mesh, edge_faces: map[Mesh_Edge_Key]Edge_Faces, from, edge: int, visited: []bool) -> (int, int) {
 		f := m.faces[from]
 		a := m.corners[f.first + u32(edge)].vertex
 		b := m.corners[f.first + u32((edge + 1) % int(f.count))].vertex
-		for g, gi in m.faces {
-			if gi == from || visited[gi] do continue
-			for k in 0 ..< g.count {
-				p := m.corners[g.first + k].vertex
-				q := m.corners[g.first + (k + 1) % g.count].vertex
-				if (p == a && q == b) || (p == b && q == a) do return gi, int(k)
-			}
+		ef, has := edge_faces[mesh_edge_key(a, b)]
+		if !has do return -1, -1
+		other := ef.f1 if ef.f0 == from else ef.f0
+		if other < 0 || visited[other] do return -1, -1
+		g := m.faces[other]
+		for k in 0 ..< int(g.count) {
+			p := m.corners[g.first + u32(k)].vertex
+			q := m.corners[g.first + u32((k + 1) % int(g.count))].vertex
+			if (p == a && q == b) || (p == b && q == a) do return other, k
 		}
 		return -1, -1
 	}
@@ -731,7 +749,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 		cur_face := face
 		cur_edge := (edge + 2) % 4 if direction == 0 else edge   // the edge to cross next
 		for {
-			next_face, next_edge := across(m, cur_face, cur_edge, visited)
+			next_face, next_edge := across(m, edge_faces, cur_face, cur_edge, visited)
 			if next_face < 0 || m.faces[next_face].count != 4 do break
 			visited[next_face] = true
 			append(&steps, Step{next_face, next_edge})
@@ -759,13 +777,17 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 
 	// Rebuild corner/face lists: visited quads become two quads; other faces that share a cut
 	// edge get its midpoint inserted.
+	step_of := make([]int, len(m.faces), context.temp_allocator)
+	for &x in step_of do x = -1
+	for st, si in steps do step_of[st.face] = si
 	corners: [dynamic]Mesh_Corner
 	faces: [dynamic]Mesh_Face
 	defer delete(corners)
 	defer delete(faces)
 	for f, fi in m.faces {
-		step, is_step := Step{}, false
-		for st in steps do if st.face == fi { step, is_step = st, true; break }
+		si := step_of[fi]
+		step, is_step := Step{}, si >= 0
+		if is_step do step = steps[si]
 		if is_step {
 			old: [4]u32
 			uv: [4][2]f32
