@@ -42,6 +42,21 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: the raytracer draws meshes (lanturn's trace23)
+
+- Ray-triangle hits with a speed-up tree per mesh, built once per mesh version and kept across
+  render copies like the terrain tables. The ray is moved into the mesh's own space, so moving
+  a mesh rebuilds nothing. Flat normals for flat faces, blended point normals for smooth ones;
+  the hit carries the texture position. Shadows, glass, lamps and picking work.
+- **Scale (lanturn, 640x360, one pass, load 3-4):** 1,000 triangles 227 ms; 50,000 triangles
+  330 ms after a 30 ms build; 500,000 triangles 400 ms after a 0.5 s build, 96 MB.
+- **Open, serious:** a mesh does not show at all in a scene that has a boolean (and now a
+  group), because that path leaves meshes out. Lanturn's next item.
+- **Picking:** the lead merged this with the earlier picking fix. The render copy is built per
+  click only when the scene has a boolean or a mesh; with a big mesh that rebuilds its tree on
+  every click (shortcut noted in `pick.odin`).
+- Checked by picture: an imported smooth OBJ renders with shadows. 195 tests.
+
 ### 2026-12-13: the red room example, a zigzag pattern, groups in the raytracer
 
 - **`examples/red-room.odinray`** (asked for by the user): curtain walls made of about a hundred

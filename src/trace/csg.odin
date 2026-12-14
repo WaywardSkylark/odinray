@@ -88,6 +88,8 @@ leaf_ray_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
 		sp := span_torus(sh, r)
 		if sp.a.ok do set_add(&set, Csg_Piece{t0 = sp.a.t0, t1 = sp.a.t1, n0 = sp.a.n0, n1 = sp.a.n1, s0 = index, s1 = index})
 		if sp.two do set_add(&set, Csg_Piece{t0 = sp.b.t0, t1 = sp.b.t1, n0 = sp.b.n0, n1 = sp.b.n1, s0 = index, s1 = index})
+	case .Mesh:
+		// Meshes are not CSG operands; a mesh node is skipped by build_csg_node.
 	case .Plane, .Heightfield:
 	}
 	return set
@@ -335,6 +337,9 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 			}
 		}
 	} else {
+		if k, is_shape := n.kind.(scene.Shape); is_shape {
+			if _, is_mesh := k.(scene.Mesh_Ref); is_mesh do return -1   // no mesh booleans
+		}
 		sh, ok := flat_shape_x(n, xf, s)
 		if !ok do return -1
 		node.op = .Leaf

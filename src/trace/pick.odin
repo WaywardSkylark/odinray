@@ -18,12 +18,29 @@ top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
 }
 
 pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
-	nearest := f32(1e30)
-	any_boolean := false
-	// Shapes that are not inside a boolean are tested one by one.
+	// Booleans and meshes are hit through the render copy (their trees live there), so it is
+	// built only when the scene has one of them.
+	// shortcut: the copy and its mesh trees are rebuilt on every click; keep one between clicks
+	// when big meshes make clicking slow.
+	any_boolean, any_mesh := false, false
 	for n in s.nodes {
 		if n.hidden do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op do any_boolean = true
+		if shape, is_shape := n.kind.(scene.Shape); is_shape {
+			if _, is_mesh := shape.(scene.Mesh_Ref); is_mesh do any_mesh = true
+		}
+	}
+	cache: [dynamic]Height_Cache
+	meshes: [dynamic]Mesh_Cache
+	defer free_height_cache(&cache)
+	defer free_mesh_cache(&meshes)
+	snap: ^Snapshot
+	if any_boolean || any_mesh do snap = make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &meshes)
+	defer if snap != nil do free_snapshot(snap)
+	nearest := f32(1e30)
+	// Shapes that are not inside a boolean are tested one by one.
+	for n in s.nodes {
+		if n.hidden do continue
 		// A shape inside a group is placed by its parents too.
 		placed := n
 		in_boolean := false
@@ -37,6 +54,15 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 		if in_boolean do continue
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane do continue
+		if sh.kind == .Mesh && snap != nil {
+			for mi in 0 ..< len(snap.scene.shapes) {
+				ms := snap.scene.shapes[mi]
+				if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id {
+					sh.mesh = ms.mesh
+					break
+				}
+			}
+		}
 		h, hit := hit_flat(sh, r, 1e-4)
 		if hit && h.t < nearest {
 			nearest, point = h.t, h.point
@@ -45,11 +71,6 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 	}
 	if !any_boolean do return
 	// Booleans are picked by their real surface, so a click in a hole goes through it.
-	// The render copy is only built when the scene has a boolean; it is what the hit code needs.
-	cache: [dynamic]Height_Cache
-	defer free_height_cache(&cache)
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache)
-	defer free_snapshot(snap)
 	t_min := f32(1e-4)
 	for _ in 0 ..< 64 {
 		h, ok, index := csg_hit_index(&snap.scene, r, t_min)

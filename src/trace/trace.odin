@@ -27,7 +27,7 @@ Material_Pattern :: scene.Pattern
 
 
 // One shape of the render copy. Plain data: workers read it, nobody writes it.
-Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Cone, Torus, Heightfield }
+Shape_Kind :: enum u8 { Sphere, Plane, Box, Cylinder, Cone, Torus, Heightfield, Mesh }
 
 Flat_Shape :: struct {
 	kind:   Shape_Kind,
@@ -36,6 +36,9 @@ Flat_Shape :: struct {
 	// y = height. Torus: x = major radius, y = tube radius.
 	params: Vec3,
 	hf:     Heightfield_Flat,
+	mesh_id: scene.Mesh_ID,
+	mesh_version: u64,
+	mesh:   ^Mesh_Geometry,
 	scale:  Vec3,
 	rot:     quaternion128,
 	inv_rot: quaternion128,
@@ -122,6 +125,7 @@ Hit :: struct {
 	normal:  Vec3,
 	shadow_normal: Vec3,   // geometric normal for the shadow-ray offset (heightfields)
 	shadow_eps:    f32,
+	uv:      [2]f32,
 	color:   Vec3,
 	emission: Vec3,
 	local:   Vec3,
@@ -162,6 +166,7 @@ Snapshot :: struct {
 	partial: []Vec3,   // the pass in flight, written only by workers
 	edit:    u64,      // the edit_count this copy was made from
 	height_cache: ^[dynamic]Height_Cache,
+	mesh_cache:   ^[dynamic]Mesh_Cache,
 
 	// The owner (step) holds one reference; every worker holds one more.
 	refs:         int,
@@ -210,6 +215,7 @@ Renderer :: struct {
 	seen_edit:   u64,
 	started:     bool,
 	height_cache: [dynamic]Height_Cache,
+	mesh_cache:   [dynamic]Mesh_Cache,
 	bx0, bx1, by0, by1: []int,
 	bwx, bwy: []f32,
 
@@ -273,6 +279,17 @@ shape_bounds :: proc(sh: Flat_Shape) -> AABB {
 	switch sh.kind {
 	case .Box:      half = sh.params * 0.5
 	case .Cylinder, .Cone: half = {sh.params.x, sh.params.y * 0.5, sh.params.x}
+	case .Mesh:
+		if sh.mesh == nil do return {}
+		b := sh.mesh.bounds
+		lo := Vec3{1e30, 1e30, 1e30}; hi := Vec3{-1e30, -1e30, -1e30}
+		for i in 0 ..< 8 {
+			p := Vec3{b.min.x if i&1==0 else b.max.x, b.min.y if i&2==0 else b.max.y, b.min.z if i&4==0 else b.max.z}
+			q := sh.center + mul4(sh.rot, p * sh.scale)
+			lo = {min(lo.x,q.x),min(lo.y,q.y),min(lo.z,q.z)}
+			hi = {max(hi.x,q.x),max(hi.y,q.y),max(hi.z,q.z)}
+		}
+		return AABB{lo, hi}
 	case .Torus:    half = {sh.params.x + sh.params.y, sh.params.y, sh.params.x + sh.params.y}
 	case .Sphere:   half = {sh.params.x, sh.params.x, sh.params.x}
 	case .Plane:    return {}
@@ -524,6 +541,11 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 			sh.kind = .Torus
 			sh.params.x = shape.major
 			sh.params.y = shape.minor
+			return sh, true
+		case scene.Mesh_Ref:
+			sh.kind = .Mesh
+			sh.mesh_id = shape.mesh
+			if m := scene.find_mesh(s, shape.mesh); m != nil do sh.mesh_version = m.version
 			return sh, true
 		case scene.Heightfield:
 			sh.kind = .Heightfield
@@ -993,6 +1015,7 @@ hit_flat :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 hit_other :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	if sh.kind == .Cylinder do return hit_cylinder(sh, r, t_min)
 	if sh.kind == .Cone do return hit_cone(sh, r, t_min)
+	if sh.kind == .Mesh do return hit_mesh(sh, r, t_min)
 	if sh.kind == .Torus do return hit_torus(sh, r, t_min)
 	return {}, false
 }
@@ -1008,7 +1031,7 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		case .Sphere: h, ok = hit_sphere(sh, r, t_min)
 		case .Plane:  h, ok = hit_plane(sh, r, t_min)
 		case .Box:    h, ok = hit_box(sh, r, t_min)
-		case .Cylinder, .Cone, .Torus: h, ok = hit_other(sh, r, t_min)
+		case .Cylinder, .Cone, .Torus, .Mesh: h, ok = hit_other(sh, r, t_min)
 		case .Heightfield: h, ok = hit_heightfield(sh, r, t_min)
 		}
 		if ok && (!found || h.t < best.t) {
@@ -1028,7 +1051,7 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
 		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
 		case .Box:    h, ok = hit_box(sh, r, 1e-4)
-		case .Cylinder, .Cone, .Torus: h, ok = hit_other(sh, r, 1e-4)
+		case .Cylinder, .Cone, .Torus, .Mesh: h, ok = hit_other(sh, r, 1e-4)
 		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
 		}
 		if ok && h.t < 1e30 do return true
@@ -1158,7 +1181,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 }
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1, mesh_cache: ^[dynamic]Mesh_Cache = nil) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -1174,6 +1197,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.refs = 1
 	snap.edit = edit
 	snap.height_cache = cache
+	snap.mesh_cache = mesh_cache
 	snap.next_retired = nil
 	snap.scene.has_emitters = false
 	snap.scene.has_glass = false
@@ -1245,6 +1269,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		}
 		apply_patterns(&snap.scene)
 		own_heightfields(&snap.scene, cache)
+		own_meshes(&snap.scene, s, mesh_cache)
 		return snap
 	}
 	if eff_bvh {
@@ -1288,12 +1313,14 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	apply_patterns(&snap.scene)
 	own_heightfields(&snap.scene, cache)
+	own_meshes(&snap.scene, s, mesh_cache)
 	return snap
 }
 
 @(private)
 free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
+	free_meshes(&s.scene, s.mesh_cache)
 	delete(s.scene.patterns)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
@@ -1464,16 +1491,20 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 // read-only copy, so it follows the same hit and light code as the renderer.
 hit_scene :: proc(s: ^scene.Scene, r: Ray) -> (Hit, bool) {
 	cache: [dynamic]Height_Cache
+	meshes: [dynamic]Mesh_Cache
 	defer free_height_cache(&cache)
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache)
+	defer free_mesh_cache(&meshes)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &meshes)
 	defer free_snapshot(snap)
 	return hit_copy(&snap.scene, r, 1e-4)
 }
 
 sample_seed :: proc(s: ^scene.Scene, r: Ray, seed: u64) -> Vec3 {
 	cache: [dynamic]Height_Cache
+	meshes: [dynamic]Mesh_Cache
 	defer free_height_cache(&cache)
-	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false, &cache)
+	defer free_mesh_cache(&meshes)
+	snap := make_snapshot(1, 1, s, s.edit_count, nil, false, false, &cache, 1, &meshes)
 	defer free_snapshot(snap)
 	rng := maths.rng_seed(seed)
 	return radiance(&snap.scene, r, &rng, 0)
@@ -1587,6 +1618,7 @@ destroy :: proc(r: ^Renderer) {
 		r.spare = nil
 	}
 	free_height_cache(&r.height_cache)
+	free_mesh_cache(&r.mesh_cache)
 	delete(r.preview)
 	for &f in r.settle_frames do delete(f.samples)
 	delete(r.bx0); delete(r.bx1); delete(r.bwx)
@@ -1707,7 +1739,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 
 		old := r.snap
 		sync.atomic_store(r.edit_now, s.edit_count)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples, &r.mesh_cache)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)
