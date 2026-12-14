@@ -1907,3 +1907,50 @@ mesh_extrude_edges :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> bool {
 	m^ = mesh_clone(trial)
 	return true
 }
+
+// Copy the picked faces with their own points, shared between the copies. All animation frames
+// are copied, UVs/group/smoothing stay on each face, and the new face numbers are returned
+// (temp memory, in original face order). Refuses the whole call on any bad face index.
+mesh_duplicate_faces :: proc(m: ^Mesh, faces: []int) -> (new_faces: []int, ok: bool) {
+	if len(faces) == 0 do return nil, false
+	selected := make([]bool, len(m.faces), context.temp_allocator)
+	count := 0
+	for fi in faces {
+		if fi < 0 || fi >= len(m.faces) do return nil, false
+		if !selected[fi] {
+			selected[fi] = true
+			count += 1
+		}
+	}
+	if count == 0 do return nil, false
+	remap := make([]int, len(m.positions), context.temp_allocator)
+	for &r in remap do r = -1
+	// New points first, shared by every copied face that uses the old point.
+	for f, fi in m.faces {
+		if !selected[fi] do continue
+		for k in 0 ..< f.count {
+			v := m.corners[f.first + k].vertex
+			if remap[v] >= 0 do continue
+			idx := len(m.positions)
+			remap[v] = idx
+			for pos in mesh_all_frames(m) do append(pos, pos[v])
+		}
+	}
+	out: [dynamic]int
+	out.allocator = context.temp_allocator
+	face_count := len(m.faces)
+	for fi in 0 ..< face_count {
+		f := m.faces[fi]
+		if !selected[fi] do continue
+		first := u32(len(m.corners))
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			c.vertex = u32(remap[c.vertex])
+			append(&m.corners, c)
+		}
+		append(&out, len(m.faces))
+		append(&m.faces, Mesh_Face{first, f.count, f.group, f.smooth})
+	}
+	m.version += 1
+	return out[:], true
+}
