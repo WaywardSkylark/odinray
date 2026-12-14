@@ -42,6 +42,21 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Quake II MD2 and Quake I MDL (lanturn's quake1)
+
+- `src/meshio/md2.odin`, `mdl.odin`: read and write, every frame and frame name, the same axis
+  and winding rules as MD3, bounds-checked readers, limits checked before allocating. The format
+  is picked by file ending everywhere (`load_mesh`, `save_mesh`, Import, scene files); Quake
+  models import at 1/32.
+- No id data copied: written normals are index 0 (so the game's own lighting of a model written
+  here is flat-ish) and an MDL gets a blank skin picture. An MD2 skin is only a path, so it is kept.
+- Lead fixes on merge: MDL seam points take the back half of the skin on back-facing triangles
+  (as Quake I does); MDL frame groups are refused with a message instead of misread (shortcut
+  noted); MD2 texture positions are shared, so models past ~21,800 triangles no longer overflow
+  the 16-bit numbers; the MD2 skin path is written back. Tests for each. 232 tests.
+- Not checked against real Quake I or II files (none are free to download); MD3 was checked
+  against OpenArena's.
+
 ### 2026-12-14: the interface restyle (knob's ui1)
 
 - In the spirit of late-90s / Y2K edutainment software the user named (our own palette, nothing

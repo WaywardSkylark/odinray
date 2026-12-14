@@ -1,0 +1,210 @@
+// SPDX-License-Identifier: MIT
+// Quake I models (.mdl): read and write, every frame kept.
+//
+// The layout is the published Quake alias model: header, one skin, texture positions,
+// triangles and alias frames. Quake is Z-up and odinray Y-up; triangles are reversed.
+//
+// The Quake palette is not copied. The writer stores a blank 64x64 skin and normal index 0;
+// the reader skips pixels and normals. This keeps the format code free of game data.
+package meshio
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strings"
+import "src:scene"
+
+MDL_HEADER :: 84
+MDL_SKIN_SIZE :: 64
+MDL_MAX_FRAMES :: 1024
+
+@(private)
+mdl_get_u8 :: proc(b: ^Bytes, at: int) -> u8 {
+	if !in_range(b, at, 1) do return 0
+	return b.data[at]
+}
+
+read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
+	b := Bytes{data = data}
+	fail :: proc(m: ^scene.Mesh, what: string) -> (scene.Mesh, bool, string) {
+		scene.mesh_destroy(m)
+		return {}, false, what
+	}
+	if len(data) < MDL_HEADER || string(data[:4]) != "IDPO" do return fail(&m, "not a Quake model (no IDPO at the start)")
+	if v := get_i32(&b, 4); v != 6 do return fail(&m, fmt.tprintf("MDL version %d, expected 6", v))
+	scale := [3]f32{get_f32(&b, 8), get_f32(&b, 12), get_f32(&b, 16)}
+	origin := [3]f32{get_f32(&b, 20), get_f32(&b, 24), get_f32(&b, 28)}
+	skin_w := int(get_i32(&b, 52)); skin_h := int(get_i32(&b, 56))
+	num_verts := int(get_i32(&b, 60)); num_tris := int(get_i32(&b, 64)); num_frames := int(get_i32(&b, 68))
+	num_skins := int(get_i32(&b, 48))
+	if num_frames < 1 || num_frames > MDL_MAX_FRAMES || num_verts < 0 || num_verts > 65535 ||
+	   num_tris < 0 || num_tris > 65535 || num_skins < 0 || num_skins > 1024 || skin_w < 0 || skin_h < 0 {
+		return fail(&m, "the model's counts are out of range")
+	}
+	skin_bytes := skin_w * skin_h
+	if skin_w != 0 && skin_bytes / skin_w != skin_h do return fail(&m, "the skin size overflows")
+	at := MDL_HEADER
+	for _ in 0 ..< num_skins {
+		if !in_range(&b, at, 4) do return fail(&m, "the skin is damaged")
+		group := get_i32(&b, at); at += 4
+		if group != 0 do return fail(&m, "grouped MDL skins are not supported")
+		if !in_range(&b, at, skin_bytes) do return fail(&m, "the skin is damaged")
+		at += skin_bytes
+	}
+	append(&m.groups, strings.clone("skin"))
+	append(&m.group_images, strings.clone(""))
+	// Quake I folds a model's skin: the back half of the picture is to the right of the front.
+	// A point on the seam has one texture position; a triangle facing backwards adds half the
+	// skin width there.
+	uvs := make([][2]f32, num_verts, context.temp_allocator)
+	on_seam := make([]bool, num_verts, context.temp_allocator)
+	for v in 0 ..< num_verts {
+		if !in_range(&b, at, 12) do return fail(&m, "a texture position is damaged")
+		on_seam[v] = get_i32(&b, at) != 0
+		s := f32(get_i32(&b, at + 4)); t := f32(get_i32(&b, at + 8))
+		uvs[v] = {s / max(f32(skin_w), 1), 1 - t / max(f32(skin_h), 1)}
+		at += 12
+	}
+	tris := make([][3]int, num_tris, context.temp_allocator)
+	faces_front := make([]bool, num_tris, context.temp_allocator)
+	for tr in 0 ..< num_tris {
+		if !in_range(&b, at, 16) do return fail(&m, "a triangle is damaged")
+		faces_front[tr] = get_i32(&b, at) != 0
+		tris[tr] = {int(get_i32(&b, at + 4)), int(get_i32(&b, at + 8)), int(get_i32(&b, at + 12))}
+		for k in 0 ..< 3 do if tris[tr][k] < 0 || tris[tr][k] >= num_verts do return fail(&m, "a triangle names a point that is not there")
+		at += 16
+	}
+	for f in 0 ..< num_frames {
+		if !in_range(&b, at, 4 + 8 + 16) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+		// shortcut: a frame group (several poses in one entry, e.g. a flickering flame) is refused;
+		// read its poses as frames when such models are wanted.
+		if get_i32(&b, at) != 0 do return fail(&m, fmt.tprintf("frame %d is a frame group, which is not supported", f + 1))
+		at += 4
+		at += 8             // bboxmin/bboxmax: 3 position bytes + normal index each
+		name := get_name(&b, at, 16); at += 16
+		append(&m.frame_names, name)
+		if f > 0 do append(&m.frames, make([dynamic]scene.Vec3))
+		pos := &m.positions if f == 0 else &m.frames[f - 1]
+		for v in 0 ..< num_verts {
+			if !in_range(&b, at, 4) do return fail(&m, fmt.tprintf("frame %d runs past the end", f + 1))
+			q := [3]f32{f32(mdl_get_u8(&b, at)) * scale[0] + origin[0],
+			            f32(mdl_get_u8(&b, at + 1)) * scale[1] + origin[1],
+			            f32(mdl_get_u8(&b, at + 2)) * scale[2] + origin[2]}
+			append(pos, from_quake(q))
+			at += 4
+		}
+	}
+	for tr, ti in tris {
+		vs := []u32{u32(tr[0]), u32(tr[2]), u32(tr[1])}
+		us := [][2]f32{uvs[tr[0]], uvs[tr[2]], uvs[tr[1]]}
+		if !faces_front[ti] do for v, k in vs do if on_seam[v] do us[k].x += 0.5
+		scene.mesh_add_face(&m, vs, us, 0, true)
+	}
+	if b.bad do return fail(&m, "the file is shorter than its header says")
+	m.version += 1
+	return m, true, ""
+}
+
+write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, message: string) {
+	frames := 1 + len(m.frames)
+	if frames > MDL_MAX_FRAMES do return nil, false, "more than 1024 frames"
+	frame_pos := make([][]scene.Vec3, frames, context.temp_allocator)
+	frame_pos[0] = m.positions[:]
+	for f, i in m.frames {
+		if len(f) != len(m.positions) do return nil, false, "an animation frame does not match the model's points"
+		frame_pos[i + 1] = f[:]
+	}
+	// Quake stores one texture position per point, so split a point where faces use different UVs.
+	Key :: struct { vertex: u32, uv: [2]f32 }
+	key_index := make(map[Key]int, context.temp_allocator)
+	keys: [dynamic]Key
+	key_at :: proc(m: scene.Mesh, corner: u32, keys: ^[dynamic]Key, map_: ^map[Key]int) -> int {
+		k := Key{m.corners[corner].vertex, m.corners[corner].uv}
+		if i, found := map_[k]; found do return i
+		map_[k] = len(keys^)
+		append(keys, k)
+		return len(keys^) - 1
+	}
+	tris: [dynamic][3]int
+	for f in m.faces {
+		for k in 1 ..< f.count - 1 {
+			a := key_at(m, f.first, &keys, &key_index)
+			c := key_at(m, f.first + u32(k), &keys, &key_index)
+			b := key_at(m, f.first + u32(k) + 1, &keys, &key_index)
+			append(&tris, {a, b, c})   // clockwise for Quake
+		}
+	}
+	defer delete(keys)
+	defer delete(tris)
+	if len(keys) > 65535 || len(tris) > 65535 do return nil, false, "more than 65535 points or triangles"
+	// Pick one scale/origin for every frame, as the MDL header does.
+	lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
+	radius := f32(0)
+	for f in frame_pos do for p in f {
+		q := to_quake(p)
+		lo = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}
+		hi = {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
+		radius = max(radius, math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z))
+	}
+	if len(m.positions) == 0 do lo, hi = {}, {}
+	scale := [3]f32{1, 1, 1}
+	for i in 0 ..< 3 {
+		span := hi[i] - lo[i]
+		scale[i] = span / 255 if span > 1e-6 else 1
+	}
+	origin := lo
+	skin_w, skin_h := MDL_SKIN_SIZE, MDL_SKIN_SIZE
+	out: [dynamic]u8
+	put_name(&out, "IDPO", 4); out[3] = 'O'
+	put_i32(&out, 6)
+	for i in 0 ..< 3 do put_f32(&out, scale[i])
+	for i in 0 ..< 3 do put_f32(&out, origin[i])
+	put_f32(&out, radius)
+	for _ in 0 ..< 3 do put_f32(&out, 0)   // eye position
+	put_i32(&out, 1); put_i32(&out, i32(skin_w)); put_i32(&out, i32(skin_h))
+	put_i32(&out, i32(len(keys))); put_i32(&out, i32(len(tris))); put_i32(&out, i32(frames))
+	put_i32(&out, 0); put_i32(&out, 0); put_f32(&out, 0)
+	put_i32(&out, 0)   // single skin group
+	for _ in 0 ..< skin_w * skin_h do append(&out, 0)
+	for k in keys {
+		put_i32(&out, 0)
+		put_i32(&out, i32(math.round(k.uv.x * f32(skin_w))))
+		put_i32(&out, i32(math.round((1 - k.uv.y) * f32(skin_h))))
+	}
+	for tri in tris {
+		put_i32(&out, 1)   // facesfront
+		for v in tri do put_i32(&out, i32(v))
+	}
+	for f in 0 ..< frames {
+		put_i32(&out, 0)   // single frame
+		// bboxmin and bboxmax are four-byte mdL_vertex_t values: three positions + normal.
+		append(&out, 0, 0, 0, 0, 255, 255, 255, 0)
+		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)
+		for k in keys {
+			q := to_quake(frame_pos[f][k.vertex])
+			for i in 0 ..< 3 do append(&out, u8(clamp(math.round((q[i] - origin[i]) / scale[i]), 0, 255)))
+			append(&out, 0)   // normal index: no Quake palette or normal table is copied
+		}
+	}
+	set_i32(&out, 80, transmute(i32)f32(len(out)))
+	return out[:], true, ""
+}
+
+load_mdl :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return {}, false, "could not read the file"
+	m, ok, message = read_mdl(data)
+	if ok {
+		m.source = strings.clone(path)
+		m.saved = m.version
+	}
+	return
+}
+
+save_mdl :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
+	bytes, wok, wmessage := write_mdl(m, path)
+	if !wok do return false, wmessage
+	defer delete(bytes)
+	if os.write_entire_file(path, bytes) != nil do return false, "could not write the file"
+	return true, ""
+}
