@@ -1,52 +1,55 @@
-# Item 6: polygon editing or sculpting
+# Item 6: polygon editing
 
-A design note for the user to choose from. Written 2026-12-13. Nothing here is built yet.
+Decided by the user on 2026-12-13: polygon editing first, terrain tools second. Target
+scalability: start small, with the ability to support complexity. This note is the plan; the log
+in `notes.md` records what has landed.
 
-## The choice
+## What was asked for
 
-| | A. Terrain sculpting | B. Polygon editing | C. Clay sculpting of any object |
-|---|---|---|---|
-| What you do | Push terrain up and down with a brush | Move points, edges and faces of a mesh; extrude | Push and pull a dense mesh like clay |
-| Easy for beginners | Yes: one brush, instant result | No: the hardest kind of 3D modeling to learn | Fairly |
-| Weak computer | Fine | Fine for small meshes | Poor: needs very dense meshes |
-| New renderer work | Small: refresh part of the terrain speed-up tables | Large: triangle meshes and a per-mesh speed-up tree | Large, same as B and more |
-| New interface work | A brush with size and strength | Point, edge and face selection modes, and tools for each | A brush, plus mesh density controls |
-| Scene file | Save the heights of a sculpted terrain | Save mesh points and faces | Same as B, much bigger files |
-| Works with booleans | Terrain is already outside booleans | No (mesh booleans are on the "not doing" list) | No |
-| Brings OBJ import | No | Nearly free once meshes render | Nearly free |
-| Size of the job | Small to medium | Large | Very large |
+1. Polygon editing.
+2. OBJ, plus the standard file types game engines take.
+3. The Quake family's own model formats, id Tech 3 and earlier.
+4. Later: paint textures straight onto the model, or onto planes on it, with a visible mark
+   showing where the brush is.
+5. An interface styled after "Nubby's Number Factory" and what inspired it.
 
-## Recommendation: A, terrain sculpting
+## Choices made so far, and why
 
-- It is the smallest job and builds on what exists: terrain already draws in the viewport and the
-  raytracer, with colour by height and steepness.
-- It fits "easy for beginners" and the scope (scenes from primitives, booleans and terrain).
-- It keeps the base strong instead of opening a second kind of geometry.
+- **Faces keep their corner count.** A quad stays a quad. Editing tools work on faces and edges,
+  and game formats want triangles only at export.
+- **Texture positions sit on face corners, not points.** Seams need it, the Quake formats store
+  it that way, and the paint tool needs somewhere to paint.
+- **Every face has a group.** That carries OBJ groups, Quake 3 model surfaces and, later, a
+  material per group.
+- **A mesh has a version number.** Each renderer caches what it builds from a mesh (triangles, a
+  speed-up tree) and rebuilds only when the version changes. Moving a mesh rebuilds nothing.
+- **Heavy data stays in side files.** The scene file names an OBJ; it does not hold the mesh.
+- **Meshes take no part in booleans.** Mesh booleans stay on the "not doing" list.
 
-C is not recommended on a weak computer.
+## Order of work
 
-B is the route to OBJ. If that matters later, a smaller first step is "a mesh as an object": load
-an OBJ, place it, render it, with no editing. That needs the same renderer work as B but none of
-the selection modes and tools.
+| Step | What | State |
+|---|---|---|
+| 1 | Mesh type, OBJ read and write, mesh nodes in the scene file, `--import` | Done |
+| 2 | Both renderers draw meshes, measured up to 500,000 triangles | With the agents |
+| 3 | Edit mode: select points, edges and faces; move them; undo | Next |
+| 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | |
+| 5 | Saving an edited mesh; OBJ export from the window | |
+| 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | |
+| 7 | glTF 2.0, the format current engines take | |
+| 8 | Textures on meshes in both renderers | |
+| 9 | Paint on the model | |
+| 10 | Terrain sculpting | |
 
-## How A would be built
+The interface restyle runs alongside, because it touches only `src/ui`.
 
-1. **Heights that can change.** A sculpted terrain saves its heights in the scene file; an
-   untouched one keeps the short seed form it has now. A brush stroke is one undo step that keeps
-   only the patch it changed.
-2. **The brush.** With a terrain selected, the Shape tab shows Raise, Lower, Smooth and Flatten,
-   with Size and Strength sliders. Dragging on the terrain applies the brush under the pointer;
-   dragging elsewhere still turns the camera. A ring on the terrain shows the brush size.
-3. **Renderers.** The viewport already notices changed heights. The raytracer rebuilds only the
-   speed-up blocks the stroke touched, and restarts its picture as it does for any edit.
-4. **Checks.** Tests for stroke undo, save and reload, and that a raised hill shows in both
-   pictures; one new example scene.
+## Things to settle when their step arrives
 
-Who does what: the lead owns the scene, file and panel parts; knob the viewport ring and brush
-maths; lanturn the raytracer's partial rebuild.
-
-## Questions for the user
-
-1. A, B, or A now and the "mesh as an object" step later?
-2. For A: is a terrain of 129 by 129 heights fine enough to sculpt, or should it go finer
-   (257 by 257 costs four times the memory and file size)?
+- **Animation frames.** Quake models are a list of whole-mesh poses. Step 6 reads the first pose
+  only, unless the user wants frames kept; keeping them means a mesh holds several point lists.
+- **Undo for mesh edits.** A step should hold only the points and faces it changed, not a copy of
+  the mesh, or large meshes will make undo slow and heavy.
+- **Which "standard engine formats".** glTF 2.0 covers Godot, Unity, Unreal and Blender. FBX is a
+  closed format and is not planned unless asked for.
+- **Quake levels** (`.map`, `.bsp`) are not models and are not in this plan.
+- **Units and axes.** Quake is Z-up in inches; odinray is Y-up. Import and export convert.
