@@ -647,3 +647,49 @@ external_modal_blocks_a_dropdown_and_its_overlay :: proc(t: ^testing.T) {
 	ui.dropdown_overlay(&ctx)
 	testing.expect(t, ctx.pending_id == 0 && ctx.overlay.active, "an external modal does not act on the open list")
 }
+
+@(test)
+drag_number_types_a_value_and_commits_on_submit :: proc(t: ^testing.T) {
+	all, c := canvas_make(140, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 140, h = 40}
+	// The value area is the right part of the field; label dragging stays on the left.
+	press_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
+	release_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
+	testing.expect(t, ctx.focus_id == 7 && ctx.number_focus, "clicking the value focuses the field")
+	ctx.text_input.bytes = []u8{'2', '.', '5'}
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
+	ctx.text_input.bytes = nil
+	ctx.text_input.submit = true
+	v := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", 0, -100, 100, 0.5)
+	testing.expectf(t, abs(v - 2.5) < 1e-5, "typed 2.5 commits, got %v", v)
+	testing.expect(t, ctx.focus_id == 0 && !ctx.number_focus, "submit ends editing")
+	ctx.text_input.submit = false
+
+	// Clicking away commits the typed value too.
+	press_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	release_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = []u8{'3'}
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = nil
+	press_at(&ctx, 2, 2)   // outside the field
+	v = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	testing.expectf(t, abs(v - 3) < 1e-5 && ctx.focus_id == 0 && !ctx.number_focus, "click-away commits 3, got %v", v)
+
+	// Escape restores the original value, not the typed one.
+	press_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	release_at(&ctx, 80, 12)
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = []u8{'9'}
+	_ = ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.bytes = nil
+	ctx.text_input.cancel = true
+	got := ui.drag_number(&ctx, 7, 5, 5, 120, 22, "X", v, -100, 100, 0.5)
+	ctx.text_input.cancel = false
+	testing.expectf(t, abs(got - v) < 1e-5 && ctx.focus_id == 0 && !ctx.number_focus, "Escape keeps %v, got %v", v, got)
+}

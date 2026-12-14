@@ -43,6 +43,15 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: type exact positions (knob's ui11numeric)
+
+- Number fields take typing: click the number, type, Enter (Esc cancels); dragging is on the
+  label. In edit mode with parts picked, X / Y / Z fields show the middle of the picked points
+  and move them all, one undo step per edit.
+- Fixed in review: a line meant to drop the edit panel's field focus when leaving edit mode
+  dropped every number field's focus outside edit mode, so the Shape tab's fields could not be
+  typed into. It now applies only to the edit panel's fields (ids 170-172).
+
 ### 2026-12-14: triangles to quads and back (lanturn's edit13)
 
 - `mesh_tris_to_quads` (flat within 10 degrees, convex, flattest then squarest first) and

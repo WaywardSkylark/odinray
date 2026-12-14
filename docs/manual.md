@@ -25,7 +25,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | G, or X-ray | in edit mode: see through the shape, so hidden points, edges and faces show; Shift+drag then picks hidden parts too |
 | Ctrl+Y or Ctrl+Shift+Z | redo |
 | Click a name in the Scene list | select that shape |
-| Drag left or right on X, Y or Z | move the selected shape along that axis |
+| Drag left or right on X, Y or Z | move the selected shape along that axis; or click the number, type a new one and press Enter (Esc keeps the old one) |
 | Delete | remove the selected shape (Ctrl+Z brings it back) |
 | Sphere, Box, Cylinder, Torus, Cone on the Add tab | add that shape where the camera is looking |
 | Terrain | add a landscape |
@@ -55,6 +55,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Dissolve, Extend | In Edges: Dissolve removes the picked edges and joins the two faces beside each into one. Extend grows new faces out from open edges (the rim of a hole), in the faces' own direction by half the edges' length; drag them on from there |
 | Edit mode: Duplicate, Separate | In Faces: Duplicate copies the picked faces in place and keeps the copies picked, so a drag moves them away. Separate makes the picked faces a shape of their own ("name part" in the list), in the same place |
 | Edit mode: Triangles to quads, All to triangles | In Faces with nothing picked. Triangles to quads joins flat pairs of triangles into four-sided faces (Quake models are all triangles; Loop cut and Bevel need four sides). All to triangles cuts every face into triangles, as games want them |
+| Edit mode: X, Y, Z fields | with parts picked: where the middle of the picked points is. Type a number (or drag on the letter) to move them all there exactly |
 | Shape tab, for a model: With, then Join into this one | makes two models one: the other's faces move into this model where they are now (they take this model's material), and the other goes from the list. Animated models need the same number of frames |
 | Edit mode: Round | round the whole shape off: corners soften and each face becomes four, with smooth shading. Press it again to round more |
 | Edit mode: Connect | with exactly two points picked that lie across one face: split that face along a new edge between them |
