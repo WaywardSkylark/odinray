@@ -96,15 +96,22 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	for &n in smooth do n = maths.normalize(n) if maths.length(n) > 1e-20 else Vec3{0, 1, 0}
 
 	n_tri := 0
-	for f in m.faces do if f.count >= 3 do n_tri += int(f.count) - 2
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 {
+		n_tri += int(f.count) - 2
+		max_tris = max(max_tris, int(f.count) - 2)
+	}
 	g.tris = make([]Mesh_Tri, n_tri)
+	tri_buf := make([]u32, max_tris * 3)
+	defer delete(tri_buf)
 	at := 0
 	for f in m.faces {
 		if f.count < 3 do continue
-		c0 := m.corners[f.first]
-		for i in 1 ..< int(f.count) - 1 {
-			c1 := m.corners[f.first + u32(i)]
-			c2 := m.corners[f.first + u32(i) + 1]
+		tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
+		for ti in 0 ..< tn {
+			c0 := m.corners[tri_buf[ti * 3]]
+			c1 := m.corners[tri_buf[ti * 3 + 1]]
+			c2 := m.corners[tri_buf[ti * 3 + 2]]
 			p0 := pts[c0.vertex]; p1 := pts[c1.vertex]; p2 := pts[c2.vertex]
 			fn := mesh_face_normal(p0, p1, p2)
 			n0 := smooth[c0.vertex] if f.smooth else fn
@@ -114,6 +121,7 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 			at += 1
 		}
 	}
+	g.tris = g.tris[:at]
 	g.order = make([]int, len(g.tris))
 	for i in 0 ..< len(g.tris) do g.order[i] = i
 	g.bounds = AABB{{1e30, 1e30, 1e30}, {-1e30, -1e30, -1e30}}

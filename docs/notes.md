@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: faces with a notch draw right (lanturn's edit14)
+
+- Everything that cut faces into triangles fanned them from the first corner, which is wrong
+  for concave faces (an L left by Dissolve, Fill hole on a concave hole, OBJ n-gons): both
+  renderers, picking, the tint and X-ray overlays and the Quake writers. Now one shared
+  `mesh_face_triangles`: triangles and convex quads take fast paths, other faces a cheap
+  fan-orientation test, and only concave ones are ear-clipped (fan fallback as before).
+- Cost: `mesh_triangles` at 50,000 triangles went from 0.41 to about 3 ms, paid when the mesh
+  changes (each frame of a drag). Checked live: an L-shaped OBJ face in both renderers.
+
 ### 2026-12-14: type exact positions (knob's ui11numeric)
 
 - Number fields take typing: click the number, type, Enter (Esc cancels); dragging is on the

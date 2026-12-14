@@ -193,6 +193,9 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	if surfaces > MD3_MAX_SURFACES do return nil, false, "more than 32 parts"
 	for p in frame_pos do for v in p do for x in to_quake(v) do if abs(x) * 64 > 32767 do return nil, false, "a point is more than 511 units from the middle"
 
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	tri_buf := make([]u32, max_tris * 3, context.temp_allocator)
 	out: [dynamic]u8
 	put_name(&out, "IDP3", 4)
 	out[3] = '3'   // put_name keeps a zero at the end; the ident has none
@@ -253,8 +256,12 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 				append(keys, k)
 				return i32(len(keys) - 1)
 			}
-			for k in 1 ..< f.count - 1 {   // a fan, written clockwise for Quake
-				append(&surf_tris, [3]i32{at(m, f.first, &index, &keys), at(m, f.first + k + 1, &index, &keys), at(m, f.first + k, &index, &keys)})
+			tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
+			for ti in 0 ..< tn {   // clockwise for Quake
+				c0 := tri_buf[ti * 3]
+				c1 := tri_buf[ti * 3 + 1]
+				c2 := tri_buf[ti * 3 + 2]
+				append(&surf_tris, [3]i32{at(m, c0, &index, &keys), at(m, c2, &index, &keys), at(m, c1, &index, &keys)})
 			}
 		}
 		group_name := m.groups[g] if g < len(m.groups) else "surface"

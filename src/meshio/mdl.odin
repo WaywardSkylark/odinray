@@ -126,12 +126,16 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		return len(keys^) - 1
 	}
 	tris: [dynamic][3]int
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	tri_buf := make([]u32, max_tris * 3, context.temp_allocator)
 	for f in m.faces {
-		for k in 1 ..< f.count - 1 {
-			a := key_at(m, f.first, &keys, &key_index)
-			c := key_at(m, f.first + u32(k), &keys, &key_index)
-			b := key_at(m, f.first + u32(k) + 1, &keys, &key_index)
-			append(&tris, {a, b, c})   // clockwise for Quake
+		tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
+		for ti in 0 ..< tn {
+			c0 := key_at(m, tri_buf[ti * 3], &keys, &key_index)
+			c1 := key_at(m, tri_buf[ti * 3 + 1], &keys, &key_index)
+			c2 := key_at(m, tri_buf[ti * 3 + 2], &keys, &key_index)
+			append(&tris, {c0, c2, c1})   // clockwise for Quake
 		}
 	}
 	defer delete(keys)

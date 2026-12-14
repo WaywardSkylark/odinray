@@ -203,19 +203,23 @@ draw_mesh_faces_tint :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
 	tint := colour & 0x00ffffff
+	max_tris := 0
+	for f in mesh.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	buf := make([]u32, max_tris * 3, context.temp_allocator)
 	for fi in faces {
 		if fi < 0 || fi >= len(mesh.faces) do continue
 		face := mesh.faces[fi]
 		first := int(face.first)
 		count := int(face.count)
 		if count < 3 || first < 0 || first + count > len(mesh.corners) do continue
-		corners := mesh.corners[first:first + count]
-		if int(corners[0].vertex) >= len(mesh.positions) do continue
-		a := mesh_edit_world_point(node, mesh.positions[int(corners[0].vertex)])
-		for k in 1 ..< count - 1 {
-			if int(corners[k].vertex) >= len(mesh.positions) || int(corners[k + 1].vertex) >= len(mesh.positions) do continue
-			b := mesh_edit_world_point(node, mesh.positions[int(corners[k].vertex)])
-			c := mesh_edit_world_point(node, mesh.positions[int(corners[k + 1].vertex)])
+		tn := scene.mesh_face_triangles(mesh^, mesh.positions[:], face, buf)
+		for ti in 0 ..< tn {
+			ca, cb, cc := buf[ti * 3], buf[ti * 3 + 1], buf[ti * 3 + 2]
+			va := mesh.corners[ca].vertex; vb := mesh.corners[cb].vertex; vc := mesh.corners[cc].vertex
+			if int(va) >= len(mesh.positions) || int(vb) >= len(mesh.positions) || int(vc) >= len(mesh.positions) do continue
+			a := mesh_edit_world_point(node, mesh.positions[int(va)])
+			b := mesh_edit_world_point(node, mesh.positions[int(vb)])
+			c := mesh_edit_world_point(node, mesh.positions[int(vc)])
 			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint, !xray, blend)
 		}
 	}
@@ -234,18 +238,22 @@ draw_mesh_faces_xray :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
 	tint := colour & 0x00ffffff
+	max_tris := 0
+	for f in mesh.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	buf := make([]u32, max_tris * 3, context.temp_allocator)
 	for fi in 0 ..< len(mesh.faces) {
 		face := mesh.faces[fi]
 		first := int(face.first)
 		count := int(face.count)
 		if count < 3 || first < 0 || first + count > len(mesh.corners) do continue
-		corners := mesh.corners[first:first + count]
-		if int(corners[0].vertex) >= len(mesh.positions) do continue
-		a := mesh_edit_world_point(node, mesh.positions[int(corners[0].vertex)])
-		for k in 1 ..< count - 1 {
-			if int(corners[k].vertex) >= len(mesh.positions) || int(corners[k + 1].vertex) >= len(mesh.positions) do continue
-			b := mesh_edit_world_point(node, mesh.positions[int(corners[k].vertex)])
-			c := mesh_edit_world_point(node, mesh.positions[int(corners[k + 1].vertex)])
+		tn := scene.mesh_face_triangles(mesh^, mesh.positions[:], face, buf)
+		for ti in 0 ..< tn {
+			ca, cb, cc := buf[ti * 3], buf[ti * 3 + 1], buf[ti * 3 + 2]
+			va := mesh.corners[ca].vertex; vb := mesh.corners[cb].vertex; vc := mesh.corners[cc].vertex
+			if int(va) >= len(mesh.positions) || int(vb) >= len(mesh.positions) || int(vc) >= len(mesh.positions) do continue
+			a := mesh_edit_world_point(node, mesh.positions[int(va)])
+			b := mesh_edit_world_point(node, mesh.positions[int(vb)])
+			c := mesh_edit_world_point(node, mesh.positions[int(vc)])
 			mesh_edit_tint_triangle(target, vp, view, a, b, c, tint, false, alpha)
 		}
 	}
