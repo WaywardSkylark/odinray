@@ -692,3 +692,110 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 	m.version += 1
 	return true
 }
+
+// Join points that are closer than `distance` in every animation frame. Corners keep their own
+// texture positions; faces that collapse below three seen_count points are removed. Returns the
+// number of points that went away.
+mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
+	n := len(m.positions)
+	if n < 2 || distance <= 0 do return 0
+	parent := make([]int, n, context.temp_allocator)
+	for i in 0 ..< n do parent[i] = i
+	find :: proc(parent: []int, i: int) -> int {
+		x := i
+		for parent[x] != x do x = parent[x]
+		y := i
+		for parent[y] != y {
+			next := parent[y]
+			parent[y] = x
+			y = next
+		}
+		return x
+	}
+	frames := mesh_all_frames(m)
+	d2 := distance * distance
+	for i in 0 ..< n {
+		for j in i + 1 ..< n {
+			close := true
+			for pos in frames {
+				d := pos[i] - pos[j]
+				if d.x * d.x + d.y * d.y + d.z * d.z > d2 {
+					close = false
+					break
+				}
+			}
+			if !close do continue
+			a, b := find(parent, i), find(parent, j)
+			if a != b do parent[b] = a
+		}
+	}
+	roots := 0
+	new_index := make([]int, n, context.temp_allocator)
+	for &x in new_index do x = -1
+	for i in 0 ..< n {
+		r := find(parent, i)
+		if new_index[r] < 0 {
+			new_index[r] = roots
+			roots += 1
+		}
+		new_index[i] = new_index[r]
+	}
+	if roots == n do return 0
+	cluster_count := make([]int, roots, context.temp_allocator)
+	for i in 0 ..< n do cluster_count[new_index[i]] += 1
+
+	positions: [dynamic]Vec3
+	extra: [dynamic][dynamic]Vec3
+	resize(&positions, roots)
+	for pos, f in frames {
+		out: [dynamic]Vec3
+		resize(&out, roots)
+		for i in 0 ..< n do out[new_index[i]] += pos[i]
+		for k in 0 ..< roots do out[k] /= f32(cluster_count[k])
+		if f == 0 {
+			positions = out
+		} else {
+			append(&extra, out)
+		}
+	}
+	// Replace the old points and frames only after every new frame is built.
+	delete(m.positions)
+	m.positions = positions
+	for &f in m.frames do delete(f)
+	delete(m.frames)
+	for f in extra do append(&m.frames, f)
+	delete(extra)
+
+	// Corners keep their UVs; a merged corner disappears only when the face collapses.
+	corners: [dynamic]Mesh_Corner
+	faces: [dynamic]Mesh_Face
+	for f in m.faces {
+		first := len(corners)
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			c.vertex = u32(new_index[find(parent, int(c.vertex))])
+			if len(corners) > first && corners[len(corners) - 1].vertex == c.vertex do continue
+			append(&corners, c)
+		}
+		for len(corners) - first > 1 && corners[first].vertex == corners[len(corners) - 1].vertex do pop(&corners)
+		seen_count := 0
+		for i in first ..< len(corners) {
+			seen := false
+			for j in first ..< i do if corners[j].vertex == corners[i].vertex do seen = true
+			if !seen do seen_count += 1
+		}
+		if seen_count < 3 {
+			resize(&corners, first)
+			continue
+		}
+		g := f
+		g.first, g.count = u32(first), u32(len(corners) - first)
+		append(&faces, g)
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners, faces
+	_ = mesh_drop_unused(m)
+	m.version += 1
+	return n - len(m.positions)
+}
