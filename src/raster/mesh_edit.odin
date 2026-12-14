@@ -172,7 +172,13 @@ mesh_edit_tint_triangle :: proc(t: ^Target, vp, view: maths.Mat4, a, b, c: maths
 			if w0 < 0 || w1 < 0 || w2 < 0 do continue
 			i := y * t.w + x
 			if !mesh_edit_depth_visible(t, i, inva * w0 + invb * w1 + invc * w2) do continue
-			t.color[i] = colour
+			// See-through: blend the picked tint over the shaded picture instead of replacing it.
+			base := t.color[i]
+			a := f32(0.45)
+			r := f32((base >> 16) & 0xff) * (1 - a) + f32((colour >> 16) & 0xff) * a
+			g := f32((base >> 8) & 0xff) * (1 - a) + f32((colour >> 8) & 0xff) * a
+			b := f32(base & 0xff) * (1 - a) + f32(colour & 0xff) * a
+			t.color[i] = u32(clamp(r, 0, 255)) << 16 | u32(clamp(g, 0, 255)) << 8 | u32(clamp(b, 0, 255))
 		}
 	}
 }

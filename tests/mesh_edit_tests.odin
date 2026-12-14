@@ -127,7 +127,9 @@ mesh_face_tint_fills_a_picked_box_face :: proc(t: ^testing.T) {
 
 	faces := [1]int{1}   // the +z box face, toward the camera
 	raster.draw_mesh_faces_tint(&v, &s, scene.find_node(&s, id), faces[:], MESH_EDIT_TINT_COLOUR)
-	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_TINT_COLOUR) > 0, "a picked box face is tinted")
+	tinted := 0
+	for p in v.color do if p != 0 && p != MESH_EDIT_TINT_COLOUR do tinted += 1
+	testing.expect(t, tinted > 0, "a picked box face is tinted through the picture")
 }
 
 @(test)
@@ -139,10 +141,13 @@ mesh_face_tint_hides_behind_an_occluder :: proc(t: ^testing.T) {
 	mesh_edit_test_fill_far(&v)
 	raster.draw(&v, &s)
 	for &d in v.depth do d = 1.0   // an occluder at the camera hides the whole box
+	for &c in v.color do c = 0
 
 	faces := [1]int{1}
 	raster.draw_mesh_faces_tint(&v, &s, scene.find_node(&s, id), faces[:], MESH_EDIT_TINT_COLOUR)
-	testing.expect(t, mesh_edit_test_count(&v, MESH_EDIT_TINT_COLOUR) == 0, "a tinted face behind an occluder writes no pixel")
+	n := 0
+	for p in v.color do if p != 0 do n += 1
+	testing.expectf(t, n == 0, "a tinted face behind an occluder writes no pixel (%d)", n)
 }
 
 @(test)
