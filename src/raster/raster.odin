@@ -1031,7 +1031,7 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
 				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
 				for sample in sh.samples do h = hf32(h, sample)
-			case scene.Mesh_Ref: h = hu32(h, u32(len(sh.path)))
+			case scene.Mesh_Ref: h = hu32(h, u32(sh.mesh))
 			}
 		}
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)

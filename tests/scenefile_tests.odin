@@ -43,7 +43,7 @@ equal_kind :: proc(a, b: scene.Node_Kind) -> bool {
 		case scene.Cone: y, ok := sb.(scene.Cone); return ok && x == y
 		case scene.Torus: y, ok := sb.(scene.Torus); return ok && x == y
 		case scene.Heightfield: y, ok := sb.(scene.Heightfield); return ok && x.res == y.res && x.size == y.size && len(x.samples) == len(y.samples)
-		case scene.Mesh_Ref: y, ok := sb.(scene.Mesh_Ref); return ok && x.path == y.path
+		case scene.Mesh_Ref: y, ok := sb.(scene.Mesh_Ref); return ok && x.mesh == y.mesh
 		}
 	}
 	ca, cok := a.(scene.CSG_Op)

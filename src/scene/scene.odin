@@ -26,7 +26,7 @@ Plane       :: struct {}                                           // y = 0 in i
 // spread over size.x by size.z and raised by size.y. The scene owns the samples. A scene file
 // stores only seed and roughness and makes the samples again on load.
 Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3, seed: u64, roughness: f32 }
-Mesh_Ref    :: struct { path: string }                             // kept for later, polygon or sculpt
+Mesh_Ref    :: struct { mesh: Mesh_ID }                            // a polygon mesh held in Scene.meshes (mesh.odin)
 
 Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref, Cone }
 CSG_Op :: enum { Union, Difference, Intersection }
@@ -86,6 +86,7 @@ Scene :: struct {
 	nodes:      [dynamic]Node,
 	materials:  [dynamic]Material,
 	lights:     [dynamic]Light,
+	meshes:     [dynamic]Mesh,
 	camera:     Camera,
 	sky:        Sky,
 	edit_count: u64,   // bumped on every change; the renderer watches it
@@ -141,6 +142,8 @@ destroy :: proc(s: ^Scene) {
 		if hf, ok := as_heightfield(n); ok do delete(hf.samples)
 	}
 	delete(s.nodes)
+	for &m in s.meshes do mesh_destroy(&m)
+	delete(s.meshes)
 	delete(s.materials)
 	delete(s.lights)
 }

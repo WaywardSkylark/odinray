@@ -8,9 +8,14 @@ outline "3D modeler in Odin" (12 Dec 2026).
 Scene building with primitives, booleans and terrain, plus a progressive CPU renderer that stays
 usable on a weak computer.
 
-**Not doing:** animation, rigging, a GPU renderer, mesh booleans, a node editor, a macro or
-scripting language in the scene file, import and export of other formats (OBJ and glTF are a
-"maybe later").
+**Direction set by the user on 2026-12-13:** polygon editing comes first and terrain tools
+second. Build it to scale: start small, but able to carry complexity. File formats wanted: OBJ,
+the standard formats game engines take, and the Quake family's own model formats (id Tech 3 and
+earlier). Later: painting textures straight onto the model. The interface is to be styled after
+the game "Nubby's Number Factory" and what inspired it. See `design-item6.md`.
+
+**Not doing:** rigging, a GPU renderer, mesh booleans, a node editor, a macro or scripting
+language in the scene file.
 
 ## Decisions
 
@@ -36,6 +41,23 @@ scripting language in the scene file, import and export of other formats (OBJ an
   self-tests and example pictures never need a display.
 
 ## Log
+
+### 2026-12-13: polygon meshes, step one: the mesh type and OBJ
+
+- **`scene.Mesh`** (`src/scene/mesh.odin`): points; faces of three or more corners (a quad stays
+  a quad, because editing works on faces); a texture position on every corner, not every point,
+  so seams work and painting has somewhere to go; a group per face (an OBJ group, a Quake model
+  surface); a smooth flag per face; a version number renderers can watch.
+  `mesh_triangles` gives renderers a fan of triangles. A mesh refuses a face it cannot draw.
+- **Meshes live in `Scene.meshes`**; a node's shape is `Mesh_Ref{mesh}`. The scene file writes
+  `node "Name" mesh "file.obj"` and loading reads that file: heavy data stays in a side file, as
+  the outline planned.
+- **`src/meshio/obj.odin`:** reads and writes OBJ (points, texture positions, n-gons, groups,
+  smoothing, negative indices). Normals and materials in the file are ignored.
+- **`--import FILE.obj`** adds the mesh to the scene, standing on the ground.
+- **Not yet:** neither renderer draws a mesh (the agents' next rounds); no editing; a mesh is
+  only ever read, so nothing writes the side file back yet. 180 tests.
+- A "bad free" warning in the every-example test is older than this change (knob to fix).
 
 ### 2026-12-13: sampler audit; click again to reach a part (lanturn's trace21 and the lead)
 

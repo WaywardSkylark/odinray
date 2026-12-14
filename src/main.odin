@@ -8,12 +8,14 @@ import "core:math"
 import "core:image"
 import "core:image/png"
 import "core:os"
+import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 import "core:time"
 import "src:platform"
 import "src:raster"
 import "src:maths"
+import "src:meshio"
 import "src:scene"
 import "src:scenefile"
 import "src:terrain"
@@ -23,10 +25,11 @@ import "src:ui"
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: odinray [SCENE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--import FILE.obj] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
+  --import FILE    add the mesh in an OBJ file to the scene, standing on the ground
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -313,7 +316,7 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot, scene_path, save_path: string
+	shot, scene_path, save_path, import_path: string
 	use_trace := false
 	with_panel := false
 	w, h := FB_W, FB_H
@@ -336,13 +339,15 @@ main :: proc() {
 			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
 			panel_tab = 2
-		case "--shot", "--size", "--save":
+		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			if args[i] == "--shot" {
 				shot = args[i + 1]
+			} else if args[i] == "--import" {
+				import_path = args[i + 1]
 			} else if args[i] == "--save" {
 				save_path = args[i + 1]
 			} else {
@@ -380,6 +385,19 @@ main :: proc() {
 		s = scene.default_scene()
 	}
 	defer scene.destroy(&s)
+	if import_path != "" {
+		m, ok, message := meshio.load_obj(import_path)
+		if !ok {
+			fmt.eprintf("odinray: %s: %s\n", import_path, message)
+			os.exit(1)
+		}
+		lo, hi := scene.mesh_bounds(m)
+		grey := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
+		id := scene.add_mesh(&s, m)
+		name := filepath.short_stem(import_path)
+		scene.add_node(&s, name, scene.Shape(scene.Mesh_Ref{mesh = id}), {0, -lo.y, 0}, grey)
+		_ = hi
+	}
 	if save_path != "" {
 		if !scenefile.save(save_path, &s) {
 			fmt.eprintf("odinray: could not write %s\n", save_path)

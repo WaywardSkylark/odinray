@@ -93,7 +93,7 @@ same_shape :: proc(a, b: Shape) -> bool {
 		return ok && sa.res == sb.res && sa.size == sb.size && raw_data(sa.samples) == raw_data(sb.samples)
 	case Mesh_Ref:
 		sb, ok := b.(Mesh_Ref)
-		return ok && sa.path == sb.path
+		return ok && sa.mesh == sb.mesh
 	}
 	return b == nil
 }
@@ -272,6 +272,7 @@ without_removed :: proc(s: ^Scene) -> Scene {
 	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])
+	for m in s.meshes do append(&out.meshes, mesh_clone(m))
 	keep :: proc(s: ^Scene, out: ^Scene, n: Node, parent: Node_ID) {
 		kept := n
 		kept.id = Node_ID(len(out.nodes) + 1)

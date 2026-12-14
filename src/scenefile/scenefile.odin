@@ -8,6 +8,7 @@ import "core:os"
 import "core:strconv"
 import "core:strings"
 import "src:maths"
+import "src:meshio"
 import "src:scene"
 import "src:terrain"
 
@@ -135,20 +136,25 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator) -> string {
 	defer delete(mapping)
 	written := 0
 	for node, i in s.nodes {
+		// A mesh node names the file its mesh came from; one with no file cannot be written.
 		shape, _ := node.kind.(scene.Shape)
-		if _, ok := shape.(scene.Mesh_Ref); ok {
-			wstr(w, "# skipped Mesh_Ref node")
-			wline(w)
-			continue
+		if ref, ok := shape.(scene.Mesh_Ref); ok {
+			if m := scene.find_mesh(s, ref.mesh); m == nil || m.source == "" {
+				wstr(w, "# skipped a mesh with no file")
+				wline(w)
+				continue
+			}
 		}
 		written += 1
 		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
-		write_node(w, node, mapping)
+		source := ""
+		if ref, ok := shape.(scene.Mesh_Ref); ok do source = scene.find_mesh(s, ref.mesh).source
+		write_node(w, node, mapping, source)
 	}
 	return strings.to_string(b)
 }
 
-write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
+write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source := "") {
 	wstr(w, "node \"")
 	write_escaped(w, node.name)
 	wstr(w, "\" ")
@@ -183,6 +189,9 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int) {
 			wstr(w, " size ")
 			wvec3(w, sh.size)
 		case scene.Mesh_Ref:
+			wstr(w, "mesh \"")
+			write_escaped(w, node_mesh_source)
+			wstr(w, "\"")
 		}
 	} else if op, is_op := node.kind.(scene.CSG_Op); is_op {
 		switch op {
@@ -386,6 +395,19 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		if !need(r, 1) do return false
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Group{}, xform = scene.IDENTITY})
+	case "mesh":
+		// shortcut: the file is looked for as written (from the current folder), and a name with
+		// two spaces in a row is not kept; upgrade to paths beside the scene file when scenes move about.
+		if !need(r, 2) do return false
+		path := strings.trim(strings.join(r.fields[1:], " ", context.temp_allocator), "\"")
+		m, ok, message := meshio.load_obj(path)
+		if !ok {
+			fail(r, fmt.tprintf("mesh file %s: %s", path, message))
+			return false
+		}
+		id := scene.add_mesh(s, m)
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Shape(scene.Mesh_Ref{mesh = id}), xform = scene.IDENTITY})
 	case "union", "difference", "intersection":
 		if !need(r, 1) do return false
 		op := scene.CSG_Op.Union
