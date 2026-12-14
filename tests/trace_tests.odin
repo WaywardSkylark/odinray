@@ -1888,3 +1888,22 @@ mesh_draws_beside_a_boolean_and_inside_a_group :: proc(t: ^testing.T) {
 	_, ok2 := trace.hit_scene(&s, scene.Ray{origin = {8, 0, 5}, dir = {0, 0, -1}})
 	testing.expect(t, ok2, "mesh inside the group is drawn")
 }
+
+@(test)
+pick_part_reuses_a_renderer_snapshot :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.5, 0.3}})
+	op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {0, 0, 0}, mat)
+	a := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, mat)
+	s.nodes[a - 1].parent = op
+	b := scene.add_node(&s, "Bite", scene.Shape(scene.Sphere{radius = 0.4}), {0.5, 0, 0}, mat)
+	s.nodes[b - 1].parent = op
+	defer scene.destroy(&s)
+	r := trace.make_renderer(16, 16, true, true, 1, 0, false, 1, false, 4, false)
+	defer trace.destroy(&r)
+	_ = trace.step(&r, &s)
+	before := rawptr(r.snap)
+	root, _, _ := trace.pick_part(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}}, &r)
+	testing.expectf(t, root == op, "reuse pick returns the boolean root, got %d", root)
+	testing.expect(t, rawptr(r.snap) == before, "pick reused the renderer snapshot")
+}

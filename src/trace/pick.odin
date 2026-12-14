@@ -17,7 +17,7 @@ top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
 	return root.id
 }
 
-pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
+pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
 	// Booleans and meshes are hit through the render copy (their trees live there), so it is
 	// built only when the scene has one of them.
 	// shortcut: the copy and its mesh trees are rebuilt on every click; keep one between clicks
@@ -35,8 +35,14 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 	defer free_height_cache(&cache)
 	defer free_mesh_cache(&meshes)
 	snap: ^Snapshot
-	if any_boolean || any_mesh do snap = make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &meshes)
-	defer if snap != nil do free_snapshot(snap)
+	owned := false
+	if reuse != nil && reuse.snap != nil && reuse.snap.edit == s.edit_count {
+		snap = reuse.snap
+	} else if any_boolean || any_mesh {
+		snap = make_snapshot(1, 1, s, s.edit_count, nil, true, false, &cache, 1, &meshes)
+		owned = true
+	}
+	defer if owned && snap != nil do free_snapshot(snap)
 	nearest := f32(1e30)
 	// Shapes that are not inside a boolean are tested one by one.
 	for n in s.nodes {
