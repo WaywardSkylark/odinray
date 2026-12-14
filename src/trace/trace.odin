@@ -1218,7 +1218,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		snap.scene.nodes = csg_nodes
 		snap.scene.roots = csg_roots
 		snap.scene.has_csg = true
-		if len(csg_roots) >= 8 {
+		if use_bvh && len(csg_roots) >= 8 {
 			cb := build_csg_bvh(csg_nodes, csg_roots)
 			snap.scene.csg_bvh = cb.bvh
 			snap.scene.csg_order = cb.order

@@ -37,6 +37,27 @@ scripting language in the scene file, import and export of other formats (OBJ an
 
 ## Log
 
+### 2026-12-13: lamp brightness was wrong for boxes, cylinders and cones (trace20 and a fix)
+
+- **The bug (old, found while reviewing trace20):** a lamp point is picked on one part of the
+  shape (a face, the side, a cap) in proportion to area, so the chance of any point is one over
+  the whole surface. The code used the area of the picked part instead, which made these lamps
+  too dark by a different factor per part: straight under a cylinder lamp the floor was 6 times
+  too dark. Sphere and torus lamps were right.
+- **The fix:** `emitter_surface` returns the area of everything it can pick. A new test checks
+  the floor under a cylinder, a box and a cone lamp against the exact value, within 7%.
+  The lamp example is brighter around the lamp base; the other examples use sphere lamps.
+- **Why it was missed:** the earlier lamp tests only compared "lit" with "dark". A test against
+  an exact number is the kind that catches a wrong factor.
+- **trace20 (lanturn):** a point above or below a cylinder lamp samples only the cap and the half
+  of the side that face it. Lanturn measured 73% less noise on the lamp example's table for
+  22-32% more time per pass (load 4.6), which missed the 10% time target but is still a good
+  trade: the same noise would need about four times the passes. I removed its stratifying by
+  pass number, which assumed exactly 64 passes and broke single-sample callers.
+- **Also trace20:** `bvh = false` now also switches off the boolean tree (50 booleans: 16%
+  faster with it, pixel-identical); a click on a shape inside a boolean selects the boolean.
+  Its parts are still selectable from the list.
+
 ### 2026-12-13: sky undo, Take apart, hover hints
 
 - **Sky edits are undo steps** (`scene.set_sky`; a slider drag is one step).

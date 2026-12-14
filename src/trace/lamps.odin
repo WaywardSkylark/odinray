@@ -6,19 +6,19 @@ import "core:math"
 import "src:maths"
 
 @(private)
-direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
+direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u64) -> Vec3 {
 	count := 0
 	for sh in fs.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do count += 1
 	for n in fs.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do count += 1
 	if count == 0 do return {}
 	samples := max(1, fs.lamp_samples)
 	out := Vec3{}
-	for _ in 0 ..< samples do out += direct_emitter_one(fs, p, n, rng, count)
+	for _ in 0 ..< samples do out += direct_emitter_one(fs, p, n, rng, count, sample)
 	return out / f32(samples)
 }
 
 @(private)
-direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: int) -> Vec3 {
+direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: int, sample: u64) -> Vec3 {
 	pick := int(maths.rng_f32(rng) * f32(count))
 	if pick >= count do pick = count - 1
 	index := 0
@@ -66,7 +66,7 @@ direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: 
 		return sh.emission * (cos_s * 2 * math.PI * (1 - cos_alpha) / math.PI * f32(count))
 	}
 
-	hit, area, ok := emitter_surface(sh, rng)
+	hit, area, ok := emitter_surface(sh, p, rng, sample)
 	if !ok do return {}
 	to := hit.point - p
 	d2 := dot(to, to)
@@ -82,9 +82,35 @@ direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: 
 }
 
 @(private)
-emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32, ok: bool) {
+emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -> (hit: Hit, area: f32, ok: bool) {
 	local: Vec3
 	normal: Vec3
+	half := sh.params.y * 0.5
+	lp := mul4(sh.inv_rot, p - sh.center)
+	if sh.kind == .Cylinder && abs(lp.y) > half {
+		R := sh.params.x
+		h := sh.params.y
+		up := f32(-1) if lp.y < -half else f32(1)
+		cap_area := math.PI * R * R
+		side_half := math.PI * R * h
+		// `area` is one over the chance of picking a point, so it is the area of everything that
+		// can be picked, whichever part this sample landed on.
+		if maths.rng_f32(rng) * (cap_area + side_half) < cap_area {
+			a := maths.rng_f32(rng) * 2 * math.PI
+			rr := R * math.sqrt(maths.rng_f32(rng))
+			local = Vec3{rr * math.cos(a), up * half, rr * math.sin(a)}
+			normal = Vec3{0, up, 0}
+		} else {
+			phi := math.atan2(lp.z, lp.x)
+			a := phi + (maths.rng_f32(rng) - 0.5) * math.PI
+			local = Vec3{R * math.cos(a), (maths.rng_f32(rng) - 0.5) * h, R * math.sin(a)}
+			normal = Vec3{math.cos(a), 0, math.sin(a)}
+		}
+		area = cap_area + side_half
+		hit.point = sh.center + mul4(sh.rot, local * sh.scale)
+		hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
+		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+	}
 	switch sh.kind {
 	case .Box:
 		h := sh.params * 0.5
@@ -102,7 +128,7 @@ emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32
 		}
 		local[axis] = h[axis] * f32(sign)
 		normal[axis] = f32(sign)
-		area = 4 * h[(axis + 1) % 3] * h[(axis + 2) % 3]
+		area = 2 * total   // the whole surface: both faces of each pair
 	case .Cylinder:
 		r := sh.params.x
 		h := sh.params.y
@@ -112,15 +138,14 @@ emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32
 			a := maths.rng_f32(rng) * 2 * math.PI
 			local = Vec3{r * math.cos(a), (maths.rng_f32(rng) - 0.5) * h, r * math.sin(a)}
 			normal = Vec3{math.cos(a), 0, math.sin(a)}
-			area = side
 		} else {
 			up := 1 if maths.rng_f32(rng) < 0.5 else -1
 			a := maths.rng_f32(rng) * 2 * math.PI
 			rr := r * math.sqrt(maths.rng_f32(rng))
 			local = Vec3{rr * math.cos(a), f32(up) * h * 0.5, rr * math.sin(a)}
 			normal = Vec3{0, f32(up), 0}
-			area = math.PI * r * r
 		}
+		area = side + caps
 	case .Cone:
 		R := sh.params.x
 		h := sh.params.y
@@ -133,14 +158,13 @@ emitter_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32
 			a := maths.rng_f32(rng) * 2 * math.PI
 			local = Vec3{R * u * math.cos(a), h * 0.5 - h * u, R * u * math.sin(a)}
 			normal = Vec3{math.cos(a), R / h, math.sin(a)}
-			area = side
 		} else {
 			a := maths.rng_f32(rng) * 2 * math.PI
 			rr := R * math.sqrt(maths.rng_f32(rng))
 			local = Vec3{rr * math.cos(a), -h * 0.5, rr * math.sin(a)}
 			normal = {0, -1, 0}
-			area = base
 		}
+		area = side + base
 	case .Torus:
 		R := sh.params.x
 		r := sh.params.y

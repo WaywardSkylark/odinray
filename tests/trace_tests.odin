@@ -1356,3 +1356,85 @@ quality_presets_have_the_expected_options :: proc(t: ^testing.T) {
 	defer trace.destroy(&f)
 	testing.expect(t, f.scale == 1 && f.max_passes == 128 && f.lamp_samples == 4 && !f.settle, "fine runs all 128 passes")
 }
+
+@(test)
+pick_inside_a_boolean_selects_the_boolean_root :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cut" difference
+node "Ball" sphere radius 1
+  parent 1
+  material 0
+node "Bite" sphere radius 0.4
+  parent 1
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	id, _ := trace.pick(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, id == s.nodes[0].id, "pick returns the boolean root id %d, got %d", s.nodes[0].id, id)
+}
+
+@(test)
+many_boolean_roots_use_a_bvh_and_match_the_direct_path :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0.8, 0}, yaw = 0.5, pitch = 0.4, distance = 12, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.3, 0.5, 0.85}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.4, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.4, 0.3}, roughness = 0.8})
+	inner := scene.add_material(&s, scene.Material{color = {0.2, 0.4, 0.8}, roughness = 0.6})
+	for i in 0 ..< 50 {
+		x := f32(i % 10 - 5) * 1.2
+		z := f32(i / 10 - 2) * 1.2
+		op := scene.add_node(&s, "Cut", scene.Node_Kind(scene.CSG_Op.Difference), {x, 0.7, z}, mat)
+		outer := scene.add_node(&s, "Outer", scene.Shape(scene.Sphere{radius = 0.45}), {0, 0, 0}, mat)
+		s.nodes[outer - 1].parent = op
+		bite := scene.add_node(&s, "Bite", scene.Shape(scene.Sphere{radius = 0.22}), {0.2, 0.1, 0}, inner)
+		s.nodes[bite - 1].parent = op
+	}
+	render_pixels :: proc(s: ^scene.Scene, bvh: bool) -> ([]u32, bool) {
+		r := trace.make_renderer(24, 16, true, bvh, 1, 0, false, 1, false, 4, false)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do _ = trace.step(&r, s)
+		out := make([]u32, 24 * 16)
+		trace.resolve(&r, out)
+		return out, len(r.snap.scene.csg_bvh) > 0
+	}
+	with_bvh, has_bvh := render_pixels(&s, true)
+	defer delete(with_bvh)
+	direct, direct_has := render_pixels(&s, false)
+	defer delete(direct)
+	testing.expect(t, has_bvh && !direct_has, "boolean roots are only in the BVH when enabled")
+	for p, i in with_bvh do testing.expectf(t, p == direct[i], "pixel %d differs with and without the CSG BVH", i)
+}
+
+// Lamp brightness against the exact answer. Straight below a small flat lamp face of area A at
+// distance d, a white matte floor reflects emission * A / (pi * d * d); below a disc of radius R
+// the exact value is emission * R*R / (d*d + R*R).
+@(test)
+box_cylinder_and_cone_lamps_have_the_right_brightness :: proc(t: ^testing.T) {
+	Case :: struct { name: string, shape: scene.Shape, y: f32, expect: f32 }
+	cases := [3]Case{
+		{"cylinder", scene.Cylinder{radius = 0.5, height = 1}, 2, 5 * 0.25 / (1.5 * 1.5 + 0.25)},
+		{"box", scene.Box{size = {1, 1, 1}}, 10.5, 5 * 1 / (math.PI * 100)},
+		{"cone", scene.Cone{radius = 0.5, height = 1}, 10.5, 5 * 0.25 / (100 + 0.25)},
+	}
+	for c in cases {
+		s: scene.Scene
+		floor := scene.add_material(&s, scene.Material{color = {1, 1, 1}, roughness = 1})
+		glow := scene.add_material(&s, scene.Material{color = {1, 1, 1}, emission = {5, 5, 5}})
+		scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+		scene.add_node(&s, "Lamp", c.shape, {0, c.y, 0}, glow)
+		ray := scene.Ray{origin = {0, 1, 0}, dir = {0, -1, 0}}
+		sum: f32
+		N :: 20000
+		for seed in 0 ..< N do sum += trace.sample_seed(&s, ray, u64(seed)).x
+		got := sum / N
+		testing.expectf(t, abs(got - c.expect) < c.expect * 0.07, "%s lamp: floor brightness %.4f, exact %.4f", c.name, got, c.expect)
+		scene.destroy(&s)
+	}
+}

@@ -14,7 +14,23 @@ pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
 		if !ok || sh.kind == .Plane do continue
 		h, hit := hit_flat(sh, r, 1e-4)
 		if hit && h.t < nearest {
-			nearest, id, point = h.t, n.id, h.point
+			nearest, point = h.t, h.point
+			id = n.id
+			// A click on any leaf of a boolean selects the top-level operation,
+			// which is the node the Combine controls act on.
+			root := n
+			for root.parent != 0 {
+				found := false
+				for parent in s.nodes {
+					if parent.id == root.parent {
+						root = parent
+						found = true
+						break
+					}
+				}
+				if !found do break
+			}
+			id = root.id
 		}
 	}
 	return
