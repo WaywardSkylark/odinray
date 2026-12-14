@@ -14,6 +14,7 @@ import "src:meshio"
 import "src:raster"
 import "src:scene"
 import "src:ui"
+import "src:editlayout"
 
 EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
@@ -339,11 +340,11 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	ui.label(c, X, 164, "Click picks, Shift adds", true)
 	ui.label(c, X, 176, "or boxes, drag moves", true)
-	ui.label(c, X, 188, "X Y Z: drag on one axis", true)
+	ui.label(c, X, editlayout.HINT_Y, "X Y Z: drag on one axis", true)
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
 	if edit.kind == .Face && len(edit.selected) > 0 {
 		half := (W - 2) / 2
-		if ui.button(c, 121, X, 196, half, 18, "Extrude") {
+		if ui.button(c, 121, X, editlayout.ROW_Y[0], half, 18, "Extrude") {
 			// Out by half the face's own size, so it shows at any scale; drag it on from there.
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			for f in edit.selected {
@@ -358,54 +359,54 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			}
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
-		if ui.button(c, 122, X + half + 2, 196, W - half - 2, 18, "Inset") {
+		if ui.button(c, 122, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Inset") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			for f in edit.selected do scene.mesh_inset_face(m, f, 0.25)
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
-		if ui.button(c, 131, X + half + 2, 216, W - half - 2, 18, "Flip") {
+		if ui.button(c, 131, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Flip") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			for f in edit.selected do scene.mesh_flip_face(m, f)
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
-		ui.tooltip(c, X + half + 2, 216, W - half - 2, 18, "Turn the faces round to look the other way")
-		if ui.button(c, 123, X, 216, half, 18, "Delete") {
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Turn the faces round to look the other way")
+		if ui.button(c, 123, X, editlayout.ROW_Y[1], half, 18, "Delete") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			scene.mesh_delete_faces(m, edit.selected[:])   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
 		for label, i in ([2]string{"Smooth", "Flat"}) {
-			if ui.button(c, 128 + i, X + i * (half + 2), 236, half if i == 0 else W - half - 2, 18, label) {
+			if ui.button(c, 128 + i, X + i * (half + 2), editlayout.ROW_Y[2], half if i == 0 else W - half - 2, 18, label) {
 				before := scene.mesh_edit_begin(s, ref.mesh)
 				for f in edit.selected do m.faces[f].smooth = i == 0
 				m.version += 1
 				scene.mesh_edit_commit(s, history, ref.mesh, before)
 			}
 		}
-		ui.tooltip(c, X, 236, half, 18, "Shade the faces as one rounded surface")
-		if ui.button(c, 133, X, 256, W, 18, "Subdivide") {
+		ui.tooltip(c, X, editlayout.ROW_Y[2], half, 18, "Shade the faces as one rounded surface")
+		if ui.button(c, 133, X, editlayout.ROW_Y[3], W, 18, "Subdivide") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			scene.mesh_subdivide_faces(m, edit.selected[:])   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
-		ui.tooltip(c, X, 256, W, 18, "Split each face into smaller ones")
-		ui.tooltip(c, X, 196, half, 18, "Push the face out, with new sides")
-		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "A smaller face inside this one")
+		ui.tooltip(c, X, editlayout.ROW_Y[3], W, 18, "Split each face into smaller ones")
+		ui.tooltip(c, X, editlayout.ROW_Y[0], half, 18, "Push the face out, with new sides")
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "A smaller face inside this one")
 	}
 	if edit.kind == .Edge && len(edit.selected) > 0 {
 		half := (W - 2) / 2
-		if ui.button(c, 132, X + half + 2, 196, W - half - 2, 18, "Loop cut") {
+		if ui.button(c, 132, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Loop cut") {
 			// A ring of quads through the first picked edge, cut through the middle.
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			scene.mesh_loop_cut(m, edit.selected[0])
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
-		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "Cut the ring of faces across this edge in two")
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Cut the ring of faces across this edge in two")
 	}
-	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 126, X, 196, (W - 2) / 2, 18, "Split") {
+	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 126, X, editlayout.ROW_Y[0], (W - 2) / 2, 18, "Split") {
 		// Corners move when an edge is split, so find each edge again by its two points.
 		pairs: [dynamic][2]u32
 		defer delete(pairs)
@@ -429,7 +430,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
 		clear(&edit.selected)
 	}
-	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 134, X, 216, W, 18, "Bevel") {
+	if edit.kind == .Edge && len(edit.selected) > 0 && ui.button(c, 134, X, editlayout.ROW_Y[1], W, 18, "Bevel") {
 		// A tenth of the first picked edge's length: visible, and well clear of the neighbours.
 		pts: [dynamic]u32
 		scene.mesh_element_points(m^, .Edge, edit.selected[0], &pts)
@@ -444,11 +445,11 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			edit_message = "Bevel works on edges between two four-sided faces"
 		}
 	}
-	if edit.kind == .Edge && len(edit.selected) > 0 do ui.tooltip(c, X, 216, W, 18, "Cut the edges off with a narrow face")
+	if edit.kind == .Edge && len(edit.selected) > 0 do ui.tooltip(c, X, editlayout.ROW_Y[1], W, 18, "Cut the edges off with a narrow face")
 	if edit.kind == .Edge && len(edit.selected) > 0 {
 		two := len(edit.selected) == 2
 		fill_w := (W - 2) / 2 if two else W
-		if ui.button(c, 139, X, 236, fill_w, 18, "Fill hole") {
+		if ui.button(c, 139, X, editlayout.ROW_Y[2], fill_w, 18, "Fill hole") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			if scene.mesh_fill_hole(m, edit.selected[0]) {
 				scene.mesh_edit_commit(s, history, ref.mesh, before)
@@ -458,9 +459,9 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 				edit_message = "Fill hole needs an edge on the rim of a hole (an edge with a face on one side only)"
 			}
 		}
-		ui.tooltip(c, X, 236, fill_w, 18, "Close the hole this edge is on with one face")
+		ui.tooltip(c, X, editlayout.ROW_Y[2], fill_w, 18, "Close the hole this edge is on with one face")
 		if two {
-			if ui.button(c, 140, X + fill_w + 2, 236, W - fill_w - 2, 18, "Bridge") {
+			if ui.button(c, 140, X + fill_w + 2, editlayout.ROW_Y[2], W - fill_w - 2, 18, "Bridge") {
 				before := scene.mesh_edit_begin(s, ref.mesh)
 				if scene.mesh_bridge(m, edit.selected[0], edit.selected[1]) {
 					scene.mesh_edit_commit(s, history, ref.mesh, before)
@@ -470,10 +471,10 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 					edit_message = "Bridge needs one edge on each of two holes with the same number of points"
 				}
 			}
-			ui.tooltip(c, X + fill_w + 2, 236, W - fill_w - 2, 18, "Join two holes with a tube of faces")
+			ui.tooltip(c, X + fill_w + 2, editlayout.ROW_Y[2], W - fill_w - 2, 18, "Join two holes with a tube of faces")
 		}
 	}
-	if edit.kind == .Point && ui.button(c, 135, X, 216, W, 18, "Weld") {
+	if edit.kind == .Point && ui.button(c, 135, X, editlayout.ROW_Y[1], W, 18, "Weld") {
 		// Points closer than a thousandth of the model's size become one: imported models are
 		// often split at every texture seam, and edits tear them apart there.
 		lo, hi := scene.mesh_bounds(m^)
@@ -487,10 +488,10 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		edit_message = fmt.bprintf(edit_message_buf[:], "Weld joined %d points", gone)
 	}
-	if edit.kind == .Point do ui.tooltip(c, X, 216, W, 18, "Join points that sit on top of each other")
+	if edit.kind == .Point do ui.tooltip(c, X, editlayout.ROW_Y[1], W, 18, "Join points that sit on top of each other")
 	if edit.kind == .Point && len(edit.selected) == 2 {
 		half := (W - 2) / 2
-		if ui.button(c, 138, X + half + 2, 196, W - half - 2, 18, "Connect") {
+		if ui.button(c, 138, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Connect") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			if scene.mesh_connect_points(m, u32(edit.selected[0]), u32(edit.selected[1])) {
 				scene.mesh_edit_commit(s, history, ref.mesh, before)
@@ -499,9 +500,9 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 				edit_message = "Connect needs two points across one face, not already joined by an edge"
 			}
 		}
-		ui.tooltip(c, X + half + 2, 196, W - half - 2, 18, "Split their face along a new edge between them")
+		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Split their face along a new edge between them")
 	}
-	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, 196, W if len(edit.selected) != 2 else (W - 2) / 2, 18, "Join") {
+	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, editlayout.ROW_Y[0], W if len(edit.selected) != 2 else (W - 2) / 2, 18, "Join") {
 		pts := make([]u32, len(edit.selected), context.temp_allocator)
 		for p, i in edit.selected do pts[i] = u32(p)
 		before := scene.mesh_edit_begin(s, ref.mesh)
@@ -511,15 +512,15 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		if kept >= 0 do append(&edit.selected, kept)   // the joined point stays picked
 	}
 	half_w := (W - 2) / 2
-	if ui.button(c, 136, X + half_w + 2, 280, W - half_w - 2, 18, "Mirror X") {
+	if ui.button(c, 136, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Mirror X") {
 		// The other half, across the shape's own middle (x = 0), joined along it.
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		scene.mesh_mirror(m, 0)
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
 		clear(&edit.selected)
 	}
-	ui.tooltip(c, X + half_w + 2, 280, W - half_w - 2, 18, "Build the other half across the middle")
-	if ui.button(c, 130, X, 280, half_w, 18, "Pick all") {
+	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Build the other half across the middle")
+	if ui.button(c, 130, X, editlayout.ROW_Y[4], half_w, 18, "Pick all") {
 		clear(&edit.selected)
 		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
 		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
@@ -536,7 +537,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		edit.changed = true
 	}
-	if ui.button(c, 137, X, 300, half_w, 18, "Round") {
+	if ui.button(c, 137, X, editlayout.ROW_Y[5], half_w, 18, "Round") {
 		// One round of Catmull-Clark smoothing over the whole shape: corners soften, faces x4.
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		scene.mesh_smooth(m)
@@ -544,8 +545,8 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
 		clear(&edit.selected)
 	}
-	ui.tooltip(c, X, 300, half_w, 18, "Round the whole shape off (four times the faces)")
-	if ui.button(c, 125, X + half_w + 2, 300, W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
-	ui.tooltip(c, X + half_w + 2, 300, W - half_w - 2, 18, "Write this shape to a file other programs open")
-	return !ui.button(c, 124, X, 320, W, 18, "Done")
+	ui.tooltip(c, X, editlayout.ROW_Y[5], half_w, 18, "Round the whole shape off (four times the faces)")
+	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
+	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
+	return !ui.button(c, 124, X, editlayout.ROW_Y[6], W, 18, "Done")
 }

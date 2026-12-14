@@ -42,6 +42,13 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: panel rows clear of the hints; build.bat (knob's ui3fix)
+
+- Edit-mode rows now come from `src/editlayout` (a package of its own so a test can check that
+  rows never touch the hint lines or each other). Fill hole and Bridge moved onto row 3.
+- `build.bat` for Windows: checks ODIN_VERSION, builds `odinray.exe` or runs the tests
+  (`build.bat test`), copies SDL3.dll from Odin's vendor folder.
+
 ### 2026-12-14: bevel edges that meet, Fill hole, Bridge (lanturn's edit8)
 
 - Fixed in review: a corner with both its edges picked moved `width` along the diagonal instead
