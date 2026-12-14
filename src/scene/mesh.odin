@@ -1722,3 +1722,91 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	m.version += 1
 	return true
 }
+
+@(private)
+mesh_dissolve_internal :: proc(m: ^Mesh, corners: []int) -> bool {
+	WF :: struct { c: [dynamic]Mesh_Corner, group: u16, smooth: bool }
+	work: [dynamic]WF
+	defer {
+		for &w in work do delete(w.c)
+		delete(work)
+	}
+	for f in m.faces {
+		w := WF{group = f.group, smooth = f.smooth}
+		for k in 0 ..< f.count do append(&w.c, m.corners[f.first + k])
+		append(&work, w)
+	}
+	seen := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
+	for c in corners {
+		pts: [dynamic]u32
+		mesh_element_points(m^, .Edge, c, &pts)
+		defer delete(pts)
+		if len(pts) != 2 do return false
+		key := mesh_edge_key(pts[0], pts[1])
+		if key in seen do continue
+		seen[key] = true
+		u, v := pts[0], pts[1]
+		// Find the two faces that use this edge; the same face twice is not two sides.
+		fi, gi := -1, -1
+		ui, vi := 0, 0
+		for w, wi in work {
+			for k in 0 ..< len(w.c) {
+				a := w.c[k].vertex
+				b := w.c[(k + 1) % len(w.c)].vertex
+				if (a == u && b == v) || (a == v && b == u) {
+					if fi < 0 {
+						fi, ui = wi, k
+					} else if gi < 0 {
+						gi, vi = wi, k
+					} else {
+						return false
+					}
+				}
+			}
+		}
+		if fi < 0 || gi < 0 || fi == gi do return false
+		// One face must run u -> v and the other v -> u; same direction means bad winding.
+		f := work[fi]
+		g := work[gi]
+		fu := f.c[ui].vertex
+		fv := f.c[(ui + 1) % len(f.c)].vertex
+		gu := g.c[vi].vertex
+		gv := g.c[(vi + 1) % len(g.c)].vertex
+		if fu == gu && fv == gv do return false
+		// Chain F from fv round to fu, and chain G from fu round to fv, skipping the shared ends.
+		merged: [dynamic]Mesh_Corner
+		for k in 0 ..< len(f.c) do append(&merged, f.c[(ui + 1 + k) % len(f.c)])
+		for k in 1 ..< len(g.c) - 1 do append(&merged, g.c[(vi + 1 + k) % len(g.c)])
+		delete(work[fi].c)
+		work[fi].c = merged
+		delete(work[gi].c)
+		ordered_remove(&work, gi)
+	}
+	corners_out: [dynamic]Mesh_Corner
+	faces_out: [dynamic]Mesh_Face
+	defer delete(corners_out)
+	defer delete(faces_out)
+	for w in work {
+		first := u32(len(corners_out))
+		for c in w.c do append(&corners_out, c)
+		append(&faces_out, Mesh_Face{first, u32(len(w.c)), w.group, w.smooth})
+	}
+	delete(m.corners)
+	delete(m.faces)
+	m.corners, m.faces = corners_out, faces_out
+	corners_out, faces_out = nil, nil
+	m.version += 1
+	return true
+}
+
+// Dissolve selected edges, merging the two different faces on each side. Points are left in
+// place (the simple form: no straight-line point removal). Refuses the whole set on a bad edge.
+mesh_dissolve_edges :: proc(m: ^Mesh, corners: []int) -> bool {
+	if len(corners) == 0 do return false
+	trial := mesh_clone(m^)
+	defer mesh_destroy(&trial)
+	if !mesh_dissolve_internal(&trial, corners) do return false
+	mesh_destroy(m)
+	m^ = mesh_clone(trial)
+	return true
+}
