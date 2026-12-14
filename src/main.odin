@@ -688,8 +688,11 @@ main :: proc() {
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, n.xform.position)
-			ui.fill_rect(screen, w, h, 0, h - ui.GLYPH_H - 4, ui.text_width(status) + 8, ui.GLYPH_H + 4, 0x101418)
-			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, 0xE0E0E0)
+			// The status line in the panel's colours: a cream strip with a dark edge on top.
+			bar_y := h - ui.GLYPH_H - 4
+			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
+			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, 1, ui.COLORS.border)
+			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, ui.COLORS.text)
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(input.mouse_x), int(input.mouse_y), input.held, input.pressed, input.released, int(input.wheel)}
