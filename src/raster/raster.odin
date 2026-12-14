@@ -22,6 +22,7 @@ Target :: struct {
 	triangles_submitted: int,
 	triangles_drawn: int,
 	triangles_saved: int,
+	csg_of: []Csg_Ancestor,
 	cache_sig: u64,
 	cache_count: int,
 	cache_ready: bool,
@@ -49,6 +50,7 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.sky)
 	delete(t.ids)
 	delete(t.tris)
+	delete(t.csg_of)
 }
 
 Vec2 :: [2]f32
@@ -1126,9 +1128,18 @@ csg_ancestor :: proc(s: ^scene.Scene, node: u32) -> Csg_Ancestor {
 	return {}
 }
 
-csg_skips_fill :: proc(s: ^scene.Scene, node: u32) -> bool {
-	a := csg_ancestor(s, node)
+csg_skips_fill :: proc(t: ^Target, node: u32) -> bool {
+	if int(node) >= len(t.csg_of) do return false
+	a := t.csg_of[node]
 	return a.id != 0 && a.kind != .Union
+}
+
+build_csg_cache :: proc(t: ^Target, s: ^scene.Scene) {
+	if len(t.csg_of) != len(s.nodes) + 1 {
+		delete(t.csg_of)
+		t.csg_of = make([]Csg_Ancestor, len(s.nodes) + 1)
+	}
+	for n in s.nodes do t.csg_of[int(n.id)] = csg_ancestor(s, u32(n.id))
 }
 
 Csg_Hit :: struct { t, u, v: f32, tri: int }
@@ -1150,6 +1161,52 @@ ray_triangle :: proc(origin, dir, a, b, c: maths.Vec3) -> (f32, f32, f32, bool) 
 	t := inv * maths.dot(e2, q)
 	if t <= 1e-4 do return 0, 0, 0, false
 	return t, u, v, true
+}
+
+csg_node :: proc(s: ^scene.Scene, id: scene.Node_ID) -> ^scene.Node {
+	for i in 0 ..< len(s.nodes) do if s.nodes[i].id == id do return &s.nodes[i]
+	return nil
+}
+
+// If the leaf is under a subtractor child of a Difference, return that Difference's node id.
+csg_cut_owner :: proc(s: ^scene.Scene, leaf: u32) -> scene.Node_ID {
+	cur := scene.Node_ID(leaf)
+	for _ in 0 ..< len(s.nodes) {
+		n := csg_node(s, cur)
+		if n == nil || n.parent == 0 do return 0
+		parent := csg_node(s, n.parent)
+		if parent == nil do return 0
+		if op, is_op := parent.kind.(scene.CSG_Op); is_op && op == .Difference {
+			// Find which direct child of the parent contains the leaf.
+			direct := cur
+			for _ in 0 ..< len(s.nodes) {
+				d := csg_node(s, direct)
+				if d == nil || d.parent == parent.id do break
+				direct = d.parent
+			}
+			index := 0
+			for ch in s.nodes {
+				if ch.parent != parent.id || ch.hidden do continue
+				if ch.id == direct do break
+				index += 1
+			}
+			if index > 0 do return parent.id
+		}
+		cur = parent.id
+	}
+	return 0
+}
+
+csg_first_shape :: proc(s: ^scene.Scene, op_id: scene.Node_ID) -> ^scene.Node {
+	for ch in s.nodes {
+		if ch.parent != op_id || ch.hidden do continue
+		if _, is_shape := ch.kind.(scene.Shape); is_shape do return csg_node(s, ch.id)
+		if _, is_group := ch.kind.(scene.Group); is_group {
+			found := csg_first_shape(s, ch.id)
+			if found != nil do return found
+		}
+	}
+	return nil
 }
 
 draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Mat4) {
@@ -1174,7 +1231,8 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 		minx, miny := t.w, t.h
 		maxx, maxy := -1, -1
 		for tri, i in t.tris {
-			a := csg_ancestor(s, tri.node)
+			if int(tri.node) >= len(t.csg_of) do continue
+			a := t.csg_of[tri.node]
 			if a.id != u32(op_node.id) do continue
 			if idx_count >= len(idx) do break
 			sp_minx, sp_miny := t.w, t.h
@@ -1198,17 +1256,52 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 		if idx_count == 0 || maxx < minx || maxy < miny do continue
 		minx = max(minx, 0); maxx = min(maxx, t.w - 1)
 		miny = max(miny, 0); maxy = min(maxy, t.h - 1)
+		// Bin the screen-bounded triangles into 32-pixel tiles.  Each pixel then sees
+		// only its tile's short list instead of every triangle in the boolean.
+		TS :: 32
+		tw := (t.w + TS - 1) / TS
+		th := (t.h + TS - 1) / TS
+		tile_counts: [2048]int
+		tile_start: [2049]int
+		tile_items: [16384]int
+		if tw * th > 2048 do continue
+		for i in 0 ..< idx_count {
+			si := idx[i]
+			tx0 := max(si.x0 / TS, 0); tx1 := min(si.x1 / TS, tw - 1)
+			ty0 := max(si.y0 / TS, 0); ty1 := min(si.y1 / TS, th - 1)
+			for ty in ty0 ..= ty1 do for tx in tx0 ..= tx1 do tile_counts[ty * tw + tx] += 1
+		}
+		acc := 0
+		for i in 0 ..< tw * th {
+			tile_start[i] = acc
+			acc += tile_counts[i]
+		}
+		tile_start[tw * th] = acc
+		fillpos: [2048]int
+		for i in 0 ..< idx_count {
+			si := idx[i]
+			tx0 := max(si.x0 / TS, 0); tx1 := min(si.x1 / TS, tw - 1)
+			ty0 := max(si.y0 / TS, 0); ty1 := min(si.y1 / TS, th - 1)
+			for ty in ty0 ..= ty1 do for tx in tx0 ..= tx1 {
+				ti := ty * tw + tx
+				if tile_start[ti] + fillpos[ti] < len(tile_items) {
+					tile_items[tile_start[ti] + fillpos[ti]] = i
+					fillpos[ti] += 1
+				}
+			}
+		}
 		step := 2 if t.w >= 640 else 1
 		for y in miny ..= maxy {
 			for x in minx ..= maxx {
 				if step > 1 && (x - minx) % step != 0 do continue
 				if step > 1 && (y - miny) % step != 0 do continue
+				tile := (y / TS) * tw + x / TS
+				if tile_counts[tile] == 0 do continue
 				ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
 				hits: [512]Csg_Hit = ---   // not cleared: only the first hn are read
 				hn := 0
-				for ii in 0 ..< idx_count {
-					si := idx[ii]
-					if x < si.x0 || x > si.x1 || y < si.y0 || y > si.y1 do continue
+				for k in tile_start[tile] ..< tile_start[tile] + tile_counts[tile] {
+					si := idx[tile_items[k]]
 					tri := t.tris[si.tri]
 					tt, uu, vv, ok := ray_triangle(ray.origin, ray.dir, tri.a, tri.b, tri.c)
 					if !ok do continue
@@ -1249,6 +1342,13 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 						tri := t.tris[hits[hi].tri]
 						w0 := 1 - hits[hi].u - hits[hi].v
 						c := tri.c0 * w0 + tri.c1 * hits[hi].u + tri.c2 * hits[hi].v
+						owner := csg_cut_owner(s, tri.node)
+						if owner != 0 {
+							if first := csg_first_shape(s, owner); first != nil {
+								point := ray.origin + ray.dir * hits[hi].t
+								c = shade_node(s, first, -tri.normal, point)
+							}
+						}
 						packed := maths.pack_rgb(c)
 						for yy in y ..< min(y + step, t.h) {
 							for xx in x ..< min(x + step, t.w) {
@@ -1305,6 +1405,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	for &d in t.depth do d = 1 / scene.FAR
 	for &id in t.ids do id = 0
 	collect_point_lights(s)
+	build_csg_cache(t, s)
 	sig := scene_signature(s)
 	reuse := t.cache_ready && t.cache_sig == sig && !scene_has_metal(s)
 	count := 0
@@ -1330,13 +1431,13 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	t.triangles_drawn = 0
 	for i in 0 ..< count {
-		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].ghost && !csg_skips_fill(s, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
 	}
 	draw_csg_ops(t, s, vp, view)
 	if profile != nil {

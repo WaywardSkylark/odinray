@@ -42,6 +42,15 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-13: cut faces, faster cut pass, nested booleans in the viewport (knob's raster14)
+
+- A face left by a Cut takes the first child's material and is lit with the cutter's normal
+  flipped. Boolean ancestry is worked out once per node per frame; triangles are binned into
+  32-pixel tiles. A cut inside a join draws correctly; the selection outline follows the result.
+- **Cost (knob, load 3.2, 960x540 lamp example):** about 11 ms extra a frame, down from 26 ms;
+  the 8 ms target was missed by a little. Accepted.
+- The lead freed the new per-target cache in `target_destroy`. 183 tests.
+
 ### 2026-12-13: polygon meshes, step one: the mesh type and OBJ
 
 - **`scene.Mesh`** (`src/scene/mesh.odin`): points; faces of three or more corners (a quad stays

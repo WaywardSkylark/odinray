@@ -852,3 +852,76 @@ a_glowing_shape_tints_a_nearby_surface :: proc(t: ^testing.T) {
 	ur, ug := int((unlit >> 16) & 0xff), int((unlit >> 8) & 0xff)
 	testing.expectf(t, lr - lg > ur - ug + 2, "the tint is warm: lit %08x unlit %08x", lit, unlit)
 }
+
+@(test)
+cut_face_takes_the_first_child_material :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.5, pitch = 0.25, distance = 4.5, fov_y = math.to_radians_f32(48)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	dark := scene.add_material(&s, scene.Material{color = {0.04, 0.04, 0.06}, roughness = 0.2, metal = 1})
+	yellow := scene.add_material(&s, scene.Material{color = {1, 0.85, 0.1}, roughness = 0.2})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 1, 0}, 0)
+	ball := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 0, 0}, dark)
+	box := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.55, 2.4, 2.4}}), {0.55, 0, 0}, yellow)
+	s.nodes[int(ball) - 1].parent = op
+	s.nodes[int(box) - 1].parent = op
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	yellow_px := 0
+	for p in v.color {
+		r, g, b := int((p >> 16) & 0xff), int((p >> 8) & 0xff), int(p & 0xff)
+		if r > 180 && g > 120 && b < 100 do yellow_px += 1
+	}
+	testing.expect(t, yellow_px == 0, "the cut face is not painted with the cutter material")
+}
+
+@(test)
+nested_cut_inside_a_join_leaves_its_hole :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.2, 0.2}})
+	join := scene.add_node(&s, "Join", scene.CSG_Op.Union, {0, 0, 0}, 0)
+	cut := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
+	cut_node := s.nodes[int(cut) - 1]
+	cut_node.parent = join
+	s.nodes[int(cut) - 1] = cut_node
+	a := scene.add_node(&s, "Solid", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	b := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.6, 0.6, 4}}), {0, 0, 0}, mat)
+	s.nodes[int(a) - 1].parent = cut
+	s.nodes[int(b) - 1].parent = cut
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	x, y, ok := project_point(s.camera, {0, 0, 0}, v.w, v.h)
+	sky := maths.pack_rgb(scene.sky_color(s.sky, scene.camera_ray(s.camera, (f32(x) + .5) / f32(v.w), (f32(y) + .5) / f32(v.h), f32(v.w) / f32(v.h)).dir))
+	testing.expect(t, ok && v.color[y * v.w + x] == sky, "the nested cut leaves its hole through the join")
+}
+
+@(test)
+selection_outline_follows_the_cut_result :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.35, 0.55, 0.9}, horizon = {0.8, 0.87, 0.95}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 1, 1}})
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.2, 0.2}})
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
+	a := scene.add_node(&s, "Solid", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 0, 0}, mat)
+	b := scene.add_node(&s, "Bore", scene.Shape(scene.Box{size = {0.6, 0.6, 4}}), {0, 0, 0}, mat)
+	s.nodes[int(a) - 1].parent = op
+	s.nodes[int(b) - 1].parent = op
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, op)
+	x, y, ok := project_point(s.camera, {0, 0, 0}, v.w, v.h)
+	bright := 0
+	for p in v.color do if p == 0x00FFE040 do bright += 1
+	testing.expect(t, ok && v.color[y * v.w + x] != 0x00FFE040, "the hole is not outlined as solid result")
+	testing.expect(t, bright > 10, "the cut result has an outline")
+}
