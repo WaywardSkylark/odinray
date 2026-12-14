@@ -1714,3 +1714,15 @@ mesh_bvh_is_reused_and_rebuilt_only_on_version_change :: proc(t: ^testing.T) {
 	for sh in r.snap.scene.shapes do if sh.kind == .Mesh { third = sh.mesh; break }
 	testing.expectf(t, third != first, "mesh version change rebuilt the BVH")
 }
+
+@(test)
+pick_part_hits_a_mesh :: proc(t: ^testing.T) {
+	s: scene.Scene
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.5, 0.3}})
+	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
+	id := scene.add_node(&s, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	defer scene.destroy(&s)
+	root, child, point := trace.pick_part(&s, scene.Ray{origin = {3, 0, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == id && child == id, "mesh pick root %d child %d, want %d", root, child, id)
+	testing.expectf(t, abs(point.x - 1) < 1e-3, "mesh pick point x=%v", point.x)
+}
