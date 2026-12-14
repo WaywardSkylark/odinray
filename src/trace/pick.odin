@@ -21,9 +21,11 @@ pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.N
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane do continue
 		if sh.kind == .Mesh {
-			for ms in snap.scene.shapes do if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id {
-				sh.mesh = ms.mesh
-				break
+			for ms in snap.scene.shapes {
+				if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id {
+					sh.mesh = ms.mesh
+					break
+				}
 			}
 		}
 		h, hit := hit_flat(sh, r, 1e-4)
