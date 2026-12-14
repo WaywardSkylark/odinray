@@ -42,6 +42,11 @@ language in the scene file.
 
 ## Log
 
+### 2026-12-14: Undo and Redo buttons (knob's ui5undo)
+
+- In the panel's title bar in every mode, greyed when there is nothing to undo or redo
+  (`ui.button` gained `enabled`). Layout in `src/panellayout` with a test.
+
 ### 2026-12-14: fuzzing the new tools (lanturn's edit9)
 
 - The fuzz test now runs bevel on touching edges, Fill hole and Bridge, and checks that a closed

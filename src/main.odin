@@ -21,6 +21,7 @@ import "src:scenefile"
 import "src:terrain"
 import "src:trace"
 import "src:ui"
+import "src:panellayout"
 
 FB_W :: 640
 FB_H :: 360
@@ -117,6 +118,17 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> 
 	return node, ""
 }
 
+// Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
+draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
+	can_undo := history.at > 0
+	can_redo := history.at < len(history.edits)
+	x, w, y, h := panellayout.UNDO_X, panellayout.BUTTON_W, panellayout.BUTTON_Y, panellayout.BUTTON_H
+	if ui.button(c, 150, x, y, w, h, "Undo", nil, can_undo) do scene.undo(s, history)
+	ui.tooltip(c, x, y, w, h, "Undo (Ctrl+Z)")
+	if ui.button(c, 151, panellayout.REDO_X, y, w, h, "Redo", nil, can_redo) do scene.redo(s, history)
+	ui.tooltip(c, panellayout.REDO_X, y, w, h, "Redo (Ctrl+Y)")
+}
+
 // The left panel: the list of nodes, the selected node's position, and add and delete.
 // Returns the selection, which a click in the list or on Add or Delete changes.
 draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
@@ -124,6 +136,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	X :: 4
 	W :: PANEL_W - 2 * X
 	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene")
+	draw_history_buttons(c, s, history)
 
 	// Removed nodes are hidden ones, so the list leaves them out.
 	names := make([dynamic]string, context.temp_allocator)
