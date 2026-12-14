@@ -2429,6 +2429,7 @@ mesh_edge_loop :: proc(m: ^Mesh, corner: int, out: ^[dynamic]int) -> bool {
 	defer delete(edges)
 	edge_at := make(map[Mesh_Edge_Key]int, context.temp_allocator)
 	corner_edge := make([]int, len(m.corners), context.temp_allocator)
+	for i in 0 ..< len(corner_edge) do corner_edge[i] = -1
 	inc := make(map[u32]Loop_Vertex, context.temp_allocator)
 
 	add_vertex_edge :: proc(inc: ^map[u32]Loop_Vertex, v: u32, eid: int) {
@@ -2473,6 +2474,14 @@ mesh_edge_loop :: proc(m: ^Mesh, corner: int, out: ^[dynamic]int) -> bool {
 	next_at :: proc(m: ^Mesh, edges: []Loop_Edge, inc: ^map[u32]Loop_Vertex, corner_edge: []int, eid: int, v: u32) -> int {
 		vi, has := inc[v]
 		if !has || vi.count != 4 do return -1
+		// Every face around the point must be a quad; a triangle touching a four-edge
+		// point ends the loop rather than walking through a non-quad face.
+		for i in 0 ..< vi.count {
+			ne := edges[vi.edges[i]]
+			for fi in 0 ..< ne.face_count {
+				if m.faces[ne.faces[fi]].count != 4 do return -1
+			}
+		}
 		e := edges[eid]
 		adj: [8]int
 		adj_n := 0

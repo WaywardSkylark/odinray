@@ -59,3 +59,30 @@ edge_loop_stops_on_a_box_corner_and_runs_across_a_quad_grid :: proc(t: ^testing.
 	testing.expect(t, scene.mesh_edge_loop(&grid, int(grid.faces[1].first) + 1, &loop), "the grid middle edge has a loop")
 	testing.expectf(t, len(loop) == 3, "the loop crosses the three row edges, got %d", len(loop))
 }
+
+@(test)
+edge_loop_stops_at_a_four_edge_point_touching_a_triangle :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	for z in 0 ..< 3 do for x in 0 ..< 3 do append(&m.positions, scene.Vec3{f32(x), 0, f32(z)})
+	// 2x2 quad grid with the last cell replaced by triangle {4,5,7}: point 4 still has four edges.
+	_ = scene.mesh_add_face(&m, {0, 3, 4, 1})
+	_ = scene.mesh_add_face(&m, {1, 4, 5, 2})
+	_ = scene.mesh_add_face(&m, {3, 6, 7, 4})
+	_ = scene.mesh_add_face(&m, {4, 5, 7})
+	loop: [dynamic]int
+	defer delete(loop)
+	testing.expect(t, scene.mesh_edge_loop(&m, int(m.faces[0].first) + 2, &loop), "edge 1-4 is an edge")
+	testing.expectf(t, len(loop) == 1, "the triangle stops the loop, got %d edges", len(loop))
+}
+
+@(test)
+edge_loop_refuses_a_degenerate_corner :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.positions, scene.Vec3{0, 0, 0}, scene.Vec3{1, 0, 0}, scene.Vec3{0, 0, 1})
+	_ = scene.mesh_add_face(&m, {0, 0, 1, 2})
+	loop: [dynamic]int
+	defer delete(loop)
+	testing.expect(t, !scene.mesh_edge_loop(&m, 0, &loop), "a repeated-point corner is not an edge")
+}
