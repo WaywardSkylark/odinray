@@ -767,3 +767,88 @@ shapes_scene_copy_with_a_cone_draws :: proc(t: ^testing.T) {
 	testing.expect(t, pok && centre != sky, "the added cone is visible in the copied shapes scene")
 	testing.expect(t, int(id) > 0, "the cone is a scene node")
 }
+
+@(test)
+selecting_a_boolean_outlines_only_the_result_boundary :: proc(t: ^testing.T) {
+	s := shape_scene(scene.Shape(scene.Box{size = {1, 1, 1}}))
+	defer scene.destroy(&s)
+	op := scene.add_node(&s, "Union", scene.CSG_Op.Union, {0, 1, 0}, 0)
+	s.nodes[0].parent = op
+	_ = scene.add_node(&s, "Other", scene.Shape(scene.Box{size = {1, 1, 1}}), {-0.9, 1, 0}, 0)
+	s.nodes[2].parent = op
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, op)
+	under :: proc(s: ^scene.Scene, id: u32, selected: scene.Node_ID) -> bool {
+		cur := scene.Node_ID(id)
+		for _ in 0 ..< len(s.nodes) {
+			if cur == selected do return true
+			found := false
+			for n in s.nodes do if n.id == cur {
+				if n.parent == 0 do return false
+				cur = n.parent
+				found = true
+				break
+			}
+			if !found do return false
+		}
+		return false
+	}
+	interior := 0
+	bright := 0
+	for y in 0 ..< v.h do for x in 0 ..< v.w {
+		p := y * v.w + x
+		if v.color[p] != 0x00FFE040 do continue
+		bright += 1
+		left := x > 0 && under(&s, v.ids[p - 1], op)
+		right := x < v.w - 1 && under(&s, v.ids[p + 1], op)
+		up := y > 0 && under(&s, v.ids[p - v.w], op)
+		down := y < v.h - 1 && under(&s, v.ids[p + v.w], op)
+		if left && right && up && down do interior += 1
+	}
+	testing.expect(t, bright > 10, "the boolean result has an outline")
+	testing.expect(t, interior == 0, "the outline has no seam between the boolean's children")
+}
+
+@(test)
+selecting_a_child_outlines_its_own_ghost :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}})
+	defer scene.destroy(&s)
+	op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {0, 0, 0}, 0)
+	s.nodes[0].parent = op
+	m := scene.add_material(&s, scene.Material{color = {0.2, 0.3, 0.9}})
+	ghost := scene.add_node(&s, "Ghost", scene.Shape(scene.Box{size = {1.4, 1.4, 1.4}}), {0, 1, 0}, m)
+	s.nodes[int(ghost) - 1].parent = op
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s, ghost)
+	n := 0
+	for p in v.color do if p == 0x00FFE040 do n += 1
+	testing.expect(t, n > 10, "selecting a child outlines that child's ghost")
+}
+
+
+@(test)
+a_glowing_shape_tints_a_nearby_surface :: proc(t: ^testing.T) {
+	s: scene.Scene
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.2, 0.3, 0.5}, horizon = {0.5, 0.5, 0.55}}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {0.2, 0.2, 0.2}})
+	floor := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}})
+	glow := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, emission = {1, 0.5, 0.2}})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {0, 0, 0}, floor)
+	scene.add_node(&s, "Glow", scene.Shape(scene.Sphere{radius = 0.3}), {0, 1.2, 0}, glow)
+	defer scene.destroy(&s)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	x, y, ok := project_point(s.camera, {0.8, 0, 0.8}, v.w, v.h)
+	testing.expect(t, ok, "the lit floor point projects")
+	lit := v.color[y * v.w + x]
+	for &m in s.materials do if m.emission.x > 0 do m.emission = {0, 0, 0}
+	scene.touch(&s)
+	raster.draw(&v, &s)
+	unlit := v.color[y * v.w + x]
+	testing.expect(t, lit != unlit, "the glowing shape tints the floor")
+	testing.expect(t, ((lit >> 16) & 0xff) > ((unlit >> 16) & 0xff), "the tint is warm")
+}
