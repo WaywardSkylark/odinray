@@ -649,10 +649,11 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	done_x := xray_x + editlayout.XRAY_W + editlayout.BUTTON_GAP
 	if ui.button(c, 141, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
 	ui.tooltip(c, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Point the camera at the picked parts (F)")
-	if ui.toggle(c, 142, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "X-ray", edit.xray) {
-		edit.xray = !edit.xray
+	new_xray := ui.toggle(c, 142, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "X-ray", edit.xray)
+	if new_xray != edit.xray {
+		edit.xray = new_xray
 		edit.changed = true
 	}
 	ui.tooltip(c, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "See hidden parts (G)")
-	return !ui.button(c, 124, done_x, editlayout.ROW_Y[6], W - (done_x - X), 18, "Done")
+	return !ui.button(c, 124, done_x, editlayout.ROW_Y[6], editlayout.DONE_W, 18, "Done")
 }

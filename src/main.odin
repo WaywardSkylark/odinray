@@ -501,7 +501,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(262, c.h - 40), "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(276, c.h - 40), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == 0 && n != nil) {
