@@ -1378,6 +1378,76 @@ mesh_connect_points :: proc(m: ^Mesh, a, b: u32) -> bool {
 }
 
 @(private)
+Boundary_Loop :: struct {
+	verts: [dynamic]u32,
+	uvs:   [dynamic][2]f32,
+	group: u16,
+	smooth: bool,
+}
+
+// Boundary edges are directed as their one face walks them; the loop runs the same way.
+@(private)
+mesh_boundary_loop :: proc(m: ^Mesh, corner: int) -> (loop: Boundary_Loop, ok: bool) {
+	face, edge := mesh_corner_face(m^, corner)
+	if face < 0 do return loop, false
+	EI :: struct { count: int, from, to: u32, uv: [2]f32, face: int }
+	uses := make(map[Mesh_Edge_Key]EI, context.temp_allocator)
+	for f, fi in m.faces {
+		for k in 0 ..< f.count {
+			c := m.corners[f.first + k]
+			n := m.corners[f.first + (k + 1) % f.count]
+			key := mesh_edge_key(c.vertex, n.vertex)
+			u := uses[key]
+			u.count += 1
+			if u.count == 1 {
+				u.from, u.to, u.uv, u.face = c.vertex, n.vertex, c.uv, fi
+			}
+			uses[key] = u
+		}
+	}
+	a0 := m.corners[m.faces[face].first + u32(edge)].vertex
+	b0 := m.corners[m.faces[face].first + u32((edge + 1) % int(m.faces[face].count))].vertex
+	key0 := mesh_edge_key(a0, b0)
+	u0, found := uses[key0]
+	if !found || u0.count != 1 || u0.from != a0 || u0.to != b0 do return loop, false
+	out := make(map[u32]EI, context.temp_allocator)
+	for key, u in uses do if u.count == 1 do out[u.from] = u
+	append(&loop.verts, a0)
+	append(&loop.uvs, u0.uv)
+	loop.group, loop.smooth = m.faces[u0.face].group, m.faces[u0.face].smooth
+	cur := a0
+	next := b0
+	for _ in 0 ..< len(m.faces) + 4 {
+		if next == a0 do return loop, len(loop.verts) >= 3
+		append(&loop.verts, next)
+		e, has := out[next]
+		if !has do return loop, false
+		append(&loop.uvs, e.uv)
+		cur, next = next, e.to
+	}
+	return loop, false
+}
+
+// Close an open boundary loop with one face, wound opposite the faces it joins.
+mesh_fill_hole :: proc(m: ^Mesh, corner: int) -> bool {
+	loop, ok := mesh_boundary_loop(m, corner)
+	if !ok do return false
+	defer delete(loop.verts)
+	defer delete(loop.uvs)
+	n := len(loop.verts)
+	vs := make([]u32, n, context.temp_allocator)
+	uvs := make([][2]f32, n, context.temp_allocator)
+	for i in 0 ..< n {
+		j := n - 1 - i
+		vs[i] = loop.verts[j]
+		uvs[i] = loop.uvs[j]
+	}
+	if !mesh_add_face(m, vs, uvs, loop.group, loop.smooth) do return false
+	m.version += 1
+	return true
+}
+
+@(private)
 mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	selected := make(map[Mesh_Edge_Key]bool, context.temp_allocator)
 	for p in pairs do selected[mesh_edge_key(p[0], p[1])] = true
