@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: MIT
 package tests
 
+import "core:strings"
 import "core:testing"
 import "src:scene"
 
@@ -11,7 +12,7 @@ loop_cut_splits_a_ring_and_keeps_frames :: proc(t: ^testing.T) {
 	moved: [dynamic]scene.Vec3
 	for p in m.positions do append(&moved, p + {0, 1, 0})
 	append(&m.frames, moved)
-	append(&m.frame_names, "a", "b")
+	append(&m.frame_names, strings.clone("a"), strings.clone("b"))
 	before_faces := len(m.faces)
 	ok := scene.mesh_loop_cut(&m, 0)
 	testing.expect(t, ok, "the box edge ring is cut")
