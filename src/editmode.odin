@@ -32,6 +32,7 @@ Edit_State :: struct {
 	start:    [dynamic]maths.Vec3,
 	grab:     maths.Vec3,
 	facing:   maths.Vec3,
+	axis:     int,            // 0 moves freely across the screen; 1, 2, 3 only along world X, Y, Z
 	// Shift+drag from empty space: everything inside the rectangle is added to the picks.
 	boxing:       bool,
 	box_a, box_b: [2]int,
@@ -204,18 +205,32 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 	edit.grab = middle / f32(max(len(picked), 1))
 	for p in edit.points do append(&edit.start, m.positions[p])
 	edit.facing = linalg.normalize(s.camera.target - ray.origin)
-	edit.grabbing, edit.moved = true, false
+	edit.grabbing, edit.moved, edit.axis = true, false, 0
 	return true
 }
 
 edit_drag :: proc(s: ^scene.Scene, history: ^scene.History, ray: scene.Ray) {
 	n, m := edit_target(s)
 	if n == nil || len(edit.points) == 0 do return
-	denom := linalg.dot(ray.dir, edit.facing)
-	if math.abs(denom) < 1e-6 do return
-	t := linalg.dot(edit.grab - ray.origin, edit.facing) / denom
-	if t <= 0 do return
-	offset := to_local_offset(n, ray.origin + ray.dir * t - edit.grab)
+	world: maths.Vec3
+	if edit.axis != 0 {
+		// The point on the axis line through the grabbed point that comes nearest the pointer's ray.
+		a: maths.Vec3
+		a[edit.axis - 1] = 1
+		d := linalg.normalize(ray.dir)
+		w0 := ray.origin - edit.grab
+		ad := linalg.dot(a, d)
+		if 1 - ad * ad < 1e-6 do return   // looking straight down the axis: no way to tell how far
+		t := (linalg.dot(w0, a) - ad * linalg.dot(w0, d)) / (1 - ad * ad)
+		world = a * t
+	} else {
+		denom := linalg.dot(ray.dir, edit.facing)
+		if math.abs(denom) < 1e-6 do return
+		t := linalg.dot(edit.grab - ray.origin, edit.facing) / denom
+		if t <= 0 do return
+		world = ray.origin + ray.dir * t - edit.grab
+	}
+	offset := to_local_offset(n, world)
 	to := make([]maths.Vec3, len(edit.points), context.temp_allocator)
 	for p, i in edit.start do to[i] = p + offset
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
@@ -329,6 +344,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	ui.label(c, X, 164, "Click picks, Shift adds", true)
 	ui.label(c, X, 176, "or boxes, drag moves", true)
+	ui.label(c, X, 188, "X Y Z: drag on one axis", true)
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
 	if edit.kind == .Face && len(edit.selected) > 0 {
 		half := (W - 2) / 2

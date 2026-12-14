@@ -615,6 +615,10 @@ main :: proc() {
 		if !input.held do grabbing, edit.grabbing = false, false
 		if edit.boxing && !input.held do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
+		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
+			edit.axis = 0 if edit.axis == input.axis else input.axis
+			status_at = {}
+		}
 		if edit.boxing && dragged {
 			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
 			edit.changed = true
@@ -670,7 +674,9 @@ main :: proc() {
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
-				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked   Tab or Esc: done", mode, n.name, len(edit.selected))
+				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}
+				along := alongs[edit.axis if edit.grabbing else 0]
+				status = fmt.bprintf(status_buf[:], "%s   editing %s: %d picked%s   Tab or Esc: done", mode, n.name, len(edit.selected), along)
 			} else if n != nil {
 				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape" if can_edit_shape(n) else "%s   %s selected: drag to move", mode, n.name)
 			} else {

@@ -60,6 +60,9 @@ language in the scene file.
 - Edit mode follows parents: the edited mesh is placed with its groups' moves, turns and sizes
   (a placed copy of the node goes to the pickers and wire drawing), so the shortcut is gone.
   Checked live: a box in a moved, turned group; wire and face pick line up.
+- X, Y or Z during an edit-mode drag keeps the move on that world axis (nearest point of the
+  axis line to the pointer's ray); the same key again frees it; the status line says "along Y".
+  Checked live: the box's top face rises straight up. The status line takes the panel colours.
 - Flip turns picked faces round (`scene.mesh_flip_face`, tested). Delete and Flip share a row.
 - Checked live: Play on a generated eight-frame bouncing MD3 cycles and loops; rectangle
   picking on the sphere. 225 tests.
