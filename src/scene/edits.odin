@@ -112,8 +112,7 @@ drop_undone :: proc(h: ^History) {
 
 // Move points of a mesh and remember how to undo it. `to` holds one position per entry of
 // `points`. While `dragging`, a move of the same points folds into the last step.
-// shortcut: moving points changes frame 0 only, so an animated model's other frames keep their
-// old shape there; move every frame by the same offset when animated models get edited often.
+// An animated model's other frames move each point by the same offset as frame 0.
 move_mesh_points :: proc(s: ^Scene, h: ^History, id: Mesh_ID, points: []u32, to: []Vec3, dragging := false) -> bool {
 	m := find_mesh(s, id)
 	if m == nil || len(points) == 0 || len(points) != len(to) do return false
@@ -128,18 +127,23 @@ move_mesh_points :: proc(s: ^Scene, h: ^History, id: Mesh_ID, points: []u32, to:
 		append(&h.edits, Edit{is_mesh = true, mesh = id, points = slice.clone(points), points_before = before, points_after = slice.clone(to)})
 		h.at += 1
 	}
-	for p, i in points do m.positions[p] = to[i]
-	m.version += 1
+	set_mesh_points(m, points, to)
 	touch(s)
 	return true
+}
+
+@(private)
+set_mesh_points :: proc(m: ^Mesh, points: []u32, to: []Vec3) {
+	for &f in m.frames do for p, i in points do if int(p) < len(f) do f[p] += to[i] - m.positions[p]
+	for p, i in points do m.positions[p] = to[i]
+	m.version += 1
 }
 
 @(private)
 apply_mesh_points :: proc(s: ^Scene, e: Edit, to: []Vec3) {
 	m := find_mesh(s, e.mesh)
 	if m == nil do return
-	for p, i in e.points do m.positions[p] = to[i]
-	m.version += 1
+	set_mesh_points(m, e.points, to)
 	touch(s)
 }
 

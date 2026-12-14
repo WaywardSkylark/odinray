@@ -386,3 +386,25 @@ a_face_whose_first_corners_lie_on_a_line_still_has_a_direction :: proc(t: ^testi
 	scene.mesh_split_edge(&m, int(m.faces[0].first))   // a point between face 0's first two corners
 	testing.expect(t, linalg.length(scene.mesh_face_normal(m, 0) - before) < 1e-5, "the face still looks the same way")
 }
+
+@(test)
+moving_points_moves_every_animation_frame_alike :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	box := scene.mesh_box({2, 2, 2})
+	later: [dynamic]scene.Vec3
+	for p in box.positions do append(&later, p + {0, 5, 0})   // frame 1: the box raised by 5
+	append(&box.frames, later)
+	id := scene.add_mesh(&s, box)
+	m := scene.find_mesh(&s, id)
+	scene.move_mesh_points(&s, &h, id, {7}, {scene.Vec3{1, 2, 1}})
+	scene.move_mesh_points(&s, &h, id, {7}, {scene.Vec3{1, 3, 1}}, dragging = true)
+	testing.expect(t, m.frames[0][7] == {1, 8, 1}, "frame 1 moves by the same offset as frame 0")
+	testing.expect(t, m.frames[0][0] == m.positions[0] + {0, 5, 0}, "other points stay put")
+	scene.undo(&s, &h)
+	testing.expect(t, m.positions[7] == {1, 1, 1} && m.frames[0][7] == {1, 6, 1}, "undo puts every frame back")
+	scene.redo(&s, &h)
+	testing.expect(t, m.frames[0][7] == {1, 8, 1}, "and redo moves them again")
+}
