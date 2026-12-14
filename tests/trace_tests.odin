@@ -1531,3 +1531,25 @@ white_metal_and_glass_keep_all_light :: proc(t: ^testing.T) {
 		testing.expectf(t, abs(c.r - 1) < 0.02, "white %s returned %v", "metal" if kind == 0 else "glass", c.r)
 	}
 }
+
+@(test)
+pick_part_returns_the_child_and_the_boolean_root :: proc(t: ^testing.T) {
+	s := load_scene(t, `odinray scene 1
+camera target 0 0 0 yaw 0.5 pitch 0.3 distance 6 fov 45
+sky top 0.3 0.5 0.8 horizon 0.85 0.88 0.9
+light sun dir 0.4 0.8 0.3 color 1 0.97 0.9
+material color 0.5 0.5 0.5 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
+material color 0.85 0.3 0.25 roughness 0.7 metal 0 ior 0 transmission 0 emission 0 0 0
+node "Cut" difference
+node "Ball" sphere radius 1
+  parent 1
+  material 0
+node "Bite" sphere radius 0.4
+  parent 1
+  position 0.5 0 0
+  material 1`)
+	defer scene.destroy(&s)
+	root, child, _ := trace.pick_part(&s, scene.Ray{origin = {2, 0, 0}, dir = {-1, 0, 0}})
+	testing.expectf(t, root == s.nodes[0].id, "root id %d, got %d", s.nodes[0].id, root)
+	testing.expectf(t, child == s.nodes[1].id, "child id %d, got %d", s.nodes[1].id, child)
+}

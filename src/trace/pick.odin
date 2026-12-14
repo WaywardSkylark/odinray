@@ -6,7 +6,7 @@ import "src:scene"
 
 // The nearest visible node the ray hits, and where. Planes are not picked, so a click on the
 // ground selects nothing. Returns id 0 when nothing is hit.
-pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
+pick_part :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
 	nearest := f32(1e30)
 	for n in s.nodes {
 		if n.hidden do continue
@@ -31,7 +31,14 @@ pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
 				if !found do break
 			}
 			id = root.id
+			child = n.id
 		}
 	}
+	return
+}
+
+// The old two-result form: the top-level node and where it was hit.
+pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
+	id, _, point = pick_part(s, r)
 	return
 }
