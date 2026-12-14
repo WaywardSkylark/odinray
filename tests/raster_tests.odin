@@ -850,5 +850,7 @@ a_glowing_shape_tints_a_nearby_surface :: proc(t: ^testing.T) {
 	raster.draw(&v, &s)
 	unlit := v.color[y * v.w + x]
 	testing.expect(t, lit != unlit, "the glowing shape tints the floor")
-	testing.expect(t, ((lit >> 16) & 0xff) > ((unlit >> 16) & 0xff), "the tint is warm")
+	lr, lg := int((lit >> 16) & 0xff), int((lit >> 8) & 0xff)
+	ur, ug := int((unlit >> 16) & 0xff), int((unlit >> 8) & 0xff)
+	testing.expectf(t, lr - lg > ur - ug + 2, "the tint is warm: lit %08x unlit %08x", lit, unlit)
 }

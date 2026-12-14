@@ -71,6 +71,9 @@ TILE :: 32
 AMBIENT :: 0.16
 POINT_LIGHTS: [4]Point_Light
 POINT_COUNT: int
+POINT_STRENGTH :: f32(0.07)
+POINT_FALLOFF :: f32(0.55)
+POINT_AMBIENT :: f32(0.0)
 
 Point_Light :: struct { pos, color: maths.Vec3 }
 
@@ -141,14 +144,15 @@ shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	out := color * (maths.Vec3{AMBIENT, AMBIENT, AMBIENT} + light_col * d)
+	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	out := color * (maths.Vec3{amb, amb, amb} + light_col * d)
 	for i in 0 ..< POINT_COUNT {
 		p := POINT_LIGHTS[i]
 		v := p.pos - point
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
 		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += color * p.color * (nl * 0.6 / (1 + 0.35 * d2))
+		out += color * p.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
 	}
 	return out
 }
@@ -259,7 +263,8 @@ shade_node_local :: proc(
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	ambient := maths.Vec3{AMBIENT, AMBIENT, AMBIENT}
+	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	ambient := maths.Vec3{amb, amb, amb}
 	if _, is_hf := scene.as_heightfield(n^); is_hf {
 		slope := clamp(1 - abs(normal.y), 0, 1)
 		sky := (s.sky.top + s.sky.horizon) * 0.5
@@ -272,7 +277,7 @@ shade_node_local :: proc(
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
 		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += base * pl.color * (nl * 0.6 / (1 + 0.35 * d2))
+		out += base * pl.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
 	}
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
