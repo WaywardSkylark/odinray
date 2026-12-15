@@ -10,8 +10,47 @@ import "core:strconv"
 import "core:strings"
 import "src:scene"
 
+@(private)
+obj_dir_of :: proc(path: string) -> string {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' do return path[:i + 1]
+	}
+	return ""
+}
+
+@(private)
+obj_read_mtl :: proc(materials: ^map[string]string, base_dir, mtl_name: string) {
+	path := mtl_name
+	if mtl_name == "" do return
+	if !strings.has_prefix(mtl_name, "/") && !strings.has_prefix(mtl_name, "\\") do path = strings.concatenate({base_dir, mtl_name}, context.temp_allocator)
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return
+	text := string(data)
+	rest_text := text
+	current := ""
+	for line in strings.split_lines_iterator(&rest_text) {
+		s := strings.trim_space(line)
+		if s == "" || strings.has_prefix(s, "#") do continue
+		fields := strings.fields(s, context.temp_allocator)
+		if len(fields) == 0 do continue
+		switch fields[0] {
+		case "newmtl":
+			if len(fields) > 1 do current = strings.clone(fields[1], context.temp_allocator)
+		case "map_Kd":
+			if current == "" do continue
+			value := strings.trim_space(s[len("map_Kd"):])
+			if len(value) >= 2 && ((value[0] == '"' && value[len(value) - 1] == '"') || (value[0] == '\'' && value[len(value) - 1] == '\'')) {
+				value = value[1:len(value) - 1]
+			}
+			if value != "" do materials[current] = strings.clone(value, context.temp_allocator)
+		}
+	}
+}
+
 // The message is static or temporary text; when ok is false the mesh is empty.
-read_obj :: proc(text: string) -> (m: scene.Mesh, ok: bool, message: string) {
+read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: bool, message: string) {
+	materials := make(map[string]string, context.temp_allocator)
+	current_material := ""
 	uvs := make([dynamic][2]f32, context.temp_allocator)
 	face_v := make([dynamic]u32, context.temp_allocator)
 	face_uv := make([dynamic][2]f32, context.temp_allocator)
@@ -42,12 +81,28 @@ read_obj :: proc(text: string) -> (m: scene.Mesh, ok: bool, message: string) {
 			uv: [2]f32
 			for i in 0 ..< min(2, len(f) - 1) do uv[i], _ = strconv.parse_f32(f[i + 1])
 			append(&uvs, uv)
+		case "mtllib":
+			rest_mtl := strings.trim_space(line[len("mtllib"):])
+			if rest_mtl != "" do obj_read_mtl(&materials, base_dir, rest_mtl)
 		case "g", "o", "usemtl":
-			// Each of these starts a new named part.
+			// Each of these starts a new named part, except a material on an unused part.
+			if f[0] == "usemtl" && len(f) > 1 do current_material = f[1]
 			if group_used || len(m.groups) == 0 {
 				append(&m.groups, strings.clone(f[1] if len(f) > 1 else "part"))
+				tex := ""
+				if current_material != "" {
+					if found, has := materials[current_material]; has do tex = found
+				}
+				append(&m.group_images, strings.clone(tex))
 				group = u16(len(m.groups) - 1)
 				group_used = false
+			} else if f[0] == "usemtl" && current_material != "" {
+				if found, has := materials[current_material]; has {
+					if len(m.group_images) == len(m.groups) && int(group) < len(m.group_images) {
+						delete(m.group_images[group])
+						m.group_images[group] = strings.clone(found)
+					}
+				}
 			}
 		case "s":
 			smooth = len(f) > 1 && f[1] != "off" && f[1] != "0"
@@ -70,7 +125,14 @@ read_obj :: proc(text: string) -> (m: scene.Mesh, ok: bool, message: string) {
 				append(&face_uv, uv)
 			}
 			if len(face_v) < 3 do continue   // a line or a point: nothing to draw
-			if len(m.groups) == 0 do append(&m.groups, strings.clone("part"))
+			if len(m.groups) == 0 {
+				append(&m.groups, strings.clone("part"))
+				tex := ""
+				if current_material != "" {
+					if found, has := materials[current_material]; has do tex = found
+				}
+				append(&m.group_images, strings.clone(tex))
+			}
 			scene.mesh_add_face(&m, face_v[:], face_uv[:], group, smooth)
 			group_used = true
 		}
@@ -125,7 +187,7 @@ write_obj :: proc(m: scene.Mesh) -> string {
 load_obj :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
-	m, ok, message = read_obj(string(data))
+	m, ok, message = read_obj(string(data), obj_dir_of(path))
 	if ok {
 		m.source = strings.clone(path)
 		m.saved = m.version

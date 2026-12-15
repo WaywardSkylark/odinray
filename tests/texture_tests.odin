@@ -1,0 +1,248 @@
+// SPDX-License-Identifier: MIT
+package tests
+
+import "core:encoding/base64"
+import "core:fmt"
+import "core:math"
+import "core:math/linalg"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "src:meshio"
+import "src:scene"
+import "src:texture"
+
+@(private)
+TEX_PNG22 :: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAFElEQVR4nGP4z8DwHwRZGME0AwMAPv8GAPpcE7AAAAAASUVORK5CYII="
+@(private)
+TEX_PNG1 :: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAAAAAA6fptVAAAACklEQVR4nGNoAAAAggCBd81ytgAAAABJRU5ErkJggg=="
+@(private)
+TEX_BMP22 :: "Qk1GAAAAAAAAADYAAAAoAAAAAgAAAAIAAAABABgAAAAAABAAAADEDgAAxA4AAAAAAAAAAAAA/wAA////AAAAAP8A/wAAAA=="
+@(private)
+TEX_TGA22 :: "AAACAAAAAAAAAAAAAgACABgA/wAA////AAD/AP8AAAAAAAAAAABUUlVFVklTSU9OLVhGSUxFLgA="
+@(private)
+TEX_JPG88 :: "/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgMCAgMDAwMEAwMEBQgFBQQEBQoHBwYIDAoMDAsKCwsNDhIQDQ4RDgsLEBYQERMUFRUVDA8XGBYUGBIUFRT/2wBDAQMEBAUEBQkFBQkUDQsNFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBQUFBT/wAARCAAIAAgDASIAAhEBAxEB/8QAHwAAAQUBAQEBAQEAAAAAAAAAAAECAwQFBgcICQoL/8QAtRAAAgEDAwIEAwUFBAQAAAF9AQIDAAQRBRIhMUEGE1FhByJxFDKBkaEII0KxwRVS0fAkM2JyggkKFhcYGRolJicoKSo0NTY3ODk6Q0RFRkdISUpTVFVWV1hZWmNkZWZnaGlqc3R1dnd4eXqDhIWGh4iJipKTlJWWl5iZmqKjpKWmp6ipqrKztLW2t7i5usLDxMXGx8jJytLT1NXW19jZ2uHi4+Tl5ufo6erx8vP09fb3+Pn6/8QAHwEAAwEBAQEBAQEBAQAAAAAAAAECAwQFBgcICQoL/8QAtREAAgECBAQDBAcFBAQAAQJ3AAECAxEEBSExBhJBUQdhcRMiMoEIFEKRobHBCSMzUvAVYnLRChYkNOEl8RcYGRomJygpKjU2Nzg5OkNERUZHSElKU1RVVldYWVpjZGVmZ2hpanN0dXZ3eHl6goOEhYaHiImKkpOUlZaXmJmaoqOkpaanqKmqsrO0tba3uLm6wsPExcbHyMnK0tPU1dbX2Nna4uPk5ebn6Onq8vP09fb3+Pn6/9oADAMBAAIRAxEAPwD50ooor8MP9Uz/2Q=="
+@(private)
+TEX_POS :: "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
+
+@(private)
+tex_bytes :: proc(b64: string, allocator := context.temp_allocator) -> []u8 {
+	data, err := base64.decode(b64, base64.DEC_TABLE, allocator)
+	if err != nil do return nil
+	return data
+}
+
+@(private)
+tex_write :: proc(path: string, b64: string) {
+	data := tex_bytes(b64, context.temp_allocator)
+	_ = os.write_entire_file(path, data)
+}
+
+@(private)
+tex_temp_root :: proc(name: string) -> string {
+	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	root := strings.concatenate({tmp, "/", name}, context.temp_allocator)
+	_ = os.make_directory(root)
+	return root
+}
+
+@(private)
+tex_large_bmp :: proc() -> []u8 {
+	// 2049 x 1 24-bit BMP: small on disk but wider than the texture size cap.
+	w, h := 2049, 1
+	row := ((w * 3 + 3) / 4) * 4
+	size := 54 + row * h
+	data := make([]u8, size)
+	data[0], data[1] = 'B', 'M'
+	put32 :: proc(b: []u8, at: int, v: u32) {
+		b[at], b[at + 1], b[at + 2], b[at + 3] = u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24)
+	}
+	put32(data, 2, u32(size))
+	put32(data, 10, 54)
+	put32(data, 14, 40)
+	put32(data, 18, u32(w))
+	put32(data, 22, u32(h))
+	data[26] = 1
+	data[28] = 24
+	return data
+}
+
+@(private)
+int_to_string :: proc(v: int) -> string { return fmt.aprintf("%d", v, allocator = context.temp_allocator) }
+
+@(private)
+tex_close :: proc(a, b: [4]f32, eps: f32 = 0.002) -> bool {
+	for i in 0 ..< 4 do if abs(a[i] - b[i]) > eps do return false
+	return true
+}
+
+@(test)
+textures_load_sample_and_resolve :: proc(t: ^testing.T) {
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root := strings.concatenate({tex_temp_root("odinray-tex-test"), "/"}, context.temp_allocator)
+	defer os.remove(root)
+
+	// Four tiny images: PNG, BMP and TGA share the exact 2x2 red/green/blue/white layout.
+	png := strings.concatenate({root, "a.png"}, context.temp_allocator)
+	bmp := strings.concatenate({root, "a.bmp"}, context.temp_allocator)
+	tga := strings.concatenate({root, "a.tga"}, context.temp_allocator)
+	jpg := strings.concatenate({root, "a.jpg"}, context.temp_allocator)
+	defer os.remove(png); defer os.remove(bmp); defer os.remove(tga); defer os.remove(jpg)
+	tex_write(png, TEX_PNG22)
+	tex_write(bmp, TEX_BMP22)
+	tex_write(tga, TEX_TGA22)
+	tex_write(jpg, TEX_JPG88)
+
+	tp, ok, msg := texture.texture_load(png)
+	testing.expectf(t, ok && tp != nil && tp.width == 2 && tp.height == 2, "PNG loads: %s", msg)
+	if !ok do return
+	tb, okb, msgb := texture.texture_load(bmp)
+	testing.expectf(t, okb && tb.width == 2 && tb.height == 2, "BMP loads: %s", msgb)
+	tt, okt, msgt := texture.texture_load(tga)
+	testing.expectf(t, okt && tt.width == 2 && tt.height == 2, "TGA loads: %s", msgt)
+	tj, okj, msgj := texture.texture_load(jpg)
+	testing.expectf(t, okj && tj.width == 8 && tj.height == 8, "JPEG loads: %s", msgj)
+	if !okb || !okt || !okj do return
+
+	red := [4]f32{1, 0, 0, 1}
+	green := [4]f32{0, 1, 0, 1}
+	blue := [4]f32{0, 0, 1, 1}
+	white := [4]f32{1, 1, 1, 1}
+	for pair in ([3]struct{ tex: ^texture.Texture, name: string }{{tp, "PNG"}, {tb, "BMP"}, {tt, "TGA"}}) {
+		testing.expectf(t, tex_close(texture.sample(pair.tex, {0.25, 0.25}), red), "%s red texel", pair.name)
+		testing.expectf(t, tex_close(texture.sample(pair.tex, {0.75, 0.25}), green), "%s green texel", pair.name)
+		testing.expectf(t, tex_close(texture.sample(pair.tex, {0.25, 0.75}), blue), "%s blue texel", pair.name)
+		testing.expectf(t, tex_close(texture.sample(pair.tex, {0.75, 0.75}), white), "%s white texel", pair.name)
+	}
+	testing.expectf(t, tex_close(texture.sample(tp, {1.25, 1.25}), red), "repeat wrap")
+	mid := texture.sample(tp, {0.5, 0.25})
+	testing.expectf(t, tex_close(mid, {0.5, 0.5, 0, 1}), "bilinear between red and green: %v", mid)
+	jred := texture.sample(tj, {0.5, 0.5})
+	testing.expectf(t, jred[0] > 0.8 && jred[1] < 0.1 && jred[2] < 0.1, "JPEG red sample: %v", jred)
+
+	// sRGB->linear: 128/255 should be about 0.2158, not 0.502.
+	gray := strings.concatenate({root, "gray.png"}, context.temp_allocator)
+	defer os.remove(gray)
+	tex_write(gray, TEX_PNG1)
+	tg, okg, msgg := texture.texture_load(gray)
+	testing.expectf(t, okg && tg.width == 1 && tg.height == 1, "gray PNG loads: %s", msgg)
+	if okg {
+		s := texture.sample(tg, {0.5, 0.5})
+		testing.expectf(t, abs(s[0] - texture.srgb_to_linear(128.0 / 255.0)) < 0.002 && s[0] < 0.3, "sRGB linearised: %v", s[0])
+		testing.expectf(t, tex_close(s, {s[0], s[0], s[0], 1}), "gray channels equal")
+	}
+
+	// Cache by resolved path.
+	tp2, ok2, _ := texture.texture_load(png)
+	testing.expectf(t, ok2 && tp2 == tp, "second load hits the cache")
+
+	// Missing, bad and oversized images are refused cleanly.
+	missing := strings.concatenate({root, "no-such.png"}, context.temp_allocator)
+	bad := strings.concatenate({root, "bad.png"}, context.temp_allocator)
+	defer os.remove(bad)
+	_ = os.write_entire_file(bad, transmute([]u8)string("not an image at all"))
+	if _, mok, mmsg := texture.texture_load(missing); testing.expect(t, !mok && mmsg != "", "missing file gives a message") {}
+	if _, bok, bmsg := texture.texture_load(bad); testing.expect(t, !bok && bmsg != "", "bad file gives a message") {}
+	wide := strings.concatenate({root, "wide.bmp"}, context.temp_allocator)
+	defer os.remove(wide)
+	large := tex_large_bmp()
+	defer delete(large)
+	_ = os.write_entire_file(wide, large)
+	if _, wok, wmsg := texture.texture_load(wide); testing.expectf(t, !wok && strings.contains(wmsg, "large"), "oversized image refused: %s", wmsg) {}
+
+	// --- OBJ mtllib map_Kd per group ---
+	obj := strings.concatenate({root, "model.obj"}, context.temp_allocator)
+	mtl := strings.concatenate({root, "model.mtl"}, context.temp_allocator)
+	defer os.remove(obj); defer os.remove(mtl)
+	_ = os.write_entire_file(obj, transmute([]u8)string("mtllib model.mtl\nusemtl mat\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n"))
+	_ = os.write_entire_file(mtl, transmute([]u8)string("newmtl mat\nmap_Kd a.png\n"))
+	om, ook, omsg := meshio.load_obj(obj)
+	defer scene.mesh_destroy(&om)
+	testing.expectf(t, ook && len(om.group_images) == 1 && om.group_images[0] == "a.png", "OBJ reads map_Kd: %s (%v)", omsg, om.group_images)
+	if ook {
+		paths := texture.resolve_mesh_images(&om)
+		testing.expectf(t, len(paths) == 1 && strings.has_suffix(paths[0], "a.png"), "OBJ texture resolves relative to the model")
+		ot, otok, otmsg := texture.load_mesh_group(&om, 0)
+		testing.expectf(t, otok && tex_close(texture.sample(ot, {0.25, 0.25}), red), "OBJ group texture loads: %s", otmsg)
+	}
+
+	// --- glTF side image and embedded images ---
+	gltf := strings.concatenate({root, "side.gltf"}, context.temp_allocator)
+	defer os.remove(gltf)
+	side_json := `{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Tri"}],"meshes":[{"name":"Tri","primitives":[{"attributes":{"POSITION":0},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"uri":"a.png"}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,` + TEX_POS + `"}]}`
+	_ = os.write_entire_file(gltf, transmute([]u8)side_json)
+	gm, gok, gmsg := meshio.load_gltf(gltf)
+	defer scene.mesh_destroy(&gm)
+	testing.expectf(t, gok && len(gm.group_images) == 1 && gm.group_images[0] == "a.png", "glTF side image uri in group_images: %s (%v)", gmsg, gm.group_images)
+	if gok {
+		gt, gtok, gtmsg := texture.load_mesh_group(&gm, 0)
+		testing.expectf(t, gtok && tex_close(texture.sample(gt, {0.25, 0.25}), red), "glTF side texture loads: %s", gtmsg)
+	}
+
+	// Embedded data URI image.
+	emb_json := strings.concatenate({`{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Tri"}],"meshes":[{"name":"Tri","primitives":[{"attributes":{"POSITION":0},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"uri":"data:image/png;base64,`, TEX_PNG22, `"}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36,"uri":"data:application/octet-stream;base64,`, TEX_POS, `"}]}`}, context.temp_allocator)
+	em, eok, emsg := meshio.read_gltf_bytes(transmute([]u8)emb_json, "")
+	defer scene.mesh_destroy(&em)
+	testing.expectf(t, eok && len(em.group_images) == 1 && strings.has_prefix(em.group_images[0], "data:image/png;base64,"), "embedded data URI image: %s", emsg)
+	if eok {
+		et, etok, etmsg := texture.texture_load(em.group_images[0])
+		testing.expectf(t, etok && tex_close(texture.sample(et, {0.25, 0.25}), red), "embedded data URI texture loads: %s", etmsg)
+	}
+
+	// Embedded bufferView image: positions (36 bytes) followed by a PNG in one data-URI buffer.
+	png_bytes := tex_bytes(TEX_PNG22, context.temp_allocator)
+	pos_bytes := tex_bytes(TEX_POS, context.temp_allocator)
+	combined := make([dynamic]u8, context.temp_allocator)
+	append(&combined, ..pos_bytes)
+	img_off := len(combined)
+	append(&combined, ..png_bytes)
+	b64, _ := base64.encode(combined[:], base64.ENC_TABLE, context.temp_allocator)
+	bv_json := strings.concatenate({`{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Tri"}],"meshes":[{"name":"Tri","primitives":[{"attributes":{"POSITION":0},"material":0}]}],"materials":[{"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],"textures":[{"source":0}],"images":[{"bufferView":1,"mimeType":"image/png"}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36},{"buffer":0,"byteOffset":`, int_to_string(img_off), `,"byteLength":`, int_to_string(len(png_bytes)), `}],"buffers":[{"byteLength":`, int_to_string(len(combined)), `,"uri":"data:application/octet-stream;base64,`, b64, `"}]}`}, context.temp_allocator)
+	bvm, bvok, bvmsg := meshio.read_gltf_bytes(transmute([]u8)bv_json, "")
+	defer scene.mesh_destroy(&bvm)
+	testing.expectf(t, bvok && len(bvm.group_images) == 1 && strings.has_prefix(bvm.group_images[0], "data:image/png;base64,"), "bufferView image becomes a data URI: %s", bvmsg)
+	if bvok {
+		bt, btok, btmsg := texture.texture_load(bvm.group_images[0])
+		testing.expectf(t, btok && tex_close(texture.sample(bt, {0.25, 0.25}), red), "bufferView image loads: %s", btmsg)
+	}
+
+	// --- Quake game root and MD3 .skin resolution ---
+	game := strings.concatenate({root, "game"}, context.temp_allocator)
+	models := strings.concatenate({game, "/models"}, context.temp_allocator)
+	players := strings.concatenate({models, "/players"}, context.temp_allocator)
+	sarge := strings.concatenate({players, "/sarge"}, context.temp_allocator)
+	_ = os.make_directory(game); _ = os.make_directory(models); _ = os.make_directory(players); _ = os.make_directory(sarge)
+	defer os.remove(sarge); defer os.remove(players); defer os.remove(models); defer os.remove(game)
+	model := strings.concatenate({sarge, "/upper.md3"}, context.temp_allocator)
+	def_tga := strings.concatenate({sarge, "/default.tga"}, context.temp_allocator)
+	only_png := strings.concatenate({sarge, "/only.png"}, context.temp_allocator)
+	alt_png := strings.concatenate({sarge, "/alt.png"}, context.temp_allocator)
+	skin := strings.concatenate({sarge, "/upper.skin"}, context.temp_allocator)
+	defer os.remove(model); defer os.remove(def_tga); defer os.remove(only_png); defer os.remove(alt_png); defer os.remove(skin)
+	_ = os.write_entire_file(model, transmute([]u8)string(""))
+	tex_write(def_tga, TEX_TGA22)
+	tex_write(only_png, TEX_PNG22)
+	tex_write(alt_png, TEX_PNG22)
+	qm: scene.Mesh
+	append(&qm.groups, strings.clone("surface"))
+	append(&qm.group_images, strings.clone("models/players/sarge/default"))
+	qm.source = strings.clone(model)
+	defer scene.mesh_destroy(&qm)
+	paths_q := texture.resolve_mesh_images(&qm)
+	testing.expectf(t, len(paths_q) == 1 && strings.has_suffix(paths_q[0], "default.tga"), "Quake shader tries game root + .tga: %v", paths_q)
+	qt, qtok, qtmsg := texture.load_mesh_group(&qm, 0)
+	testing.expectf(t, qtok && tex_close(texture.sample(qt, {0.25, 0.25}), red), "Quake texture loads: %s", qtmsg)
+
+	// No .tga/.jpg for 'only': falls back to .png; then .skin remaps to alt.png.
+	delete(qm.group_images[0])
+	qm.group_images[0] = strings.clone("models/players/sarge/only")
+	paths_png := texture.resolve_mesh_images(&qm)
+	testing.expectf(t, len(paths_png) == 1 && strings.has_suffix(paths_png[0], "only.png"), "Quake shader falls back to .png: %v", paths_png)
+	// Skin remap for group 'surface': default maps to alt.
+	_ = os.write_entire_file(skin, transmute([]u8)string("surface,models/players/sarge/alt\n"))
+	delete(qm.group_images[0])
+	qm.group_images[0] = strings.clone("models/players/sarge/default")
+	alt_paths := texture.resolve_mesh_images(&qm)
+	testing.expectf(t, len(alt_paths) == 1 && strings.has_suffix(alt_paths[0], "alt.png"), "MD3 .skin overrides the shader: %v", alt_paths)
+}

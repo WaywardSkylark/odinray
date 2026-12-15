@@ -1,0 +1,304 @@
+// SPDX-License-Identifier: MIT
+// Texture loading, caching, UV sampling and model texture resolution. No renderer imports.
+package texture
+
+import "core:encoding/base64"
+import "core:fmt"
+import "core:image"
+@(require) import "core:image/bmp"
+@(require) import "core:image/jpeg"
+@(require) import "core:image/png"
+@(require) import "core:image/tga"
+import "core:math"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:sync"
+import "src:scene"
+
+MAX_DIMENSION :: 2048
+MAX_PIXELS :: 2048 * 2048
+MAX_FILE_BYTES :: 64 << 20
+
+// RGBA8 pixels in the file's sRGB encoding; sample() converts to linear light.
+Texture :: struct {
+	width:  int,
+	height: int,
+	pixels: []u8,
+}
+
+@(private)
+texture_cache: map[string]^Texture
+@(private)
+texture_lock: sync.Mutex
+
+@(private)
+texture_cache_ensure :: proc() {
+	if texture_cache == nil do texture_cache = make(map[string]^Texture)
+}
+
+texture_cache_clear :: proc() {
+	sync.mutex_lock(&texture_lock)
+	if texture_cache != nil {
+		for key, tex in texture_cache {
+			delete(tex.pixels)
+			free(tex)
+			delete(key)
+		}
+		delete(texture_cache)
+		texture_cache = nil
+	}
+	sync.mutex_unlock(&texture_lock)
+}
+
+@(private)
+texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, message: string) {
+	if len(data) == 0 do return nil, false, fmt.tprintf("%s: the file is empty", label)
+	if len(data) > MAX_FILE_BYTES do return nil, false, fmt.tprintf("%s: the image file is too large", label)
+	img, err := image.load_from_bytes(data, {.alpha_add_if_missing}, context.allocator)
+	if err != nil || img == nil do return nil, false, fmt.tprintf("%s: not a readable PNG, TGA, JPEG or BMP image", label)
+	defer image.destroy(img)
+	w, h := img.width, img.height
+	if w <= 0 || h <= 0 do return nil, false, fmt.tprintf("%s: the image has no pixels", label)
+	if w > MAX_DIMENSION || h > MAX_DIMENSION || w * h > MAX_PIXELS do return nil, false, fmt.tprintf("%s: the image is too large (%dx%d)", label, w, h)
+	if img.depth != 8 do return nil, false, fmt.tprintf("%s: only 8-bit images are supported", label)
+	if img.channels < 1 || img.channels > 4 do return nil, false, fmt.tprintf("%s: unsupported channel count", label)
+	need := w * h * img.channels
+	if len(img.pixels) < need do return nil, false, fmt.tprintf("%s: the image data is short", label)
+	out := make([]u8, w * h * 4)
+	for i in 0 ..< w * h {
+		base := i * img.channels
+		r, g, b, a := u8(0), u8(0), u8(0), u8(255)
+		switch img.channels {
+		case 1:
+			r, g, b = img.pixels[base], img.pixels[base], img.pixels[base]
+		case 2:
+			r, g, b = img.pixels[base], img.pixels[base], img.pixels[base]
+			a = img.pixels[base + 1]
+		case 3:
+			r, g, b = img.pixels[base], img.pixels[base + 1], img.pixels[base + 2]
+		case 4:
+			r, g, b, a = img.pixels[base], img.pixels[base + 1], img.pixels[base + 2], img.pixels[base + 3]
+		}
+		out[i * 4 + 0], out[i * 4 + 1], out[i * 4 + 2], out[i * 4 + 3] = r, g, b, a
+	}
+	tex = new(Texture)
+	tex.width, tex.height, tex.pixels = w, h, out
+	return tex, true, ""
+}
+
+// Load an image file (or a data: image URI) into RGBA8, cached by resolved path.
+// The returned texture stays owned by the cache until texture_cache_clear.
+texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string) {
+	is_data := strings.has_prefix(path, "data:")
+	key: string
+	if is_data {
+		key = strings.clone(path, context.temp_allocator)
+	} else {
+		abs, aerr := filepath.abs(path, context.temp_allocator)
+		key = abs if aerr == nil else strings.clone(path, context.temp_allocator)
+	}
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	texture_cache_ensure()
+	if found, has := texture_cache[key]; has do return found, true, ""
+	data: []u8
+	label := path
+	if is_data {
+		comma := strings.index_byte(path, ',')
+		if comma < 0 do return nil, false, "the image data URI has no comma"
+		if !strings.has_suffix(path[:comma], ";base64") do return nil, false, "the image data URI is not base64"
+		decoded, derr := base64.decode(path[comma + 1:], base64.DEC_TABLE, context.temp_allocator)
+		if derr != nil do return nil, false, "the image data URI is damaged"
+		data = decoded
+		label = "embedded image"
+	} else {
+		file_data, ferr := os.read_entire_file(path, context.allocator)
+		if ferr != nil do return nil, false, fmt.tprintf("could not read the image %s", path)
+		data = file_data
+	}
+	decoded_tex, dok, dmsg := texture_decode(data, label)
+	if !is_data do delete(data)
+	if !dok do return nil, false, dmsg
+	texture_cache[strings.clone(key)] = decoded_tex
+	return decoded_tex, true, ""
+}
+
+srgb_to_linear :: proc(c: f32) -> f32 {
+	x := clamp(c, 0, 1)
+	return x / 12.92 if x <= 0.04045 else math.pow((x + 0.055) / 1.055, 2.4)
+}
+
+@(private)
+texture_texel_linear :: proc(tex: ^Texture, x, y: int) -> [4]f32 {
+	w, h := tex.width, tex.height
+	xx := ((x % w) + w) % w
+	yy := ((y % h) + h) % h
+	i := (yy * w + xx) * 4
+	return {
+		srgb_to_linear(f32(tex.pixels[i]) / 255),
+		srgb_to_linear(f32(tex.pixels[i + 1]) / 255),
+		srgb_to_linear(f32(tex.pixels[i + 2]) / 255),
+		f32(tex.pixels[i + 3]) / 255,
+	}
+}
+
+// Bilinear sample with repeat wrapping, returned as linear RGBA (RGB linearised, alpha linear).
+sample :: proc(tex: ^Texture, uv: [2]f32) -> [4]f32 {
+	if tex == nil || tex.width <= 0 || tex.height <= 0 || len(tex.pixels) < tex.width * tex.height * 4 do return {0, 0, 0, 1}
+	u := uv.x - math.floor(uv.x)
+	v := uv.y - math.floor(uv.y)
+	x := u * f32(tex.width) - 0.5
+	y := v * f32(tex.height) - 0.5
+	x0 := int(math.floor(x))
+	y0 := int(math.floor(y))
+	fx := x - f32(x0)
+	fy := y - f32(y0)
+	c00 := texture_texel_linear(tex, x0, y0)
+	c10 := texture_texel_linear(tex, x0 + 1, y0)
+	c01 := texture_texel_linear(tex, x0, y0 + 1)
+	c11 := texture_texel_linear(tex, x0 + 1, y0 + 1)
+	out: [4]f32
+	for c in 0 ..< 4 {
+		top := c00[c] * (1 - fx) + c10[c] * fx
+		bot := c01[c] * (1 - fx) + c11[c] * fx
+		out[c] = top * (1 - fy) + bot * fy
+	}
+	return out
+}
+
+@(private)
+texture_hex :: proc(c: u8) -> int {
+	switch c {
+	case '0' ..= '9': return int(c - '0')
+	case 'a' ..= 'f': return int(c - 'a') + 10
+	case 'A' ..= 'F': return int(c - 'A') + 10
+	}
+	return -1
+}
+
+@(private)
+texture_percent_decode :: proc(s: string, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	i := 0
+	for i < len(s) {
+		if s[i] == '%' && i + 2 < len(s) {
+			hi := texture_hex(s[i + 1]); lo := texture_hex(s[i + 2])
+			if hi >= 0 && lo >= 0 {
+				strings.write_byte(&b, u8(hi * 16 + lo))
+				i += 3
+				continue
+			}
+		}
+		strings.write_byte(&b, s[i])
+		i += 1
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+texture_dir_of :: proc(path: string) -> string {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' do return path[:i + 1]
+	}
+	return ""
+}
+
+@(private)
+texture_has_ext :: proc(path: string) -> bool {
+	name := path
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' do name = path[i + 1:]
+	}
+	for i := len(name) - 1; i >= 0; i -= 1 {
+		if name[i] == '.' do return true
+	}
+	return false
+}
+
+@(private)
+texture_game_root :: proc(model_path: string) -> string {
+	lower := strings.to_lower(model_path, context.temp_allocator)
+	idx := strings.index(lower, "models/")
+	bs := strings.index(lower, "models\\")
+	if idx < 0 || (bs >= 0 && bs < idx) do idx = bs
+	if idx < 0 do return ""
+	return model_path[:idx]
+}
+
+@(private)
+texture_skin_override :: proc(model_path, group_name, image_name: string) -> string {
+	lower := strings.to_lower(model_path, context.temp_allocator)
+	if !strings.has_suffix(lower, ".md3") do return image_name
+	skin_path := strings.concatenate({model_path[:len(model_path) - 4], ".skin"}, context.temp_allocator)
+	if !os.exists(skin_path) do return image_name
+	data, err := os.read_entire_file(skin_path, context.temp_allocator)
+	if err != nil do return image_name
+	text := string(data)
+	rest := text
+	for line in strings.split_lines_iterator(&rest) {
+		s := strings.trim_space(line)
+		if s == "" || strings.has_prefix(s, "//") do continue
+		comma := strings.index_byte(s, ',')
+		if comma < 0 do continue
+		surface := strings.trim_space(s[:comma])
+		shader := strings.trim_space(s[comma + 1:])
+		if surface == group_name && shader != "" do return shader
+	}
+	return image_name
+}
+
+// Resolve one group image name to an existing file path (temp memory), or "".
+// Side files are relative to the model; Quake shader names try .tga/.jpg/.png under
+// the model's game root; a matching .skin beside an MD3 overrides the shader.
+resolve_mesh_image :: proc(model_path, group_name, image_name: string) -> string {
+	name := texture_skin_override(model_path, group_name, image_name)
+	if name == "" do return ""
+	if strings.has_prefix(name, "data:") || strings.has_prefix(name, "DATA:") do return name
+	name = texture_percent_decode(name)
+	// Absolute path already on disk.
+	if os.exists(name) do return name
+	model_dir := texture_dir_of(model_path)
+	// Relative to the model file first.
+	direct := strings.concatenate({model_dir, name}, context.temp_allocator)
+	if os.exists(direct) do return direct
+	if !texture_has_ext(name) {
+		for ext in ([3]string{".tga", ".jpg", ".png"}) {
+			p := strings.concatenate({direct, ext}, context.temp_allocator)
+			if os.exists(p) do return p
+		}
+	}
+	// Quake shader names: under the folder holding models/.
+	root := texture_game_root(model_path)
+	if root != "" || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models/") || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models\\") {
+		under := strings.concatenate({root, name}, context.temp_allocator)
+		if os.exists(under) do return under
+		if !texture_has_ext(name) {
+			for ext in ([3]string{".tga", ".jpg", ".png"}) {
+				p := strings.concatenate({under, ext}, context.temp_allocator)
+				if os.exists(p) do return p
+			}
+		}
+	}
+	return ""
+}
+
+// Resolve every mesh group image (temp slice, one per group). Unresolved entries are "".
+resolve_mesh_images :: proc(m: ^scene.Mesh) -> []string {
+	out := make([]string, len(m.groups), context.temp_allocator)
+	for g in 0 ..< len(m.groups) {
+		group := m.groups[g]
+		img := m.group_images[g] if g < len(m.group_images) else ""
+		out[g] = resolve_mesh_image(m.source, group, img)
+	}
+	return out
+}
+
+// Resolve and load one group's texture.
+load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool, message: string) {
+	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
+	img := m.group_images[group] if group < len(m.group_images) else ""
+	path := resolve_mesh_image(m.source, m.groups[group], img)
+	if path == "" do return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
+	return texture_load(path)
+}
