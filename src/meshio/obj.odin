@@ -153,7 +153,13 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			}
 		}
 		if !used || (m.source != "" && m.saved == m.version) do continue
-		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", strings.trim_suffix(scene_path, ".odinray"), i + 1)
+		base := strings.trim_suffix(scene_path, ".odinray")
+		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
+		// Never write over someone's glTF: it holds materials, skins and animations odinray drops.
+		lower := strings.to_lower(m.source, context.temp_allocator)
+		if (strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")) && !strings.has_prefix(m.source, base) {
+			m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+		}
 		if save_mesh(m.source, m) {
 			m.saved = m.version
 		} else {
@@ -169,6 +175,7 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	if strings.has_suffix(lower, ".md2") do return load_md2(path)
 	if strings.has_suffix(lower, ".mdl") do return load_mdl(path)
 	if strings.has_suffix(lower, ".md3") do return load_md3(path)
+	if strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb") do return load_gltf(path)
 	return load_obj(path)
 }
 
@@ -185,6 +192,14 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 	}
 	if strings.has_suffix(lower, ".md3") {
 		ok, _ := save_md3(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".glb") {
+		ok, _ := save_glb(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".gltf") {
+		ok, _ := save_gltf(path, m)
 		return ok
 	}
 	return save_obj(path, m)

@@ -43,6 +43,17 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: glTF import and export (lanturn's gltf1)
+
+- `.gltf` (base64 or side `.bin`) and `.glb` in; `.glb`/`.gltf` out. Triangles, node transforms
+  baked, UVs, groups, morph targets as frames. Own reader on `core:encoding/json` (vendor cgltf
+  has no Linux library). Every buffer range checked; fuzzed.
+- Review: an edited glTF would have been saved over the user's file, dropping its materials,
+  skins and animations; it now goes beside the scene (`scene-meshN.glb`). Primitives with
+  normals import smooth. Checked by hand on Khronos samples (Duck, AnimatedMorphCube, CesiumMan).
+- Not done: export writes no normals (engines will shade it flat), no materials, skins, sparse
+  accessors, or percent-encoded `.bin` names.
+
 ### 2026-12-14: tools keep animation frames in step (lanturn's edit16)
 
 - A property test gives a model two frames that are frame 0 shifted along x, runs every tool,
