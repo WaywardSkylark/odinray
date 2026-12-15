@@ -282,7 +282,7 @@ rig_gltf_save_scene_meshes_writes_side_glb_and_keeps_user_file :: proc(t: ^testi
 	after_user, _ := os.read_entire_file(user_obj, context.temp_allocator)
 	testing.expect(t, string(after_user) == user_data, "user's OBJ file untouched")
 	mesh := scene.find_mesh(&s, id)
-	testing.expectf(t, mesh.source == side_glb, "mesh source points at side glb: %s", mesh.source)
+	testing.expectf(t, same_path(mesh.source, side_glb), "mesh source points at side glb: %s", mesh.source)
 	back, ok, msg := meshio.load_gltf(side_glb)
 	defer scene.mesh_destroy(&back)
 	testing.expectf(t, ok && len(back.bones) == 2 && len(back.skin) == len(back.positions), "saved rigged glb loads back rigged: %s", msg)
