@@ -58,7 +58,14 @@ The interface restyle runs alongside, because it touches only `src/ui`.
   2026-12-15); a `.map` is brushes (convex solids from planes), which suits the boolean and mesh
   code, and a `.bsp` is a compiled level that would be read as meshes with textures.
 - **Model, light and bake in one program** (user, 2026-12-15): levels and models are built, lit
-  and baked in odinray itself. To settle when step 11 starts: what "bake" covers (light into
-  lightmaps or textures with the raytracer, a game-ready `.bsp`, or both), and which game the
-  baked output must load in.
+  and baked in odinray itself, and the result is a **playable level**: odinray compiles its own
+  `.bsp` (the work of the games' qbsp, vis and light tools, or q3map2), not only lightmaps.
+- **Which games** (user, 2026-12-15): Quake, Quake II and Quake III Arena, reading and writing
+  each one's `.map` and `.bsp`. OpenArena is its own target: a level made for it must load in
+  OpenArena directly, using only OpenArena's own files, never Quake III's. Later, maybe the
+  Unreal Tournament series.
+- **Reference copies** of the three Quake games are installed through Steam on the HP
+  (`~/.local/share/Steam/steamapps/common/`). They are for checking our files against the real
+  games only: no game data goes in the repo or ships with odinray, and tests that need it skip
+  when it is missing.
 - **Units and axes.** Quake is Z-up in inches; odinray is Y-up. Import and export convert.
