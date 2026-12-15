@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: Quake shader cutouts; raytracer drops stale pictures (lanturn's tidy1)
+
+- Quake cutouts now come from `scripts/*.shader` under the game root (alphaFunc GE128, GT0,
+  LT128); no script means opaque. The pixel guess and its shortcut are gone.
+- The raytracer, like the viewport, rebuilds geometry holding pictures when the picture cache is
+  cleared; render workers stop on their own token rather than the edit count.
+- Noted: the scripts are re-read whenever a mesh geometry is rebuilt (every paint stroke in the
+  raytraced view); cache the answer if painting a Quake model there feels slow.
+- HP and Windows: 380 tests pass. Sarge still raytraces with his skin.
+
 ### 2026-12-15: glTF export keeps colour and cutouts; backslash paths (lanturn's gltf3)
 
 - Saving a scene writes a glTF with the node's material colour (`baseColorFactor`) and each

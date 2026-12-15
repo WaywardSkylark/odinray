@@ -3,6 +3,7 @@
 package trace
 
 import "src:scene"
+import "src:texture"
 
 // The nearest visible node the ray hits, and where. Planes are not picked, so a click on the
 // ground selects nothing. Returns id 0 when nothing is hit.
@@ -21,7 +22,10 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 	// The window passes its renderer: when its render copy is up to date, the boolean picture and
 	// the mesh trees in it are used, so a click builds nothing.
 	snap: ^Snapshot
-	if reuse != nil && reuse.snap != nil && reuse.snap.edit == s.edit_count do snap = reuse.snap
+	if reuse != nil && reuse.snap != nil && reuse.snap.edit == s.edit_count &&
+	   reuse.tex_generation == texture.texture_cache_generation() {
+		snap = reuse.snap
+	}
 	nearest := f32(1e30)
 	any_boolean := false
 	mesh_cache: [dynamic]Mesh_Cache

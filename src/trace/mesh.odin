@@ -4,7 +4,6 @@ package trace
 
 import "core:math"
 import "core:math/linalg"
-import "core:strings"
 import "src:maths"
 import "src:scene"
 import "src:texture"
@@ -18,12 +17,14 @@ Mesh_Tri :: struct {
 }
 
 Mesh_Geometry :: struct {
-	tris:     []Mesh_Tri,
-	order:    []int,
-	bvh:      []BVH_Node,
-	bounds:   AABB,
-	textures: []^texture.Texture,   // one per mesh group; nil when missing
-	cutoffs:  []f32,                // alpha cutoff per group; 0 means opaque
+	tris:        []Mesh_Tri,
+	order:       []int,
+	bvh:         []BVH_Node,
+	bounds:      AABB,
+	textures:    []^texture.Texture,   // one per mesh group; nil when missing
+	cutoffs:     []f32,                // alpha cutoff per group; 0 means opaque
+	cutoff_above: []bool,              // true: cut when alpha >= cutoff (Quake LT128)
+	tex_generation: u64,               // texture cache generation this geometry belongs to
 }
 
 Mesh_Cache :: struct {
@@ -130,19 +131,25 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	// Load each group's picture once for this geometry; missing pictures stay nil.
 	g.textures = make([]^texture.Texture, len(m.groups))
 	g.cutoffs = make([]f32, len(m.groups))
-	source_lower := strings.to_lower(m.source, context.temp_allocator)
-	quake_model := strings.has_suffix(source_lower, ".md3") || strings.has_suffix(source_lower, ".md2") || strings.has_suffix(source_lower, ".mdl")
+	g.cutoff_above = make([]bool, len(m.groups))
 	for gi in 0 ..< len(m.groups) {
 		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
 		if gi >= len(m.group_images) || m.group_images[gi] == "" do continue
 		tex, tok, _ := texture.load_mesh_group(m, gi)
 		if tok do g.textures[gi] = tex
-		img_lower := strings.to_lower(m.group_images[gi], context.temp_allocator)
-		quake_shader := strings.has_prefix(img_lower, "models/") || strings.has_prefix(img_lower, "models\\")
-		// Quake model skins with transparent pixels use the usual GE128 alpha test.
-		// shortcut: guessed from the pixels, not the .shader script's alphaFunc; read scripts if a skin uses alpha for shine and shows holes.
-		if g.cutoffs[gi] == 0 && (quake_model || quake_shader) && g.textures[gi] != nil && texture.has_transparency(g.textures[gi]) {
-			g.cutoffs[gi] = 0.5
+		// Quake 3 cutout comes from the shader script's alphaFunc, never guessed from pixels.
+		if g.cutoffs[gi] == 0 {
+			group := m.groups[gi] if gi < len(m.groups) else ""
+			switch texture.quake_alpha_func(m.source, group, m.group_images[gi]) {
+			case .GE128:
+				g.cutoffs[gi] = f32(128.0 / 255.0)
+			case .GT0:
+				g.cutoffs[gi] = f32(1.0 / 512.0)
+			case .LT128:
+				g.cutoffs[gi] = f32(128.0 / 255.0)
+				g.cutoff_above[gi] = true
+			case .None:
+			}
 		}
 	}
 	g.order = make([]int, len(g.tris))
@@ -174,7 +181,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); free(g)
 }
 
 @(private)
@@ -202,14 +209,16 @@ mesh_attach :: proc(sh: ^Flat_Shape, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cac
 	if sh.kind != .Mesh do return
 	m := scene.find_mesh(sc, sh.mesh_id)
 	if m == nil do return
+	gen := texture.texture_cache_generation()
 	for &c in cache^ {
-		if c.mesh == rawptr(m) && c.version == m.version {
+		if c.mesh == rawptr(m) && c.version == m.version && c.geom.tex_generation == gen {
 			c.refs += 1
 			sh.mesh = c.geom
 			return
 		}
 	}
 	g := build_mesh_geometry(m)
+	g.tex_generation = gen
 	prune_mesh_cache(cache)
 	append(cache, Mesh_Cache{mesh = rawptr(m), version = m.version, geom = g, refs = 1})
 	sh.mesh = g
@@ -258,7 +267,9 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 					if grp < len(g.cutoffs) && g.cutoffs[grp] > 0 && grp < len(g.textures) && g.textures[grp] != nil {
 						w := 1 - u - v
 						uv := tri.uv0 * w + tri.uv1 * u + tri.uv2 * v
-						if texture.sample(g.textures[grp], uv)[3] < g.cutoffs[grp] do continue
+						alpha := texture.sample(g.textures[grp], uv)[3]
+						above := grp < len(g.cutoff_above) && g.cutoff_above[grp]
+						if (alpha >= g.cutoffs[grp]) if above else (alpha < g.cutoffs[grp]) do continue
 					}
 					best = t; best_tri = g.order[k]; bu = u; bv = v
 				}
