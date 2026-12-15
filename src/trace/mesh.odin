@@ -4,6 +4,7 @@ package trace
 
 import "core:math"
 import "core:math/linalg"
+import "core:strings"
 import "src:maths"
 import "src:scene"
 import "src:texture"
@@ -22,6 +23,7 @@ Mesh_Geometry :: struct {
 	bvh:      []BVH_Node,
 	bounds:   AABB,
 	textures: []^texture.Texture,   // one per mesh group; nil when missing
+	cutoffs:  []f32,                // alpha cutoff per group; 0 means opaque
 }
 
 Mesh_Cache :: struct {
@@ -127,10 +129,20 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g.tris = g.tris[:at]
 	// Load each group's picture once for this geometry; missing pictures stay nil.
 	g.textures = make([]^texture.Texture, len(m.groups))
+	g.cutoffs = make([]f32, len(m.groups))
+	source_lower := strings.to_lower(m.source, context.temp_allocator)
+	quake_model := strings.has_suffix(source_lower, ".md3") || strings.has_suffix(source_lower, ".md2") || strings.has_suffix(source_lower, ".mdl")
 	for gi in 0 ..< len(m.groups) {
+		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
 		if gi >= len(m.group_images) || m.group_images[gi] == "" do continue
 		tex, tok, _ := texture.load_mesh_group(m, gi)
 		if tok do g.textures[gi] = tex
+		img_lower := strings.to_lower(m.group_images[gi], context.temp_allocator)
+		quake_shader := strings.has_prefix(img_lower, "models/") || strings.has_prefix(img_lower, "models\\")
+		// Quake model skins with transparent pixels use the usual GE128 alpha test.
+		if g.cutoffs[gi] == 0 && (quake_model || quake_shader) && g.textures[gi] != nil && texture.has_transparency(g.textures[gi]) {
+			g.cutoffs[gi] = 0.5
+		}
 	}
 	g.order = make([]int, len(g.tris))
 	for i in 0 ..< len(g.tris) do g.order[i] = i
@@ -161,7 +173,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); free(g)
 }
 
 @(private)
@@ -241,6 +253,12 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 				if v < -1e-4 || u + v > 1 + 1e-4 do continue
 				t := dot(e2, qv) * inv
 				if t >= t_min && t < best {
+					grp := int(tri.group)
+					if grp < len(g.cutoffs) && g.cutoffs[grp] > 0 && grp < len(g.textures) && g.textures[grp] != nil {
+						w := 1 - u - v
+						uv := tri.uv0 * w + tri.uv1 * u + tri.uv2 * v
+						if texture.sample(g.textures[grp], uv)[3] < g.cutoffs[grp] do continue
+					}
 					best = t; best_tri = g.order[k]; bu = u; bv = v
 				}
 			}

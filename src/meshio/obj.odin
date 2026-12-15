@@ -313,6 +313,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 // The colour an imported model's material starts with: white when it has pictures, since the
 // picture is multiplied by it and grey would darken it; light grey otherwise.
 import_color :: proc(m: scene.Mesh) -> scene.Vec3 {
+	if m.has_import_color do return m.import_color
 	for img, g in m.group_images {
 		if img != "" && texture.resolve_mesh_image(m.source, m.groups[g] if g < len(m.groups) else "", img) != "" do return {1, 1, 1}
 	}
