@@ -9,6 +9,7 @@ import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:raster"
+import "src:games/quake"
 import "src:scene"
 import "src:texture"
 import "src:trace"
@@ -30,6 +31,7 @@ tidy1_quad_scene :: proc(source, image: string) -> (s: scene.Scene, out: []u32) 
 	_ = scene.mesh_add_face(&m, {0,1,2,3}, [][2]f32{{0,1},{1,1},{1,0},{0,0}}, 0)
 	append(&m.groups, strings.clone("surface"))
 	append(&m.group_images, strings.clone(image))
+	quake.mesh_shader_cutouts(&m)   // as loading the model does
 	mid := scene.add_mesh(&s, m)
 	scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
 	out = make([]u32, 64 * 64)
@@ -174,11 +176,20 @@ quake_cutouts_come_from_shader_scripts :: proc(t: ^testing.T) {
 	defer tidy1_remove_shader_assets(root)
 	testing.expect(t, !werr, "shader test assets written")
 
-	testing.expectf(t, texture.quake_alpha_func(model, "surface", "models/players/test/cut") == .GE128, "GE128 shader recognised")
-	testing.expectf(t, texture.quake_alpha_func(model, "surface", "models/players/test/gt") == .GT0, "GT0 shader recognised")
-	testing.expectf(t, texture.quake_alpha_func(model, "surface", "models/players/test/lt") == .LT128, "LT128 shader recognised")
-	testing.expectf(t, texture.quake_alpha_func(model, "surface", "models/players/test/plain") == .None, "script without alphaFunc is opaque")
-	testing.expectf(t, texture.quake_alpha_func(model, "surface", "models/players/test/missing") == .None, "no script is opaque")
+	// Worked out once at load time into plain per-part settings.
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	m.source = strings.clone(model)
+	for name in ([5]string{"cut", "gt", "lt", "plain", "missing"}) {
+		append(&m.groups, strings.clone("surface"))
+		append(&m.group_images, strings.concatenate({"models/players/test/", name}))
+	}
+	quake.mesh_shader_cutouts(&m)
+	testing.expectf(t, m.group_alpha_cutoff[0] == 128.0 / 255.0 && !m.group_alpha_invert[0], "GE128 shader recognised")
+	testing.expectf(t, m.group_alpha_cutoff[1] == 1.0 / 512.0 && !m.group_alpha_invert[1], "GT0 shader recognised")
+	testing.expectf(t, m.group_alpha_cutoff[2] == 128.0 / 255.0 && m.group_alpha_invert[2], "LT128 shader recognised")
+	testing.expectf(t, m.group_alpha_cutoff[3] == 0, "script without alphaFunc is opaque")
+	testing.expectf(t, m.group_alpha_cutoff[4] == 0, "no script is opaque")
 
 	// GE128: transparent left pixels are cut out, opaque right pixels draw.
 	gs, gout := tidy1_quad_scene(model, "models/players/test/cut")

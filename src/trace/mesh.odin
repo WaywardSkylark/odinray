@@ -23,7 +23,7 @@ Mesh_Geometry :: struct {
 	bounds:      AABB,
 	textures:    []^texture.Texture,   // one per mesh group; nil when missing
 	cutoffs:     []f32,                // alpha cutoff per group; 0 means opaque
-	cutoff_above: []bool,              // true: cut when alpha >= cutoff (Quake LT128)
+	cutoff_above: []bool,              // true: cut when alpha >= cutoff instead
 	tex_generation: u64,               // texture cache generation this geometry belongs to
 }
 
@@ -134,23 +134,10 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g.cutoff_above = make([]bool, len(m.groups))
 	for gi in 0 ..< len(m.groups) {
 		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
+		if gi < len(m.group_alpha_invert) do g.cutoff_above[gi] = m.group_alpha_invert[gi]
 		if gi >= len(m.group_images) || m.group_images[gi] == "" do continue
 		tex, tok, _ := texture.load_mesh_group(m, gi)
 		if tok do g.textures[gi] = tex
-		// Quake 3 cutout comes from the shader script's alphaFunc, never guessed from pixels.
-		if g.cutoffs[gi] == 0 {
-			group := m.groups[gi] if gi < len(m.groups) else ""
-			switch texture.quake_alpha_func(m.source, group, m.group_images[gi]) {
-			case .GE128:
-				g.cutoffs[gi] = f32(128.0 / 255.0)
-			case .GT0:
-				g.cutoffs[gi] = f32(1.0 / 512.0)
-			case .LT128:
-				g.cutoffs[gi] = f32(128.0 / 255.0)
-				g.cutoff_above[gi] = true
-			case .None:
-			}
-		}
 	}
 	g.order = make([]int, len(g.tris))
 	for i in 0 ..< len(g.tris) do g.order[i] = i

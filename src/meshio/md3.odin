@@ -16,6 +16,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
+import "src:games/quake"
 import "src:scene"
 
 MD3_HEADER :: 108
@@ -335,6 +336,7 @@ load_md3 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	if ok {
 		m.source = strings.clone(path)
 		m.saved = m.version
+		quake.mesh_shader_cutouts(&m)
 	}
 	return
 }

@@ -7,6 +7,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "src:games/quake"
 import "src:maths"
 import "src:meshio"
 import "src:raster"
@@ -162,6 +163,7 @@ alpha_cutout_hides_transparent_texels_in_trace :: proc(t: ^testing.T) {
 	_ = scene.mesh_add_face(&qm, {0,1,2,3}, [][2]f32{{0,1},{1,1},{1,0},{0,0}}, 0)
 	append(&qm.groups, strings.clone("surface"))
 	append(&qm.group_images, strings.clone("models/players/test/default"))
+	quake.mesh_shader_cutouts(&qm)   // as loading the model does
 	qs, qout := pbr_render_mesh(qm, {1, 1, 1})
 	defer scene.destroy(&qs)
 	defer delete(qout)

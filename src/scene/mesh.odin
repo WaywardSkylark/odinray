@@ -43,6 +43,7 @@ Mesh :: struct {
 	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
 	group_images: [dynamic]string,   // per group: its texture or shader path, "" for none
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
+	group_alpha_invert: [dynamic]bool,  // per group: cut alpha at or above the cutoff instead
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
 	tags:         [dynamic]Mesh_Tag,
@@ -84,6 +85,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	for g in m.group_images do delete(g)
 	delete(m.group_images)
 	delete(m.group_alpha_cutoff)
+	delete(m.group_alpha_invert)
 	for t in m.tags {
 		delete(t.name)
 		delete(t.frames)
@@ -227,6 +229,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	for n in m.frame_names do append(&out.frame_names, strings.clone(n))
 	for g in m.group_images do append(&out.group_images, strings.clone(g))
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
+	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -2330,6 +2333,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
+	append(&part.group_alpha_invert, ..m.group_alpha_invert[:])
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
 	for t in m.tags {
@@ -2358,9 +2362,10 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 
 @(private)
 mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
-	// Keep group_images and group_alpha_cutoff parallel to groups on dst first.
+	// Keep group_images and the cut-out settings parallel to groups on dst first.
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
 	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
+	for len(dst.group_alpha_invert) < len(dst.groups) do append(&dst.group_alpha_invert, false)
 	for g, gi in src.groups {
 		idx := -1
 		for d, di in dst.groups {
@@ -2370,6 +2375,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 			}
 		}
 		src_cutoff := src.group_alpha_cutoff[gi] if gi < len(src.group_alpha_cutoff) else 0
+		src_invert := gi < len(src.group_alpha_invert) && src.group_alpha_invert[gi]
 		if idx < 0 {
 			idx = len(dst.groups)
 			append(&dst.groups, strings.clone(g))
@@ -2377,18 +2383,23 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 			if gi < len(src.group_images) do img = src.group_images[gi]
 			append(&dst.group_images, strings.clone(img))
 			append(&dst.group_alpha_cutoff, src_cutoff)
+			append(&dst.group_alpha_invert, src_invert)
 		} else {
 			if idx < len(dst.group_images) && dst.group_images[idx] == "" {
 				img := ""
 				if gi < len(src.group_images) do img = src.group_images[gi]
 				if img != "" do dst.group_images[idx] = strings.clone(img)
 			}
-			if idx < len(dst.group_alpha_cutoff) && dst.group_alpha_cutoff[idx] == 0 && src_cutoff > 0 do dst.group_alpha_cutoff[idx] = src_cutoff
+			if idx < len(dst.group_alpha_cutoff) && dst.group_alpha_cutoff[idx] == 0 && src_cutoff > 0 {
+				dst.group_alpha_cutoff[idx] = src_cutoff
+				dst.group_alpha_invert[idx] = src_invert
+			}
 		}
 		src_groups[gi] = idx
 	}
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
 	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
+	for len(dst.group_alpha_invert) < len(dst.groups) do append(&dst.group_alpha_invert, false)
 }
 
 // Append src's points (transformed by xf, which takes src local space into dst local space),
