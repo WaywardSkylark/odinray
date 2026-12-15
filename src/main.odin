@@ -26,6 +26,8 @@ import "src:player"
 import "src:focus"
 import "src:snapping"
 import "src:unsaved"
+import "src:paint"
+import "src:texture"
 
 FB_W :: 640
 FB_H :: 360
@@ -48,7 +50,7 @@ PANEL_W :: 150
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
-panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky
+panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky, 4 Paint
 combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
 name_buf: [40]u8   // the Shape tab's Name field
 name_len: int
@@ -68,6 +70,22 @@ IMPORT_FIELD :: 79
 import_buf: [160]u8   // the Add tab's Model file field
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
+
+// Paint tab brush settings and the stroke currently being dragged in the viewport.
+paint_color := maths.Vec3{0.85, 0.3, 0.25}
+paint_size: f32 = 32
+paint_softness: f32 = 0.5
+paint_opacity: f32 = 1
+
+Paint_Active :: struct {
+	on:            bool,
+	mesh:          scene.Mesh_ID,
+	group:         int,
+	tex:           ^texture.Texture,
+	last_pointer:  [2]f32,
+	last_uv:       [2]f32,
+}
+paint_active: Paint_Active
 
 // Ground planes and terrain: endless or open, so they take no part in booleans.
 is_flat :: proc(n: scene.Node) -> bool {
@@ -90,10 +108,12 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> (ok: bool, message: string) {
 		return false, fmt.bprintf(buf, "%s exists: save again to replace it", path)
 	}
 	save_armed = false
+	painted := paint.paint_save_scene(s, path)   // write painted pictures before the mesh files name them
 	meshes_saved := meshio.save_scene_meshes(s, path)   // first, so the scene file can name their files
 	kept := scene.without_removed(s)
-	saved := scenefile.save(path, &kept) && meshes_saved
+	file_saved := scenefile.save(path, &kept)
 	scene.destroy(&kept)
+	saved := painted && meshes_saved && file_saved
 	if saved do safe_len = copy(safe_buf[:], path)
 	return saved, fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
 }
@@ -331,7 +351,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.overlays(c)
 		return selected
 	}
-	panel_tab = ui.tabs(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky"}, panel_tab)
+	panel_tab = ui.tabs_fit(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky", "Paint"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
 		v := scene.node_values(n)
@@ -577,6 +597,32 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
 			selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 		}
+	case panel_tab == 4:
+		// Brush settings; the colour field starts at the same row as the Look tab's.
+		paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
+		palette := PALETTE
+		for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
+			sx := X + i * (panellayout.PAINT_SWATCH_W + panellayout.PAINT_SWATCH_GAP)
+			swatch := palette[i]
+			selected := math.abs(paint_color.x - swatch.x) < 0.001 &&
+				math.abs(paint_color.y - swatch.y) < 0.001 &&
+				math.abs(paint_color.z - swatch.z) < 0.001
+			if ui.swatch_button(c, 108 + i, sx, panellayout.PAINT_PALETTE_Y,
+				panellayout.PAINT_SWATCH_W, panellayout.PAINT_SWATCH_H, swatch, selected) {
+				paint_color = swatch
+			}
+		}
+		paint_size = ui.slider(c, 120, X, panellayout.PAINT_SIZE_Y, W, panellayout.PAINT_ROW_H,
+			"Size", paint_size, 4, 128)
+		paint_softness = ui.slider(c, 121, X, panellayout.PAINT_SOFT_Y, W, panellayout.PAINT_ROW_H,
+			"Soft", paint_softness, 0, 1)
+		paint_opacity = ui.slider(c, 122, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H,
+			"Opacity", paint_opacity, 0.05, 1)
+		paint_target := false
+		if n != nil {
+			if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(s, ref.mesh) != nil do paint_target = true
+		}
+		ui.label(c, X, panellayout.PAINT_HINT_Y, "Drag to paint" if paint_target else "Select a model", true)
 	case:
 		ui.label(c, X, 140, "Click a shape", true)
 	}
@@ -671,6 +717,8 @@ main :: proc() {
 			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
 			panel_tab = 2
+		case "--tab4":   // with --panel: show the Paint tab
+			panel_tab = 4
 		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
@@ -724,7 +772,8 @@ main :: proc() {
 		}
 	}
 	if save_path != "" {
-		if !scenefile.save(save_path, &s) {
+		painted := paint.paint_save_scene(&s, save_path)
+		if !painted || !scenefile.save(save_path, &s) {
 			fmt.eprintf("odinray: could not write %s\n", save_path)
 			os.exit(1)
 		}
@@ -800,6 +849,7 @@ main :: proc() {
 	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
 	grab_y: f32                  // the height the node was grabbed at
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
+	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	defer edit_destroy()
@@ -865,7 +915,7 @@ main :: proc() {
 		} else if input.leave {
 			if edit.on do edit_leave()
 		}
-		if input.edit_mode {
+		if input.edit_mode && !paint_active.on {
 			if edit.on {
 				edit_leave()
 			} else if make_editable(&s, &history, selected) {
@@ -946,9 +996,51 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
+		paint_mode := panel_tab == 4 && !edit.on
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
 			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
+		} else if input.pressed && !over_panel && paint_mode {
+			// Paint mode: a press on the selected model starts a stroke; a press anywhere else
+			// orbits.  It never selects, grabs or edits a shape.
+			grabbing = false
+			click_part = 0
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
+					uv, group, hit := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h)
+					if hit {
+						paint_press_consumed = true
+						tex, ok, message := paint.paint_prepare(&s, &history, ref.mesh, group)
+						if !ok || tex == nil {
+							if message == "" do message = "painting is not available yet"
+							edit_message = fmt.bprintf(edit_message_buf[:], "%s", message)
+						} else {
+							if paint.paint_stroke_begin(&s, &history, ref.mesh, group) {
+								// Preparing may have unwrapped the mesh: pick the texture position again.
+								uv_now := uv
+								if n2 := scene.find_node(&s, selected); n2 != nil {
+									if uv2, _, hit2 := raster.pick_mesh_uv(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h); hit2 do uv_now = uv2
+								}
+								if tex.width > 0 && tex.height > 0 {
+									radius := paint_size / f32(min(tex.width, tex.height))
+									paint.paint_stamp(tex, uv_now, radius, paint_color, 1 - paint_softness, paint_opacity)
+								}
+								paint_active = Paint_Active{
+									on = true,
+									mesh = ref.mesh,
+									group = group,
+									tex = tex,
+									last_pointer = {input.mouse_x, input.mouse_y},
+									last_uv = uv_now,
+								}
+								status_at = {}
+							} else {
+								edit_message = fmt.bprintf(edit_message_buf[:], "%s", "could not start painting stroke")
+							}
+						}
+					}
+				}
+			}
 		} else if input.pressed && !over_panel {
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
@@ -964,8 +1056,31 @@ main :: proc() {
 				grab_moved = false
 			}
 		}
+		if paint_active.on {
+			if input.released || (!input.held && !input.pressed) {
+				_ = paint.paint_stroke_end(&s, &history, paint_active.mesh, paint_active.group)
+				paint_active = {}
+				status_at = {}
+			} else if input.held && !over_panel {
+				moved_pointer := input.mouse_x != paint_active.last_pointer.x || input.mouse_y != paint_active.last_pointer.y
+				if moved_pointer {
+					if n := scene.find_node(&s, selected); n != nil {
+						if ref, is_mesh := mesh_ref_of(n); is_mesh && ref.mesh == paint_active.mesh {
+							if uv, _, hit := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); hit {
+								if tex := paint_active.tex; tex != nil && tex.width > 0 && tex.height > 0 {
+									radius := paint_size / f32(min(tex.width, tex.height))
+									paint.paint_stamp(tex, uv, radius, paint_color, 1 - paint_softness, paint_opacity)
+								}
+								paint_active.last_uv = uv
+							}
+						}
+					}
+					paint_active.last_pointer = {input.mouse_x, input.mouse_y}
+				}
+			}
+		}
 		if input.pressed do panel_drag = over_panel   // a drag that starts on the panel stays the panel's
-		if input.released && click_part != 0 {
+		if input.released && click_part != 0 && !paint_mode {
 			if !grab_moved && !over_panel {
 				selected = click_part
 				status_at = {}
@@ -973,6 +1088,7 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
+		if paint_mode do grabbing = false
 		if edit.boxing && !input.held && !quit_prompt do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
@@ -984,7 +1100,7 @@ main :: proc() {
 			edit.changed = true
 		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray, input.ctrl)
-		} else if grabbing && dragged {
+		} else if grabbing && dragged && !paint_mode {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
 				v := scene.node_values(scene.find_node(&s, selected))
@@ -992,9 +1108,11 @@ main :: proc() {
 				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
 				grab_moved = true
 			}
-		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag {
+		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
+			!paint_active.on && !paint_press_consumed {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
+		if input.released do paint_press_consumed = false
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
 		pixels := view.color
@@ -1023,7 +1141,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -1033,6 +1151,18 @@ main :: proc() {
 			}
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+			} else if paint_mode {
+				paint_target := false
+				if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+					if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil do paint_target = true
+				}
+				if !paint_target {
+					status = fmt.bprintf(status_buf[:], "%s   Paint: select a model in the Scene list", mode)
+				} else if paint_active.on {
+					status = fmt.bprintf(status_buf[:], "%s   Paint: painting - release to finish the stroke", mode)
+				} else {
+					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
+				}
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
 				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}
 				along := alongs[edit.axis if edit.grabbing else 0]
@@ -1070,6 +1200,7 @@ main :: proc() {
 			panel.modal = quit_prompt
 			panel.modal_all = quit_prompt
 			was := selected
+			tab_before := panel_tab
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
 			if edit_message != "" {
 				notice = edit_message
@@ -1077,7 +1208,7 @@ main :: proc() {
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				status_at = {}
 			}
-			if selected != was do status_at = {}
+			if selected != was || panel_tab != tab_before do status_at = {}
 			if quit_prompt {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
