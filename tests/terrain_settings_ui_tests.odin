@@ -10,18 +10,37 @@ import "src:ui"
 terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 	inner := panellayout.PANEL_W - 8
 
-	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y == 158, "Width is at 158, got %d", panellayout.TERRAIN_WIDTH_Y)
-	testing.expectf(t, panellayout.TERRAIN_DEPTH_Y == 177, "Depth is at 177, got %d", panellayout.TERRAIN_DEPTH_Y)
-	testing.expectf(t, panellayout.TERRAIN_HEIGHT_Y == 196, "Height is at 196, got %d", panellayout.TERRAIN_HEIGHT_Y)
-	testing.expectf(t, panellayout.TERRAIN_DETAIL_Y == 215, "Detail is at 215, got %d", panellayout.TERRAIN_DETAIL_Y)
-	testing.expectf(t, panellayout.TERRAIN_SEED_Y == 237, "Seed is at 237, got %d", panellayout.TERRAIN_SEED_Y)
-	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y == 256, "Roughness is at 256, got %d", panellayout.TERRAIN_ROUGHNESS_Y)
-	testing.expectf(t, panellayout.TERRAIN_START_Y == 276, "Start over is at 276, got %d", panellayout.TERRAIN_START_Y)
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == 296, "Delete is at 296, got %d", panellayout.TERRAIN_DELETE_Y)
-	testing.expectf(t, panellayout.TERRAIN_ROW_H == 18, "terrain rows are 18 px tall, got %d", panellayout.TERRAIN_ROW_H)
+	testing.expectf(t, panellayout.TERRAIN_NAME_Y == 138, "Name is at 138, got %d", panellayout.TERRAIN_NAME_Y)
+	testing.expectf(t, panellayout.TERRAIN_NAME_H == 18, "Name is 18 px tall, got %d", panellayout.TERRAIN_NAME_H)
+	testing.expectf(t, panellayout.TERRAIN_X_Y == 158, "X is at 158, got %d", panellayout.TERRAIN_X_Y)
+	testing.expectf(t, panellayout.TERRAIN_Y_Y == 173, "Y is at 173, got %d", panellayout.TERRAIN_Y_Y)
+	testing.expectf(t, panellayout.TERRAIN_Z_Y == 188, "Z is at 188, got %d", panellayout.TERRAIN_Z_Y)
+	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y == 203, "Width is at 203, got %d", panellayout.TERRAIN_WIDTH_Y)
+	testing.expectf(t, panellayout.TERRAIN_DEPTH_Y == 218, "Depth is at 218, got %d", panellayout.TERRAIN_DEPTH_Y)
+	testing.expectf(t, panellayout.TERRAIN_HEIGHT_Y == 233, "Height is at 233, got %d", panellayout.TERRAIN_HEIGHT_Y)
+	testing.expectf(t, panellayout.TERRAIN_DETAIL_Y == 248, "Detail is at 248, got %d", panellayout.TERRAIN_DETAIL_Y)
+	testing.expectf(t, panellayout.TERRAIN_SEED_Y == 263, "Seed is at 263, got %d", panellayout.TERRAIN_SEED_Y)
+	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y == 278, "Roughness is at 278, got %d", panellayout.TERRAIN_ROUGHNESS_Y)
+	testing.expectf(t, panellayout.TERRAIN_START_Y == 293, "Start over is at 293, got %d", panellayout.TERRAIN_START_Y)
+	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == 308, "Delete is at 308, got %d", panellayout.TERRAIN_DELETE_Y)
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y == 324, "the hint line is at 324, got %d", panellayout.TERRAIN_HINT_Y)
+	testing.expectf(t, panellayout.TERRAIN_ROW_H == 14, "terrain rows are 14 px tall, got %d", panellayout.TERRAIN_ROW_H)
+	testing.expectf(t, panellayout.TERRAIN_STEP == 15, "terrain rows step by 15 px, got %d", panellayout.TERRAIN_STEP)
+	testing.expectf(t, panellayout.TERRAIN_LOOK_Y == panellayout.LOOK_Y && panellayout.TERRAIN_LOOK_H == panellayout.LOOK_H,
+		"terrain's Look at it row matches the panel's Look row")
+	testing.expectf(t, panellayout.LOOK_Y == 334 && panellayout.LOOK_H == 12,
+		"Look at it is at 334 and 12 px tall, got %d/%d", panellayout.LOOK_Y, panellayout.LOOK_H)
 
-	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y >= ui.TABS2_CONTENT_Y + panellayout.TERRAIN_ROW_H,
-		"the terrain rows start below the name field")
+	testing.expectf(t, panellayout.TERRAIN_NAME_Y == ui.TABS2_CONTENT_Y,
+		"the terrain name field starts below the tab bar")
+	testing.expectf(t, panellayout.TERRAIN_NAME_Y + panellayout.TERRAIN_NAME_H <= panellayout.TERRAIN_X_Y,
+		"Name clears X")
+	testing.expectf(t, panellayout.TERRAIN_X_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_Y_Y,
+		"X clears Y")
+	testing.expectf(t, panellayout.TERRAIN_Y_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_Z_Y,
+		"Y clears Z")
+	testing.expectf(t, panellayout.TERRAIN_Z_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_WIDTH_Y,
+		"Z clears Width")
 	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_DEPTH_Y,
 		"Width clears Depth")
 	testing.expectf(t, panellayout.TERRAIN_DEPTH_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_HEIGHT_Y,
@@ -36,14 +55,38 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 		"Roughness clears Start over")
 	testing.expectf(t, panellayout.TERRAIN_START_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_DELETE_Y,
 		"Start over clears Delete and Sculpt")
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == panellayout.SCULPT_ENTER_Y,
-		"Delete shares the Sculpt row at %d, got %d", panellayout.SCULPT_ENTER_Y, panellayout.TERRAIN_DELETE_Y)
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.LOOK_Y,
-		"the Delete and Sculpt row clears Look at it")
+	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_HINT_Y,
+		"Delete and Sculpt clear the hint line")
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.LOOK_Y,
+		"the hint line clears Look at it")
 	testing.expectf(t, panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
 		"Look at it stays inside the panel bottom")
 	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
 		"the last terrain row stays inside the panel bottom")
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM,
+		"the terrain hint line stays inside the panel bottom")
+
+	rows := [11]int{
+		panellayout.TERRAIN_X_Y,
+		panellayout.TERRAIN_Y_Y,
+		panellayout.TERRAIN_Z_Y,
+		panellayout.TERRAIN_WIDTH_Y,
+		panellayout.TERRAIN_DEPTH_Y,
+		panellayout.TERRAIN_HEIGHT_Y,
+		panellayout.TERRAIN_DETAIL_Y,
+		panellayout.TERRAIN_SEED_Y,
+		panellayout.TERRAIN_ROUGHNESS_Y,
+		panellayout.TERRAIN_START_Y,
+		panellayout.TERRAIN_DELETE_Y,
+	}
+	for row_y, i in rows {
+		testing.expectf(t, row_y >= ui.TABS2_CONTENT_Y && row_y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
+			"terrain row %d at %d stays between the tab bar and panel bottom", row_y, i)
+		if i > 0 {
+			testing.expectf(t, rows[i] - rows[i - 1] == panellayout.TERRAIN_STEP,
+				"terrain row %d steps by %d px, got %d", i, panellayout.TERRAIN_STEP, rows[i] - rows[i - 1])
+		}
+	}
 	testing.expectf(t, inner > 0, "the panel has a positive inner width")
 }
 
@@ -51,14 +94,17 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 terrain_settings_drag_labels_fit :: proc(t: ^testing.T) {
 	// drag_number gives its label column 62 px, with text starting 4 px in and values at 62.
 	column := 62 - ui.PAD
-	labels := [5]string{
+	labels := [8]string{
+		panellayout.TERRAIN_X_LABEL,
+		panellayout.TERRAIN_Y_LABEL,
+		panellayout.TERRAIN_Z_LABEL,
 		panellayout.TERRAIN_WIDTH_LABEL,
 		panellayout.TERRAIN_DEPTH_LABEL,
 		panellayout.TERRAIN_HEIGHT_LABEL,
 		panellayout.TERRAIN_SEED_LABEL,
 		panellayout.TERRAIN_ROUGHNESS_LABEL,
 	}
-	expected := [5]string{"Width", "Depth", "Height", "Seed", "Roughness"}
+	expected := [8]string{"X", "Y", "Z", "Width", "Depth", "Height", "Seed", "Roughness"}
 	for label, i in labels {
 		testing.expectf(t, label == expected[i], "terrain label %d is %s, got %s", i, expected[i], label)
 		testing.expectf(t, ui.text_width(label) <= column,
@@ -66,6 +112,8 @@ terrain_settings_drag_labels_fit :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, ui.text_width(panellayout.TERRAIN_ROUGHNESS_LABEL) == 54,
 		"Roughness is 54 px wide, got %d", ui.text_width(panellayout.TERRAIN_ROUGHNESS_LABEL))
+	testing.expectf(t, panellayout.TERRAIN_X_Y < panellayout.TERRAIN_WIDTH_Y,
+		"the position rows sit above the terrain size rows")
 }
 
 @(test)
@@ -97,9 +145,7 @@ terrain_settings_half_buttons_fit :: proc(t: ^testing.T) {
 	testing.expectf(t, gap == 2, "the half-width rows have a 2 px gap, got %d", gap)
 	testing.expectf(t, half > 0 && other_half > 0, "both half-width columns have positive width")
 
-	for label in ([4]string{
-		panellayout.TERRAIN_FLAT_LABEL,
-		panellayout.TERRAIN_HILLS_LABEL,
+	for label in ([2]string{
 		panellayout.TERRAIN_DELETE_LABEL,
 		panellayout.SCULPT_LABEL,
 	}) {
@@ -108,8 +154,41 @@ terrain_settings_half_buttons_fit :: proc(t: ^testing.T) {
 		testing.expectf(t, other_half >= ui.PAD + ui.text_width(label),
 			"right half-width button %d px fits %s with padding", other_half, label)
 	}
-	testing.expectf(t, panellayout.TERRAIN_FLAT_LABEL == "Flat", "the Flat button label is Flat")
-	testing.expectf(t, panellayout.TERRAIN_HILLS_LABEL == "Hills", "the Hills button label is Hills")
 	testing.expectf(t, panellayout.TERRAIN_DELETE_LABEL == "Delete", "the terrain Delete button label is Delete")
 	testing.expectf(t, panellayout.SCULPT_LABEL == "Sculpt", "the terrain Sculpt button label is Sculpt")
+
+	// Start over shares the row with its label, which leaves two narrower buttons.
+	label_w := panellayout.TERRAIN_START_LABEL_W
+	testing.expectf(t, panellayout.TERRAIN_START_LABEL == "Start over", "the Start over label is Start over")
+	testing.expectf(t, label_w == 64, "the Start over label column is 64 px, got %d", label_w)
+	testing.expectf(t, ui.text_width(panellayout.TERRAIN_START_LABEL) + ui.PAD <= label_w,
+		"Start over needs %d px with padding in its %d px column", ui.text_width(panellayout.TERRAIN_START_LABEL) + ui.PAD, label_w)
+	testing.expectf(t, label_w < inner, "the Start over label leaves room for the buttons on a %d px panel", inner)
+	available := inner - label_w
+	flat_w := (available - gap) / 2
+	hills_w := available - flat_w - gap
+	testing.expectf(t, flat_w > 0 && hills_w > 0, "both Start over buttons have positive width")
+	testing.expectf(t, flat_w + gap + hills_w == available,
+		"Flat, the gap and Hills fill the space after the Start over label")
+	testing.expectf(t, flat_w == 38 && hills_w == 38,
+		"Flat and Hills are ~38 px wide, got %d/%d", flat_w, hills_w)
+	testing.expectf(t, flat_w >= ui.PAD + ui.text_width(panellayout.TERRAIN_FLAT_LABEL),
+		"the %d px Flat button fits %s with padding", flat_w, panellayout.TERRAIN_FLAT_LABEL)
+	testing.expectf(t, hills_w >= ui.PAD + ui.text_width(panellayout.TERRAIN_HILLS_LABEL),
+		"the %d px Hills button fits %s with padding", hills_w, panellayout.TERRAIN_HILLS_LABEL)
+	testing.expectf(t, panellayout.TERRAIN_FLAT_LABEL == "Flat", "the Flat button label is Flat")
+	testing.expectf(t, panellayout.TERRAIN_HILLS_LABEL == "Hills", "the Hills button label is Hills")
+}
+
+@(test)
+terrain_settings_hint_fits :: proc(t: ^testing.T) {
+	inner := panellayout.PANEL_W - 8
+	testing.expectf(t, panellayout.TERRAIN_HINT == "Seed/Roughness: Hills",
+		"the terrain hint explains Seed/Roughness need Hills, got %s", panellayout.TERRAIN_HINT)
+	testing.expectf(t, ui.text_width(panellayout.TERRAIN_HINT) <= inner,
+		"the terrain hint needs %d px, panel has %d px", ui.text_width(panellayout.TERRAIN_HINT), inner)
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y >= panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H,
+		"the hint line clears the Delete and Sculpt row")
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.LOOK_Y,
+		"the hint line clears Look at it")
 }

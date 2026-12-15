@@ -46,29 +46,45 @@ SCULPT_SOFT_LABEL :: "Soft"
 SCULPT_HINT :: "Drag terrain to sculpt"
 
 // Terrain settings on the Shape tab while a heightfield is selected outside sculpt mode.
-// Width, Depth and Height are drag_number rows; Detail shares one row with a label and
-// dropdown; Seed and Roughness follow, then the Start over and Delete/Sculpt half-width rows.
-TERRAIN_WIDTH_Y :: 158
-TERRAIN_DEPTH_Y :: 177
-TERRAIN_HEIGHT_Y :: 196
-TERRAIN_DETAIL_Y :: 215
-TERRAIN_SEED_Y :: 237
-TERRAIN_ROUGHNESS_Y :: 256
-TERRAIN_START_Y :: 276
-TERRAIN_DELETE_Y :: SCULPT_ENTER_Y
-TERRAIN_ROW_H :: 18
+// Position X/Y/Z and Width/Depth/Height/Detail/Seed/Roughness are 14 px drag_number rows
+// on a 15 px step; Detail shares its row with a label and dropdown. Start over shares a
+// row with its label and Flat/Hills buttons, then Delete/Sculpt, a hint line and Look at it.
+TERRAIN_NAME_Y :: 138
+TERRAIN_NAME_H :: 18
+TERRAIN_X_Y :: 158
+TERRAIN_Y_Y :: 173
+TERRAIN_Z_Y :: 188
+TERRAIN_WIDTH_Y :: 203
+TERRAIN_DEPTH_Y :: 218
+TERRAIN_HEIGHT_Y :: 233
+TERRAIN_DETAIL_Y :: 248
+TERRAIN_SEED_Y :: 263
+TERRAIN_ROUGHNESS_Y :: 278
+TERRAIN_START_Y :: 293
+TERRAIN_DELETE_Y :: 308
+TERRAIN_HINT_Y :: 324
+TERRAIN_LOOK_Y :: LOOK_Y
+TERRAIN_LOOK_H :: LOOK_H
+TERRAIN_ROW_H :: 14
+TERRAIN_STEP :: 15
 TERRAIN_HALF_GAP :: 2
 TERRAIN_DETAIL_LABEL_W :: 40
+TERRAIN_START_LABEL_W :: 64
 
+TERRAIN_X_LABEL :: "X"
+TERRAIN_Y_LABEL :: "Y"
+TERRAIN_Z_LABEL :: "Z"
 TERRAIN_WIDTH_LABEL :: "Width"
 TERRAIN_DEPTH_LABEL :: "Depth"
 TERRAIN_HEIGHT_LABEL :: "Height"
 TERRAIN_DETAIL_LABEL :: "Detail"
 TERRAIN_SEED_LABEL :: "Seed"
 TERRAIN_ROUGHNESS_LABEL :: "Roughness"
+TERRAIN_START_LABEL :: "Start over"
 TERRAIN_FLAT_LABEL :: "Flat"
 TERRAIN_HILLS_LABEL :: "Hills"
 TERRAIN_DELETE_LABEL :: "Delete"
+TERRAIN_HINT :: "Seed/Roughness: Hills"
 
 TERRAIN_DETAIL_CHOICES :: [4]int{33, 65, 129, 257}
 TERRAIN_DETAIL_NAMES :: [4]string{"33x33", "65x65", "129x129", "257x257"}
