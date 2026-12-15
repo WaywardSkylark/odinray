@@ -6,19 +6,22 @@ import "core:math"
 import "core:math/linalg"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 Mesh_Tri :: struct {
 	v0, v1, v2: Vec3,
 	n0, n1, n2: Vec3,
 	uv0, uv1, uv2: [2]f32,
 	face: Vec3,
+	group: u16,   // index into Mesh_Geometry.textures
 }
 
 Mesh_Geometry :: struct {
-	tris:  []Mesh_Tri,
-	order: []int,
-	bvh:   []BVH_Node,
-	bounds: AABB,
+	tris:     []Mesh_Tri,
+	order:    []int,
+	bvh:      []BVH_Node,
+	bounds:   AABB,
+	textures: []^texture.Texture,   // one per mesh group; nil when missing
 }
 
 Mesh_Cache :: struct {
@@ -117,11 +120,18 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 			n0 := smooth[c0.vertex] if f.smooth else fn
 			n1 := smooth[c1.vertex] if f.smooth else fn
 			n2 := smooth[c2.vertex] if f.smooth else fn
-			g.tris[at] = Mesh_Tri{p0, p1, p2, n0, n1, n2, c0.uv, c1.uv, c2.uv, fn}
+			g.tris[at] = Mesh_Tri{p0, p1, p2, n0, n1, n2, c0.uv, c1.uv, c2.uv, fn, f.group}
 			at += 1
 		}
 	}
 	g.tris = g.tris[:at]
+	// Load each group's picture once for this geometry; missing pictures stay nil.
+	g.textures = make([]^texture.Texture, len(m.groups))
+	for gi in 0 ..< len(m.groups) {
+		if gi >= len(m.group_images) || m.group_images[gi] == "" do continue
+		tex, tok, _ := texture.load_mesh_group(m, gi)
+		if tok do g.textures[gi] = tex
+	}
 	g.order = make([]int, len(g.tris))
 	for i in 0 ..< len(g.tris) do g.order[i] = i
 	g.bounds = AABB{{1e30, 1e30, 1e30}, {-1e30, -1e30, -1e30}}
@@ -151,7 +161,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); free(g)
 }
 
 @(private)
@@ -246,9 +256,11 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	if maths.length(nl) < 1e-12 do nl = tri.face
 	uv := tri.uv0 * w + tri.uv1 * bu + tri.uv2 * bv
 	point := maths.ray_at(r, best)
+	picture: ^texture.Texture
+	if int(tri.group) < len(g.textures) do picture = g.textures[tri.group]
 	return Hit{
 		t = best, point = point, normal = normalize_or(mul4(sh.rot, div3(nl, sh.scale)), nl),
-		uv = uv, color = sh.color, emission = sh.emission,
+		uv = uv, picture = picture, color = sh.color, emission = sh.emission,
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
 	}, true

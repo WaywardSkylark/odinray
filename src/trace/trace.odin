@@ -10,6 +10,7 @@ import "core:sync"
 import "core:thread"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 Vec3 :: maths.Vec3
 Ray  :: maths.Ray
@@ -126,6 +127,7 @@ Hit :: struct {
 	shadow_normal: Vec3,   // geometric normal for the shadow-ray offset (heightfields)
 	shadow_eps:    f32,
 	uv:      [2]f32,
+	picture: ^texture.Texture,   // mesh group texture, nil for untextured hits
 	color:   Vec3,
 	emission: Vec3,
 	local:   Vec3,
