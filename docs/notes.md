@@ -43,6 +43,14 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: scene files keep a model's frame
+
+- A model node writes `frame N` when it shows a frame other than the first, and reading it
+  shows that frame, so a posed Quake model opens posed (made for a Sarge demo from OpenArena:
+  legs at LEGS_IDLE, frame 171 of lower.md3; body at TORSO_STAND, 151 of upper.md3).
+- Not done: parts are not yet attached by their tags (tag_torso, tag_head); the demo placed
+  them from the tags at those frames by hand.
+
 ### 2026-12-14: grow, shrink, connected picks (knob's ui13pick)
 
 - + / = grows the picks, - shrinks them, L picks the connected piece (Shift+L adds). Walks are

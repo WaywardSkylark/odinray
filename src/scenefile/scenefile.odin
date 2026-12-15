@@ -154,6 +154,14 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -
 		source := ""
 		if ref, ok := shape.(scene.Mesh_Ref); ok do source = path_from(w.base, scene.find_mesh(s, ref.mesh).source)
 		write_node(w, node, mapping, source)
+		// An animated model keeps the frame it shows, so a posed Quake model opens posed.
+		if ref, ok := shape.(scene.Mesh_Ref); ok {
+			if m := scene.find_mesh(s, ref.mesh); m != nil && m.shown != 0 {
+				wstr(w, "  frame ")
+				wfloat(w, f32(m.shown))
+				wline(w)
+			}
+		}
 	}
 	return strings.to_string(b)
 }
@@ -711,6 +719,16 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "hidden":
 		if !need(r, 1) { return false }
 		s.nodes[current].hidden = true
+	case "frame":   // which animation frame a model shows; 0 is its first
+		if !need(r, 2) { return false }
+		shape, _ := s.nodes[current].kind.(scene.Shape)
+		ref, is_mesh := shape.(scene.Mesh_Ref)
+		m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+		if m == nil {
+			fail(r, "frame is only for models")
+		} else {
+			scene.mesh_show_frame(s, ref.mesh, clamp(int(integer(r, 1)), 0, len(m.frames)))
+		}
 	case:
 		return false
 	}

@@ -457,3 +457,37 @@ undo_forgets_the_oldest_mesh_copies_past_its_budget :: proc(t: ^testing.T) {
 	testing.expect(t, h.at == 1 && len(h.edits) == 1, "only the newest step is kept")
 	testing.expect(t, scene.undo(&s, &h) && !scene.undo(&s, &h), "and it still undoes")
 }
+
+@(test)
+a_scene_remembers_the_frame_a_model_shows :: proc(t: ^testing.T) {
+	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	md3 := strings.concatenate({tmp, "/odinray-frame-test.md3"}, context.temp_allocator)
+	file := strings.concatenate({tmp, "/odinray-frame-test.odinray"}, context.temp_allocator)
+	defer os.remove(md3)
+	defer os.remove(file)
+	box := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&box)
+	later: [dynamic]scene.Vec3
+	for p in box.positions do append(&later, p + {0, 1, 0})
+	append(&box.frames, later)
+	testing.expect(t, meshio.save_mesh(md3, box), "the two-frame model is written")
+
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	m, ok, _ := meshio.load_mesh(md3)
+	testing.expect(t, ok, "it loads")
+	id := scene.add_mesh(&s, m)
+	scene.add_node(&s, "Posed", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, 0)
+	scene.mesh_show_frame(&s, id, 1)
+	testing.expect(t, scenefile.save(file, &s), "the scene saves")
+
+	back: scene.Scene
+	defer scene.destroy(&back)
+	ok2, message := scenefile.load(file, &back)
+	testing.expectf(t, ok2, "the scene loads: %s", message)
+	if message != "" do delete(message)
+	if !ok2 do return
+	last := back.nodes[len(back.nodes) - 1]
+	ref := last.kind.(scene.Shape).(scene.Mesh_Ref)
+	testing.expect(t, scene.find_mesh(&back, ref.mesh).shown == 1, "the model opens on the frame it was showing")
+}
