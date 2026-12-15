@@ -43,6 +43,15 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: the viewport draws textures (knob's tex3r)
+
+- Mesh faces: shaded colour x picture, perspective-correct uv (clipped at the near plane too);
+  pictures load once per mesh version, kept as a padded linear-light copy for fast bilinear.
+  50k-triangle sphere at 960x540: untextured +8.7%, textured +24.7% against before.
+- Review: the copy was keyed by picture only, so painted pixels would never show; `Texture.version`
+  now marks changes and the copy refills (tested). Checked by hand: Duck and Sarge match the raytracer.
+- Not done: the linear copy is 16 bytes a texel (64 MB for a 2048 picture), never pruned.
+
 ### 2026-12-15: automatic texture layout (lanturn's uv1)
 
 - `scene.mesh_unwrap`: faces grouped into charts by box direction (split where neighbours turn
