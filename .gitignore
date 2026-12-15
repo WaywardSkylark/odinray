@@ -5,3 +5,5 @@ odinray-tests
 *.bin
 .claude/
 !tests/ref/*.png
+/tools/bin/
+/tools/lib
