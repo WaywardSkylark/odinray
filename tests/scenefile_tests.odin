@@ -49,6 +49,9 @@ equal_kind :: proc(a, b: scene.Node_Kind) -> bool {
 	ca, cok := a.(scene.CSG_Op)
 	cb, dok := b.(scene.CSG_Op)
 	if cok || dok do return cok && dok && ca == cb
+	_, pa := a.(scene.Player_Start)
+	_, pb := b.(scene.Player_Start)
+	if pa || pb do return pa && pb
 	_, gok := a.(scene.Group)
 	_, hok := b.(scene.Group)
 	return gok && hok
