@@ -62,7 +62,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Connect | with exactly two points picked that lie across one face: split that face along a new edge between them |
 | Edit mode: Mirror X | build the other half of the shape across its own middle (x = 0) and join the halves there. Model one half, then mirror it |
 | Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
-| Add tab: Model file, Import | type the path of an .obj, .gltf or .glb (glTF, what Blender, Godot, Unity and Unreal use), .md3 (Quake III), .md2 (Quake II) or .mdl (Quake) file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). glTF brings in the shapes and morph animation, not materials, textures or skeletons; an edited glTF is saved beside the scene, never over the original. One undo step |
+| Add tab: Model file, Import | type the path of an .obj, .gltf or .glb (glTF, what Blender, Godot, Unity and Unreal use), .md3 (Quake III), .md2 (Quake II) or .mdl (Quake) file and press Import: it stands on the ground where the camera looks. Quake models are scaled from Quake units (about 32 to a metre). glTF brings in shapes, materials, textures and cut-outs, morph targets and skinned rigs with their animations. Saving a rigged mesh writes a `.glb` beside the scene, and an edited glTF is saved beside the scene, never over the original. One undo step |
 | Add tab: Import whole player | shown when the path is a Quake III player's lower.md3, upper.md3 or head.md3: brings in all three joined at their tags, so playing the legs carries the body and head. One undo step |
 | Paint tab | pick a model in the Scene list, choose a colour (or a swatch), and drag on the model to paint. Size, Soft and Opacity shape the brush. Each stroke is one undo step. A model with no picture gets a white one; saving writes painted pictures as PNG beside the scene and never changes the original picture file |
 | Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model. Edit mode shows frame 0, and moving points moves them by the same amount in every frame |
@@ -81,6 +81,15 @@ The Rig tab poses a polygon mesh with bones.
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,
 or how the render is getting on. It is not part of a saved picture.
+
+## glTF models
+
+- Import keeps up to four bone weights per point and normalises them; invalid joints and
+  non-numeric weights are dropped. Skinned animations are sampled at 15 frames per second and
+  named `<animation> <n>`. Baking is capped at 512 frames and 8,000,000 stored points in total.
+- Export writes the unposed rest shape with a skin: joint nodes, inverse bind matrices, and one
+  `JOINTS_0` / `WEIGHTS_0` set per point. A rigged mesh is saved as `<scene>-meshN.glb` beside
+  the scene; a user's own glTF or OBJ file is never overwritten.
 
 ## From the command line
 
