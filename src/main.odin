@@ -50,7 +50,7 @@ PANEL_W :: 150
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
-panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky, 4 Paint
+panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky, 4 Paint, 5 Rig
 combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
 name_buf: [40]u8   // the Shape tab's Name field
 name_len: int
@@ -87,6 +87,19 @@ Paint_Active :: struct {
 }
 paint_active: Paint_Active
 
+// Rig tab state. The selected bone is an index into the selected mesh's bones.
+rig_selected_bone: int = -1
+rig_add_armed: bool         // Add bone waits for a click on the model
+rig_list_scroll: int
+rig_name_buf: [40]u8        // the Rig tab's bone name field
+rig_name_len: int
+rig_name_for: scene.Node_ID
+rig_name_bone: int = -1
+rig_name_editing: bool
+rig_node_for: scene.Node_ID // whose bones are selected, and which mesh they belong to
+rig_mesh_for: scene.Mesh_ID
+RIG_NAME_FIELD :: 9
+
 // Ground planes and terrain: endless or open, so they take no part in booleans.
 is_flat :: proc(n: scene.Node) -> bool {
 	shape, ok := n.kind.(scene.Shape)
@@ -122,6 +135,32 @@ mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return {}, false
 	return shape.(scene.Mesh_Ref)
+}
+
+// Keep the Rig tab's selected bone tied to the selected mesh: a new selection or model
+// clears it, and a shorter bone list drops an out-of-range index.
+sync_rig_selection :: proc(s: ^scene.Scene, selected: scene.Node_ID) {
+	n := scene.find_node(s, selected)
+	mesh_id: scene.Mesh_ID
+	if n != nil && !n.hidden {
+		if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(s, ref.mesh) != nil {
+			mesh_id = ref.mesh
+		}
+	}
+	if selected != rig_node_for || mesh_id != rig_mesh_for {
+		rig_node_for = selected
+		rig_mesh_for = mesh_id
+		rig_selected_bone = -1
+		rig_add_armed = false
+		rig_name_editing = false
+		rig_name_for = 0
+		rig_name_bone = -1
+	}
+	if mesh_id != 0 {
+		if m := scene.find_mesh(s, mesh_id); m != nil && rig_selected_bone >= len(m.bones) {
+			rig_selected_bone = -1
+		}
+	}
 }
 
 // The mesh of n's parent, when that parent is a mesh with at least one tag to attach at.
@@ -351,7 +390,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.overlays(c)
 		return selected
 	}
-	panel_tab = ui.tabs_fit(c, 2, X, 112, W, {"Shape", "Look", "Add", "Sky", "Paint"}, panel_tab)
+	panel_tab = ui.tabs_fit_2rows(c, 2, X, ui.TABS2_Y, W, {"Shape", "Look", "Add", "Sky", "Paint", "Rig"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
 		v := scene.node_values(n)
@@ -623,6 +662,133 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(s, ref.mesh) != nil do paint_target = true
 		}
 		ui.label(c, X, panellayout.PAINT_HINT_Y, "Drag to paint" if paint_target else "Select a model", true)
+	case panel_tab == 5:
+		m: ^scene.Mesh
+		ref: scene.Mesh_Ref
+		is_mesh := false
+		if n != nil {
+			if r, ok := mesh_ref_of(n); ok {
+				if mm := scene.find_mesh(s, r.mesh); mm != nil {
+					ref = r
+					m = mm
+					is_mesh = true
+				}
+			}
+		}
+		if !is_mesh {
+			ui.label(c, X, 140, "Select a model", true)
+		} else {
+			rows := make([dynamic]string, context.temp_allocator)
+			for b, i in m.bones {
+				depth := 0
+				p := b.parent
+				for _ in 0 ..< len(m.bones) {
+					if p < 0 || p >= i || p >= len(m.bones) do break
+					depth += 1
+					p = m.bones[p].parent
+				}
+				sb := strings.builder_make(context.temp_allocator)
+				for _ in 0 ..< depth do strings.write_string(&sb, "  ")
+				strings.write_string(&sb, b.name)
+				append(&rows, strings.to_string(sb))
+			}
+			if len(rows) > 0 {
+				clicked := ui.list(c, 181, X, panellayout.RIG_LIST_Y, W, panellayout.RIG_LIST_H,
+					rows[:], rig_selected_bone, &rig_list_scroll)
+				if clicked >= 0 && clicked != rig_selected_bone do rig_selected_bone = clicked
+			} else {
+				ui.label(c, X, panellayout.RIG_LIST_Y + 4, "No bones", true)
+			}
+			bone_ok := rig_selected_bone >= 0 && rig_selected_bone < len(m.bones)
+			if !rig_name_editing {
+				if bone_ok {
+					if rig_name_for != selected || rig_name_bone != rig_selected_bone {
+						rig_name_len = copy(rig_name_buf[:], m.bones[rig_selected_bone].name)
+						rig_name_for = selected
+						rig_name_bone = rig_selected_bone
+					}
+				} else {
+					rig_name_len = 0
+					rig_name_for = selected
+					rig_name_bone = -1
+				}
+			}
+			ui.text_field(c, RIG_NAME_FIELD, X, panellayout.RIG_RENAME_Y, W,
+				panellayout.RIG_RENAME_H, rig_name_buf[:], &rig_name_len)
+			if rig_name_editing && c.focus_id != RIG_NAME_FIELD {
+				if rig_name_for == selected && rig_name_bone >= 0 && rig_name_bone < len(m.bones) {
+					name := string(rig_name_buf[:rig_name_len])
+					if name != m.bones[rig_name_bone].name {
+						scene.mesh_rename_bone(s, history, ref.mesh, rig_name_bone, name)
+					}
+				}
+				rig_name_for = 0
+				rig_name_bone = -1
+			}
+			rig_name_editing = c.focus_id == RIG_NAME_FIELD
+
+			rig_add_armed = ui.toggle(c, 182, X, panellayout.RIG_ADD_Y, W,
+				panellayout.RIG_BTN_H, "Add bone", rig_add_armed)
+			ui.tooltip(c, X, panellayout.RIG_ADD_Y, W, panellayout.RIG_BTN_H,
+				"Click the model to place a bone at that point")
+
+			half := (W - panellayout.RIG_BTN_GAP) / 2
+			if ui.button(c, 183, X, panellayout.RIG_DELETE_Y, half,
+				panellayout.RIG_BTN_H, "Delete", nil, bone_ok) {
+				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) &&
+				   scene.mesh_delete_bone(s, history, ref.mesh, rig_selected_bone) {
+					rig_selected_bone = -1
+					rig_name_editing = false
+					rig_name_for = 0
+					rig_name_bone = -1
+					if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
+				}
+			}
+			ui.tooltip(c, X, panellayout.RIG_DELETE_Y, half, panellayout.RIG_BTN_H,
+				"Remove the selected bone")
+			if ui.button(c, 184, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
+				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H, "Reset bone", nil, bone_ok) {
+				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+					scene.mesh_reset_bone(s, history, ref.mesh, rig_selected_bone)
+				}
+			}
+			ui.tooltip(c, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
+				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H,
+				"Clear the selected bone's turn and move")
+
+			if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+				"Auto weights", nil, len(m.bones) > 0) {
+				scene.mesh_auto_weights(s, history, ref.mesh)
+			}
+			ui.tooltip(c, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+				"Weight points to the nearest bones")
+
+			if ui.button(c, 186, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+				"Reset pose", nil, len(m.bones) > 0) {
+				scene.mesh_reset_pose(s, history, ref.mesh)
+			}
+			ui.tooltip(c, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+				"Clear every bone's turn and move")
+
+			if ui.button(c, 187, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
+				"Keep pose as frame", nil, len(m.bones) > 0) {
+				scene.mesh_keep_pose_as_frame(s, history, ref.mesh)
+			}
+			ui.tooltip(c, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
+				"Store the current pose as a new animation frame")
+
+			ui.label(c, X, panellayout.RIG_HINT_Y, "Drag turn; Shift moves", true)
+			status: string
+			if rig_add_armed {
+				status = "Click model to add bone"
+			} else if bone_ok {
+				status = fmt.tprintf("Bone: %s", m.bones[rig_selected_bone].name)
+			} else {
+				status = "Select a bone"
+			}
+			status_clip := ui.Rect{X, panellayout.RIG_STATUS_Y, W, ui.GLYPH_H}
+			ui.label(c, X, panellayout.RIG_STATUS_Y, status, true, &status_clip)
+		}
 	case:
 		ui.label(c, X, 140, "Click a shape", true)
 	}
@@ -659,6 +825,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		name_editing = false
 	}
 	if panel_tab != 3 && c.focus_id == PATH_FIELD do c.focus_id = 0
+	if panel_tab != 5 {
+		if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
+		rig_name_editing = false
+	}
 	// The edit panel's X/Y/Z fields (170-172) go when edit mode or its tab does; the Shape tab's own fields stay.
 	if c.number_focus && c.focus_id >= 170 && c.focus_id <= 172 && (!edit.on || panel_tab != 0 || n == nil) do ui.clear_number_focus(c)
 	ui.overlays(c)   // open lists draw over everything else
@@ -719,6 +889,8 @@ main :: proc() {
 			panel_tab = 2
 		case "--tab4":   // with --panel: show the Paint tab
 			panel_tab = 4
+		case "--tab5":   // with --panel: show the Rig tab
+			panel_tab = 5
 		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
@@ -825,7 +997,7 @@ main :: proc() {
 	draw_ms: f64                 // how long the last viewport draw took
 	status_at: time.Time         // zero, so the first frame writes the status
 	status: string
-	status_buf: [128]u8
+	status_buf: [256]u8
 	history: scene.History       // undo steps
 	defer scene.history_destroy(&history)
 	save_mark: unsaved.Mark
@@ -850,6 +1022,14 @@ main :: proc() {
 	grab_y: f32                  // the height the node was grabbed at
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
+	rig_press_consumed := false     // this drag began on a joint, the model or armed Add bone
+	rig_dragging := false           // a pose drag holds a mesh copy from press to release
+	rig_drag_bone := -1
+	rig_drag_mesh: scene.Mesh_ID
+	rig_drag_before: scene.Mesh
+	rig_drag_moved := false
+	rig_overlay_drawn := false
+	rig_bone_drawn := -1
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	defer edit_destroy()
@@ -923,20 +1103,35 @@ main :: proc() {
 			}
 		}
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
-		// Quake models play at 10 frames a second, the rate their games use.
-		if n := scene.find_node(&s, selected); playing && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
+		// Quake models play at 10 frames a second, the rate their games use. The Rig tab
+		// stops playback and shows the pose frame.
+		if panel_tab == 5 do playing = false
+		if n := scene.find_node(&s, selected); playing && panel_tab != 5 && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
 			if ref, is_mesh := mesh_ref_of(n); is_mesh {
 				if m := scene.find_mesh(&s, ref.mesh); m != nil && len(m.frames) > 0 {
 					scene.mesh_show_frame(&s, ref.mesh, (m.shown + 1) % (len(m.frames) + 1))
 					play_at = time.now()
 				}
 			}
-		} else if n == nil || edit.on {
+		} else if n == nil || edit.on || panel_tab == 5 {
 			playing = false
 		}
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape || force_changed || redraw_next
 		redraw_next = false
+		if panel_tab == 5 && !edit.on {
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+				if ref, is_mesh := mesh_ref_of(n); is_mesh {
+					if m := scene.find_mesh(&s, ref.mesh); m != nil && m.shown != 0 {
+						scene.mesh_show_frame(&s, ref.mesh, 0)
+						changed = true
+					}
+				}
+			}
+		} else if panel_tab != 5 {
+			rig_add_armed = false
+		}
+		sync_rig_selection(&s, selected)
 		if input.toggle_render do rendering = !rendering
 		if input.help {
 			show_help = !show_help
@@ -997,6 +1192,7 @@ main :: proc() {
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
 		paint_mode := panel_tab == 4 && !edit.on
+		rig_mode := panel_tab == 5 && !edit.on
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
 			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
@@ -1043,6 +1239,49 @@ main :: proc() {
 								status_at = {}
 							} else {
 								edit_message = fmt.bprintf(edit_message_buf[:], "%s", "could not start painting stroke")
+							}
+						}
+					}
+				}
+			}
+		} else if input.pressed && !over_panel && rig_mode {
+			// Rig mode: an armed Add bone places a joint; otherwise a joint pick selects the
+			// bone and a drag on the selected model poses it. Shape selection and dragging are off.
+			grabbing = false
+			click_part = 0
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+				if ref, is_mesh := mesh_ref_of(n); is_mesh {
+					if m := scene.find_mesh(&s, ref.mesh); m != nil {
+						if rig_add_armed {
+							rig_press_consumed = true
+							if local, ok := raster.pick_mesh_inside(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); ok {
+								parent := -1
+								if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) do parent = rig_selected_bone
+								if made := scene.mesh_add_bone(&s, &history, ref.mesh, parent, local); made >= 0 {
+									rig_selected_bone = made
+									rig_add_armed = false
+								}
+							}
+							status_at = {}
+						} else if hit := raster.pick_rig_joint(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); hit >= 0 {
+							rig_selected_bone = hit
+							rig_press_consumed = true
+							// A click on a dot selects it; dragging from the dot turns or moves it.
+							rig_dragging = true
+							rig_drag_bone = hit
+							rig_drag_mesh = ref.mesh
+							rig_drag_before = scene.mesh_edit_begin(&s, ref.mesh)
+							rig_drag_moved = false
+							status_at = {}
+						} else if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+							if _, _, hit_model := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); hit_model {
+								rig_dragging = true
+								rig_drag_bone = rig_selected_bone
+								rig_drag_mesh = ref.mesh
+								rig_drag_before = scene.mesh_edit_begin(&s, ref.mesh)
+								rig_drag_moved = false
+								rig_press_consumed = true
+								status_at = {}
 							}
 						}
 					}
@@ -1105,7 +1344,7 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
-		if paint_mode do grabbing = false
+		if paint_mode || rig_mode do grabbing = false
 		if edit.boxing && !input.held && !quit_prompt do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
@@ -1117,6 +1356,45 @@ main :: proc() {
 			edit.changed = true
 		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray, input.ctrl)
+		} else if rig_dragging && dragged && !quit_prompt {
+			// Pose drag: one mesh copy from press; the first move records the undo step and
+			// later moves merge into it.
+			if m := scene.find_mesh(&s, rig_drag_mesh); m != nil && rig_drag_bone >= 0 && rig_drag_bone < len(m.bones) {
+				if n := scene.find_node(&s, selected); n != nil {
+					xf := scene.node_world_xform(&s, n)
+					inv_q := quaternion(w = xf.rotation.w, x = -xf.rotation.x, y = -xf.rotation.y, z = -xf.rotation.z)
+					inv_scale: maths.Vec3 = {1, 1, 1}
+					if math.abs(xf.scale.x) > 1e-8 do inv_scale.x = 1 / xf.scale.x
+					if math.abs(xf.scale.y) > 1e-8 do inv_scale.y = 1 / xf.scale.y
+					if math.abs(xf.scale.z) > 1e-8 do inv_scale.z = 1 / xf.scale.z
+					moved := false
+					eye := scene.camera_eye(s.camera)
+					view_dir := maths.normalize(s.camera.target - eye)
+					if input.shift && m.bones[rig_drag_bone].parent < 0 {
+						right := maths.normalize(maths.cross(view_dir, maths.Vec3{0, 1, 0}))
+						up := maths.cross(right, view_dir)
+						per_px := 2 * math.tan(s.camera.fov_y * 0.5) * s.camera.distance / f32(h)
+						world_delta := right * (input.drag_x * per_px) - up * (input.drag_y * per_px)
+						local_delta := linalg.quaternion_mul_vector3(inv_q, world_delta) * inv_scale
+						if scene.pose_move_root(m, rig_drag_bone, local_delta) do moved = true
+					} else if input.drag_x != 0 || input.drag_y != 0 {
+						axis_local := linalg.quaternion_mul_vector3(inv_q, view_dir)
+						if al := maths.length(axis_local); al > 1e-8 do axis_local /= al
+						if scene.pose_turn_bone(m, rig_drag_bone, axis_local, f32(input.drag_x - input.drag_y) * 0.01) do moved = true
+					}
+					if moved {
+						if !rig_drag_moved {
+							scene.mesh_edit_commit(&s, &history, rig_drag_mesh, rig_drag_before, false)
+							rig_drag_before = {}
+							rig_drag_moved = true
+						} else {
+							scene.mesh_edit_commit(&s, &history, rig_drag_mesh, scene.Mesh{}, true)
+						}
+						changed = true
+						status_at = {}
+					}
+				}
+			}
 		} else if grabbing && dragged && !paint_mode {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
@@ -1126,10 +1404,24 @@ main :: proc() {
 				grab_moved = true
 			}
 		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
-			!paint_active.on && !paint_press_consumed {
+			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
-		if input.released do paint_press_consumed = false
+		if rig_dragging && (!rig_mode || input.released || !input.held) {
+			if !rig_drag_moved {
+				scene.mesh_destroy(&rig_drag_before)
+				rig_drag_before = {}
+			}
+			rig_dragging = false
+			rig_drag_moved = false
+			rig_drag_bone = -1
+			rig_drag_mesh = 0
+			status_at = {}
+		}
+		if input.released {
+			paint_press_consumed = false
+			rig_press_consumed = false
+		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
 		pixels := view.color
@@ -1143,15 +1435,27 @@ main :: proc() {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
 			pixels = traced
-		} else if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render || edit.changed {
-			start := time.now()
-			raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
-			if edit.on do edit_overlay(&view, &s)
-			edit.changed = false
-			drawn_selected = selected
-			draw_ms = time.duration_milliseconds(time.since(start))
-			drawn_edit = s.edit_count
-			changed = true
+		} else {
+			rig_now := panel_tab == 5 && !edit.on
+			if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render ||
+			   edit.changed || rig_now != rig_overlay_drawn ||
+			   (rig_now && rig_selected_bone != rig_bone_drawn) {
+				start := time.now()
+				raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
+				if edit.on do edit_overlay(&view, &s)
+				if rig_now {
+					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+						raster.draw_rig_overlay(&view, &s, n, rig_selected_bone)
+					}
+				}
+				edit.changed = false
+				drawn_selected = selected
+				draw_ms = time.duration_milliseconds(time.since(start))
+				drawn_edit = s.edit_count
+				rig_overlay_drawn = rig_now
+				rig_bone_drawn = rig_selected_bone
+				changed = true
+			}
 		}
 		if input.save_png {
 			shots += 1
@@ -1179,6 +1483,12 @@ main :: proc() {
 					status = fmt.bprintf(status_buf[:], "%s   Paint: painting - release to finish the stroke", mode)
 				} else {
 					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
+				}
+			} else if panel_tab == 5 && !edit.on {
+				if rig_add_armed {
+					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model to place the joint; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
+				} else {
+					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
 				}
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
 				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}

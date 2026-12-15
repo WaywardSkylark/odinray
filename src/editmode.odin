@@ -47,6 +47,7 @@ Edit_State :: struct {
 	box_a, box_b: [2]int,
 	pointer_x:    int,
 	pointer_y:    int,
+	owner:        rawptr,          // the scene being edited (^scene.Scene), so leaving can restore the pose
 }
 
 edit: Edit_State
@@ -129,9 +130,21 @@ make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 	edit.on, edit.node, edit.changed = true, id, true
 	edit.xray = false
+	edit.owner = rawptr(s)
 	// Editing changes frame 0, so that is the frame on show.
 	if n := scene.find_node(s, id); n != nil {
-		if ref, is_mesh := mesh_ref_of(n); is_mesh do scene.mesh_show_frame(s, ref.mesh, 0)
+		if ref, is_mesh := mesh_ref_of(n); is_mesh {
+			scene.mesh_show_frame(s, ref.mesh, 0)
+			if m := scene.find_mesh(s, ref.mesh); m != nil {
+				// A posed mesh shows its rest shape while its weights and points are edited.
+				if len(m.bones) > 0 || scene.mesh_is_posed(m^) {
+					m.shown = -1
+					clear(&m.posed)   // the pose comes back when editing ends
+					m.version += 1
+					scene.touch(s)
+				}
+			}
+		}
 	}
 	clear(&edit.selected)
 }
@@ -141,6 +154,19 @@ edit_leave :: proc() {
 	edit.xray = false
 	edit.num_moved = false
 	clear(&edit.selected)
+	if edit.owner != nil {
+		owner := (^scene.Scene)(edit.owner)
+		if n := scene.find_node(owner, edit.node); n != nil {
+			if ref, is_mesh := mesh_ref_of(n); is_mesh {
+				if m := scene.find_mesh(owner, ref.mesh); m != nil {
+					m.shown = 0
+					scene.mesh_pose_update(m)
+					scene.touch(owner)
+				}
+			}
+		}
+		edit.owner = nil
+	}
 }
 
 edit_destroy :: proc() {

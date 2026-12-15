@@ -12,6 +12,13 @@ COLOR_ROW_Y :: 20
 COLOR_ROW_H :: 18
 TAB_H :: 22
 
+// Two-row tab bar: three tabs per row, with room for six names (Shape to Rig).
+TABS2_Y :: 108
+TABS2_ROW_H :: 14
+TABS2_ROW_GAP :: 1
+TABS2_COLS :: 3
+TABS2_CONTENT_Y :: 138
+
 // UI values are linear light.  The framebuffer is sRGB, so this is the same curve as maths.pack_rgb.
 linear_to_srgb8 :: proc(v: f32) -> u32 {
 	c := clamp(v, 0, 1)
@@ -160,6 +167,46 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 		tw_text := text_width(name)
 		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 		rx += bw
+	}
+	return result
+}
+
+
+// Six tabs in two rows of three, above the content row. Same click, look and
+// width fitting as tabs_fit; each row splits the width evenly between its tabs.
+tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> int {
+	if len(names) == 0 do return current
+	result := current
+	for name, i in names {
+		row := i / TABS2_COLS
+		col := i % TABS2_COLS
+		row_start := row * TABS2_COLS
+		row_count := min(TABS2_COLS, len(names) - row_start)
+		bw := w / row_count
+		bx := x + col * bw
+		if col == row_count - 1 do bw = x + w - bx
+		r := Rect{bx, y + row * (TABS2_ROW_H + TABS2_ROW_GAP), bw, TABS2_ROW_H}
+		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
+		if hit do c.over = true
+		if !c.modal && c.pointer.pressed && hit {
+			c.active = id + i
+			c.changed = true
+		}
+		if !c.modal && c.pointer.released && c.active == id + i {
+			c.active = 0
+			if hit {
+				result = i
+				c.changed = true
+			}
+		}
+		fill := COLORS.button
+		pressed := c.active == id + i && c.pointer.down
+		if pressed do fill = COLORS.pressed
+		else if i == result do fill = COLORS.accent
+		else if hit do fill = COLORS.hover
+		draw_bevel(c, r, r, fill, !pressed && i != result)
+		tw_text := text_width(name)
+		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 	}
 	return result
 }
