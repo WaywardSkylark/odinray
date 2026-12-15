@@ -2475,7 +2475,7 @@ mesh_triangulate :: proc(m: ^Mesh, faces: []int) -> bool {
 	return true
 }
 
-// --- Loop selection walks (append-only; Lanturn owns the rest of this file) ---
+// --- Loop selection walks ---
 
 @(private)
 Loop_Edge :: struct {
