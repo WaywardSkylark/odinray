@@ -42,6 +42,11 @@ Edit :: struct {
 	is_paint: bool,
 	paint_name: string,
 	paint_tiles: []Paint_Tile,
+	// A weight stroke holds only the points whose skins changed, never a copy of the mesh.
+	is_weights:     bool,
+	weight_points:  []u32,
+	weights_before, weights_after: []Mesh_Skin,
+	weights_created: bool,
 	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
 	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
 	is_mesh_shape: bool,
@@ -82,6 +87,9 @@ edit_free :: proc(e: Edit) {
 		delete(t.after)
 	}
 	delete(e.paint_tiles)
+	delete(e.weight_points)
+	delete(e.weights_before)
+	delete(e.weights_after)
 }
 
 // Rename a node as one undo step. Does nothing for an empty or unchanged name.
@@ -160,17 +168,26 @@ mesh_bytes :: proc(m: Mesh) -> int {
 	return n
 }
 
+@(private)
+weight_edit_bytes :: proc(e: Edit) -> int {
+	return len(e.weight_points) * size_of(u32) + (len(e.weights_before) + len(e.weights_after)) * size_of(Mesh_Skin)
+}
+
 // Forget the oldest steps (a whole action at a time) while the mesh copies held for undo are over
 // `budget` bytes. The newest action is always kept.
 history_trim :: proc(h: ^History, budget: int) {
 	total := 0
-	for e in h.edits do if e.is_mesh_shape do total += mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+	for e in h.edits {
+		if e.is_mesh_shape do total += mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+		if e.is_weights do total += weight_edit_bytes(e)
+	}
 	for total > budget {
 		n := 1   // the oldest action: its first step and the steps that go with it
 		for n < len(h.edits) && h.edits[n].with_prev do n += 1
 		if n >= h.at do break
 		for e in h.edits[:n] {
 			if e.is_mesh_shape do total -= mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+			if e.is_weights do total -= weight_edit_bytes(e)
 			edit_free(e)
 		}
 		remove_range(&h.edits, 0, n)
@@ -237,6 +254,26 @@ apply_mesh_points :: proc(s: ^Scene, e: Edit, to: []Vec3) {
 	m := find_mesh(s, e.mesh)
 	if m == nil do return
 	set_mesh_points(m, e.points, to)
+	touch(s)
+}
+
+@(private)
+apply_weights :: proc(s: ^Scene, e: Edit, after: bool) {
+	m := find_mesh(s, e.mesh)
+	if m == nil do return
+	if !after && e.weights_created {
+		clear(&m.skin)
+	} else {
+		created := false
+		weight_skin_ensure_len(m, &created)
+		vals := e.weights_after if after else e.weights_before
+		for p, i in e.weight_points {
+			pi := int(p)
+			if pi >= 0 && pi < len(m.skin) && i < len(vals) do m.skin[pi] = vals[i]
+		}
+	}
+	m.version += 1
+	mesh_pose_refresh(m)
 	touch(s)
 }
 
@@ -318,7 +355,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -408,6 +445,8 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_mesh_shape(s, e.mesh, e.mesh_before)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_before)
+	} else if e.is_weights {
+		apply_weights(s, e, false)
 	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
@@ -434,6 +473,8 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_mesh_shape(s, e.mesh, e.mesh_after)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_after)
+	} else if e.is_weights {
+		apply_weights(s, e, true)
 	} else if e.is_sky {
 		s.sky = e.sky_after
 		touch(s)

@@ -61,8 +61,10 @@ rig_panel_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
 		"the bone list clears the rename field")
 	testing.expectf(t, panellayout.RIG_LIST_H >= 3 * ui.ROW_H,
 		"the bone list has room for several rows")
-	testing.expectf(t, panellayout.RIG_RENAME_Y + panellayout.RIG_RENAME_H <= panellayout.RIG_ADD_Y,
-		"the rename field clears Add bone")
+	testing.expectf(t, panellayout.RIG_RENAME_Y + panellayout.RIG_RENAME_H <= panellayout.RIG_TOGGLE_Y,
+		"the rename field clears the Weights/X-ray toggle row")
+	testing.expectf(t, panellayout.RIG_TOGGLE_Y + panellayout.RIG_TOGGLE_H <= panellayout.RIG_ADD_Y,
+		"the toggle row clears Add bone")
 	testing.expectf(t, panellayout.RIG_ADD_Y + panellayout.RIG_BTN_H <= panellayout.RIG_DELETE_Y,
 		"Add bone clears Delete and Reset bone")
 	testing.expectf(t, panellayout.RIG_DELETE_Y + panellayout.RIG_BTN_H <= panellayout.RIG_AUTO_Y,
@@ -82,6 +84,10 @@ rig_panel_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
 	half := (inner - panellayout.RIG_BTN_GAP) / 2
 	testing.expectf(t, half >= ui.text_width("Delete"), "Delete fits its half-width button")
 	testing.expectf(t, half >= ui.text_width("Reset bone"), "Reset bone fits its half-width button")
+	testing.expectf(t, half >= ui.PAD + ui.text_width("Weights"),
+		"Weights fits its half-width toggle")
+	testing.expectf(t, inner - half - panellayout.RIG_BTN_GAP >= ui.PAD + ui.text_width("X-ray"),
+		"X-ray fits its half-width toggle")
 	testing.expectf(t, inner >= ui.text_width("Auto weights"), "Auto weights fits the panel width")
 	testing.expectf(t, inner >= ui.text_width("Keep pose as frame"), "Keep pose as frame fits the panel width")
 	testing.expectf(t, inner >= ui.text_width("Add bone"), "Add bone fits the panel width")

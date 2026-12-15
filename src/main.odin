@@ -100,6 +100,18 @@ rig_node_for: scene.Node_ID // whose bones are selected, and which mesh they bel
 rig_mesh_for: scene.Mesh_ID
 RIG_NAME_FIELD :: 9
 
+// Rig weight brush settings and the stroke currently being dragged in the viewport.
+rig_weights_on: bool
+rig_xray: bool
+rig_weight_mode: scene.Weight_Mode = .Add
+rig_weight_size: f32 = 32
+rig_weight_strength: f32 = 0.5
+rig_weight_softness: f32 = 0.5
+rig_weight_stroke: scene.Weight_Stroke
+rig_weight_painting: bool
+rig_weight_last: [2]f32
+rig_weight_hits: [dynamic]scene.Weight_Hit
+
 // Ground planes and terrain: endless or open, so they take no part in booleans.
 is_flat :: proc(n: scene.Node) -> bool {
 	shape, ok := n.kind.(scene.Shape)
@@ -148,6 +160,9 @@ sync_rig_selection :: proc(s: ^scene.Scene, selected: scene.Node_ID) {
 		}
 	}
 	if selected != rig_node_for || mesh_id != rig_mesh_for {
+		if rig_weight_painting {
+			scene.weight_stroke_cancel(s, &rig_weight_stroke)
+		}
 		rig_node_for = selected
 		rig_mesh_for = mesh_id
 		rig_selected_bone = -1
@@ -155,6 +170,10 @@ sync_rig_selection :: proc(s: ^scene.Scene, selected: scene.Node_ID) {
 		rig_name_editing = false
 		rig_name_for = 0
 		rig_name_bone = -1
+		rig_weight_mode = .Add
+		rig_weight_painting = false
+		rig_weight_last = {}
+		clear(&rig_weight_hits)
 	}
 	if mesh_id != 0 {
 		if m := scene.find_mesh(s, mesh_id); m != nil && rig_selected_bone >= len(m.bones) {
@@ -678,6 +697,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		if !is_mesh {
 			ui.label(c, X, 140, "Select a model", true)
 		} else {
+			weight_modes := [3]string{"Add", "Subtract", "Smooth"}
 			rows := make([dynamic]string, context.temp_allocator)
 			for b, i in m.bones {
 				depth := 0
@@ -727,64 +747,114 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 			rig_name_editing = c.focus_id == RIG_NAME_FIELD
 
-			rig_add_armed = ui.toggle(c, 182, X, panellayout.RIG_ADD_Y, W,
-				panellayout.RIG_BTN_H, "Add bone", rig_add_armed)
-			ui.tooltip(c, X, panellayout.RIG_ADD_Y, W, panellayout.RIG_BTN_H,
-				"Click the model to place a bone at that point")
-
-			half := (W - panellayout.RIG_BTN_GAP) / 2
-			if ui.button(c, 183, X, panellayout.RIG_DELETE_Y, half,
-				panellayout.RIG_BTN_H, "Delete", nil, bone_ok) {
-				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) &&
-				   scene.mesh_delete_bone(s, history, ref.mesh, rig_selected_bone) {
-					rig_selected_bone = -1
-					rig_name_editing = false
-					rig_name_for = 0
-					rig_name_bone = -1
-					if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
-				}
+			toggle_half := (W - panellayout.RIG_BTN_GAP) / 2
+			weights_on := ui.toggle(c, 188, X, panellayout.RIG_TOGGLE_Y, toggle_half,
+				panellayout.RIG_TOGGLE_H, "Weights", rig_weights_on)
+			if weights_on != rig_weights_on {
+				rig_weights_on = weights_on
+				if rig_weights_on do rig_add_armed = false
 			}
-			ui.tooltip(c, X, panellayout.RIG_DELETE_Y, half, panellayout.RIG_BTN_H,
-				"Remove the selected bone")
-			if ui.button(c, 184, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
-				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H, "Reset bone", nil, bone_ok) {
-				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
-					scene.mesh_reset_bone(s, history, ref.mesh, rig_selected_bone)
-				}
-			}
-			ui.tooltip(c, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
-				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H,
-				"Clear the selected bone's turn and move")
+			ui.tooltip(c, X, panellayout.RIG_TOGGLE_Y, toggle_half, panellayout.RIG_TOGGLE_H,
+				"Show the selected bone's weights and paint them")
+			xray_x := X + toggle_half + panellayout.RIG_BTN_GAP
+			xray_w := W - toggle_half - panellayout.RIG_BTN_GAP
+			rig_xray = ui.toggle(c, 189, xray_x, panellayout.RIG_TOGGLE_Y, xray_w,
+				panellayout.RIG_TOGGLE_H, "X-ray", rig_xray)
+			ui.tooltip(c, xray_x, panellayout.RIG_TOGGLE_Y, xray_w, panellayout.RIG_TOGGLE_H,
+				"Weight brush passes through the model")
 
-			if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
-				"Auto weights", nil, len(m.bones) > 0) {
-				scene.mesh_auto_weights(s, history, ref.mesh)
-			}
-			ui.tooltip(c, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
-				"Weight points to the nearest bones")
-
-			if ui.button(c, 186, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
-				"Reset pose", nil, len(m.bones) > 0) {
-				scene.mesh_reset_pose(s, history, ref.mesh)
-			}
-			ui.tooltip(c, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
-				"Clear every bone's turn and move")
-
-			if ui.button(c, 187, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
-				"Keep pose as frame", nil, len(m.bones) > 0) {
-				scene.mesh_keep_pose_as_frame(s, history, ref.mesh)
-			}
-			ui.tooltip(c, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
-				"Store the current pose as a new animation frame")
-
-			ui.label(c, X, panellayout.RIG_HINT_Y, "Drag turn; Shift moves", true)
-			status: string
-			if rig_add_armed {
-				status = "Click model to add bone"
-			} else if bone_ok {
-				status = fmt.tprintf("Bone: %s", m.bones[rig_selected_bone].name)
+			if rig_weights_on {
+				picked := ui.tabs_fit(c, 190, X, panellayout.RIG_MODE_Y, W,
+					weight_modes[:], int(rig_weight_mode))
+				rig_weight_mode = scene.Weight_Mode(picked)
+				ui.tooltip(c, X, panellayout.RIG_MODE_Y, W, panellayout.RIG_MODE_H,
+					"Add, subtract or smooth weights with the brush")
+				rig_weight_size = ui.slider(c, 193, X, panellayout.RIG_SIZE_Y, W,
+					panellayout.RIG_SLIDER_H, "Size", rig_weight_size, 4, 128)
+				ui.tooltip(c, X, panellayout.RIG_SIZE_Y, W, panellayout.RIG_SLIDER_H,
+					"Brush width in screen pixels")
+				rig_weight_strength = ui.slider(c, 194, X, panellayout.RIG_STRENGTH_Y, W,
+					panellayout.RIG_SLIDER_H, "Strength", rig_weight_strength, 0.05, 1)
+				ui.tooltip(c, X, panellayout.RIG_STRENGTH_Y, W, panellayout.RIG_SLIDER_H,
+					"How much each stroke changes the weights")
+				rig_weight_softness = ui.slider(c, 195, X, panellayout.RIG_SOFT_Y, W,
+					panellayout.RIG_SLIDER_H, "Soft", rig_weight_softness, 0, 1)
+				ui.tooltip(c, X, panellayout.RIG_SOFT_Y, W, panellayout.RIG_SLIDER_H,
+					"Softness of the brush edge")
 			} else {
-				status = "Select a bone"
+				rig_add_armed = ui.toggle(c, 182, X, panellayout.RIG_ADD_Y, W,
+					panellayout.RIG_BTN_H, "Add bone", rig_add_armed)
+				ui.tooltip(c, X, panellayout.RIG_ADD_Y, W, panellayout.RIG_BTN_H,
+					"Click the model to place a bone at that point")
+
+				half := (W - panellayout.RIG_BTN_GAP) / 2
+				if ui.button(c, 183, X, panellayout.RIG_DELETE_Y, half,
+					panellayout.RIG_BTN_H, "Delete", nil, bone_ok) {
+					if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) &&
+					   scene.mesh_delete_bone(s, history, ref.mesh, rig_selected_bone) {
+						rig_selected_bone = -1
+						rig_name_editing = false
+						rig_name_for = 0
+						rig_name_bone = -1
+						if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
+					}
+				}
+				ui.tooltip(c, X, panellayout.RIG_DELETE_Y, half, panellayout.RIG_BTN_H,
+					"Remove the selected bone")
+				if ui.button(c, 184, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
+					W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H, "Reset bone", nil, bone_ok) {
+					if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+						scene.mesh_reset_bone(s, history, ref.mesh, rig_selected_bone)
+					}
+				}
+				ui.tooltip(c, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
+					W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H,
+					"Clear the selected bone's turn and move")
+
+				if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+					"Auto weights", nil, len(m.bones) > 0) {
+					scene.mesh_auto_weights(s, history, ref.mesh)
+				}
+				ui.tooltip(c, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+					"Weight points to the nearest bones")
+
+				if ui.button(c, 186, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+					"Reset pose", nil, len(m.bones) > 0) {
+					scene.mesh_reset_pose(s, history, ref.mesh)
+				}
+				ui.tooltip(c, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+					"Clear every bone's turn and move")
+
+				if ui.button(c, 187, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
+					"Keep pose as frame", nil, len(m.bones) > 0) {
+					scene.mesh_keep_pose_as_frame(s, history, ref.mesh)
+				}
+				ui.tooltip(c, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
+					"Store the current pose as a new animation frame")
+			}
+
+			status: string
+			if rig_weights_on {
+				hint := "Select a bone"
+				if bone_ok do hint = fmt.tprintf("Bone: %s", m.bones[rig_selected_bone].name)
+				hint_clip := ui.Rect{X, panellayout.RIG_HINT_Y, W, ui.GLYPH_H}
+				ui.label(c, X, panellayout.RIG_HINT_Y, hint, true, &hint_clip)
+				if rig_weight_painting {
+					status = "Painting weights"
+				} else if bone_ok {
+					status = fmt.tprintf("Weights: %s", weight_modes[int(rig_weight_mode)])
+				} else {
+					status = "Select a bone"
+				}
+			} else {
+				ui.label(c, X, panellayout.RIG_HINT_Y, "Drag turn; Shift moves", true)
+				if rig_add_armed {
+					status = "Click model to add bone"
+				} else if bone_ok {
+					status = fmt.tprintf("Bone: %s", m.bones[rig_selected_bone].name)
+				} else {
+					status = "Select a bone"
+				}
 			}
 			status_clip := ui.Rect{X, panellayout.RIG_STATUS_Y, W, ui.GLYPH_H}
 			ui.label(c, X, panellayout.RIG_STATUS_Y, status, true, &status_clip)
@@ -1030,8 +1100,11 @@ main :: proc() {
 	rig_drag_moved := false
 	rig_overlay_drawn := false
 	rig_bone_drawn := -1
+	rig_weights_drawn := false
+	rig_xray_drawn := false
 	screen := make([]u32, w * h)
 	defer delete(screen)
+	defer delete(rig_weight_hits)
 	defer edit_destroy()
 	for {
 		raw := platform.poll(&win, typing = panel.focus_id != 0)
@@ -1245,14 +1318,34 @@ main :: proc() {
 				}
 			}
 		} else if input.pressed && !over_panel && rig_mode {
-			// Rig mode: an armed Add bone places a joint; otherwise a joint pick selects the
-			// bone and a drag on the selected model poses it. Shape selection and dragging are off.
+			// Rig mode: Weights paints the selected bone's weights first; otherwise an armed
+			// Add bone places a joint, a joint pick selects the bone, and a drag on the selected
+			// model poses it. Shape selection and dragging are off.
 			grabbing = false
 			click_part = 0
 			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
 				if ref, is_mesh := mesh_ref_of(n); is_mesh {
 					if m := scene.find_mesh(&s, ref.mesh); m != nil {
-						if rig_add_armed {
+						if rig_weights_on {
+							if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+								clear(&rig_weight_hits)
+								if raster.weight_brush_hits(&s, n, int(input.mouse_x), int(input.mouse_y),
+									w, h, rig_weight_size, rig_weight_softness, rig_xray, view.depth,
+									&rig_weight_hits) && len(rig_weight_hits) > 0 {
+									rig_press_consumed = true
+									if stroke, ok := scene.weight_stroke_begin(&s, ref.mesh, rig_selected_bone); ok {
+										rig_weight_stroke = stroke
+										if scene.weight_stroke_stamp(&s, &rig_weight_stroke,
+											rig_weight_mode, rig_weight_hits[:], rig_weight_strength) {
+											changed = true
+										}
+										rig_weight_painting = true
+										rig_weight_last = {input.mouse_x, input.mouse_y}
+										status_at = {}
+									}
+								}
+							}
+						} else if rig_add_armed {
 							rig_press_consumed = true
 							if local, ok := raster.pick_mesh_inside(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); ok {
 								parent := -1
@@ -1335,6 +1428,45 @@ main :: proc() {
 				}
 			}
 		}
+		if rig_weight_painting {
+			if input.released || (!input.held && !input.pressed) || !rig_mode || !rig_weights_on {
+				_ = scene.weight_stroke_end(&s, &history, &rig_weight_stroke)
+				rig_weight_painting = false
+				clear(&rig_weight_hits)
+				changed = true
+				status_at = {}
+			} else if input.held && !over_panel {
+				moved_pointer := input.mouse_x != rig_weight_last.x || input.mouse_y != rig_weight_last.y
+				if moved_pointer {
+					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+						if ref, is_mesh := mesh_ref_of(n); is_mesh && ref.mesh == rig_mesh_for {
+							if m := scene.find_mesh(&s, ref.mesh); m != nil &&
+							   rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+								// Stamp every few pixels along the pointer's path, so a quick drag paints a line.
+								from := rig_weight_last
+								to := [2]f32{input.mouse_x, input.mouse_y}
+								steps := clamp(int(math.ceil(linalg.length(to - from) / 3)), 1, 64)
+								for k in 1 ..= steps {
+									at := from + (to - from) * (f32(k) / f32(steps))
+									clear(&rig_weight_hits)
+									if raster.weight_brush_hits(&s, n, int(at.x), int(at.y), w, h,
+										rig_weight_size, rig_weight_softness, rig_xray, view.depth,
+										&rig_weight_hits) && len(rig_weight_hits) > 0 {
+										if scene.weight_stroke_stamp(&s, &rig_weight_stroke,
+											rig_weight_mode, rig_weight_hits[:], rig_weight_strength) {
+											changed = true
+										}
+									}
+								}
+							}
+						}
+					}
+					rig_weight_last = {input.mouse_x, input.mouse_y}
+					changed = true
+					status_at = {}
+				}
+			}
+		}
 		if input.pressed do panel_drag = over_panel   // a drag that starts on the panel stays the panel's
 		if input.released && click_part != 0 && !paint_mode {
 			if !grab_moved && !over_panel {
@@ -1404,7 +1536,8 @@ main :: proc() {
 				grab_moved = true
 			}
 		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
-			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging {
+			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging &&
+			!rig_weight_painting {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if rig_dragging && (!rig_mode || input.released || !input.held) {
@@ -1437,14 +1570,17 @@ main :: proc() {
 			pixels = traced
 		} else {
 			rig_now := panel_tab == 5 && !edit.on
+			weights_now := rig_now && rig_weights_on
 			if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
+			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
 			   (rig_now && rig_selected_bone != rig_bone_drawn) {
 				start := time.now()
 				raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
 				if edit.on do edit_overlay(&view, &s)
 				if rig_now {
 					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+						if rig_weights_on do raster.draw_rig_weights(&view, &s, n, rig_selected_bone)
 						raster.draw_rig_overlay(&view, &s, n, rig_selected_bone)
 					}
 				}
@@ -1454,6 +1590,8 @@ main :: proc() {
 				drawn_edit = s.edit_count
 				rig_overlay_drawn = rig_now
 				rig_bone_drawn = rig_selected_bone
+				rig_weights_drawn = weights_now
+				rig_xray_drawn = rig_xray
 				changed = true
 			}
 		}
@@ -1462,7 +1600,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on || rig_weight_painting {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -1485,7 +1623,24 @@ main :: proc() {
 					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
 				}
 			} else if panel_tab == 5 && !edit.on {
-				if rig_add_armed {
+				if rig_weights_on {
+					bone_ok := false
+					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+						if ref, is_mesh := mesh_ref_of(n); is_mesh {
+							if m := scene.find_mesh(&s, ref.mesh); m != nil &&
+							   rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+								bone_ok = true
+							}
+						}
+					}
+					if !bone_ok {
+						status = fmt.bprintf(status_buf[:], "%s   Rig weights: select a bone", mode)
+					} else if rig_weight_painting {
+						status = fmt.bprintf(status_buf[:], "%s   Rig weights: painting - release to finish the stroke", mode)
+					} else {
+						status = fmt.bprintf(status_buf[:], "%s   Rig weights: drag on the model to paint; Add/Subtract/Smooth; X-ray %s; Ctrl+Z undoes one stroke", mode, "on" if rig_xray else "off")
+					}
+				} else if rig_add_armed {
 					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model to place the joint; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
 				} else {
 					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
@@ -1516,6 +1671,15 @@ main :: proc() {
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
+			if !over_panel {
+				if rig_mode && rig_weights_on {
+					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
+						int(math.round(rig_weight_size / 2)), 0x00FFFFFF)
+				} else if paint_mode {
+					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
+						int(math.round(paint_size / 2)), 0x00FFFFFF)
+				}
+			}
 			// The status line in the panel's colours: a cream strip with a dark edge on top.
 			bar_y := h - ui.GLYPH_H - 4
 			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
@@ -1528,6 +1692,8 @@ main :: proc() {
 			panel.modal_all = quit_prompt
 			was := selected
 			tab_before := panel_tab
+			weights_before, xray_before := rig_weights_on, rig_xray
+			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
 			if edit_message != "" {
 				notice = edit_message
@@ -1535,7 +1701,11 @@ main :: proc() {
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				status_at = {}
 			}
-			if selected != was || panel_tab != tab_before do status_at = {}
+			if selected != was || panel_tab != tab_before ||
+			   rig_weights_on != weights_before || rig_xray != xray_before ||
+			   rig_weight_mode != weight_mode_before || rig_selected_bone != bone_before {
+				status_at = {}
+			}
 			if quit_prompt {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
