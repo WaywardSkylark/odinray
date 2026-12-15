@@ -42,6 +42,7 @@ Node :: struct {
 	kind:     Node_Kind,
 	material: Material_ID,
 	hidden:   bool,
+	tag:      string,   // parent's shown mesh tag to attach at; "" is an ordinary child
 }
 
 // A procedural pattern that changes a material's colour across a surface, in the shape's own
@@ -139,6 +140,7 @@ default_scene :: proc() -> Scene {
 destroy :: proc(s: ^Scene) {
 	for n in s.nodes {
 		delete(n.name)
+		delete(n.tag)
 		if hf, ok := as_heightfield(n); ok do delete(hf.samples)
 	}
 	delete(s.nodes)

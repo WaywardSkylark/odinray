@@ -92,9 +92,14 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		tag := scene.Mesh_Tag{name = get_name(&b, ofs_tags + t * MD3_TAG, 64)}
 		for f in 0 ..< num_frames {
 			at := ofs_tags + (f * num_tags + t) * MD3_TAG
+			// Quake stores the local x/y/z images as rows in Z-up space.  Odin's local coordinates
+			// swap y and z, so the clean basis columns are [P a0, P a2, -P a1].
+			a0 := from_quake(get_vec(&b, at + 76))
+			a1 := from_quake(get_vec(&b, at + 88))
+			a2 := from_quake(get_vec(&b, at + 100))
 			append(&tag.frames, scene.Mesh_Tag_Frame{
 				origin = from_quake(get_vec(&b, at + 64)),
-				axis = {from_quake(get_vec(&b, at + 76)), from_quake(get_vec(&b, at + 88)), from_quake(get_vec(&b, at + 100))},
+				axis = {a0, a2, {-a1.x, -a1.y, -a1.z}},
 			})
 		}
 		append(&m.tags, tag)
@@ -231,10 +236,13 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	}
 	for f in 0 ..< frames {
 		for t in m.tags {
-			tf := t.frames[f] if f < len(t.frames) else scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 0, -1}, {0, 1, 0}}}
+			tf := t.frames[f] if f < len(t.frames) else scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
 			put_name(&out, t.name, 64)
 			put_vec(&out, to_quake(tf.origin))
-			for a in tf.axis do put_vec(&out, to_quake(a))
+			// Inverse of the reader's basis conversion: [P^T c0, P^T (-c2), P^T c1].
+			put_vec(&out, to_quake(tf.axis[0]))
+			put_vec(&out, to_quake({-tf.axis[2].x, -tf.axis[2].y, -tf.axis[2].z}))
+			put_vec(&out, to_quake(tf.axis[1]))
 		}
 	}
 

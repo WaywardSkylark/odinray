@@ -37,6 +37,8 @@ Edit :: struct {
 	mesh_before, mesh_after: Mesh,
 	is_name:       bool,
 	name_before, name_after: string,
+	is_tag:        bool,
+	tag_before, tag_after: string,
 }
 
 // Steps [0, at) are done and can be undone; steps [at, len) were undone and can be redone.
@@ -61,6 +63,8 @@ edit_free :: proc(e: Edit) {
 	mesh_destroy(&e.mesh_after)
 	delete(e.name_before)
 	delete(e.name_after)
+	delete(e.tag_before)
+	delete(e.tag_after)
 }
 
 // Rename a node as one undo step. Does nothing for an empty or unchanged name.
@@ -71,6 +75,25 @@ rename_step :: proc(s: ^Scene, h: ^History, id: Node_ID, name: string) {
 	append(&h.edits, Edit{is_name = true, node = id, name_before = strings.clone(n.name), name_after = strings.clone(name)})
 	h.at += 1
 	rename_node(s, id, name)
+}
+
+@(private)
+apply_tag :: proc(s: ^Scene, id: Node_ID, tag: string) {
+	n := find_node(s, id)
+	if n == nil do return
+	delete(n.tag)
+	n.tag = strings.clone(tag)
+	touch(s)
+}
+
+// Change which tag a child attaches at (or "" for none) as one undo step.
+set_tag :: proc(s: ^Scene, h: ^History, id: Node_ID, tag: string) {
+	n := find_node(s, id)
+	if n == nil || n.tag == tag do return
+	drop_undone(h)
+	append(&h.edits, Edit{is_tag = true, node = id, tag_before = strings.clone(n.tag), tag_after = strings.clone(tag)})
+	h.at += 1
+	apply_tag(s, id, tag)
 }
 
 // Tools that add or remove faces work like this: take a copy with mesh_edit_begin, change the
@@ -304,6 +327,8 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	e := h.edits[h.at]
 	if e.is_name {
 		rename_node(s, e.node, e.name_before)
+	} else if e.is_tag {
+		apply_tag(s, e.node, e.tag_before)
 	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_before)
 	} else if e.is_mesh {
@@ -326,6 +351,8 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 	e := h.edits[h.at]
 	if e.is_name {
 		rename_node(s, e.node, e.name_after)
+	} else if e.is_tag {
+		apply_tag(s, e.node, e.tag_after)
 	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_after)
 	} else if e.is_mesh {
@@ -432,6 +459,7 @@ without_removed :: proc(s: ^Scene) -> Scene {
 		kept.id = Node_ID(len(out.nodes) + 1)
 		kept.parent = parent
 		kept.name = strings.clone(n.name)
+		kept.tag = strings.clone(n.tag)
 		if hf, ok := as_heightfield(n); ok {   // the copy is destroyed on its own
 			hf.samples = slice.clone(hf.samples)
 			kept.kind = Shape(hf)
