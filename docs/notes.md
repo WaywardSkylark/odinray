@@ -43,6 +43,17 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: textures, part 1: loading and finding them (lanturn's tex1)
+
+- `src/texture`: PNG/TGA/JPEG/BMP to RGBA8 through `core:image`, cached, capped at 2048x2048;
+  `sample` is bilinear, repeating, sRGB to linear. No renderer uses it yet.
+- Imports record each part's picture: OBJ `mtllib`/`map_Kd`, glTF `baseColorTexture` (side file,
+  or embedded kept as a data URI), Quake shader names under the folder holding `models/`.
+- Review: Quake 3 skins are `lower_default.skin`, not `lower.skin` (Sarge's own shader name is
+  junk without it); both are tried now.
+- Not done: saving an edited OBJ drops its `mtllib`/`usemtl` lines, so the link to its pictures
+  is lost on the next load.
+
 ### 2026-12-14: glTF import and export (lanturn's gltf1)
 
 - `.gltf` (base64 or side `.bin`) and `.glb` in; `.glb`/`.gltf` out. Triangles, node transforms
