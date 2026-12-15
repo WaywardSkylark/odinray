@@ -22,6 +22,7 @@ import "src:terrain"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
+import "src:player"
 import "src:focus"
 import "src:snapping"
 import "src:unsaved"
@@ -103,6 +104,18 @@ mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
 	return shape.(scene.Mesh_Ref)
 }
 
+// The mesh of n's parent, when that parent is a mesh with at least one tag to attach at.
+parent_mesh_tags :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, ok: bool) {
+	if n == nil || n.parent == 0 do return nil, false
+	parent := scene.find_node(s, n.parent)
+	if parent == nil do return nil, false
+	ref, is_mesh := mesh_ref_of(parent)
+	if !is_mesh do return nil, false
+	m = scene.find_mesh(s, ref.mesh)
+	if m == nil || len(m.tags) == 0 do return nil, false
+	return m, true
+}
+
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
 // With a history, adding it is an undo step. Returns the node, or a message saying what went wrong.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (scene.Node_ID, string) {
@@ -173,26 +186,15 @@ transform_bounds :: proc(xf: scene.Transform, lo, hi: maths.Vec3) -> (out_lo, ou
 }
 
 node_parent_xform :: proc(s: ^scene.Scene, n: ^scene.Node) -> scene.Transform {
-	ids: [64]scene.Node_ID
-	count := 0
-	cur := n.parent
-	for cur != 0 && count < len(ids) {
-		p := scene.find_node(s, cur)
-		if p == nil do break
-		ids[count] = cur; count += 1
-		cur = p.parent
-	}
-	xf := scene.IDENTITY
-	for i := count - 1; i >= 0; i -= 1 {
-		p := scene.find_node(s, ids[i])
-		if p != nil do xf = scene.compose(xf, p.xform)
-	}
-	return xf
+	if n == nil || n.parent == 0 do return scene.IDENTITY
+	p := scene.find_node(s, n.parent)
+	if p == nil do return scene.IDENTITY
+	return scene.node_world_xform(s, p)
 }
 
 node_bounds_at :: proc(s: ^scene.Scene, n: ^scene.Node, parent: scene.Transform) -> (lo, hi: maths.Vec3, ok: bool) {
 	if n.hidden do return
-	xf := scene.compose(parent, n.xform)
+	xf := scene.node_place(s, n, parent)
 	if shape, is_shape := n.kind.(scene.Shape); is_shape {
 		llo, lhi, lok := shape_local_bounds(s, shape)
 		if !lok do return
@@ -444,10 +446,31 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
-		if ui.button(c, 146, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Look at it") {
-			request_focus(s, selected, c.w, c.h)
+		// A child of a tagged mesh can ride one of the parent's tags. The bottom row splits
+		// between that choice and Look at it so every Shape tab widget still fits.
+		if attach_mesh, can_attach := parent_mesh_tags(s, n); can_attach {
+			names := make([dynamic]string, context.temp_allocator)
+			append(&names, "None")
+			current := 0
+			for t in attach_mesh.tags {
+				append(&names, t.name)
+				if n.tag != "" && n.tag == t.name do current = len(names) - 1
+			}
+			look_x := X + panellayout.ATTACH_W + panellayout.SHAPE_ROW_GAP
+			look_w := W - panellayout.ATTACH_W - panellayout.SHAPE_ROW_GAP
+			if ui.button(c, 146, look_x, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Look at it") {
+				request_focus(s, selected, c.w, c.h)
+			}
+			ui.tooltip(c, look_x, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Point the camera at it (F)")
+			choice := ui.dropdown(c, 93, X, panellayout.LOOK_Y, panellayout.ATTACH_W, panellayout.LOOK_H, names[:], current)
+			if choice != current do scene.set_tag(s, history, selected, names[choice] if choice > 0 else "")
+			ui.tooltip(c, X, panellayout.LOOK_Y, panellayout.ATTACH_W, panellayout.LOOK_H, "Attach at a tag on the parent mesh")
+		} else {
+			if ui.button(c, 146, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Look at it") {
+				request_focus(s, selected, c.w, c.h)
+			}
+			ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 		}
-		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
 		// Shapes can share a material: changing it changes all of them.
 		m := s.materials[n.material]
@@ -532,6 +555,21 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 		}
 		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .md3, .md2 or .mdl model")
+		if import_len > 0 {
+			if _, is_player := player.player_files(string(import_buf[:import_len])); is_player {
+				if ui.button(c, 62, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import whole player") {
+					path := string(import_buf[:import_len])
+					node, message := player.import_player(s, history, path)
+					if node != 0 {
+						selected = node
+						edit_message = fmt.bprintf(edit_message_buf[:], "imported whole player %s", path)
+					} else {
+						edit_message = fmt.bprintf(edit_message_buf[:], "could not import player %s: %s", path, message)
+					}
+				}
+				ui.tooltip(c, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import lower.md3, upper.md3 and head.md3 as one player")
+			}
+		}
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
@@ -1020,7 +1058,7 @@ main :: proc() {
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
-			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, n.xform.position)
+			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
 			// The status line in the panel's colours: a cream strip with a dark edge on top.
 			bar_y := h - ui.GLYPH_H - 4
 			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
