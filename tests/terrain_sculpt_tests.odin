@@ -2,6 +2,7 @@
 // Terrain sculpt brushes, sparse stroke undo/redo/cancel, and sculpted-terrain sidecar save/load.
 package tests
 
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -80,6 +81,23 @@ tsc_variance :: proc(vals: []f32) -> f32 {
 	return total / f32(len(vals))
 }
 
+// A 5x5 fixture whose centre is a spike (0.95) surrounded by neighbours averaging 0.45.
+@(private)
+tsc_prep_smooth_peak :: proc(hf: scene.Heightfield) {
+	tsc_fill(hf, 0.0)
+	center := 2 * 5 + 2
+	hf.samples[center] = 0.95
+	neighbor_values := [8]f32{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8}
+	k := 0
+	for dz in -1 ..= 1 {
+		for dx in -1 ..= 1 {
+			if dx == 0 && dz == 0 do continue
+			hf.samples[(2 + dz) * 5 + (2 + dx)] = neighbor_values[k]
+			k += 1
+		}
+	}
+}
+
 @(test)
 terrain_sculpt_dirty_helpers_union_and_clear :: proc(t: ^testing.T) {
 	hf: scene.Heightfield
@@ -143,11 +161,12 @@ terrain_sculpt_raise_lower_clamp_and_invalid_hits :: proc(t: ^testing.T) {
 	stroke, ok := scene.terrain_sculpt_begin(&s, id)
 	testing.expect(t, ok, "stroke begins")
 	center := u32(2 * 5 + 2)
+	rate := scene.TERRAIN_SCULPT_RATE_PER_PX
 	version0, edit0 := tsc_hf(&s, id).version, s.edit_count
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
-		[]scene.Terrain_Hit{{sample = center, falloff = 1}}, 0.5, 0), "raise stamp applies")
+		[]scene.Terrain_Hit{{sample = center, falloff = 1}}, 0.5, 0), "raise stamp applies with default 1px distance")
 	cur := tsc_hf(&s, id)
-	testing.expectf(t, tsc_near(cur.samples[center], 0.5 + 0.5 * 0.1), "raise adds strength*falloff*rate (got %v)", cur.samples[center])
+	testing.expectf(t, tsc_near(cur.samples[center], 0.5 + 0.5 * 1 * rate), "raise adds strength*falloff*distance_px*rate_per_px (got %v)", cur.samples[center])
 	testing.expect(t, cur.version == version0 + 1 && s.edit_count == edit0 + 1, "a stamp bumps version and touches once")
 	testing.expect(t, cur.sculpted && cur.dirty && cur.dirty_min == [2]int{2, 2} && cur.dirty_max == [2]int{2, 2}, "dirty box covers the changed sample")
 
@@ -155,7 +174,7 @@ terrain_sculpt_raise_lower_clamp_and_invalid_hits :: proc(t: ^testing.T) {
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Lower,
 		[]scene.Terrain_Hit{{sample = center, falloff = 1}}, 1, 0), "lower stamp applies")
 	cur = tsc_hf(&s, id)
-	testing.expectf(t, tsc_near(cur.samples[center], 0.5 + 0.05 - 0.1), "lower subtracts strength*falloff*rate (got %v)", cur.samples[center])
+	testing.expectf(t, tsc_near(cur.samples[center], 0.5 + 0.5 * rate - rate), "lower subtracts strength*falloff*distance_px*rate_per_px (got %v)", cur.samples[center])
 	testing.expect(t, cur.version == version1 + 1, "each stamp bumps version")
 
 	// Clamp high and low, and ignore invalid/zero-falloff hits without touching.
@@ -163,11 +182,11 @@ terrain_sculpt_raise_lower_clamp_and_invalid_hits :: proc(t: ^testing.T) {
 	hf.samples[0] = 0.98
 	hf.samples[1] = 0.02
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
-		[]scene.Terrain_Hit{{sample = 0, falloff = 1}}, 1, 0), "raise clamps high")
+		[]scene.Terrain_Hit{{sample = 0, falloff = 1}}, 1, 0, 100), "raise clamps high")
 	cur = tsc_hf(&s, id)
 	testing.expect(t, cur.samples[0] == 1, "raise clamps at 1")
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Lower,
-		[]scene.Terrain_Hit{{sample = 1, falloff = 1}}, 1, 0), "lower clamps low")
+		[]scene.Terrain_Hit{{sample = 1, falloff = 1}}, 1, 0, 100), "lower clamps low")
 	cur = tsc_hf(&s, id)
 	testing.expect(t, cur.samples[1] == 0, "lower clamps at 0")
 
@@ -196,22 +215,23 @@ terrain_sculpt_falloff_and_strength_scaling :: proc(t: ^testing.T) {
 	tsc_fill(hf, 0.5)
 	stroke, ok := scene.terrain_sculpt_begin(&s, id)
 	testing.expect(t, ok, "stroke begins")
+	rate := scene.TERRAIN_SCULPT_RATE_PER_PX
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
 		[]scene.Terrain_Hit{{sample = 12, falloff = 0.5}}, 1, 0), "half falloff stamp")
 	cur := tsc_hf(&s, id)
-	testing.expect(t, tsc_near(cur.samples[12], 0.55), "falloff scales the step")
+	testing.expectf(t, tsc_near(cur.samples[12], 0.5 + 0.5 * rate), "falloff scales the step (got %v)", cur.samples[12])
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
 		[]scene.Terrain_Hit{{sample = 13, falloff = 1}}, 0.5, 0), "half strength stamp")
 	cur = tsc_hf(&s, id)
-	testing.expect(t, tsc_near(cur.samples[13], 0.55), "strength scales the step the same way")
+	testing.expectf(t, tsc_near(cur.samples[13], 0.5 + 0.5 * rate), "strength scales the step the same way (got %v)", cur.samples[13])
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
 		[]scene.Terrain_Hit{{sample = 14, falloff = 3}}, 0.5, 0), "falloff above one is clamped")
 	cur = tsc_hf(&s, id)
-	testing.expect(t, tsc_near(cur.samples[14], 0.55), "falloff clamps to 1")
+	testing.expectf(t, tsc_near(cur.samples[14], 0.5 + 0.5 * rate), "falloff clamps to 1 (got %v)", cur.samples[14])
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise,
 		[]scene.Terrain_Hit{{sample = 16, falloff = 1}}, 3, 0), "strength above one is clamped")
 	cur = tsc_hf(&s, id)
-	testing.expect(t, tsc_near(cur.samples[16], 0.6), "strength clamps to 1")
+	testing.expectf(t, tsc_near(cur.samples[16], 0.5 + rate), "strength clamps to 1 (got %v)", cur.samples[16])
 	testing.expect(t, scene.terrain_sculpt_end(&s, &h, &stroke), "stroke ends")
 }
 
@@ -223,18 +243,8 @@ terrain_sculpt_smooth_averages_and_reduces_variance :: proc(t: ^testing.T) {
 	defer scene.history_destroy(&h)
 
 	hf := tsc_hf(&s, id)
-	tsc_fill(hf, 0.0)
+	tsc_prep_smooth_peak(hf)
 	center := 2 * 5 + 2
-	hf.samples[center] = 0.95
-	neighbor_values := [8]f32{0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8}
-	k := 0
-	for dz in -1 ..= 1 {
-		for dx in -1 ..= 1 {
-			if dx == 0 && dz == 0 do continue
-			hf.samples[(2 + dz) * 5 + (2 + dx)] = neighbor_values[k]
-			k += 1
-		}
-	}
 	before := make([]f32, len(hf.samples))
 	defer delete(before)
 	copy(before, hf.samples)
@@ -242,17 +252,30 @@ terrain_sculpt_smooth_averages_and_reduces_variance :: proc(t: ^testing.T) {
 
 	stroke, ok := scene.terrain_sculpt_begin(&s, id)
 	testing.expect(t, ok, "stroke begins")
+	smooth_t := 1 - math.exp(-1 * scene.TERRAIN_SCULPT_LERP_PER_PX)
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Smooth,
 		[]scene.Terrain_Hit{{sample = u32(center), falloff = 1}}, 1, 0), "smooth stamp applies")
 	cur := tsc_hf(&s, id)
-	testing.expectf(t, tsc_near(cur.samples[center], 0.45), "smooth moves the sample to the 8-neighbour average (got %v)", cur.samples[center])
-	testing.expect(t, cur.samples[center] != before[center], "the center moved")
+	testing.expectf(t, tsc_near(cur.samples[center], 0.95 + (0.45 - 0.95) * smooth_t), "smooth approaches the 8-neighbour average gradually (got %v)", cur.samples[center])
+	testing.expect(t, cur.samples[center] < before[center] && cur.samples[center] > 0.45, "the center moved partway toward the average")
 	testing.expect(t, tsc_variance(cur.samples) < var_before, "smoothing reduces the height variance")
 	testing.expect(t, cur.sculpted && cur.dirty && cur.dirty_min == [2]int{2, 2} && cur.dirty_max == [2]int{2, 2}, "smooth marks the sample dirty")
 	version_after_smooth := cur.version
+	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Smooth,
+		[]scene.Terrain_Hit{{sample = u32(center), falloff = 1}}, 1, 0), "a second smooth stamp keeps approaching")
+	cur = tsc_hf(&s, id)
+	testing.expect(t, cur.version == version_after_smooth + 1, "a changing smooth stamp bumps version")
+	testing.expectf(t, tsc_near(cur.samples[center], 0.95 + (0.45 - 0.95) * (1 - math.exp(-2 * scene.TERRAIN_SCULPT_LERP_PER_PX))), "two default smooth stamps compose exponentially (got %v)", cur.samples[center])
+	// A smooth stamp whose neighbourhood already matches the sample is a no-op.
+	hf = tsc_hf(&s, id)
+	hf.samples[0] = 0.3
+	hf.samples[1] = 0.3
+	hf.samples[5] = 0.3
+	hf.samples[6] = 0.3
+	version_before_noop := tsc_hf(&s, id).version
 	testing.expect(t, !scene.terrain_sculpt_stamp(&s, &stroke, .Smooth,
-		[]scene.Terrain_Hit{{sample = u32(center), falloff = 1}}, 1, 0), "smoothing an already averaged sample is unchanged")
-	testing.expect(t, tsc_hf(&s, id).version == version_after_smooth, "an unchanged smooth stamp does not bump version")
+		[]scene.Terrain_Hit{{sample = 0, falloff = 1}}, 1, 0), "smoothing an already uniform sample is unchanged")
+	testing.expect(t, tsc_hf(&s, id).version == version_before_noop, "an unchanged smooth stamp does not bump version")
 	testing.expect(t, scene.terrain_sculpt_end(&s, &h, &stroke), "stroke ends")
 }
 
@@ -268,21 +291,143 @@ terrain_sculpt_flatten_moves_toward_clamped_target :: proc(t: ^testing.T) {
 	stroke, ok := scene.terrain_sculpt_begin(&s, id)
 	testing.expect(t, ok, "stroke begins")
 	center := u32(2 * 5 + 2)
+	flatten_t := 1 - math.exp(-0.5 * scene.TERRAIN_SCULPT_LERP_PER_PX)
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Flatten,
 		[]scene.Terrain_Hit{{sample = center, falloff = 1}}, 0.5, 0.8), "flatten stamp applies")
 	cur := tsc_hf(&s, id)
-	testing.expectf(t, tsc_near(cur.samples[center], 0.45), "flatten moves halfway to the target (got %v)", cur.samples[center])
-	testing.expect(t, tsc_near(cur.samples[center] - 0.8, -0.35), "flatten approaches the target")
+	testing.expectf(t, tsc_near(cur.samples[center], 0.1 + (0.8 - 0.1) * flatten_t), "flatten approaches the target gradually (got %v)", cur.samples[center])
+	testing.expect(t, cur.samples[center] > 0.1 && cur.samples[center] < 0.8, "flatten moves partway toward the target")
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Flatten,
-		[]scene.Terrain_Hit{{sample = 13, falloff = 1}}, 1, 2.5), "flatten clamps target above 1")
+		[]scene.Terrain_Hit{{sample = 13, falloff = 1}}, 1, 2.5, 100000), "flatten clamps target above 1")
 	cur = tsc_hf(&s, id)
 	testing.expect(t, tsc_near(cur.samples[13], 1), "target 2.5 clamps to 1")
 	testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Flatten,
-		[]scene.Terrain_Hit{{sample = 14, falloff = 1}}, 1, -2), "flatten clamps target below 0")
+		[]scene.Terrain_Hit{{sample = 14, falloff = 1}}, 1, -2, 100000), "flatten clamps target below 0")
 	cur = tsc_hf(&s, id)
 	testing.expect(t, tsc_near(cur.samples[14], 0), "target -2 clamps to 0")
 	for v in cur.samples do testing.expect(t, v >= 0 && v <= 1, "all heights stay in 0..1")
 	testing.expect(t, scene.terrain_sculpt_end(&s, &h, &stroke), "stroke ends")
+}
+
+@(test)
+terrain_sculpt_distance_scales_raise_and_lower_and_is_spacing_independent :: proc(t: ^testing.T) {
+	rate := scene.TERRAIN_SCULPT_RATE_PER_PX
+	center := u32(2 * 5 + 2)
+	hits := []scene.Terrain_Hit{{sample = center, falloff = 1}}
+	for brush in ([2]scene.Terrain_Brush{.Raise, .Lower}) {
+		s1, id1 := tsc_fixture(5)
+		s2, id2 := tsc_fixture(5)
+		hf1, hf2 := tsc_hf(&s1, id1), tsc_hf(&s2, id2)
+		tsc_fill(hf1, 0.5)
+		tsc_fill(hf2, 0.5)
+		stroke1, ok1 := scene.terrain_sculpt_begin(&s1, id1)
+		stroke2, ok2 := scene.terrain_sculpt_begin(&s2, id2)
+		testing.expect(t, ok1 && ok2, "both strokes begin")
+
+		testing.expect(t, scene.terrain_sculpt_stamp(&s1, &stroke1, brush, hits, 0.5, 0, 12), "one distance-12 stamp applies")
+		for _ in 0 ..< 4 {
+			testing.expect(t, scene.terrain_sculpt_stamp(&s2, &stroke2, brush, hits, 0.5, 0, 3), "each distance-3 stamp applies")
+		}
+		a := tsc_hf(&s1, id1).samples[center]
+		b := tsc_hf(&s2, id2).samples[center]
+		sign := f32(1)
+		if brush == .Lower do sign = -1
+		expected := f32(0.5) + sign * 0.5 * 12 * rate
+		testing.expectf(t, tsc_near(a, expected), "one distance-12 stamp matches strength*falloff*distance*rate (got %v, want %v)", a, expected)
+		testing.expectf(t, tsc_near(a, b), "four distance-3 stamps equal one distance-12 stamp (got %v vs %v)", b, a)
+
+		scene.terrain_sculpt_cancel(&s1, &stroke1)
+		scene.terrain_sculpt_cancel(&s2, &stroke2)
+		scene.destroy(&s1)
+		scene.destroy(&s2)
+	}
+}
+
+@(test)
+terrain_sculpt_distance_spacing_independent_for_smooth_and_flatten :: proc(t: ^testing.T) {
+	center := u32(2 * 5 + 2)
+	hits := []scene.Terrain_Hit{{sample = center, falloff = 1}}
+	t_12 := 1 - math.exp(-12 * scene.TERRAIN_SCULPT_LERP_PER_PX)
+	for brush in ([2]scene.Terrain_Brush{.Smooth, .Flatten}) {
+		s1, id1 := tsc_fixture(5)
+		s2, id2 := tsc_fixture(5)
+		hf1, hf2 := tsc_hf(&s1, id1), tsc_hf(&s2, id2)
+		old := f32(0.1)
+		target := f32(0.8)
+		if brush == .Smooth {
+			tsc_prep_smooth_peak(hf1)
+			tsc_prep_smooth_peak(hf2)
+			old, target = 0.95, 0.45
+		} else {
+			tsc_fill(hf1, 0.1)
+			tsc_fill(hf2, 0.1)
+		}
+		stroke1, ok1 := scene.terrain_sculpt_begin(&s1, id1)
+		stroke2, ok2 := scene.terrain_sculpt_begin(&s2, id2)
+		testing.expect(t, ok1 && ok2, "both strokes begin")
+
+		testing.expect(t, scene.terrain_sculpt_stamp(&s1, &stroke1, brush, hits, 1, target, 12), "one distance-12 stamp applies")
+		for _ in 0 ..< 4 {
+			testing.expect(t, scene.terrain_sculpt_stamp(&s2, &stroke2, brush, hits, 1, target, 3), "each distance-3 stamp applies")
+		}
+		a := tsc_hf(&s1, id1).samples[center]
+		b := tsc_hf(&s2, id2).samples[center]
+		expected := old + (target - old) * t_12
+		testing.expectf(t, tsc_near(a, expected), "distance-12 stamp follows the exponential approach (got %v, want %v)", a, expected)
+		testing.expectf(t, tsc_near(a, b), "four distance-3 stamps equal one distance-12 stamp within tolerance (got %v vs %v)", b, a)
+		testing.expectf(t, (a > old && a < target) || (a < old && a > target), "one stamp moves gradually, not instantly (got %v)", a)
+
+		scene.terrain_sculpt_cancel(&s1, &stroke1)
+		scene.terrain_sculpt_cancel(&s2, &stroke2)
+		scene.destroy(&s1)
+		scene.destroy(&s2)
+	}
+}
+
+@(test)
+terrain_sculpt_invalid_distance_changes_nothing :: proc(t: ^testing.T) {
+	s, id := tsc_fixture(5)
+	defer scene.destroy(&s)
+	hf := tsc_hf(&s, id)
+	tsc_fill(hf, 0.5)
+	stroke, ok := scene.terrain_sculpt_begin(&s, id)
+	testing.expect(t, ok, "stroke begins")
+	center := u32(2 * 5 + 2)
+	hits := []scene.Terrain_Hit{{sample = center, falloff = 1}}
+	version0, edit0 := tsc_hf(&s, id).version, s.edit_count
+	bad_distances := [3]f32{0, -3, math.nan_f32()}
+	for brush in scene.Terrain_Brush {
+		for distance in bad_distances {
+			applied := scene.terrain_sculpt_stamp(&s, &stroke, brush, hits, 1, 0.2, distance)
+			testing.expect(t, !applied, "zero, negative or NaN distance is refused")
+		}
+	}
+	cur := tsc_hf(&s, id)
+	testing.expect(t, cur.samples[center] == 0.5, "invalid distance leaves the sample alone")
+	testing.expect(t, cur.version == version0 && s.edit_count == edit0 && !cur.dirty && !cur.sculpted, "invalid distance does not bump version, touch or paint")
+	scene.terrain_sculpt_cancel(&s, &stroke)
+}
+
+@(test)
+terrain_sculpt_default_like_pass_raises_centre_by_about_seven_percent :: proc(t: ^testing.T) {
+	s, id := tsc_fixture(5)
+	defer scene.destroy(&s)
+	hf := tsc_hf(&s, id)
+	tsc_fill(hf, 0.5)
+	stroke, ok := scene.terrain_sculpt_begin(&s, id)
+	testing.expect(t, ok, "stroke begins")
+	center := u32(2 * 5 + 2)
+	hits := []scene.Terrain_Hit{{sample = center, falloff = 1}}
+	// Model a default-like pass: Strength 0.5 at full centre falloff over 44 px of pointer travel,
+	// emitted as eleven 4 px stamps.
+	for _ in 0 ..< 11 {
+		testing.expect(t, scene.terrain_sculpt_stamp(&s, &stroke, .Raise, hits, 0.5, 0, 4), "default-like stamp applies")
+	}
+	cur := tsc_hf(&s, id)
+	delta := cur.samples[center] - 0.5
+	testing.expectf(t, delta >= 0.05 && delta <= 0.10, "default-like pass raises the centre by 5-10%% of height (got %v)", delta)
+	testing.expectf(t, tsc_near(delta, 0.5 * 44 * scene.TERRAIN_SCULPT_RATE_PER_PX), "the raise is proportional to dragged distance (got %v)", delta)
+	scene.terrain_sculpt_cancel(&s, &stroke)
 }
 
 @(test)
