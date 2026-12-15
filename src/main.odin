@@ -494,6 +494,144 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			if now != sculpt_mode do sculpt_mode = now
 			ui.tooltip(c, X, panellayout.SCULPT_TOGGLE_Y, W, panellayout.SCULPT_TOGGLE_H,
 				"Leave terrain sculpting")
+		} else if is_hf {
+			// A selected terrain outside sculpt mode: size, grid detail and generator settings.
+			// Each row reads the current terrain before editing so changes in one frame build on
+			// each other, and drags pass dragging so they fold into one undo step.
+			dragging := c.pointer.down && !c.pointer.pressed
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					size := hf.size
+					if now := ui.drag_number(c, 220, X, panellayout.TERRAIN_WIDTH_Y, W,
+						panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_WIDTH_LABEL,
+						size.x, 0.5, 500, 0.1); now != size.x {
+						size.x = now
+						scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_WIDTH_Y, W, panellayout.TERRAIN_ROW_H,
+				"Terrain width across X")
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					size := hf.size
+					if now := ui.drag_number(c, 221, X, panellayout.TERRAIN_DEPTH_Y, W,
+						panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_DEPTH_LABEL,
+						size.z, 0.5, 500, 0.1); now != size.z {
+						size.z = now
+						scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_DEPTH_Y, W, panellayout.TERRAIN_ROW_H,
+				"Terrain depth across Z")
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					size := hf.size
+					if now := ui.drag_number(c, 222, X, panellayout.TERRAIN_HEIGHT_Y, W,
+						panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_HEIGHT_LABEL,
+						size.y, 0.1, 100, 0.02); now != size.y {
+						size.y = now
+						scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_HEIGHT_Y, W, panellayout.TERRAIN_ROW_H,
+				"Terrain height of the highest peaks")
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					names := make([dynamic]string, context.temp_allocator)
+					for name in panellayout.TERRAIN_DETAIL_NAMES do append(&names, name)
+					current := -1
+					for choice, i in panellayout.TERRAIN_DETAIL_CHOICES {
+						if hf.res[0] == choice && hf.res[1] == choice do current = i
+					}
+					if current < 0 {
+						append(&names, fmt.tprintf("%dx%d", hf.res[0], hf.res[1]))
+						current = len(names) - 1
+					}
+					ui.label(c, X, panellayout.TERRAIN_DETAIL_Y + (panellayout.TERRAIN_ROW_H - ui.GLYPH_H) / 2,
+						panellayout.TERRAIN_DETAIL_LABEL)
+					detail_w := W - panellayout.TERRAIN_DETAIL_LABEL_W
+					choice := ui.dropdown(c, 223, X + panellayout.TERRAIN_DETAIL_LABEL_W,
+						panellayout.TERRAIN_DETAIL_Y, detail_w, panellayout.TERRAIN_ROW_H,
+						names[:], current)
+					if choice != current && choice >= 0 && choice < len(panellayout.TERRAIN_DETAIL_CHOICES) {
+						choices := panellayout.TERRAIN_DETAIL_CHOICES
+						res := choices[choice]
+						if now, still_ok := visible_heightfield(s, selected); still_ok {
+							if now_hf, now_hf_ok := scene.as_heightfield(now^); now_hf_ok &&
+								(now_hf.res[0] != res || now_hf.res[1] != res) {
+								scene.terrain_set_detail(s, history, selected, res)
+							}
+						}
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_DETAIL_Y, W, panellayout.TERRAIN_ROW_H,
+				"Grid samples per side: finer looks better and renders slower")
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					was := f32(hf.seed)
+					now := ui.drag_number(c, 224, X, panellayout.TERRAIN_SEED_Y, W,
+						panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_SEED_LABEL,
+						was, 0, panellayout.TERRAIN_SEED_MAX, 1)
+					if now != was {
+						seed := u64(math.round(clamp(now, 0, f32(panellayout.TERRAIN_SEED_MAX))))
+						if seed != hf.seed {
+							scene.terrain_set_generator(s, history, selected, seed, hf.roughness,
+								dragging = dragging)
+						}
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_SEED_Y, W, panellayout.TERRAIN_ROW_H,
+				"Seed the hills generator starts from")
+			if cur, ok := visible_heightfield(s, selected); ok {
+				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+					was := hf.roughness
+					now := ui.drag_number(c, 225, X, panellayout.TERRAIN_ROUGHNESS_Y, W,
+						panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_ROUGHNESS_LABEL,
+						was, 0.05, 0.95, 0.005)
+					if now != was {
+						roughness := clamp(now, 0.05, 0.95)
+						if roughness != hf.roughness {
+							scene.terrain_set_generator(s, history, selected, hf.seed, roughness,
+								dragging = dragging)
+						}
+					}
+				}
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_ROUGHNESS_Y, W, panellayout.TERRAIN_ROW_H,
+				"Roughness of the generated hills")
+			gap := panellayout.TERRAIN_HALF_GAP
+			half := (W - gap) / 2
+			other_half := W - half - gap
+			if ui.button(c, 226, X, panellayout.TERRAIN_START_Y, half, panellayout.TERRAIN_ROW_H,
+				panellayout.TERRAIN_FLAT_LABEL) {
+				scene.terrain_start_flat(s, history, selected)
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_START_Y, half, panellayout.TERRAIN_ROW_H,
+				"Start over: Flat clears all heights")
+			if ui.button(c, 227, X + half + gap, panellayout.TERRAIN_START_Y, other_half,
+				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_HILLS_LABEL) {
+				scene.terrain_start_hills(s, history, selected)
+			}
+			ui.tooltip(c, X + half + gap, panellayout.TERRAIN_START_Y, other_half, panellayout.TERRAIN_ROW_H,
+				"Start over: Hills regenerates from Seed and Roughness")
+			if ui.button(c, 228, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
+				panellayout.TERRAIN_DELETE_LABEL) {
+				scene.remove_node(s, history, selected)
+				selected = 0
+			}
+			ui.tooltip(c, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
+				"Remove this terrain")
+			if ui.button(c, 229, X + half + gap, panellayout.SCULPT_ENTER_Y, other_half,
+				panellayout.SCULPT_ENTER_H, panellayout.SCULPT_LABEL) {
+				sculpt_mode = true
+			}
+			ui.tooltip(c, X + half + gap, panellayout.SCULPT_ENTER_Y, other_half, panellayout.SCULPT_ENTER_H,
+				"Sculpt this terrain's heights")
 		} else {
 			v := scene.node_values(n)
 			p := &v.xform.position
@@ -520,13 +658,6 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 			// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-			if is_hf {
-				if ui.button(c, 205, X, panellayout.SCULPT_ENTER_Y, W, panellayout.SCULPT_ENTER_H, panellayout.SCULPT_LABEL) {
-					sculpt_mode = true
-				}
-				ui.tooltip(c, X, panellayout.SCULPT_ENTER_Y, W, panellayout.SCULPT_ENTER_H,
-					"Sculpt this terrain's heights")
-			}
 			_, plain_shape := n.kind.(scene.Shape)
 			can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
 			can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
