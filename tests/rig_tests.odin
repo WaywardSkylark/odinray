@@ -3,8 +3,10 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:os"
 import "core:strings"
 import "core:testing"
+import "src:meshio"
 import "src:scene"
 import "src:scenefile"
 
@@ -615,4 +617,52 @@ rig_pose_drag_is_one_merged_undo_step :: proc(t: ^testing.T) {
 	testing.expect(t, scene.redo(&s, &h), "redo the drag")
 	mesh = scene.find_mesh(&s, id)
 	testing.expect(t, mesh != nil && rig_quat_near(mesh.bones[0].turn, combined) && len(mesh.posed) == 1, "redo restores the whole drag pose")
+}
+
+
+@(test)
+rig_pose_round_trips_through_scene_file_and_side_glb :: proc(t: ^testing.T) {
+	dir := os.temp_directory(context.temp_allocator) or_else ""
+	base := strings.concatenate({dir, "/odinray-rig-pose-roundtrip"}, context.temp_allocator)
+	scene_path := strings.concatenate({base, ".odinray"}, context.temp_allocator)
+	side_glb := strings.concatenate({base, "-mesh1.glb"}, context.temp_allocator)
+	defer os.remove(scene_path)
+	defer os.remove(side_glb)
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = 0.7}
+	m := rig_gltf_box()
+	m.source = ""
+	m.saved = 0
+	root_turn := linalg.quaternion_angle_axis_f32(0.4, {0, 1, 0})
+	tip_turn := linalg.quaternion_angle_axis_f32(0.3, {1, 0, 0})
+	m.bones[0].turn = root_turn
+	m.bones[0].move = {0.2, 0, 0}
+	m.bones[1].turn = tip_turn
+	scene.mesh_pose_update(&m)
+	id := scene.add_mesh(&s, m)
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 1})
+	scene.add_node(&s, "Rig", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, mat)
+	testing.expect(t, meshio.save_scene_meshes(&s, scene_path), "rigged mesh saves beside the scene")
+	testing.expect(t, os.exists(side_glb), "the side glb was written")
+	testing.expect(t, scenefile.save(scene_path, &s), "the scene file saves with pose lines")
+
+	loaded: scene.Scene
+	defer scene.destroy(&loaded)
+	ok, message := scenefile.load(scene_path, &loaded)
+	if message != "" do delete(message)
+	testing.expectf(t, ok, "the saved scene loads: %s", message)
+	if !ok do return
+	lm: ^scene.Mesh
+	for &mesh in loaded.meshes do lm = &mesh
+	if lm == nil do return
+	testing.expect(t, len(lm.bones) == 2 && len(lm.skin) == len(lm.positions), "bones and skin come back from the side glb")
+	if len(lm.bones) != 2 do return
+	testing.expect(t, rig_quat_near(lm.bones[0].turn, root_turn) && rig_near(lm.bones[0].move, {0.2, 0, 0}), "root pose reads back")
+	testing.expect(t, rig_quat_near(lm.bones[1].turn, tip_turn), "child pose reads back")
+	testing.expect(t, len(lm.posed) == len(lm.positions) && len(lm.posed) > 0, "the loaded mesh is posed")
+	moved := false
+	for p, i in lm.posed do if !rig_near(p, lm.positions[i]) do moved = true
+	testing.expect(t, moved, "the loaded pose moves its weighted points")
 }
