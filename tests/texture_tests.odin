@@ -81,6 +81,8 @@ tex_close :: proc(a, b: [4]f32, eps: f32 = 0.002) -> bool {
 
 @(private)
 TEXTURE_TEST_LOCK: sync.Mutex
+@(private)
+TEX3_BLUE_PNG22 :: "iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAYAAABytg0kAAAAEElEQVR4nGNgYPj/H4KhDAA/0gf5tBJPzQAAAABJRU5ErkJggg=="
 
 @(test)
 textures_load_sample_and_resolve :: proc(t: ^testing.T) {
@@ -451,4 +453,36 @@ viewport_uses_each_groups_own_picture :: proc(t: ^testing.T) {
 		got := v.color[y * w + x]
 		testing.expectf(t, got == expected, "group painted=%v pixel got %08x want %08x", pair.painted, got, expected)
 	}
+}
+
+
+@(test)
+texture_cache_clear_invalidates_disposed_viewport_pictures :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root := strings.concatenate({tex_temp_root("odinray-tex3-clear"), "/"}, context.temp_allocator)
+	defer os.remove(root)
+	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
+	defer os.remove(img)
+	tex_write(img, TEX_PNG22)
+	s, w, h := tex3_quad_scene(img, {0.5, 0.5, 0.5})
+	defer scene.destroy(&s)
+	v := raster.target_make(w, h)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	old := v.color[(h / 2) * w + w / 2]
+
+	// Clear the global texture cache, replace the picture, bump the mesh and draw the same target.
+	texture.texture_cache_clear()
+	tex_write(img, TEX3_BLUE_PNG22)
+	s.meshes[0].version += 1
+	scene.touch(&s)
+	raster.draw(&v, &s)
+	got := v.color[(h / 2) * w + w / 2]
+	// Centre pixel is uv (0.5,0.5) = all-blue after bilinear, scaled by white-ish material/light.
+	blue := [3]f32{0, 0, 1}
+	expected := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * 1.16 * blue)
+	testing.expectf(t, got != old && got == expected, "after cache clear the target redraws blue: old %08x got %08x want %08x", old, got, expected)
 }
