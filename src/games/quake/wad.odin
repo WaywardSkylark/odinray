@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Quake 1 palette, PAK lookup and WAD2 writer for level export.
-package levelio
+// Quake 1 palette, PAK lookup and WAD2 writing/reading for level export.
+package quake
 
 import "core:fmt"
 import "core:os"
@@ -8,6 +8,7 @@ import "core:path/filepath"
 import "core:strings"
 import "src:maths"
 import "src:scene"
+import "src:levels"
 
 Palette :: [256][3]u8
 
@@ -131,6 +132,46 @@ palette_index :: proc(color: scene.Vec3, pal: Palette) -> u8 {
 	return u8(best)
 }
 
+WAD2_Header :: struct {
+	lumps:      int,
+	dir_offset: int,
+}
+
+WAD2_Lump :: struct {
+	name:        string,
+	offset:      int,
+	disksize:    int,
+	size:        int,
+	kind:        u8,
+	compression: u8,
+}
+
+// Read a WAD2 header and directory entry from the bytes of a .wad file.
+read_wad2_header :: proc(data: []u8) -> (header: WAD2_Header, ok: bool) {
+	if len(data) < 12 || string(data[:4]) != "WAD2" do return
+	header = WAD2_Header{lumps = int(le32(data, 4)), dir_offset = int(le32(data, 8))}
+	if header.lumps < 0 || header.dir_offset < 0 || header.lumps > (len(data) - header.dir_offset) / 32 do return {}, false
+	return header, true
+}
+
+read_wad2_lump :: proc(data: []u8, index: int) -> (lump: WAD2_Lump, ok: bool) {
+	header, hok := read_wad2_header(data)
+	if !hok || index < 0 || index >= header.lumps do return
+	entry := data[header.dir_offset + index * 32 : header.dir_offset + index * 32 + 32]
+	n := 0
+	for n < 16 && entry[16 + n] != 0 do n += 1
+	lump = WAD2_Lump{
+		name = string(entry[16 : 16 + n]),
+		offset = int(le32(entry, 0)),
+		disksize = int(le32(entry, 4)),
+		size = int(le32(entry, 8)),
+		kind = entry[12],
+		compression = entry[13],
+	}
+	if lump.offset < 0 || lump.size < 0 || lump.offset > len(data) - lump.size do return {}, false
+	return lump, true
+}
+
 @(private)
 Wad_Entry :: struct {
 	name: [Q1_WAD_MIPTEX_NAME]u8,
@@ -184,8 +225,8 @@ append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: str
 	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = size})
 }
 
-// One solid 64x64 miptex per scene material, plus the seal's "sky" texture, in a WAD2 file.
-build_wad :: proc(s: ^scene.Scene, pal: Palette) -> []u8 {
+// One solid 64x64 miptex per level material, plus the seal's "sky" texture, in a WAD2 file.
+build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	out: [dynamic]u8
 	entries: [dynamic]Wad_Entry
 	out.allocator = context.allocator
@@ -194,12 +235,12 @@ build_wad :: proc(s: ^scene.Scene, pal: Palette) -> []u8 {
 	append(&out, u8('W'), u8('A'), u8('D'), u8('2'))
 	append_u32(&out, 0)
 	append_u32(&out, 0)
-	for m, i in s.materials {
+	for m, i in lvl.materials {
 		name := fmt.tprintf("mat%d", i)
 		append_miptex(&out, &entries, name, m.color, pal)
 	}
 	// The hollow sky seal needs its special "sky" texture present, not just named.
-	sky_color := s.sky.top
+	sky_color := lvl.background_color
 	if sky_color == {} do sky_color = {0.4, 0.55, 0.85}
 	append_miptex(&out, &entries, "sky", sky_color, pal)
 	put_u32_at(&out, 4, u32(len(entries)))

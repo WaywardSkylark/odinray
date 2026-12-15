@@ -1,12 +1,33 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Write a Quake 1 .map and .wad, run qbsp/vis/light from tools/bin, and check the BSP.
-package levelio
+// Write a Quake 1 .map and .wad, run qbsp/vis/light from tools/bin, and read/check the BSP.
+package quake
 
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "src:scene"
+import "src:levels"
+
+BSP_VERSION :: 29
+BSP_LUMP_COUNT :: 15
+
+BSP_Lump :: struct {
+	offset: int,
+	length: int,
+}
+
+// Read a BSP29 header (version and the 15 lump table entries).
+read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP_Lump, ok: bool) {
+	if len(data) < 4 + BSP_LUMP_COUNT * 8 do return
+	version = int(le32(data, 0))
+	if version < 0 do return
+	for i in 0 ..< BSP_LUMP_COUNT {
+		at := 4 + i * 8
+		lumps[i].offset = int(le32(data, at))
+		lumps[i].length = int(le32(data, at + 4))
+	}
+	return version, lumps, true
+}
 
 @(private)
 find_tools_bin :: proc() -> string {
@@ -90,12 +111,12 @@ has_bsp_suffix :: proc(path: string) -> bool {
 		(path[i + 2] == 's' || path[i + 2] == 'S') && (path[i + 3] == 'p' || path[i + 3] == 'P'))
 }
 
-// Export the scene as a Quake 1 level. Writes <stem>.map and <stem>.wad beside bsp_path, runs
-// qbsp, vis and light from tools/bin, and leaves <stem>.bsp there. On success message may list
-// skipped objects ("skipped: ...", owned by the caller when not ""). On failure message is a
-// short plain error, owned by the caller.
-export_q1 :: proc(s: ^scene.Scene, bsp_path: string, quake_dir: string = "") -> (ok: bool, message: string) {
-	if s == nil do return false, fmt.aprintf("no scene to export")
+// Export a plain level description as a Quake 1 level. Writes <stem>.map and <stem>.wad beside
+// bsp_path, runs qbsp, vis and light from tools/bin, and leaves <stem>.bsp there. On success
+// message may list skipped objects ("skipped: ...", owned by the caller when not ""). On
+// failure message is a short plain error, owned by the caller.
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, quake_dir: string = "") -> (ok: bool, message: string) {
+	if lvl == nil do return false, fmt.aprintf("no level to export")
 	if bsp_path == "" do return false, fmt.aprintf("level export needs an output .bsp path")
 	out_arg := bsp_path
 	if os.is_dir(out_arg) || strings.has_suffix(out_arg, "/") || strings.has_suffix(out_arg, "\\") {
@@ -128,12 +149,9 @@ export_q1 :: proc(s: ^scene.Scene, bsp_path: string, quake_dir: string = "") -> 
 	}
 
 	pal := palette_for_dir(quake_dir)
-	res := build_map(s, wad_file)
-	defer {
-		delete(res.text)
-		delete(res.skipped_message)
-	}
-	wad := build_wad(s, pal)
+	res := build_map(lvl, wad_file)
+	defer delete(res.text)
+	wad := build_wad(lvl, pal)
 	defer delete(wad)
 	if os.write_entire_file(map_path, transmute([]u8)res.text) != nil {
 		return false, fmt.aprintf("could not write %s", map_path)
@@ -174,18 +192,17 @@ export_q1 :: proc(s: ^scene.Scene, bsp_path: string, quake_dir: string = "") -> 
 	}
 
 	data, rerr := os.read_entire_file(bsp_path_final, context.temp_allocator)
-	if rerr != nil || len(data) < 4 {
+	if rerr != nil {
 		cleanup_tool_files(out_dir, stem)
 		return false, fmt.aprintf("qbsp did not write %s", bsp_path_final)
 	}
-	version := u32(data[0]) | u32(data[1]) << 8 | u32(data[2]) << 16 | u32(data[3]) << 24
-	if version != 29 {
+	version, _, header_ok := read_bsp_header(data)
+	if !header_ok || version != BSP_VERSION {
 		cleanup_tool_files(out_dir, stem)
-		return false, fmt.aprintf("%s is BSP version %d, expected Quake 29", bsp_path_final, version)
+		return false, fmt.aprintf("%s is BSP version %d, expected 29", bsp_path_final, version)
 	}
 	cleanup_tool_files(out_dir, stem)
 	msg := ""
-	if res.skipped_message != "" do msg = strings.clone(res.skipped_message)
+	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
 	return true, msg
 }
-

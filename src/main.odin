@@ -18,7 +18,8 @@ import "src:maths"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
-import "src:levelio"
+import "src:levels"
+import "src:games/quake"
 import "src:terrain"
 import "src:trace"
 import "src:ui"
@@ -1177,7 +1178,9 @@ main :: proc() {
 			fmt.eprintf("odinray: --level q1 needs an output .bsp path\n%s", USAGE)
 			os.exit(2)
 		}
-		ok, lmsg := levelio.export_q1(&s, level_out, quake_dir)
+		lvl := levels.describe_scene(&s)
+		ok, lmsg := quake.export_level(&lvl, level_out, quake_dir)
+		levels.destroy_level(&lvl)
 		if !ok {
 			fmt.eprintf("odinray: level export: %s\n", lmsg)
 			os.exit(1)
@@ -1404,7 +1407,9 @@ main :: proc() {
 		if want_export {
 			want_export = false
 			out_path := level_output_path()
-			ok, lmsg := levelio.export_q1(&s, out_path, string(quake_buf[:quake_len]))
+			lvl := levels.describe_scene(&s)
+			ok, lmsg := quake.export_level(&lvl, out_path, string(quake_buf[:quake_len]))
+			levels.destroy_level(&lvl)
 			if ok {
 				if lmsg != "" {
 					n := copy(notice_buf[:], lmsg)
