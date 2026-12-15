@@ -320,3 +320,121 @@ pose_move_root :: proc(m: ^Mesh, bone: int, delta_mesh: Vec3) -> bool {
 	mesh_pose_update(m)
 	return true
 }
+
+// One pose drag. Fields are an implementation detail; callers only keep the value alive between
+// begin, record, and end/cancel.
+Pose_Stroke :: struct {
+	mesh:    Mesh_ID,
+	changes: [dynamic]Pose_Change,
+}
+
+@(private)
+pose_stroke_seen :: proc(stroke: ^Pose_Stroke, bone: int) -> bool {
+	if stroke == nil do return false
+	for c in stroke.changes do if c.bone == bone do return true
+	return false
+}
+
+@(private)
+pose_stroke_free :: proc(stroke: ^Pose_Stroke) {
+	if stroke == nil do return
+	delete(stroke.changes)
+	stroke^ = {}
+}
+
+// Start a pose stroke on one mesh. Nothing in the scene changes until the bones are posed.
+pose_stroke_begin :: proc(s: ^Scene, id: Mesh_ID) -> (stroke: Pose_Stroke, ok: bool) {
+	if s == nil do return stroke, false
+	if find_mesh(s, id) == nil do return stroke, false
+	stroke.mesh = id
+	return stroke, true
+}
+
+// Remember the current turn/move of a bone before it is posed; repeating a bone keeps its first
+// recorded values so one drag is one undo step.
+pose_stroke_record :: proc(s: ^Scene, stroke: ^Pose_Stroke, bone: int) -> bool {
+	if s == nil || stroke == nil do return false
+	if stroke.mesh == 0 do return false
+	m := find_mesh(s, stroke.mesh)
+	if m == nil || bone < 0 || bone >= len(m.bones) do return false
+	if pose_stroke_seen(stroke, bone) do return true
+	append(&stroke.changes, Pose_Change{
+		bone = bone,
+		turn_before = m.bones[bone].turn,
+		turn_after = m.bones[bone].turn,
+		move_before = m.bones[bone].move,
+		move_after = m.bones[bone].move,
+	})
+	return true
+}
+
+// Finish a pose stroke as one undo step holding only the bones whose pose changed, never a mesh
+// copy. An empty or unchanged stroke frees itself and adds no step.
+pose_stroke_end :: proc(s: ^Scene, h: ^History, stroke: ^Pose_Stroke) -> bool {
+	if stroke == nil do return false
+	if s == nil || h == nil || stroke.mesh == 0 {
+		pose_stroke_free(stroke)
+		return false
+	}
+	m := find_mesh(s, stroke.mesh)
+	if m == nil {
+		pose_stroke_free(stroke)
+		return false
+	}
+	count := 0
+	for &c in stroke.changes {
+		if c.bone < 0 || c.bone >= len(m.bones) {
+			pose_stroke_free(stroke)
+			return false
+		}
+		c.turn_after = m.bones[c.bone].turn
+		c.move_after = m.bones[c.bone].move
+		if c.turn_before != c.turn_after || c.move_before != c.move_after do count += 1
+	}
+	if count == 0 {
+		pose_stroke_free(stroke)
+		return false
+	}
+	changes := make([]Pose_Change, count)
+	i := 0
+	for c in stroke.changes {
+		if c.turn_before != c.turn_after || c.move_before != c.move_after {
+			changes[i] = c
+			i += 1
+		}
+	}
+	mesh_id := stroke.mesh
+	pose_stroke_free(stroke)
+	drop_undone(h)
+	append(&h.edits, Edit{is_pose = true, mesh = mesh_id, pose_changes = changes})
+	h.at += 1
+	history_trim(h, UNDO_MESH_BUDGET)
+	touch(s)
+	return true
+}
+
+// Abandon a pose stroke: put every recorded bone back and refresh the live pose, then free.
+pose_stroke_cancel :: proc(s: ^Scene, stroke: ^Pose_Stroke) {
+	if stroke == nil do return
+	if s != nil && stroke.mesh != 0 && len(stroke.changes) > 0 {
+		if m := find_mesh(s, stroke.mesh); m != nil {
+			restored := false
+			for c in stroke.changes {
+				if c.bone < 0 || c.bone >= len(m.bones) do continue
+				m.bones[c.bone].turn = c.turn_before
+				m.bones[c.bone].move = c.move_before
+				restored = true
+			}
+			if restored {
+				m.version += 1
+				if m.shown < 0 {
+					clear(&m.posed)
+				} else {
+					mesh_pose_refresh(m)
+				}
+				touch(s)
+			}
+		}
+	}
+	pose_stroke_free(stroke)
+}
