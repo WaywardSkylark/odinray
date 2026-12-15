@@ -43,6 +43,18 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: Paint tab (knob's paintui)
+
+- Paint tab: colour, five swatches, Size, Soft, Opacity; drag on the selected model paints
+  (raster uv pick, then paint_prepare/stroke/stamp); Ctrl+Z undoes a stroke; the status line
+  says what to do. Paint mode never selects, grabs or orbits from a press on the model.
+- Review: the uv pick used frame 0, so a posed model (Sarge at 171) painted in the wrong place;
+  it now uses the frame on show (tested). Stamps were only placed where the pointer was each
+  frame, leaving dots on a quick drag; they are now spaced every 3 pixels along the path.
+- Tried by hand in the hidden session on the Khronos Duck: a quick stroke paints a band, Undo
+  takes it off. Found: Size is in picture pixels, so on the Duck's small packed picture "32" is
+  half the body and bleeds onto the head's patch; the Opacity label overlaps its slider.
+
 ### 2026-12-15: Quake shader cutouts; raytracer drops stale pictures (lanturn's tidy1)
 
 - Quake cutouts now come from `scripts/*.shader` under the game root (alphaFunc GE128, GT0,

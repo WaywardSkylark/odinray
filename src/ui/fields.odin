@@ -117,3 +117,76 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 	}
 	return result
 }
+
+
+// Variable-width tabs: each label gets text_width + 4 px so five tabs fit the
+// 142 px panel; the last tab fills whatever width is left. Same click and look as tabs.
+tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> int {
+	if len(names) == 0 do return current
+	result := current
+	rx := x
+	left := x + w
+	for name, i in names {
+		bw := max(left - rx, 0)
+		if i != len(names) - 1 {
+			bw = min(text_width(name) + 4, bw)
+		}
+		r := Rect{rx, y, bw, TAB_H}
+		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
+		if hit do c.over = true
+		if !c.modal && c.pointer.pressed && hit {
+			c.active = id + i
+			c.changed = true
+		}
+		if !c.modal && c.pointer.released && c.active == id + i {
+			c.active = 0
+			if hit {
+				result = i
+				c.changed = true
+			}
+		}
+		fill := COLORS.button
+		pressed := c.active == id + i && c.pointer.down
+		if pressed do fill = COLORS.pressed
+		else if i == result do fill = COLORS.accent
+		else if hit do fill = COLORS.hover
+		draw_bevel(c, r, r, fill, !pressed && i != result)
+		tw_text := text_width(name)
+		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
+		rx += bw
+	}
+	return result
+}
+
+// A clickable colour swatch with hover, pressed and selected borders. It is
+// blocked while a modal is open and never opens one itself.
+swatch_button :: proc(
+	c: ^Context, id, x, y, w, h: int, color: [3]f32, selected := false,
+) -> bool {
+	r := Rect{x, y, w, h}
+	if r.w <= 0 || r.h <= 0 do return false
+	blocked := c.modal
+	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
+	if hit do c.over = true
+	if !blocked && c.pointer.pressed && hit {
+		c.active = id
+		c.changed = true
+	}
+	fired := false
+	if !blocked && c.pointer.released && c.active == id {
+		c.active = 0
+		if hit {
+			fired = true
+			c.changed = true
+		}
+	}
+	pressed := c.active == id && c.pointer.down
+	clip := viewport(c)
+	fill_at(c, clip, r.x, r.y, r.w, r.h, linear_rgb_u32(color))
+	border := COLORS.border
+	if pressed do border = COLORS.pressed
+	else if selected do border = COLORS.accent
+	else if hit do border = COLORS.hover
+	draw_border(c, clip, r, border)
+	return fired
+}

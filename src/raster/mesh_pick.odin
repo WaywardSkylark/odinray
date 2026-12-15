@@ -5,10 +5,13 @@
 // centre against the mesh's world triangles (each n-gon fanned from its first corner). Edge and
 // point picking project to pixels and take the nearest candidate within `radius` pixels.
 //
-// Node.xform is applied as the node's top-level transform; parent transforms are not followed.
+// Face, edge and point picking apply Node.xform as the node's top-level transform; parent
+// transforms are not followed.  UV picking uses the node's world transform, so parent and tag
+// attachments are honoured.
 package raster
 
 import "core:math"
+import "core:math/linalg"
 import "src:scene"
 
 // The mesh a node draws, or nil when the node is not a visible mesh.
@@ -91,6 +94,54 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 		}
 	}
 	return best
+}
+
+// The nearest triangle hit by the ray through the pixel centre, with its interpolated corner UV
+// and the face's group index.  Face order, triangle fanning and the tie rule match pick_mesh_face;
+// the node's full world transform (parent and tag attachments included) places the triangles.
+pick_mesh_uv :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> (uv: [2]f32, group: int, ok: bool) {
+	if !mesh_pick_pixel_ok(px, py, w, h) do return {}, -1, false
+	m := mesh_pick_mesh(s, node)
+	if m == nil do return {}, -1, false
+
+	aspect := f32(w) / f32(h)
+	ray := scene.camera_ray(s.camera, (f32(px) + 0.5) / f32(w), (f32(py) + 0.5) / f32(h), aspect)
+	xf := scene.node_world_xform(s, node)
+	pts := scene.mesh_points(m^)   // the frame on show: a posed model is painted where it is drawn
+	world := make([]scene.Vec3, len(pts), context.temp_allocator)
+	for pos, i in pts {
+		world[i] = linalg.quaternion_mul_vector3(xf.rotation, pos * xf.scale) + xf.position
+	}
+	best := -1
+	best_t: f32
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	tri_buf := make([]u32, max_tris * 3, context.temp_allocator)
+	for f, face_index in m.faces {
+		count := int(f.count)
+		first := int(f.first)
+		if count < 3 || first < 0 || first + count > len(m.corners) do continue
+		tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
+		for ti in 0 ..< tn {
+			ca := m.corners[tri_buf[ti * 3]]
+			cb := m.corners[tri_buf[ti * 3 + 1]]
+			cc := m.corners[tri_buf[ti * 3 + 2]]
+			if int(ca.vertex) >= len(pts) || int(cb.vertex) >= len(pts) || int(cc.vertex) >= len(pts) do continue
+			t, bu, bv, hit := ray_triangle(ray.origin, ray.dir, world[int(ca.vertex)], world[int(cb.vertex)], world[int(cc.vertex)])
+			if hit && (best == -1 || t <= best_t) {   // on a tie the later face wins, as in pick_mesh_face
+				best = face_index
+				best_t = t
+				bw := 1 - bu - bv
+				uv = {
+					ca.uv.x * bw + cb.uv.x * bu + cc.uv.x * bv,
+					ca.uv.y * bw + cb.uv.y * bu + cc.uv.y * bv,
+				}
+				group = int(f.group)
+			}
+		}
+	}
+	if best == -1 do return {}, -1, false
+	return uv, group, true
 }
 
 // Index into Mesh.corners of the first corner of the nearest edge within `radius` pixels, or -1.

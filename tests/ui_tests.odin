@@ -693,3 +693,91 @@ drag_number_types_a_value_and_commits_on_submit :: proc(t: ^testing.T) {
 	ctx.text_input.cancel = false
 	testing.expectf(t, abs(got - v) < 1e-5 && ctx.focus_id == 0 && !ctx.number_focus, "Escape keeps %v, got %v", v, got)
 }
+
+@(test)
+tabs_fit_fits_five_panel_tabs_and_clicks_each :: proc(t: ^testing.T) {
+	all, c := canvas_make(150, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 150, h = 40}
+	names := []string{"Shape", "Look", "Add", "Sky", "Paint"}
+	x, y, w := 4, 5, 142
+	// The first four tabs use text_width + 4; the last fills the remainder.
+	widths: [5]int
+	used := 0
+	for name, i in names {
+		if i == len(names) - 1 {
+			widths[i] = w - used
+		} else {
+			widths[i] = ui.text_width(name) + 4
+		}
+		used += widths[i]
+	}
+	testing.expectf(t, used == w, "the five fitted tabs fill 142 px exactly (got %d)", used)
+	start := x
+	for name, i in names {
+		cx := start + widths[i] / 2
+		press_at(&ctx, cx, y + 5)
+		_ = ui.tabs_fit(&ctx, 30, x, y, w, names, 0)
+		release_at(&ctx, cx, y + 5)
+		got := ui.tabs_fit(&ctx, 30, x, y, w, names, 0)
+		testing.expectf(t, got == i, "clicking the middle of %s selects tab %d (got %d)", name, i, got)
+		start += widths[i]
+	}
+	testing.expect(t, guards_intact(all, 150, 40), "the fitted tabs stay in the buffer")
+}
+
+@(test)
+tabs_fit_keeps_tab_selected_and_hover_looks :: proc(t: ^testing.T) {
+	all, c := canvas_make(150, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 150, h = 40, pointer = {x = -1, y = -1}}
+	names := []string{"Shape", "Look", "Add", "Sky", "Paint"}
+	_ = ui.tabs_fit(&ctx, 30, 4, 5, 142, names, 0)
+	// Away from the text, inside the first tab's face: selected uses accent.
+	testing.expect(t, c[(5 + 4) * 150 + 4 + 4] == ui.COLORS.accent, "the selected tab is accent")
+	look_x := 4 + ui.text_width("Shape") + 4
+	ctx.pointer = {x = look_x + 4, y = 5 + 4}
+	_ = ui.tabs_fit(&ctx, 30, 4, 5, 142, names, 0)
+	testing.expect(t, c[(5 + 4) * 150 + look_x + 4] == ui.COLORS.hover, "hovering another tab shows hover")
+	testing.expect(t, ctx.over, "the pointer over a fitted tab counts as over the interface")
+}
+
+@(test)
+swatch_button_clicks_and_draws_states_without_a_modal :: proc(t: ^testing.T) {
+	all, c := canvas_make(100, 60)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 100, h = 60, pointer = {x = -1, y = -1}}
+	color := [3]f32{0.85, 0.3, 0.25}
+	want_fill := ui.linear_rgb_u32(color)
+	_ = ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color)
+	testing.expect(t, c[10 * 100 + 10] == ui.COLORS.border, "an idle swatch has the normal border")
+	testing.expect(t, c[18 * 100 + 20] == want_fill, "the swatch fill is the linear colour in sRGB")
+
+	_ = ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color, true)
+	testing.expect(t, c[10 * 100 + 10] == ui.COLORS.accent, "a selected swatch has the accent border")
+
+	ctx.pointer = {x = 15, y = 15}
+	_ = ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color)
+	testing.expect(t, c[10 * 100 + 10] == ui.COLORS.hover, "hovering shows the hover border")
+	testing.expect(t, ctx.over, "hovering a swatch counts as over the interface")
+
+	press_at(&ctx, 15, 15)
+	testing.expect(t, !ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color), "a press does not fire yet")
+	testing.expect(t, ctx.active == 11 && c[10 * 100 + 10] == ui.COLORS.pressed, "pressing sets active and the pressed border")
+	release_at(&ctx, 15, 15)
+	testing.expect(t, ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color), "releasing inside fires once")
+	testing.expect(t, !ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color), "the same release cannot fire twice")
+
+	press_at(&ctx, 15, 15)
+	_ = ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color)
+	release_at(&ctx, 90, 50)
+	testing.expect(t, !ui.swatch_button(&ctx, 11, 10, 10, 20, 16, color), "a release outside does not fire")
+
+	modal := ui.Context{framebuffer = c, w = 100, h = 60, modal = true}
+	press_at(&modal, 15, 15)
+	testing.expect(t, !ui.swatch_button(&modal, 12, 10, 10, 20, 16, color), "modal blocks the press")
+	testing.expect(t, !modal.over && modal.active == 0, "modal blocks hover and activation")
+	release_at(&modal, 15, 15)
+	testing.expect(t, !ui.swatch_button(&modal, 12, 10, 10, 20, 16, color), "modal blocks the release")
+	testing.expect(t, guards_intact(all, 100, 60), "swatches stay in the buffer")
+}
