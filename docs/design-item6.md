@@ -40,7 +40,7 @@ in `notes.md` records what has landed.
 | 8 | Textures on meshes in both renderers | Done |
 | 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
 | 10 | Rigging: bones, weights, posing (decided 14 Dec, after textures and painting) | Under way: bone and weight data in `src/scene/rig.odin` |
-| 11 | Terrain sculpting | |
+| 11 | Terrain sculpting, with Quake maps (`.map`): model, light and bake levels and models in the program (user, 2026-12-15) | |
 
 The interface restyle runs alongside, because it touches only `src/ui`.
 
@@ -53,8 +53,12 @@ The interface restyle runs alongside, because it touches only `src/ui`.
   the mesh, or large meshes will make undo slow and heavy.
 - **Which "standard engine formats".** glTF 2.0 covers Godot, Unity, Unreal and Blender. FBX is a
   closed format and is not planned unless asked for.
-- **Quake levels** (`.map`, `.bsp`) are wanted eventually (user, 2026-12-13): odinray is to be a
-  multifunction tool for the user's own projects. Not scheduled yet; a `.map` is brushes (convex
-  solids from planes), which suits the boolean and mesh code, and a `.bsp` is a compiled level
-  that would be read as meshes with textures.
+- **Quake levels** (`.map`, `.bsp`) are wanted (user, 2026-12-13): odinray is to be a
+  multifunction tool for the user's own projects. `.map` comes with the terrain step (user,
+  2026-12-15); a `.map` is brushes (convex solids from planes), which suits the boolean and mesh
+  code, and a `.bsp` is a compiled level that would be read as meshes with textures.
+- **Model, light and bake in one program** (user, 2026-12-15): levels and models are built, lit
+  and baked in odinray itself. To settle when step 11 starts: what "bake" covers (light into
+  lightmaps or textures with the raytracer, a game-ready `.bsp`, or both), and which game the
+  baked output must load in.
 - **Units and axes.** Quake is Z-up in inches; odinray is Y-up. Import and export convert.
