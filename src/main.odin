@@ -122,7 +122,7 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> 
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message
 	lo, _ := scene.mesh_bounds(m)
-	grey := scene.add_material(s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
+	grey := scene.add_material(s, scene.Material{color = meshio.import_color(m), roughness = 0.7})
 	id := scene.add_mesh(s, m)
 	name := filepath.short_stem(path)
 	// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.

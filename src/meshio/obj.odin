@@ -82,6 +82,7 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 		case "vt":
 			uv: [2]f32
 			for i in 0 ..< min(2, len(f) - 1) do uv[i], _ = strconv.parse_f32(f[i + 1])
+			uv.y = 1 - uv.y   // OBJ counts v from the bottom; odinray, glTF and Quake from the top
 			append(&uvs, uv)
 		case "mtllib":
 			rest_mtl := strings.trim_space(line[len("mtllib"):])
@@ -174,7 +175,7 @@ write_obj :: proc(m: scene.Mesh, mtl_name: string = "") -> string {
 		textured = true
 		break
 	}
-	if textured do for c in m.corners do fmt.sbprintf(&b, "vt %v %v\n", c.uv.x, c.uv.y)
+	if textured do for c in m.corners do fmt.sbprintf(&b, "vt %v %v\n", c.uv.x, 1 - c.uv.y)
 	group := -1
 	smooth := false
 	for f in m.faces {
@@ -307,6 +308,15 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		}
 	}
 	return all_ok
+}
+
+// The colour an imported model's material starts with: white when it has pictures, since the
+// picture is multiplied by it and grey would darken it; light grey otherwise.
+import_color :: proc(m: scene.Mesh) -> scene.Vec3 {
+	for img, g in m.group_images {
+		if img != "" && texture.resolve_mesh_image(m.source, m.groups[g] if g < len(m.groups) else "", img) != "" do return {1, 1, 1}
+	}
+	return {0.7, 0.7, 0.7}
 }
 
 // Read a model by its file name's ending: Quake formats, otherwise OBJ.

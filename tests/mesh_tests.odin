@@ -41,7 +41,7 @@ an_obj_cube_reads_keeps_its_quads_and_writes_back_the_same :: proc(t: ^testing.T
 	testing.expectf(t, ok, "the cube reads: %s", message)
 	testing.expect(t, len(m.positions) == 8 && len(m.faces) == 6, "eight points, six faces")
 	testing.expect(t, m.faces[0].count == 4, "a quad stays a quad")
-	testing.expect(t, m.corners[m.faces[0].first + 2].uv == {1, 1}, "texture positions are kept on corners")
+	testing.expect(t, m.corners[m.faces[0].first + 2].uv == {1, 0}, "texture positions are kept on corners, v counted from the top")
 	testing.expect(t, len(m.groups) == 2 && m.groups[1] == "top" && m.faces[4].group == 1 && m.faces[4].smooth, "groups and smoothing are kept")
 	testing.expect(t, m.corners[m.faces[4].first].vertex == 3, "a negative number counts back from the newest point")
 	tris := scene.mesh_triangles(m)

@@ -6,6 +6,7 @@ import "core:math"
 import "core:math/linalg"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 @(private)
 sky_color_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
@@ -75,30 +76,36 @@ value_noise :: proc(p: Vec3) -> f32 {
 @(private)
 pattern_color :: proc(h: Hit) -> Vec3 {
 	p := h.pattern
-	if p.kind == .None do return h.color
-	scale := p.scale if p.scale > 0 else 1
-	switch p.kind {
-	case .Checker:
-		i := int(math.floor(h.local.x / scale)) + int(math.floor(h.local.y / scale)) + int(math.floor(h.local.z / scale))
-		return p.color_b if i & 1 != 0 else h.color
-	case .Stripes:
-		return p.color_b if int(math.floor(h.local.x / scale)) & 1 != 0 else h.color
-	case .Noise:
-		return h.color + (p.color_b - h.color) * value_noise(h.local / scale)
-	case .Zigzag:
-		x := h.local.x / scale
-		v := h.local.z / scale + abs((x - math.floor(x)) * 2 - 1)
-		return p.color_b if int(math.floor(v)) & 1 != 0 else h.color
-	case .Terrain:
-		low := p.low
-		high := p.high if p.high > p.low else p.low + 1
-		height := clamp((h.local.y - low) / (high - low), 0, 1)
-		slope := clamp((1 - abs(h.normal.y) - p.slope) * 4, 0, 1)
-		c := h.color + (p.color_b - h.color) * slope
-		return c + (p.color_c - c) * height
-	case .None:
+	c := h.color
+	if p.kind != .None {
+		scale := p.scale if p.scale > 0 else 1
+		switch p.kind {
+		case .Checker:
+			i := int(math.floor(h.local.x / scale)) + int(math.floor(h.local.y / scale)) + int(math.floor(h.local.z / scale))
+			c = p.color_b if i & 1 != 0 else h.color
+		case .Stripes:
+			c = p.color_b if int(math.floor(h.local.x / scale)) & 1 != 0 else h.color
+		case .Noise:
+			c = h.color + (p.color_b - h.color) * value_noise(h.local / scale)
+		case .Zigzag:
+			x := h.local.x / scale
+			v := h.local.z / scale + abs((x - math.floor(x)) * 2 - 1)
+			c = p.color_b if int(math.floor(v)) & 1 != 0 else h.color
+		case .Terrain:
+			low := p.low
+			high := p.high if p.high > p.low else p.low + 1
+			height := clamp((h.local.y - low) / (high - low), 0, 1)
+			slope := clamp((1 - abs(h.normal.y) - p.slope) * 4, 0, 1)
+			c = h.color + (p.color_b - h.color) * slope
+			c = c + (p.color_c - c) * height
+		case .None:
+		}
 	}
-	return h.color
+	if h.picture != nil {
+		s := texture.sample(h.picture, h.uv)
+		c = {c.x * s[0], c.y * s[1], c.z * s[2]}
+	}
+	return c
 }
 
 // Test/tool entry points; the renderer uses the same procedures internally.

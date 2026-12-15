@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: the raytracer draws textures (lanturn's tex3t)
+
+- Base colour = material colour x the part's picture at the hit's uv. Pictures load once per
+  geometry build (never per ray); a triangle carries only a u16 group. Untextured renders no slower.
+- Review: OBJ counts v from the bottom, glTF/Quake/the sampler from the top; OBJ read and write
+  now flip it (OBJ textures would have been upside down). Imported models whose pictures are found
+  start with a white material, so the picture isn't darkened by the old 0.7 grey.
+- Checked by hand: Khronos Duck (embedded PNG) and OpenArena Sarge (TGA skin via
+  lower_default.skin, which points into models/players/grism) raytrace with their pictures.
+
 ### 2026-12-15: parts attach at tags (knob's tag1)
 
 - `Node.tag`: a child sits at a tag of its parent's shown mesh, so playing a Quake player's legs

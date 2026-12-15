@@ -56,7 +56,7 @@ import_player :: proc(s: ^scene.Scene, history: ^scene.History, path: string) ->
 	root_scale := scene.Vec3{size, size, size}
 	own_scale := scene.Vec3{1, 1, 1}
 
-	grey := scene.add_material(s, scene.Material{color = {0.7, 0.7, 0.7}, roughness = 0.7})
+	grey := scene.add_material(s, scene.Material{color = meshio.import_color(lower), roughness = 0.7})
 	lower_id := scene.add_mesh(s, lower)
 	upper_id := scene.add_mesh(s, upper)
 	head_id := scene.add_mesh(s, head_mesh)

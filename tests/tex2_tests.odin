@@ -190,3 +190,15 @@ glb_save_embeds_data_uri_images_and_skips_missing_files :: proc(t: ^testing.T) {
 		testing.expect(t, mrok, "GLB without its missing picture loads")
 	}
 }
+
+@(test)
+an_imported_model_with_a_picture_starts_white :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.groups, strings.clone("part"))
+	append(&m.group_images, strings.clone("no-such-picture.png"))
+	testing.expect(t, meshio.import_color(m) == {0.7, 0.7, 0.7}, "a picture that is not there leaves it grey")
+	delete(m.group_images[0])
+	m.group_images[0] = strings.concatenate({"data:image/png;base64,", TEX2_PNG22})
+	testing.expect(t, meshio.import_color(m) == {1, 1, 1}, "a real picture makes it white, so the picture is not darkened")
+}
