@@ -144,6 +144,26 @@ pick_mesh_uv :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> (
 	return uv, group, true
 }
 
+// UV pick for a brush whose pixel radius is `size_px`: the centre UV/group plus the UV radius
+// that keeps the brush the same screen size.  The radius comes from a second pick `size_px`
+// pixels to the right when it lands on the same group; otherwise (including silhouettes and
+// `size_px <= 0`) it falls back to `fallback_radius_uv`.
+pick_mesh_uv_radius :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h, size_px: int, fallback_radius_uv: f32) -> (uv: [2]f32, group: int, radius_uv: f32, ok: bool) {
+	centre_uv, centre_group, hit := pick_mesh_uv(s, node, px, py, w, h)
+	if !hit do return {}, -1, fallback_radius_uv, false
+	uv = centre_uv
+	group = centre_group
+	radius_uv = fallback_radius_uv
+	if size_px > 0 {
+		edge_uv, edge_group, edge_hit := pick_mesh_uv(s, node, px + size_px, py, w, h)
+		if edge_hit && edge_group == centre_group {
+			d := linalg.length([2]f32{edge_uv.x - centre_uv.x, edge_uv.y - centre_uv.y})
+			if d > 1e-7 do radius_uv = d
+		}
+	}
+	return uv, group, radius_uv, true
+}
+
 // Index into Mesh.corners of the first corner of the nearest edge within `radius` pixels, or -1.
 //
 // An edge is a face's corner k to corner k+1 (the last wraps to the face's first). Its index is

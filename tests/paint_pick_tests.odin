@@ -198,6 +198,120 @@ paint_pick_uv_follows_parent_and_tag_transforms :: proc(t: ^testing.T) {
 }
 
 @(test)
+paint_pick_uv_radius_scales_with_screen_size :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mid := scene.add_mesh(&s, paint_pick_test_mesh())
+	nid1 := scene.add_node(&s, "PaintMesh1x", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	nid2 := scene.add_node(&s, "PaintMesh2x", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	n1 := scene.find_node(&s, nid1)
+	n2 := scene.find_node(&s, nid2)
+	n2.xform.scale = {2, 2, 2}
+	s.camera = scene.Camera{
+		target = {0, 0, 0},
+		yaw = 0,
+		pitch = 0,
+		distance = 5,
+		fov_y = math.to_radians_f32(45),
+	}
+	w, h := 320, 240
+	px, py, pok := paint_pick_project(&s, {-0.5, -0.4, 0}, w, h)
+	testing.expect(t, pok, "the test point projects into the viewport")
+	if !pok do return
+	size_px := 8
+	fallback := f32(0.05)
+
+	radii: [2]f32
+	for n, i in ([2]^scene.Node{n1, n2}) {
+		uv, group, radius, ok := raster.pick_mesh_uv_radius(&s, n, px, py, w, h, size_px, fallback)
+		testing.expectf(t, ok, "node %d: radius pick hits", i)
+		if !ok do return
+		testing.expectf(t, group == 0, "node %d: group is 0, got %d", i, group)
+		centre_uv, centre_group, centre_ok := raster.pick_mesh_uv(&s, n, px, py, w, h)
+		testing.expectf(t, centre_ok && centre_group == group && centre_uv == uv,
+			"node %d: centre uv/group match pick_mesh_uv", i)
+		edge_uv, edge_group, edge_ok := raster.pick_mesh_uv(&s, n, px + size_px, py, w, h)
+		testing.expectf(t, edge_ok && edge_group == group, "node %d: offset pixel hits the same group", i)
+		if !edge_ok do return
+		want_d := linalg.length([2]f32{edge_uv.x - uv.x, edge_uv.y - uv.y})
+		testing.expectf(t, want_d > 1e-7, "node %d: uv difference is meaningful (%f)", i, want_d)
+		testing.expectf(t, abs(radius - want_d) < 1e-5,
+			"node %d: radius %f matches independently picked uv difference %f", i, radius, want_d)
+		radii[i] = radius
+	}
+	// At the same camera plane a 2x world scale halves the UV change per pixel, so the UV
+	// radius for a fixed pixel brush should be about half.
+	ratio := radii[0] / radii[1]
+	testing.expectf(t, abs(ratio - 2) < 0.05,
+		"2x node has about half the uv radius: ratio %f (r1=%f, r2=%f)", ratio, radii[0], radii[1])
+}
+
+@(test)
+paint_pick_uv_radius_falls_back_at_silhouette :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mid := scene.add_mesh(&s, paint_pick_test_mesh())
+	nid := scene.add_node(&s, "PaintMesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	node := scene.find_node(&s, nid)
+	s.camera = scene.Camera{
+		target = {0, 0, 0},
+		yaw = 0,
+		pitch = 0,
+		distance = 5,
+		fov_y = math.to_radians_f32(45),
+	}
+	w, h := 320, 240
+	size_px := 8
+	fallback := f32(0.037)
+	// Near the quad's upper-right silhouette: the centre pixel hits the quad, while the
+	// offset pixel to the right lands past its edge and misses the model.
+	px, py := 156, 66
+	centre_uv, centre_group, centre_ok := raster.pick_mesh_uv(&s, node, px, py, w, h)
+	testing.expect(t, centre_ok, "centre pixel is on the quad")
+	_, _, edge_ok := raster.pick_mesh_uv(&s, node, px + size_px, py, w, h)
+	testing.expect(t, !edge_ok, "offset pixel is outside the model")
+	if !centre_ok do return
+
+	uv, group, radius, ok := raster.pick_mesh_uv_radius(&s, node, px, py, w, h, size_px, fallback)
+	testing.expect(t, ok, "silhouette pick still reports ok")
+	testing.expect(t, group == centre_group, "silhouette pick keeps the centre group")
+	testing.expect(t, uv == centre_uv, "silhouette pick keeps the centre uv")
+	testing.expectf(t, radius == fallback, "silhouette radius falls back to %f, got %f", fallback, radius)
+}
+
+@(test)
+paint_pick_uv_radius_nonpositive_size_uses_fallback :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mid := scene.add_mesh(&s, paint_pick_test_mesh())
+	nid := scene.add_node(&s, "PaintMesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, 0)
+	node := scene.find_node(&s, nid)
+	s.camera = scene.Camera{
+		target = {0, 0, 0},
+		yaw = 0,
+		pitch = 0,
+		distance = 5,
+		fov_y = math.to_radians_f32(45),
+	}
+	w, h := 320, 240
+	fallback := f32(0.061)
+	px, py := 131, 143
+
+	centre_uv, centre_group, centre_ok := raster.pick_mesh_uv(&s, node, px, py, w, h)
+	testing.expect(t, centre_ok, "interior pixel hits")
+	for size_px in ([2]int{0, -4}) {
+		uv, group, radius, ok := raster.pick_mesh_uv_radius(&s, node, px, py, w, h, size_px, fallback)
+		testing.expectf(t, ok, "size_px=%d: interior pixel hits", size_px)
+		testing.expectf(t, group == centre_group, "size_px=%d: group matches pick_mesh_uv", size_px)
+		testing.expectf(t, uv == centre_uv, "size_px=%d: uv matches pick_mesh_uv", size_px)
+		testing.expectf(t, radius == fallback, "size_px=%d: radius falls back to %f, got %f", size_px, fallback, radius)
+	}
+
+	_, _, _, miss_ok := raster.pick_mesh_uv_radius(&s, node, 2, 2, w, h, 8, fallback)
+	testing.expect(t, !miss_ok, "off-model pixel returns ok=false")
+}
+
+@(test)
 paint_pick_uv_follows_the_animation_frame_on_show :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
