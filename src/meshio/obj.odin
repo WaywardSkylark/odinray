@@ -308,11 +308,24 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		}
 		if !used || (m.source != "" && m.saved == m.version) do continue
 		base := strings.trim_suffix(sp, ".odinray")
-		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
-		// Never write over someone's glTF: it holds materials, skins and animations odinray drops.
+		rigged := len(m.bones) > 0
+		if m.source == "" {
+			if rigged do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
+		}
+		// Never write over someone's glTF; rigged meshes cannot live in OBJ, so they also get a
+		// side .glb beside the scene unless the source is already that file.
 		source_native := meshio_native_path(m.source)
 		lower := strings.to_lower(source_native, context.temp_allocator)
-		if (strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")) && !strings.has_prefix(source_native, base) {
+		is_gltf := strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")
+		side_target := fmt.aprintf("%s-mesh%d.glb", base, i + 1, allocator = context.temp_allocator)
+		needs_side_glb := false
+		if rigged {
+			needs_side_glb = source_native != side_target
+		} else {
+			needs_side_glb = is_gltf && !strings.has_prefix(source_native, base)
+		}
+		if needs_side_glb {
 			// Pictures beside the original are found from its folder: pin them before the move.
 			for &img, g in m.group_images {
 				if img == "" || strings.has_prefix(img, "data:") do continue
