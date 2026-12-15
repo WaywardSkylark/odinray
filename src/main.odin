@@ -111,6 +111,7 @@ rig_weight_stroke: scene.Weight_Stroke
 rig_weight_painting: bool
 rig_weight_last: [2]f32
 rig_weight_hits: [dynamic]scene.Weight_Hit
+rig_weight_cache: raster.Weight_Brush_Cache   // rebuilt once per frame while painting weights
 
 // Ground planes and terrain: endless or open, so they take no part in booleans.
 is_flat :: proc(n: scene.Node) -> bool {
@@ -1093,10 +1094,10 @@ main :: proc() {
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
 	rig_press_consumed := false     // this drag began on a joint, the model or armed Add bone
-	rig_dragging := false           // a pose drag holds a mesh copy from press to release
+	rig_dragging := false           // a pose drag records changed bones sparsely from press to release
 	rig_drag_bone := -1
 	rig_drag_mesh: scene.Mesh_ID
-	rig_drag_before: scene.Mesh
+	rig_pose_stroke: scene.Pose_Stroke
 	rig_drag_moved := false
 	rig_overlay_drawn := false
 	rig_bone_drawn := -1
@@ -1105,8 +1106,10 @@ main :: proc() {
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	defer delete(rig_weight_hits)
+	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
 	defer edit_destroy()
 	for {
+		rig_weight_cache_ready := false   // each frame prepares the weight brush cache once
 		raw := platform.poll(&win, typing = panel.focus_id != 0)
 		force_changed := false
 		quit_after = false
@@ -1328,9 +1331,14 @@ main :: proc() {
 					if m := scene.find_mesh(&s, ref.mesh); m != nil {
 						if rig_weights_on {
 							if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+								if !rig_weight_cache_ready {
+									_ = raster.weight_brush_prepare(&rig_weight_cache, &s, n, w, h)
+									rig_weight_cache_ready = true
+								}
 								clear(&rig_weight_hits)
-								if raster.weight_brush_hits(&s, n, int(input.mouse_x), int(input.mouse_y),
-									w, h, rig_weight_size, rig_weight_softness, rig_xray, view.depth,
+								if raster.weight_brush_hits_cached(&rig_weight_cache, &s, n,
+									int(input.mouse_x), int(input.mouse_y), w, h,
+									rig_weight_size, rig_weight_softness, rig_xray, view.depth,
 									&rig_weight_hits) && len(rig_weight_hits) > 0 {
 									rig_press_consumed = true
 									if stroke, ok := scene.weight_stroke_begin(&s, ref.mesh, rig_selected_bone); ok {
@@ -1360,19 +1368,23 @@ main :: proc() {
 							rig_selected_bone = hit
 							rig_press_consumed = true
 							// A click on a dot selects it; dragging from the dot turns or moves it.
-							rig_dragging = true
-							rig_drag_bone = hit
-							rig_drag_mesh = ref.mesh
-							rig_drag_before = scene.mesh_edit_begin(&s, ref.mesh)
-							rig_drag_moved = false
+							if stroke, ok := scene.pose_stroke_begin(&s, ref.mesh); ok {
+								rig_pose_stroke = stroke
+								rig_dragging = true
+								rig_drag_bone = hit
+								rig_drag_mesh = ref.mesh
+								rig_drag_moved = false
+							}
 							status_at = {}
 						} else if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
 							if _, _, hit_model := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); hit_model {
-								rig_dragging = true
-								rig_drag_bone = rig_selected_bone
-								rig_drag_mesh = ref.mesh
-								rig_drag_before = scene.mesh_edit_begin(&s, ref.mesh)
-								rig_drag_moved = false
+								if stroke, ok := scene.pose_stroke_begin(&s, ref.mesh); ok {
+									rig_pose_stroke = stroke
+									rig_dragging = true
+									rig_drag_bone = rig_selected_bone
+									rig_drag_mesh = ref.mesh
+									rig_drag_moved = false
+								}
 								rig_press_consumed = true
 								status_at = {}
 							}
@@ -1442,6 +1454,10 @@ main :: proc() {
 						if ref, is_mesh := mesh_ref_of(n); is_mesh && ref.mesh == rig_mesh_for {
 							if m := scene.find_mesh(&s, ref.mesh); m != nil &&
 							   rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
+								if !rig_weight_cache_ready {
+									_ = raster.weight_brush_prepare(&rig_weight_cache, &s, n, w, h)
+									rig_weight_cache_ready = true
+								}
 								// Stamp every few pixels along the pointer's path, so a quick drag paints a line.
 								from := rig_weight_last
 								to := [2]f32{input.mouse_x, input.mouse_y}
@@ -1449,7 +1465,8 @@ main :: proc() {
 								for k in 1 ..= steps {
 									at := from + (to - from) * (f32(k) / f32(steps))
 									clear(&rig_weight_hits)
-									if raster.weight_brush_hits(&s, n, int(at.x), int(at.y), w, h,
+									if raster.weight_brush_hits_cached(&rig_weight_cache, &s, n,
+										int(at.x), int(at.y), w, h,
 										rig_weight_size, rig_weight_softness, rig_xray, view.depth,
 										&rig_weight_hits) && len(rig_weight_hits) > 0 {
 										if scene.weight_stroke_stamp(&s, &rig_weight_stroke,
@@ -1489,8 +1506,7 @@ main :: proc() {
 		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray, input.ctrl)
 		} else if rig_dragging && dragged && !quit_prompt {
-			// Pose drag: one mesh copy from press; the first move records the undo step and
-			// later moves merge into it.
+			// Pose drag: record each changed bone's original pose for one sparse undo step.
 			if m := scene.find_mesh(&s, rig_drag_mesh); m != nil && rig_drag_bone >= 0 && rig_drag_bone < len(m.bones) {
 				if n := scene.find_node(&s, selected); n != nil {
 					xf := scene.node_world_xform(&s, n)
@@ -1508,21 +1524,18 @@ main :: proc() {
 						per_px := 2 * math.tan(s.camera.fov_y * 0.5) * s.camera.distance / f32(h)
 						world_delta := right * (input.drag_x * per_px) - up * (input.drag_y * per_px)
 						local_delta := linalg.quaternion_mul_vector3(inv_q, world_delta) * inv_scale
+						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, rig_drag_bone)
 						if scene.pose_move_root(m, rig_drag_bone, local_delta) do moved = true
 					} else if input.drag_x != 0 || input.drag_y != 0 {
 						axis_local := linalg.quaternion_mul_vector3(inv_q, view_dir)
 						if al := maths.length(axis_local); al > 1e-8 do axis_local /= al
+						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, rig_drag_bone)
 						if scene.pose_turn_bone(m, rig_drag_bone, axis_local, f32(input.drag_x - input.drag_y) * 0.01) do moved = true
 					}
 					if moved {
-						if !rig_drag_moved {
-							scene.mesh_edit_commit(&s, &history, rig_drag_mesh, rig_drag_before, false)
-							rig_drag_before = {}
-							rig_drag_moved = true
-						} else {
-							scene.mesh_edit_commit(&s, &history, rig_drag_mesh, scene.Mesh{}, true)
-						}
+						scene.touch(&s)
 						changed = true
+						rig_drag_moved = true
 						status_at = {}
 					}
 				}
@@ -1541,14 +1554,17 @@ main :: proc() {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if rig_dragging && (!rig_mode || input.released || !input.held) {
-			if !rig_drag_moved {
-				scene.mesh_destroy(&rig_drag_before)
-				rig_drag_before = {}
+			if rig_drag_moved {
+				_ = scene.pose_stroke_end(&s, &history, &rig_pose_stroke)
+			} else {
+				scene.pose_stroke_cancel(&s, &rig_pose_stroke)
 			}
+			rig_pose_stroke = {}
 			rig_dragging = false
 			rig_drag_moved = false
 			rig_drag_bone = -1
 			rig_drag_mesh = 0
+			changed = true
 			status_at = {}
 		}
 		if input.released {
@@ -1740,5 +1756,8 @@ main :: proc() {
 			platform.rest(8)
 		}
 		free_all(context.temp_allocator)
+	}
+	if rig_dragging {
+		scene.pose_stroke_cancel(&s, &rig_pose_stroke)
 	}
 }

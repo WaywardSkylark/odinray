@@ -22,6 +22,15 @@ Paint_Tile :: struct {
 	before, after: []u8,
 }
 
+// One bone's pose before and after a pose drag: turn and move only, never a mesh copy.
+Pose_Change :: struct {
+	bone:        int,
+	turn_before: quaternion128,
+	turn_after:  quaternion128,
+	move_before: Vec3,
+	move_after:  Vec3,
+}
+
 // One undo step: a node's values, or (when is_material) a material's, or (when is_sky) the sky's, before and after.
 Edit :: struct {
 	node:          Node_ID,
@@ -47,6 +56,9 @@ Edit :: struct {
 	weight_points:  []u32,
 	weights_before, weights_after: []Mesh_Skin,
 	weights_created: bool,
+	// A pose drag holds only the changed bones' turn/move before and after.
+	is_pose:       bool,
+	pose_changes:  []Pose_Change,
 	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
 	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
 	is_mesh_shape: bool,
@@ -90,6 +102,7 @@ edit_free :: proc(e: Edit) {
 	delete(e.weight_points)
 	delete(e.weights_before)
 	delete(e.weights_after)
+	delete(e.pose_changes)
 }
 
 // Rename a node as one undo step. Does nothing for an empty or unchanged name.
@@ -173,6 +186,11 @@ weight_edit_bytes :: proc(e: Edit) -> int {
 	return len(e.weight_points) * size_of(u32) + (len(e.weights_before) + len(e.weights_after)) * size_of(Mesh_Skin)
 }
 
+@(private)
+pose_edit_bytes :: proc(e: Edit) -> int {
+	return len(e.pose_changes) * size_of(Pose_Change)
+}
+
 // Forget the oldest steps (a whole action at a time) while the mesh copies held for undo are over
 // `budget` bytes. The newest action is always kept.
 history_trim :: proc(h: ^History, budget: int) {
@@ -180,6 +198,7 @@ history_trim :: proc(h: ^History, budget: int) {
 	for e in h.edits {
 		if e.is_mesh_shape do total += mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
 		if e.is_weights do total += weight_edit_bytes(e)
+		if e.is_pose do total += pose_edit_bytes(e)
 	}
 	for total > budget {
 		n := 1   // the oldest action: its first step and the steps that go with it
@@ -188,6 +207,7 @@ history_trim :: proc(h: ^History, budget: int) {
 		for e in h.edits[:n] {
 			if e.is_mesh_shape do total -= mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
 			if e.is_weights do total -= weight_edit_bytes(e)
+			if e.is_pose do total -= pose_edit_bytes(e)
 			edit_free(e)
 		}
 		remove_range(&h.edits, 0, n)
@@ -277,6 +297,29 @@ apply_weights :: proc(s: ^Scene, e: Edit, after: bool) {
 	touch(s)
 }
 
+@(private)
+apply_pose_changes :: proc(s: ^Scene, e: Edit, after: bool) {
+	m := find_mesh(s, e.mesh)
+	if m == nil do return
+	for c in e.pose_changes {
+		if c.bone < 0 || c.bone >= len(m.bones) do continue
+		if after {
+			m.bones[c.bone].turn = c.turn_after
+			m.bones[c.bone].move = c.move_after
+		} else {
+			m.bones[c.bone].turn = c.turn_before
+			m.bones[c.bone].move = c.move_before
+		}
+	}
+	m.version += 1
+	if m.shown < 0 {
+		clear(&m.posed)
+	} else {
+		mesh_pose_refresh(m)
+	}
+	touch(s)
+}
+
 find_node :: proc(s: ^Scene, id: Node_ID) -> ^Node {
 	i := int(id) - 1   // ids are positions until nodes can be deleted
 	if i < 0 || i >= len(s.nodes) do return nil
@@ -355,7 +398,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -447,6 +490,8 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_mesh_points(s, e, e.points_before)
 	} else if e.is_weights {
 		apply_weights(s, e, false)
+	} else if e.is_pose {
+		apply_pose_changes(s, e, false)
 	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
@@ -475,6 +520,8 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_mesh_points(s, e, e.points_after)
 	} else if e.is_weights {
 		apply_weights(s, e, true)
+	} else if e.is_pose {
+		apply_pose_changes(s, e, true)
 	} else if e.is_sky {
 		s.sky = e.sky_after
 		touch(s)
