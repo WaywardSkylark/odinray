@@ -185,7 +185,7 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 	defer os.remove(file)
 	defer os.remove(obj)
 	testing.expect(t, meshio.save_scene_meshes(&s, file), "the mesh, which had no file, is written beside the scene")
-	testing.expect(t, scene.find_mesh(&s, id).source == obj, "and named after it")
+	testing.expect(t, same_path(scene.find_mesh(&s, id).source, obj), "and named after it")
 	{
 		m := scene.find_mesh(&s, id)
 		own := m.source
@@ -193,7 +193,7 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 		m.version += 1
 		glb := strings.concatenate({dir, "/odinray-test-edited-mesh1.glb"}, context.temp_allocator)
 		defer os.remove(glb)
-		testing.expect(t, meshio.save_scene_meshes(&s, file) && m.source == glb, "an edited glTF is saved beside the scene, not over the original")
+		testing.expect(t, meshio.save_scene_meshes(&s, file) && same_path(m.source, glb), "an edited glTF is saved beside the scene, not over the original")
 		delete(m.source)
 		m.source = own
 	}
@@ -501,4 +501,12 @@ a_scene_remembers_the_frame_a_model_shows :: proc(t: ^testing.T) {
 	last := back.nodes[len(back.nodes) - 1]
 	ref := last.kind.(scene.Shape).(scene.Mesh_Ref)
 	testing.expect(t, scene.find_mesh(&back, ref.mesh).shown == 1, "the model opens on the frame it was showing")
+}
+
+// The same file whichever way its separators lean (Windows paths may mix / and \).
+@(private)
+same_path :: proc(a, b: string) -> bool {
+	x, _ := strings.replace_all(a, "\\", "/", context.temp_allocator)
+	y, _ := strings.replace_all(b, "\\", "/", context.temp_allocator)
+	return x == y
 }

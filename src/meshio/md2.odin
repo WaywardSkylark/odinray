@@ -199,7 +199,8 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 }
 
 load_md2 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	data, err := os.read_entire_file(path, context.temp_allocator)
+	native := meshio_native_path(path)
+	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
 	m, ok, message = read_md2(data)
 	if ok {
@@ -214,6 +215,7 @@ save_md2 :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
 	bytes, ok, message = write_md2(m, path)
 	if !ok do return
 	defer delete(bytes)
-	if os.write_entire_file(path, bytes) != nil do return false, "could not write the file"
+	native := meshio_native_path(path)
+	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }

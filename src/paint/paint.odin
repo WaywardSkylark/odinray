@@ -50,6 +50,13 @@ active_strokes: map[^texture.Texture]^Stroke
 paint_serial: int
 
 @(private)
+paint_native_path :: proc(path: string) -> string {
+	if path == "" do return path
+	native, err := os.replace_path_separators(path, rune(filepath.SEPARATOR), context.temp_allocator)
+	return native if err == nil else path
+}
+
+@(private)
 paint_ensure_hook :: proc() {
 	scene.set_paint_tile_apply(paint_apply)
 }
@@ -351,7 +358,8 @@ paint_png_encode :: proc(tex: ^texture.Texture) -> (data: []u8, ok: bool) {
 paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 	sync.mutex_lock(&paint_lock)
 	defer sync.mutex_unlock(&paint_lock)
-	base := strings.trim_suffix(scene_path, ".odinray")
+	sp := paint_native_path(scene_path)
+	base := strings.trim_suffix(sp, ".odinray")
 	all_ok := true
 	for &m, mi in s.meshes {
 		for g in 0 ..< len(m.group_images) {

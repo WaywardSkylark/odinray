@@ -43,6 +43,14 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: glTF export keeps colour and cutouts; backslash paths (lanturn's gltf3)
+
+- Saving a scene writes a glTF with the node's material colour (`baseColorFactor`) and each
+  part's cutout (`alphaMode MASK`). Every path in meshio, texture and paint is turned to the
+  system's separator first, so an OBJ written on Windows (`textures\wood.png`) loads on Linux.
+- Windows: all 378 tests pass; one of my tests compared paths with mixed separators and now
+  compares them as the same file.
+
 ### 2026-12-15: painting core (lanturn's paint1)
 
 - `src/paint`: `paint_prepare` gives a part a paintable picture (white 1024x1024, unwrapping first
