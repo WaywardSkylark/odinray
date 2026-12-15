@@ -100,9 +100,26 @@ pick_mesh_face :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) ->
 // and the face's group index.  Face order, triangle fanning and the tie rule match pick_mesh_face;
 // the node's full world transform (parent and tag attachments included) places the triangles.
 pick_mesh_uv :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> (uv: [2]f32, group: int, ok: bool) {
-	if !mesh_pick_pixel_ok(px, py, w, h) do return {}, -1, false
+	hit: Uv_Hit
+	hit, ok = pick_mesh_uv_hit(s, node, px, py, w, h)
+	return hit.uv, hit.group if ok else -1, ok
+}
+
+// The triangle under a pixel: where on the picture, which group, and the triangle itself (world
+// corners and their uvs), so a brush can measure how much picture one screen pixel covers there.
+@(private)
+Uv_Hit :: struct {
+	uv:      [2]f32,
+	group:   int,
+	corners: [3]scene.Vec3,
+	uvs:     [3][2]f32,
+}
+
+@(private)
+pick_mesh_uv_hit :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> (out: Uv_Hit, ok: bool) {
+	if !mesh_pick_pixel_ok(px, py, w, h) do return {}, false
 	m := mesh_pick_mesh(s, node)
-	if m == nil do return {}, -1, false
+	if m == nil do return {}, false
 
 	aspect := f32(w) / f32(h)
 	ray := scene.camera_ray(s.camera, (f32(px) + 0.5) / f32(w), (f32(py) + 0.5) / f32(h), aspect)
@@ -132,16 +149,49 @@ pick_mesh_uv :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int) -> (
 				best = face_index
 				best_t = t
 				bw := 1 - bu - bv
-				uv = {
+				out.uv = {
 					ca.uv.x * bw + cb.uv.x * bu + cc.uv.x * bv,
 					ca.uv.y * bw + cb.uv.y * bu + cc.uv.y * bv,
 				}
-				group = int(f.group)
+				out.group = int(f.group)
+				out.corners = {world[int(ca.vertex)], world[int(cb.vertex)], world[int(cc.vertex)]}
+				out.uvs = {ca.uv, cb.uv, cc.uv}
 			}
 		}
 	}
-	if best == -1 do return {}, -1, false
-	return uv, group, true
+	if best == -1 do return {}, false
+	return out, true
+}
+
+// UV pick for a brush whose pixel radius is `size_px`: the centre UV/group plus the UV radius
+// that keeps the brush the same screen size.  The rays one pixel right and one pixel down are met
+// with the hit triangle's own plane, so the scale is local and can never jump across a uv seam
+// (measuring at a second pick `size_px` away did, and flooded the whole picture).  At grazing
+// angles, or for `size_px <= 0`, it falls back to `fallback_radius_uv`.
+pick_mesh_uv_radius :: proc(s: ^scene.Scene, node: ^scene.Node, px, py, w, h, size_px: int, fallback_radius_uv: f32) -> (uv: [2]f32, group: int, radius_uv: f32, ok: bool) {
+	hit, found := pick_mesh_uv_hit(s, node, px, py, w, h)
+	if !found do return {}, -1, fallback_radius_uv, false
+	uv, group, radius_uv = hit.uv, hit.group, fallback_radius_uv
+	if size_px <= 0 do return uv, group, radius_uv, true
+	a, b, c := hit.corners[0], hit.corners[1], hit.corners[2]
+	n := linalg.cross(b - a, c - a)
+	n2 := linalg.dot(n, n)
+	if n2 < 1e-20 do return uv, group, radius_uv, true
+	aspect := f32(w) / f32(h)
+	per_px: f32 = 0
+	for d in ([2][2]f32{{1, 0}, {0, 1}}) {
+		ray := scene.camera_ray(s.camera, (f32(px) + 0.5 + d.x) / f32(w), (f32(py) + 0.5 + d.y) / f32(h), aspect)
+		denom := linalg.dot(ray.dir, n)
+		if abs(denom) < 1e-6 * math.sqrt(n2) do return uv, group, radius_uv, true   // grazing: no stable scale
+		p := ray.origin + ray.dir * (linalg.dot(a - ray.origin, n) / denom)
+		wa := linalg.dot(linalg.cross(b - p, c - p), n) / n2
+		wb := linalg.dot(linalg.cross(c - p, a - p), n) / n2
+		wc := 1 - wa - wb
+		duv := hit.uvs[0] * wa + hit.uvs[1] * wb + hit.uvs[2] * wc - uv
+		per_px = max(per_px, linalg.length(duv))
+	}
+	if per_px > 1e-9 do radius_uv = min(per_px * f32(size_px), 0.5)
+	return uv, group, radius_uv, true
 }
 
 // Index into Mesh.corners of the first corner of the nearest edge within `radius` pixels, or -1.

@@ -23,6 +23,11 @@ linear_rgb_u32 :: proc(rgb: [3]f32) -> u32 {
 	return linear_to_srgb8(rgb[0]) << 16 | linear_to_srgb8(rgb[1]) << 8 | linear_to_srgb8(rgb[2])
 }
 
+// A slider's label gets at least the classic column, and more room when its text is wider.
+slider_name_width :: proc(name: string) -> int {
+	return max(SLIDER_NAME_W, text_width(name))
+}
+
 slider :: proc(
 	c: ^Context, id, x, y, w, h: int, name: string,
 	value, min_v, max_v: f32, clip: ^Rect = nil,
@@ -32,8 +37,9 @@ slider :: proc(
 	if r.w <= 0 || r.h <= 0 do return value
 	blocked := c.modal
 	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	tx := r.x + SLIDER_NAME_W + PAD
-	tw := max(r.w - SLIDER_NAME_W - SLIDER_VALUE_W - 2 * PAD, 8)
+	name_w := slider_name_width(name)
+	tx := r.x + name_w + PAD
+	tw := max(r.w - name_w - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
 	if !blocked && c.pointer.pressed && hit {

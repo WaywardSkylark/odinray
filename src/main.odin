@@ -1022,7 +1022,14 @@ main :: proc() {
 									if uv2, _, hit2 := raster.pick_mesh_uv(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h); hit2 do uv_now = uv2
 								}
 								if tex.width > 0 && tex.height > 0 {
-									radius := paint_size / f32(min(tex.width, tex.height))
+									fallback := paint_size / 2 / f32(min(tex.width, tex.height))   // Size is the brush width in screen pixels
+									radius := fallback
+									if n2 := scene.find_node(&s, selected); n2 != nil {
+										if uv_r, _, radius_r, hit_r := raster.pick_mesh_uv_radius(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h, int(math.round(paint_size / 2)), fallback); hit_r {
+											uv_now = uv_r
+											radius = radius_r
+										}
+									}
 									paint.paint_stamp(tex, uv_now, radius, paint_color, 1 - paint_softness, paint_opacity)
 								}
 								paint_active = Paint_Active{
@@ -1070,11 +1077,14 @@ main :: proc() {
 							from := paint_active.last_pointer
 							to := [2]f32{input.mouse_x, input.mouse_y}
 							steps := clamp(int(math.ceil(linalg.length(to - from) / 3)), 1, 64)
+							tex := paint_active.tex
+							have_tex := tex != nil && tex.width > 0 && tex.height > 0
+							fallback: f32
+							if have_tex do fallback = paint_size / 2 / f32(min(tex.width, tex.height))
 							for k in 1 ..= steps {
 								at := from + (to - from) * (f32(k) / f32(steps))
-								if uv, _, hit := raster.pick_mesh_uv(&s, n, int(at.x), int(at.y), w, h); hit {
-									if tex := paint_active.tex; tex != nil && tex.width > 0 && tex.height > 0 {
-										radius := paint_size / f32(min(tex.width, tex.height))
+								if uv, _, radius, hit := raster.pick_mesh_uv_radius(&s, n, int(at.x), int(at.y), w, h, int(math.round(paint_size / 2)), fallback); hit {
+									if have_tex {
 										paint.paint_stamp(tex, uv, radius, paint_color, 1 - paint_softness, paint_opacity)
 									}
 									paint_active.last_uv = uv

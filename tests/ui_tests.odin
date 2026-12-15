@@ -321,6 +321,28 @@ slider_sets_by_absolute_position :: proc(t: ^testing.T) {
 }
 
 @(test)
+slider_long_label_does_not_overlap_track :: proc(t: ^testing.T) {
+	all, c := canvas_make(150, 40)
+	defer delete(all)
+	ctx := ui.Context{framebuffer = c, w = 150, h = 40}
+	x, y, w, h := 5, 5, 140, 20
+	testing.expect(t, ui.slider_name_width("X") == ui.SLIDER_NAME_W, "short labels keep the old layout")
+	testing.expect(t, ui.slider_name_width("Opacity") == ui.text_width("Opacity"), "long labels get their text width")
+	_ = ui.slider(&ctx, 1, x, y, w, h, "Opacity", 0, 0, 1)
+	tx := x + ui.text_width("Opacity") + ui.PAD
+	testing.expect(t, tx > x + ui.text_width("Opacity"), "the track starts after the label")
+	// The track's left border sits at the widened track start, clear of the label glyphs.
+	ty := y + h / 2
+	testing.expectf(t, c[ty * 150 + tx] == ui.COLORS.border,
+		"track starts at x=%d, clear of the Opacity label (pixel %08x)", tx, c[ty * 150 + tx])
+	drawn_label := false
+	for row in 0 ..< h do for col in 0 ..< ui.text_width("Opacity") {
+		if c[(y + row) * 150 + x + col] == ui.COLORS.dim do drawn_label = true
+	}
+	testing.expect(t, drawn_label, "the label still draws its dim glyphs")
+}
+
+@(test)
 color_field_changes_one_channel_and_shows_srgb :: proc(t: ^testing.T) {
 	all, c := canvas_make(160, 110)
 	defer delete(all)

@@ -43,6 +43,15 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: brush size on screen (knob's paintui2)
+
+- Size is now screen pixels, the same on every model; slider labels get room (Opacity overlapped).
+- Review: knob measured the brush with a second pick Size pixels away; across a uv seam on the
+  same part (the Duck) that read a huge distance and one stroke painted the whole model. Now the
+  neighbouring pixels' rays are met with the hit triangle's own plane, so the scale is local and
+  never crosses a seam (test with a seam and an outline). Size is the brush's width, not radius.
+- Tried by hand on the Duck: strokes are brush-wide bands.
+
 ### 2026-12-15: Paint tab (knob's paintui)
 
 - Paint tab: colour, five swatches, Size, Soft, Opacity; drag on the selected model paints
