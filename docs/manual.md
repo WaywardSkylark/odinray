@@ -69,6 +69,15 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Edit mode: Save OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
 
+## Sculpting terrain
+
+- Select a terrain in the Scene list (or add one from the Add tab's Terrain button), then open the Shape tab and press Sculpt.
+- Raise builds the terrain up under the brush, Lower digs it down, Smooth evens out bumps and Flatten pulls the ground toward the height where the stroke started.
+- Size sets the brush circle's width in screen pixels, Strength how much each pass changes the height, and Soft how quickly the edge of the brush fades.
+- Drag on the terrain to sculpt; drag on empty space to turn the camera, and use the mouse wheel to zoom. Click Sculpt again when you are done to go back to the normal Shape controls.
+- Each drag is one stroke and one undo step: Ctrl+Z undoes the whole stroke.
+- Saving the scene keeps the sculpted heights beside the scene, so they are there when you open it again.
+
 ## Rigging a model
 
 The Rig tab poses a polygon mesh with bones.

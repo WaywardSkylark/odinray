@@ -22,6 +22,29 @@ ATTACH_W :: 78
 SHAPE_ROW_GAP :: 2
 LOOK_W :: 62
 
+// Sculpt controls replace the Shape tab's transform rows while a terrain is being sculpted.
+// The name field stays at 138; brushes take two rows, then the sliders, hint and leave toggle.
+SCULPT_BRUSH_Y :: 156
+SCULPT_BRUSH_ROW2_Y :: 176
+SCULPT_BRUSH_H :: 18
+SCULPT_BRUSH_GAP :: 2
+SCULPT_SIZE_Y :: 200
+SCULPT_STRENGTH_Y :: 220
+SCULPT_SOFT_Y :: 240
+SCULPT_SLIDER_H :: 18
+SCULPT_HINT_Y :: 268
+SCULPT_TOGGLE_Y :: 288
+SCULPT_TOGGLE_H :: 18
+SCULPT_ENTER_Y :: 296
+SCULPT_ENTER_H :: 18
+
+SCULPT_LABEL :: "Sculpt"
+SCULPT_BRUSH_LABELS :: [4]string{"Raise", "Lower", "Smooth", "Flatten"}
+SCULPT_SIZE_LABEL :: "Size"
+SCULPT_STRENGTH_LABEL :: "Strength"
+SCULPT_SOFT_LABEL :: "Soft"
+SCULPT_HINT :: "Drag terrain to sculpt"
+
 // Add tab rows below the Model file field.
 ADD_PLAYER_Y :: 282
 ADD_BUTTON_H :: 18

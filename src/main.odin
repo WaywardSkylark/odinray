@@ -113,6 +113,19 @@ rig_weight_last: [2]f32
 rig_weight_hits: [dynamic]scene.Weight_Hit
 rig_weight_cache: raster.Weight_Brush_Cache   // rebuilt once per frame while painting weights
 
+// Terrain sculpt settings and the stroke being dragged in the viewport.
+sculpt_mode: bool
+sculpt_brush: scene.Terrain_Brush = .Raise
+sculpt_size: f32 = 64       // brush width in screen pixels, like Paint
+sculpt_strength: f32 = 0.5
+sculpt_softness: f32 = 0.5
+sculpt_stroke: scene.Terrain_Stroke
+sculpt_painting: bool
+sculpt_last: [2]f32
+sculpt_flatten: f32
+sculpt_hits: [dynamic]scene.Terrain_Hit
+sculpt_node_for: scene.Node_ID
+
 // Ground planes and terrain: endless or open, so they take no part in booleans.
 is_flat :: proc(n: scene.Node) -> bool {
 	shape, ok := n.kind.(scene.Shape)
@@ -180,6 +193,30 @@ sync_rig_selection :: proc(s: ^scene.Scene, selected: scene.Node_ID) {
 		if m := scene.find_mesh(s, mesh_id); m != nil && rig_selected_bone >= len(m.bones) {
 			rig_selected_bone = -1
 		}
+	}
+}
+
+// The selected node when it is a visible heightfield: the only thing the terrain brush works on.
+visible_heightfield :: proc(s: ^scene.Scene, selected: scene.Node_ID) -> (n: ^scene.Node, ok: bool) {
+	n = scene.find_node(s, selected)
+	if n == nil || n.hidden do return nil, false
+	_, is_hf := scene.as_heightfield(n^)
+	return n, is_hf
+}
+
+// Keep sculpt mode tied to one selected visible heightfield. A new selection, a hidden node
+// or anything that is not a terrain cancels the stroke and leaves sculpt mode.
+sync_sculpt_selection :: proc(s: ^scene.Scene, selected: scene.Node_ID) {
+	_, is_hf := visible_heightfield(s, selected)
+	if selected != sculpt_node_for || !is_hf {
+		if sculpt_painting {
+			scene.terrain_sculpt_cancel(s, &sculpt_stroke)
+		}
+		sculpt_node_for = selected
+		sculpt_painting = false
+		sculpt_last = {}
+		clear(&sculpt_hits)
+		sculpt_mode = false
 	}
 }
 
@@ -413,29 +450,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	panel_tab = ui.tabs_fit_2rows(c, 2, X, ui.TABS2_Y, W, {"Shape", "Look", "Add", "Sky", "Paint", "Rig"}, panel_tab)
 	switch {
 	case panel_tab == 0 && n != nil:
-		v := scene.node_values(n)
-		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
-		shape, _ := n.kind.(scene.Shape)
-		if _, is_plane := shape.(scene.Plane); !is_plane {
-			// One number for all three axes; a shape stretched in a file keeps its proportions.
-			was := v.xform.scale.y
-			now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
-			if now != was do v.xform.scale *= now / was
-			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
-			// change on top of the rotation, so the angles shown may jump but the shape never does.
-			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
-			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-			if now := ui.drag_number(c, 36, X, 234, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
-				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
-			}
-			if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
-				v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
-			}
-			v.xform.rotation = linalg.normalize(v.xform.rotation)
-		}
+		_, is_hf := scene.as_heightfield(n^)
 		// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
 		if !name_editing {
 			name_len = copy(name_buf[:], n.name)
@@ -448,81 +463,144 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 		}
 		name_editing = c.focus_id == NAME_FIELD
-		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
-		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-		_, plain_shape := n.kind.(scene.Shape)
-		can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
-		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
-		if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
-			scene.remove_node(s, history, selected)
-			selected = 0
-		}
-		if can_split {
-			if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
-				scene.take_apart(s, history, selected)
+		if sculpt_mode && is_hf {
+			// Sculpt controls replace the transform, scale, turn, tilt and delete rows for terrain.
+			gap := panellayout.SCULPT_BRUSH_GAP
+			half := (W - gap) / 2
+			for label, i in panellayout.SCULPT_BRUSH_LABELS {
+				bx := X + (i % 2) * (half + gap)
+				by := panellayout.SCULPT_BRUSH_Y if i < 2 else panellayout.SCULPT_BRUSH_ROW2_Y
+				brush := scene.Terrain_Brush(i)
+				if ui.toggle(c, 206 + i, bx, by, half, panellayout.SCULPT_BRUSH_H, label, sculpt_brush == brush) {
+					sculpt_brush = brush
+				}
+			}
+			sculpt_size = ui.slider(c, 211, X, panellayout.SCULPT_SIZE_Y, W,
+				panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_SIZE_LABEL, sculpt_size, 4, 256)
+			ui.tooltip(c, X, panellayout.SCULPT_SIZE_Y, W, panellayout.SCULPT_SLIDER_H,
+				"Brush width in screen pixels")
+			sculpt_strength = ui.slider(c, 212, X, panellayout.SCULPT_STRENGTH_Y, W,
+				panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_STRENGTH_LABEL, sculpt_strength, 0.05, 1)
+			ui.tooltip(c, X, panellayout.SCULPT_STRENGTH_Y, W, panellayout.SCULPT_SLIDER_H,
+				"How much each stamp changes the height")
+			sculpt_softness = ui.slider(c, 213, X, panellayout.SCULPT_SOFT_Y, W,
+				panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_SOFT_LABEL, sculpt_softness, 0, 1)
+			ui.tooltip(c, X, panellayout.SCULPT_SOFT_Y, W, panellayout.SCULPT_SLIDER_H,
+				"Softness of the brush edge")
+			hint_clip := ui.Rect{X, panellayout.SCULPT_HINT_Y, W, ui.GLYPH_H}
+			ui.label(c, X, panellayout.SCULPT_HINT_Y, panellayout.SCULPT_HINT, true, &hint_clip)
+			now := ui.toggle(c, 210, X, panellayout.SCULPT_TOGGLE_Y, W,
+				panellayout.SCULPT_TOGGLE_H, panellayout.SCULPT_LABEL, sculpt_mode)
+			if now != sculpt_mode do sculpt_mode = now
+			ui.tooltip(c, X, panellayout.SCULPT_TOGGLE_Y, W, panellayout.SCULPT_TOGGLE_H,
+				"Leave terrain sculpting")
+		} else {
+			v := scene.node_values(n)
+			p := &v.xform.position
+			p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
+			p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
+			p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
+			shape, _ := n.kind.(scene.Shape)
+			if _, is_plane := shape.(scene.Plane); !is_plane {
+				// One number for all three axes; a shape stretched in a file keeps its proportions.
+				was := v.xform.scale.y
+				now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
+				if now != was do v.xform.scale *= now / was
+				// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
+				// change on top of the rotation, so the angles shown may jump but the shape never does.
+				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
+				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
+				if now := ui.drag_number(c, 36, X, 234, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+				}
+				if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+					v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+				}
+				v.xform.rotation = linalg.normalize(v.xform.rotation)
+			}
+			// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
+			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
+			if is_hf {
+				if ui.button(c, 205, X, panellayout.SCULPT_ENTER_Y, W, panellayout.SCULPT_ENTER_H, panellayout.SCULPT_LABEL) {
+					sculpt_mode = true
+				}
+				ui.tooltip(c, X, panellayout.SCULPT_ENTER_Y, W, panellayout.SCULPT_ENTER_H,
+					"Sculpt this terrain's heights")
+			}
+			_, plain_shape := n.kind.(scene.Shape)
+			can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
+			can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
+			if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
+				scene.remove_node(s, history, selected)
 				selected = 0
 			}
-			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
-		}
-		if can_edit {
-			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
-				make_editable(s, history, selected)
-				edit_enter(s, selected)
+			if can_split {
+				if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
+					scene.take_apart(s, history, selected)
+					selected = 0
+				}
+				ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
 			}
-			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
-		}
-		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
-		// or keep only where they overlap.
-		// A mesh with animation frames: look through them. (Meshes take no part in booleans.)
-		if ref, is_mesh := mesh_ref_of(n); is_mesh {
-			if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
-				last := len(m.frames)
-				f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
-				if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
-				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
-				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
-				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
-			} else if n.parent == 0 {
-				// Another free-standing model to join into this one.
+			if can_edit {
+				if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
+					make_editable(s, history, selected)
+					edit_enter(s, selected)
+				}
+				ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
+			}
+			// Booleans: pick another free-standing object, then join the two, cut it out of this one,
+			// or keep only where they overlap.
+			// A mesh with animation frames: look through them. (Meshes take no part in booleans.)
+			if ref, is_mesh := mesh_ref_of(n); is_mesh {
+				if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
+					last := len(m.frames)
+					f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
+					if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
+					playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
+					name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
+					ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+				} else if n.parent == 0 {
+					// Another free-standing model to join into this one.
+					others := make([dynamic]string, context.temp_allocator)
+					other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+					for &o in s.nodes {
+						if o.hidden || o.parent != 0 || o.id == selected do continue
+						if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh {
+							append(&others, o.name)
+							append(&other_ids, o.id)
+						}
+					}
+					if len(others) > 0 {
+						ui.label(c, X, 301, "With")
+						combine_with = clamp(combine_with, 0, len(others) - 1)
+						if ui.button(c, 44, X, 316, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
+						ui.tooltip(c, X, 316, W, 18, "Make the two one model (animated ones need the same frames)")
+						combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
+					}
+				}
+			} else if n.parent == 0 && !is_flat(n^) {
 				others := make([dynamic]string, context.temp_allocator)
 				other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-				for &o in s.nodes {
-					if o.hidden || o.parent != 0 || o.id == selected do continue
-					if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh {
-						append(&others, o.name)
-						append(&other_ids, o.id)
-					}
+				for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
+					if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
+					append(&others, o.name)
+					append(&other_ids, o.id)
 				}
 				if len(others) > 0 {
-					ui.label(c, X, 301, "With")
+					ui.label(c, X, 301, "With")   // the whole tab has to fit a 360-pixel-high window
 					combine_with = clamp(combine_with, 0, len(others) - 1)
-					if ui.button(c, 44, X, 316, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
-					ui.tooltip(c, X, 316, W, 18, "Make the two one model (animated ones need the same frames)")
-					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
-				}
-			}
-		} else if n.parent == 0 && !is_flat(n^) {
-			others := make([dynamic]string, context.temp_allocator)
-			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
-				if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
-				append(&others, o.name)
-				append(&other_ids, o.id)
-			}
-			if len(others) > 0 {
-				ui.label(c, X, 301, "With")   // the whole tab has to fit a 360-pixel-high window
-				combine_with = clamp(combine_with, 0, len(others) - 1)
-				third := W / 3
-				Op :: struct { label, name: string, op: scene.CSG_Op }
-				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
-					if ui.button(c, 44 + i, X + i * third, 316, third, 18, o.label) {
-						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
+					third := W / 3
+					Op :: struct { label, name: string, op: scene.CSG_Op }
+					for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
+						if ui.button(c, 44 + i, X + i * third, 316, third, 18, o.label) {
+							if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
+						}
 					}
+					ui.tooltip(c, X, 316, third, 18, "Make the two one object")
+					ui.tooltip(c, X + third, 316, third, 18, "Remove the other from this one")
+					ui.tooltip(c, X + 2 * third, 316, third, 18, "Keep only where they overlap")
+					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 				}
-				ui.tooltip(c, X, 316, third, 18, "Make the two one object")
-				ui.tooltip(c, X + third, 316, third, 18, "Remove the other from this one")
-				ui.tooltip(c, X + 2 * third, 316, third, 18, "Keep only where they overlap")
-				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
 		// A child of a tagged mesh can ride one of the parent's tags. The bottom row splits
@@ -1094,6 +1172,7 @@ main :: proc() {
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
 	rig_press_consumed := false     // this drag began on a joint, the model or armed Add bone
+	sculpt_press_consumed := false  // this drag began on the terrain in sculpt mode: never orbit, select or grab
 	rig_dragging := false           // a pose drag records changed bones sparsely from press to release
 	rig_drag_bone := -1
 	rig_drag_mesh: scene.Mesh_ID
@@ -1106,6 +1185,7 @@ main :: proc() {
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	defer delete(rig_weight_hits)
+	defer delete(sculpt_hits)
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
 	defer edit_destroy()
 	for {
@@ -1208,12 +1288,15 @@ main :: proc() {
 			rig_add_armed = false
 		}
 		sync_rig_selection(&s, selected)
+		sync_sculpt_selection(&s, selected)
 		if input.toggle_render do rendering = !rendering
 		if input.help {
 			show_help = !show_help
 			changed = true
 		}
-		if input.undo {
+		// Not mid-stroke: the stroke's before-values would no longer match what undo put back.
+		stroking := sculpt_painting || rig_weight_painting || rig_dragging || paint_active.on
+		if input.undo && !stroking {
 			scene.undo(&s, &history)
 			ui.clear_number_focus(&panel)
 		}
@@ -1228,7 +1311,7 @@ main :: proc() {
 			}
 			status_at = {}
 		}
-		if input.redo {
+		if input.redo && !stroking {
 			scene.redo(&s, &history)
 			ui.clear_number_focus(&panel)
 		}
@@ -1269,6 +1352,10 @@ main :: proc() {
 		}
 		paint_mode := panel_tab == 4 && !edit.on
 		rig_mode := panel_tab == 5 && !edit.on
+		sculpt_now := false
+		if panel_tab == 0 && !edit.on && sculpt_mode {
+			_, sculpt_now = visible_heightfield(&s, selected)
+		}
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
 			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
@@ -1392,7 +1479,32 @@ main :: proc() {
 					}
 				}
 			}
-		} else if input.pressed && !over_panel {
+		} else if input.pressed && !over_panel && sculpt_now {
+			// Sculpt mode: a press on the terrain starts a stroke; a miss stays free so an empty
+			// drag orbits. Shape selection, grabbing and moving are off while sculpting.
+			grabbing = false
+			click_part = 0
+			if n, is_hf := visible_heightfield(&s, selected); is_hf {
+				if _, height01, pick_ok := raster.terrain_pick(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); pick_ok {
+					clear(&sculpt_hits)
+					if raster.terrain_brush_hits(&s, n, int(input.mouse_x), int(input.mouse_y), w, h,
+						sculpt_size, sculpt_softness, &sculpt_hits) && len(sculpt_hits) > 0 {
+						if stroke, begin_ok := scene.terrain_sculpt_begin(&s, selected); begin_ok {
+							sculpt_stroke = stroke
+							sculpt_flatten = height01
+							if scene.terrain_sculpt_stamp(&s, &sculpt_stroke, sculpt_brush,
+								sculpt_hits[:], sculpt_strength, sculpt_flatten) {
+								changed = true
+							}
+							sculpt_painting = true
+							sculpt_last = {input.mouse_x, input.mouse_y}
+							sculpt_press_consumed = true
+							status_at = {}
+						}
+					}
+				}
+			}
+		} else if input.pressed && !over_panel && !sculpt_now {
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
 			click_part = part if id == selected && part != id else 0
@@ -1484,6 +1596,39 @@ main :: proc() {
 				}
 			}
 		}
+		if sculpt_painting {
+			if input.released || (!input.held && !input.pressed) || !sculpt_mode || panel_tab != 0 || edit.on {
+				_ = scene.terrain_sculpt_end(&s, &history, &sculpt_stroke)
+				sculpt_painting = false
+				sculpt_last = {}
+				clear(&sculpt_hits)
+				changed = true
+				status_at = {}
+			} else if input.held && !over_panel {
+				moved_pointer := input.mouse_x != sculpt_last.x || input.mouse_y != sculpt_last.y
+				if moved_pointer {
+					if n, is_hf := visible_heightfield(&s, selected); is_hf {
+						// Stamp every few pixels along the pointer's path, so a quick drag makes a line.
+						from := sculpt_last
+						to := [2]f32{input.mouse_x, input.mouse_y}
+						steps := clamp(int(math.ceil(linalg.length(to - from) / 3)), 1, 64)
+						for k in 1 ..= steps {
+							at := from + (to - from) * (f32(k) / f32(steps))
+							clear(&sculpt_hits)
+							if raster.terrain_brush_hits(&s, n, int(at.x), int(at.y), w, h,
+								sculpt_size, sculpt_softness, &sculpt_hits) && len(sculpt_hits) > 0 {
+								if scene.terrain_sculpt_stamp(&s, &sculpt_stroke, sculpt_brush,
+									sculpt_hits[:], sculpt_strength, sculpt_flatten) {
+									changed = true
+								}
+							}
+						}
+						status_at = {}
+					}
+					sculpt_last = {input.mouse_x, input.mouse_y}
+				}
+			}
+		}
 		if input.pressed do panel_drag = over_panel   // a drag that starts on the panel stays the panel's
 		if input.released && click_part != 0 && !paint_mode {
 			if !grab_moved && !over_panel {
@@ -1493,7 +1638,7 @@ main :: proc() {
 			click_part = 0
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
-		if paint_mode || rig_mode do grabbing = false
+		if paint_mode || rig_mode || sculpt_now do grabbing = false
 		if edit.boxing && !input.held && !quit_prompt do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
@@ -1550,7 +1695,7 @@ main :: proc() {
 			}
 		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
 			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging &&
-			!rig_weight_painting {
+			!rig_weight_painting && !sculpt_press_consumed && !sculpt_painting {
 			scene.orbit(&s, -input.drag_x * 0.016, input.drag_y * 0.016, 1)
 		}
 		if rig_dragging && (!rig_mode || input.released || !input.held) {
@@ -1570,6 +1715,7 @@ main :: proc() {
 		if input.released {
 			paint_press_consumed = false
 			rig_press_consumed = false
+			sculpt_press_consumed = false
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
@@ -1616,7 +1762,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on || rig_weight_painting {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -1626,6 +1772,14 @@ main :: proc() {
 			}
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+			} else if sculpt_now {
+				if sculpt_painting {
+					status = fmt.bprintf(status_buf[:], "%s   Sculpt: painting - release to finish the stroke", mode)
+				} else {
+					labels: [4]string = panellayout.SCULPT_BRUSH_LABELS
+					brush := labels[int(sculpt_brush)]
+					status = fmt.bprintf(status_buf[:], "%s   Sculpt %s: drag on terrain; Ctrl+Z undoes one stroke", mode, brush)
+				}
 			} else if paint_mode {
 				paint_target := false
 				if n := scene.find_node(&s, selected); n != nil && !n.hidden {
@@ -1694,6 +1848,9 @@ main :: proc() {
 				} else if paint_mode {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
 						int(math.round(paint_size / 2)), 0x00FFFFFF)
+				} else if sculpt_now {
+					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
+						int(math.round(sculpt_size / 2)), 0x00FFFFFF)
 				}
 			}
 			// The status line in the panel's colours: a cream strip with a dark edge on top.
@@ -1710,6 +1867,7 @@ main :: proc() {
 			tab_before := panel_tab
 			weights_before, xray_before := rig_weights_on, rig_xray
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
+			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
 			if edit_message != "" {
 				notice = edit_message
@@ -1719,7 +1877,8 @@ main :: proc() {
 			}
 			if selected != was || panel_tab != tab_before ||
 			   rig_weights_on != weights_before || rig_xray != xray_before ||
-			   rig_weight_mode != weight_mode_before || rig_selected_bone != bone_before {
+			   rig_weight_mode != weight_mode_before || rig_selected_bone != bone_before ||
+			   sculpt_mode != sculpt_before || sculpt_brush != sculpt_brush_before {
 				status_at = {}
 			}
 			if quit_prompt {
@@ -1759,5 +1918,8 @@ main :: proc() {
 	}
 	if rig_dragging {
 		scene.pose_stroke_cancel(&s, &rig_pose_stroke)
+	}
+	if sculpt_painting {
+		scene.terrain_sculpt_cancel(&s, &sculpt_stroke)
 	}
 }

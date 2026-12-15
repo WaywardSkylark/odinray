@@ -23,9 +23,44 @@ Cone        :: struct { radius, height: f32 }   // base radius; centred like the
 Torus       :: struct { major, minor: f32 }
 Plane       :: struct {}                                           // y = 0 in its own space, facing up
 // A terrain: res[0] columns along X by res[1] rows along Z, heights 0..1 at samples[z * res[0] + x],
-// spread over size.x by size.z and raised by size.y. The scene owns the samples. A scene file
-// stores only seed and roughness and makes the samples again on load.
-Heightfield :: struct { res: [2]int, samples: []f32, size: Vec3, seed: u64, roughness: f32 }
+// spread over size.x by size.z and raised by size.y. The scene owns the samples. An untouched
+// terrain is rebuilt from its seed on load; a sculpted one also keeps its heights in a side file.
+// The sculpt fields track whether the heights differ from the seed, the last change version, and
+// which grid rectangle (inclusive sample coordinates) changed since the renderer last looked.
+Heightfield :: struct {
+	res: [2]int,
+	samples: []f32,
+	size: Vec3,
+	seed: u64,
+	roughness: f32,
+	sculpted: bool,
+	version: u64,
+	dirty: bool,
+	dirty_min: [2]int,
+	dirty_max: [2]int,
+}
+
+// Remember that the samples in the inclusive rectangle [min_x..max_x] x [min_z..max_z] changed.
+// An already dirty terrain keeps the union of its old and new rectangles.
+terrain_mark_dirty :: proc(hf: ^Heightfield, min_x, min_z, max_x, max_z: int) {
+	if hf == nil do return
+	if hf.dirty {
+		hf.dirty_min[0] = min(hf.dirty_min[0], min_x)
+		hf.dirty_min[1] = min(hf.dirty_min[1], min_z)
+		hf.dirty_max[0] = max(hf.dirty_max[0], max_x)
+		hf.dirty_max[1] = max(hf.dirty_max[1], max_z)
+	} else {
+		hf.dirty_min = {min_x, min_z}
+		hf.dirty_max = {max_x, max_z}
+	}
+	hf.dirty = true
+}
+
+// The renderer has caught up with the dirty rectangle.
+terrain_dirty_clear :: proc(hf: ^Heightfield) {
+	if hf == nil do return
+	hf.dirty = false
+}
 Mesh_Ref    :: struct { mesh: Mesh_ID }                            // a polygon mesh held in Scene.meshes (mesh.odin)
 
 Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref, Cone }
