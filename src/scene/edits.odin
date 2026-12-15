@@ -120,12 +120,26 @@ mesh_edit_begin :: proc(s: ^Scene, id: Mesh_ID) -> Mesh {
 	return mesh_clone(m^) if m != nil else Mesh{}
 }
 
-mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh) {
+mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh, dragging := false) {
 	m := find_mesh(s, id)
 	if m == nil {
 		before := before
 		mesh_destroy(&before)
 		return
+	}
+	// While dragging a pose, the first move pushes the step and later moves replace its
+	// `after` copy, so the whole drag undoes as one step.
+	if dragging && h.at > 0 {
+		last := &h.edits[h.at - 1]
+		if last.is_mesh_shape && last.mesh == id {
+			b := before
+			mesh_destroy(&b)
+			mesh_destroy(&last.mesh_after)
+			last.mesh_after = mesh_clone(m^)
+			history_trim(h, UNDO_MESH_BUDGET)
+			touch(s)
+			return
+		}
 	}
 	drop_undone(h)
 	append(&h.edits, Edit{is_mesh_shape = true, mesh = id, mesh_before = before, mesh_after = mesh_clone(m^)})
@@ -141,6 +155,8 @@ UNDO_MESH_BUDGET :: 256 * 1024 * 1024
 mesh_bytes :: proc(m: Mesh) -> int {
 	n := len(m.positions) * size_of(Vec3) + len(m.corners) * size_of(Mesh_Corner) + len(m.faces) * size_of(Mesh_Face)
 	for f in m.frames do n += len(f) * size_of(Vec3)
+	n += len(m.bones) * size_of(Mesh_Bone) + len(m.skin) * size_of(Mesh_Skin) + len(m.posed) * size_of(Vec3)
+	for b in m.bones do n += len(b.name)
 	return n
 }
 
@@ -208,6 +224,7 @@ set_mesh_points :: proc(m: ^Mesh, points: []u32, to: []Vec3) {
 	for &f in m.frames do for p, i in points do if int(p) < len(f) do f[p] += to[i] - m.positions[p]
 	for p, i in points do m.positions[p] = to[i]
 	m.version += 1
+	mesh_pose_refresh(m)
 }
 
 @(private)

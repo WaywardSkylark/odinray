@@ -68,3 +68,10 @@ mesh_pose_update :: proc(m: ^Mesh) {
 		m.posed[i] = total > 0 ? sum / total : p
 	}
 }
+
+// Recompute `posed` after a shape, bone or weight change. Edit mode sets `shown` to -1 to show
+// and edit the rest shape, so it leaves `posed` alone until editing ends.
+mesh_pose_refresh :: proc(m: ^Mesh) {
+	if m == nil do return
+	if m.shown >= 0 && (len(m.posed) > 0 || mesh_is_posed(m^)) do mesh_pose_update(m)
+}
