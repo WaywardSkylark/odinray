@@ -1492,10 +1492,7 @@ main :: proc() {
 						if stroke, begin_ok := scene.terrain_sculpt_begin(&s, selected); begin_ok {
 							sculpt_stroke = stroke
 							sculpt_flatten = height01
-							if scene.terrain_sculpt_stamp(&s, &sculpt_stroke, sculpt_brush,
-								sculpt_hits[:], sculpt_strength, sculpt_flatten) {
-								changed = true
-							}
+							// A press alone drags no distance; the first movement stamps the stroke.
 							sculpt_painting = true
 							sculpt_last = {input.mouse_x, input.mouse_y}
 							sculpt_press_consumed = true
@@ -1611,14 +1608,16 @@ main :: proc() {
 						// Stamp every few pixels along the pointer's path, so a quick drag makes a line.
 						from := sculpt_last
 						to := [2]f32{input.mouse_x, input.mouse_y}
-						steps := clamp(int(math.ceil(linalg.length(to - from) / 3)), 1, 64)
+						travel := linalg.length(to - from)
+						steps := clamp(int(math.ceil(travel / 3)), 1, 64)
+						step_distance := travel / f32(steps)
 						for k in 1 ..= steps {
 							at := from + (to - from) * (f32(k) / f32(steps))
 							clear(&sculpt_hits)
 							if raster.terrain_brush_hits(&s, n, int(at.x), int(at.y), w, h,
 								sculpt_size, sculpt_softness, &sculpt_hits) && len(sculpt_hits) > 0 {
 								if scene.terrain_sculpt_stamp(&s, &sculpt_stroke, sculpt_brush,
-									sculpt_hits[:], sculpt_strength, sculpt_flatten) {
+									sculpt_hits[:], sculpt_strength, sculpt_flatten, step_distance) {
 									changed = true
 								}
 							}

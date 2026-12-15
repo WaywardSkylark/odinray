@@ -13,8 +13,11 @@ Terrain_Hit :: struct {
 	falloff: f32,
 }
 
-// The fixed raise/lower step at full strength and falloff.
-TERRAIN_SCULPT_RATE :: f32(0.1)
+// Raise/lower height change per screen pixel dragged at full strength and falloff.
+TERRAIN_SCULPT_RATE_PER_PX :: f32(0.0032)
+
+// Exponential smooth/flatten approach rate per screen pixel dragged at full strength and falloff.
+TERRAIN_SCULPT_LERP_PER_PX :: f32(0.009)
 
 // A stroke's bookkeeping: the node it sculpts and every sample changed since begin, with the
 // value each had before the stroke first touched it. Callers only hand it back to the functions.
@@ -79,14 +82,28 @@ terrain_sculpt_begin :: proc(s: ^Scene, node: Node_ID) -> (stroke: Terrain_Strok
 	return stroke, true
 }
 
-// Apply one brush stamp to the stroke's live terrain. Each changed sample is recorded once with
-// its value before the stroke started; the scene is touched once for the stamp.
-terrain_sculpt_stamp :: proc(s: ^Scene, stroke: ^Terrain_Stroke, brush: Terrain_Brush, hits: []Terrain_Hit, strength: f32, flatten_height: f32) -> bool {
+// Apply one brush stamp to the stroke's live terrain. `distance_px` is the pointer distance in
+// screen pixels dragged since the last stamp; brush strength scales with it so a stroke's effect
+// depends on how far the pointer moved rather than how many stamps were emitted. Each changed
+// sample is recorded once with its value before the stroke started; the scene is touched once
+// for the stamp.
+terrain_sculpt_stamp :: proc(
+	s: ^Scene,
+	stroke: ^Terrain_Stroke,
+	brush: Terrain_Brush,
+	hits: []Terrain_Hit,
+	strength: f32,
+	flatten_height: f32,
+	distance_px: f32 = 1,
+) -> bool {
 	if s == nil || stroke == nil || !stroke.active do return false
 	n := find_node(s, stroke.node)
 	if n == nil || n.hidden do return false
 	hf, is_hf := terrain_node_hf(n)
 	if !is_hf do return false
+
+	distance := distance_px
+	if math.is_nan(distance) || math.is_inf(distance, 0) || distance <= 0 do return false
 
 	w := hf.res[0]
 	count := w * hf.res[1]
@@ -107,22 +124,23 @@ terrain_sculpt_stamp :: proc(s: ^Scene, stroke: ^Terrain_Stroke, brush: Terrain_
 		falloff = clamp(falloff, 0, 1)
 		amount := strength_clamped * falloff
 		if !(amount > 0) || math.is_nan(amount) do continue
+		base := amount * distance
 		x := idx % w
 		z := idx / w
 		old := hf.samples[idx]
 		new := old
 		switch brush {
 		case .Raise:
-			new = clamp(old + amount * TERRAIN_SCULPT_RATE, 0, 1)
+			new = clamp(old + base * TERRAIN_SCULPT_RATE_PER_PX, 0, 1)
 		case .Lower:
-			new = clamp(old - amount * TERRAIN_SCULPT_RATE, 0, 1)
+			new = clamp(old - base * TERRAIN_SCULPT_RATE_PER_PX, 0, 1)
 		case .Smooth:
 			avg := terrain_smooth_average(&hf, x, z)
-			t := clamp(amount, 0, 1)
+			t := 1 - math.exp(-base * TERRAIN_SCULPT_LERP_PER_PX)
 			new = clamp(old + (avg - old) * t, 0, 1)
 		case .Flatten:
 			if math.is_nan(flatten_target) do continue
-			t := clamp(amount, 0, 1)
+			t := 1 - math.exp(-base * TERRAIN_SCULPT_LERP_PER_PX)
 			new = clamp(old + (flatten_target - old) * t, 0, 1)
 		}
 		if new == old do continue

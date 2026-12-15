@@ -238,24 +238,31 @@ ts_expected_brush :: proc(
 	resx, resz := hf.res[0], hf.res[1]
 	expected := make([]f32, resx * resz)
 	for &v in expected do v = -1
-	radius := size_px * 0.5
-	soft := clamp(softness, 0, 1)
-	inner := radius * (1 - soft)
-	center := [2]f32{f32(px) + 0.5, f32(py) + 0.5}
+	radius_px := max(size_px, f32(0)) * 0.5
+	if !(radius_px > 0) do return expected
+	hit_local, _, picked := raster.terrain_pick(s, node, px, py, w, h)
+	if !picked do return expected
 	xf := scene.node_world_xform(s, node)
 	vp := raster.viewport_matrix(s, f32(w) / f32(h))
+	_, view_depth, projected := raster.project(vp, ts_world_point(xf, hit_local), w, h)
+	if !projected || !(view_depth > 0) do return expected
+	tan_half := math.tan(s.camera.fov_y * 0.5)
+	world_radius := radius_px * 2 * tan_half * view_depth / f32(h)
+	local_rx := world_radius / max(math.abs(xf.scale.x), f32(1e-9))
+	local_rz := world_radius / max(math.abs(xf.scale.z), f32(1e-9))
+	if !(local_rx > 0) || !(local_rz > 0) do return expected
+	soft := clamp(softness, 0, 1)
+	inner := 1 - soft
 	for iz in 0 ..< resz {
 		for ix in 0 ..< resx {
 			local := ts_sample_local(hf, ix, iz)
-			screen, _, ok := raster.project(vp, ts_world_point(xf, local), w, h)
-			if !ok do continue
-			dx := screen.x - center.x
-			dy := screen.y - center.y
-			d := math.sqrt(dx * dx + dy * dy)
-			if d > radius do continue
+			dx := (local.x - hit_local.x) / local_rx
+			dz := (local.z - hit_local.z) / local_rz
+			d := math.sqrt(dx * dx + dz * dz)
+			if d > 1 do continue
 			falloff := f32(1)
-			if d > inner && radius > inner {
-				u := clamp((radius - d) / (radius - inner), 0, 1)
+			if d > inner && inner < 1 {
+				u := clamp((1 - d) / (1 - inner), 0, 1)
 				falloff = u * u * (3 - 2 * u)
 			}
 			expected[iz * resx + ix] = falloff
@@ -279,7 +286,7 @@ ts_match_brush_hits :: proc(
 			testing.expectf(t, false, "%s: sample index %d out of bounds", label, idx)
 			continue
 		}
-		testing.expectf(t, expected[idx] >= 0, "%s: sample %d is outside the screen radius", label, idx)
+		testing.expectf(t, expected[idx] >= 0, "%s: sample %d is outside the local XZ radius", label, idx)
 		if expected[idx] >= 0 {
 			testing.expectf(t, abs(hit.falloff - expected[idx]) < 1e-4,
 				"%s: sample %d falloff %f vs expected %f", label, idx, hit.falloff, expected[idx])
@@ -351,22 +358,23 @@ terrain_brush_hits_center_falloff_size_and_softness :: proc(t: ^testing.T) {
 	testing.expect(t, small_ok && large_ok && len(large_hits) > len(small_hits),
 		"a larger size_px hits more samples")
 
-	// Every reported hit projects inside the screen radius.
-	vp := raster.viewport_matrix(&s, f32(w) / f32(h))
+	// Every reported hit lies inside the local-XZ brush disc around the picked point.
+	hit_local, _, pick_ok := raster.terrain_pick(&s, node, px, py, w, h)
+	testing.expect(t, pick_ok, "the brush cursor picks the terrain")
 	xf := scene.node_world_xform(&s, node)
-	center := [2]f32{f32(px) + 0.5, f32(py) + 0.5}
-	radius := f32(70) * 0.5
+	vp := raster.viewport_matrix(&s, f32(w) / f32(h))
+	_, view_depth, proj_ok := raster.project(vp, ts_world_point(xf, hit_local), w, h)
+	testing.expect(t, proj_ok && view_depth > 0, "the picked point projects")
+	world_radius := f32(70) * 0.5 * 2 * math.tan(s.camera.fov_y * 0.5) * view_depth / f32(h)
+	local_rx := world_radius / max(math.abs(xf.scale.x), f32(1e-9))
+	local_rz := world_radius / max(math.abs(xf.scale.z), f32(1e-9))
 	for hit in large_hits {
 		idx := int(hit.sample)
 		local := ts_sample_local(hf, idx % 33, idx / 33)
-		screen, _, proj_ok := raster.project(vp, ts_world_point(xf, local), w, h)
-		testing.expect(t, proj_ok, "hit sample projects")
-		if proj_ok {
-			dx := screen.x - center.x
-			dy := screen.y - center.y
-			testing.expectf(t, dx * dx + dy * dy <= radius * radius + 1e-3,
-				"hit sample %d lies inside the screen brush radius", idx)
-		}
+		dx := (local.x - hit_local.x) / local_rx
+		dz := (local.z - hit_local.z) / local_rz
+		testing.expectf(t, dx * dx + dz * dz <= 1 + 1e-4,
+			"hit sample %d lies inside the local XZ brush radius", idx)
 	}
 }
 
@@ -417,6 +425,102 @@ terrain_brush_hits_match_bruteforce_on_transformed_terrain :: proc(t: ^testing.T
 		}
 	}
 	testing.expect(t, center_seen, "transformed centre sample is hit")
+}
+
+@(test)
+terrain_brush_hits_steep_wall_has_no_comb_holes :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.7, 0.7}})
+
+	// Alternating raised and low columns make steep walls across the whole brush footprint.
+	hf := scene.Heightfield{res = {33, 33}, size = {4, 2, 4}, roughness = 0.5}
+	hf.samples = make([]f32, 33 * 33)
+	for iz in 0 ..< 33 {
+		for ix in 0 ..< 33 {
+			hf.samples[iz * 33 + ix] = 1 if ix % 2 == 0 else 0
+		}
+	}
+	nid := scene.add_node(&s, "SteepWall", scene.Shape(hf), {0, 0, 0}, mat)
+	node := scene.find_node(&s, nid)
+	w, h := 161, 91
+	px, py := 80, 45
+	// Aim at a point on the steep face between the raised and low columns.
+	ts_set_camera(&s, {0.06, 1.0, 0.15}, 55, 5)
+
+	hit_local, _, pick_ok := raster.terrain_pick(&s, node, px, py, w, h)
+	testing.expect(t, pick_ok, "the steep wall is picked")
+	if !pick_ok do return
+	testing.expectf(t, math.abs(hit_local.y - 1.0) < 0.35,
+		"the pick lands on the steep face, got %v", hit_local)
+
+	xf := scene.node_world_xform(&s, node)
+	vp := raster.viewport_matrix(&s, f32(w) / f32(h))
+	_, view_depth, proj_ok := raster.project(vp, ts_world_point(xf, hit_local), w, h)
+	testing.expect(t, proj_ok && view_depth > 0, "the steep-wall hit projects")
+	radius_px := f32(60) * 0.5
+	world_radius := radius_px * 2 * math.tan(s.camera.fov_y * 0.5) * view_depth / f32(h)
+	local_rx := world_radius / max(math.abs(xf.scale.x), f32(1e-9))
+	local_rz := world_radius / max(math.abs(xf.scale.z), f32(1e-9))
+
+	out: [dynamic]scene.Terrain_Hit
+	defer delete(out)
+	softness := f32(0.35)
+	ok := raster.terrain_brush_hits(&s, node, px, py, w, h, 60, softness, &out)
+	testing.expect(t, ok, "the brush on a steep wall hits")
+
+	// Brute-force every grid sample inside the local-XZ radius, independent of height.
+	expected_count := 0
+	inner := 1 - clamp(softness, 0, 1)
+	expected := make([]f32, 33 * 33)
+	defer delete(expected)
+	for &v in expected do v = -1
+	for iz in 0 ..< 33 {
+		for ix in 0 ..< 33 {
+			local := ts_sample_local(hf, ix, iz)
+			dx := (local.x - hit_local.x) / local_rx
+			dz := (local.z - hit_local.z) / local_rz
+			d := math.sqrt(dx * dx + dz * dz)
+			if d > 1 do continue
+			falloff := f32(1)
+			if d > inner && inner < 1 {
+				u := clamp((1 - d) / (1 - inner), 0, 1)
+				falloff = u * u * (3 - 2 * u)
+			}
+			expected[iz * 33 + ix] = falloff
+			expected_count += 1
+		}
+	}
+	testing.expectf(t, expected_count > 20, "the steep-wall brush footprint spans rows and columns, got %d", expected_count)
+
+	seen := make([]bool, len(expected))
+	defer delete(seen)
+	for hit in out {
+		idx := int(hit.sample)
+		if idx < 0 || idx >= len(expected) {
+			testing.expectf(t, false, "steep-wall hit index %d out of bounds", idx)
+			continue
+		}
+		testing.expectf(t, expected[idx] >= 0, "steep-wall sample %d is outside the local XZ radius", idx)
+		testing.expectf(t, !seen[idx], "steep-wall sample %d is duplicated", idx)
+		seen[idx] = true
+		if expected[idx] >= 0 {
+			testing.expectf(t, abs(hit.falloff - expected[idx]) < 1e-4,
+				"steep-wall sample %d falloff %f vs expected %f", idx, hit.falloff, expected[idx])
+		}
+	}
+	// Every sample inside the radius must be present: no comb holes caused by raised heights.
+	for idx in 0 ..< len(expected) {
+		if expected[idx] >= 0 {
+			testing.expectf(t, seen[idx], "steep-wall sample %d inside the local XZ radius was skipped", idx)
+		}
+	}
+	testing.expectf(t, len(out) == expected_count,
+		"steep-wall brush hit count %d matches brute-force %d", len(out), expected_count)
+
+	expected_brute := ts_expected_brush(&s, node, hf, px, py, w, h, 60, softness)
+	defer delete(expected_brute)
+	ts_match_brush_hits(t, out[:], expected_brute, "steep wall")
 }
 
 @(test)
