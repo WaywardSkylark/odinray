@@ -11,6 +11,27 @@ import "src:scene"
 import "core:simd"
 import "src:texture"
 
+// One terrain grid cell's slice of the cached triangles, plus how many triangles the full
+// tessellation skipped because every corner was at height zero.
+Hf_Cell :: struct {
+	tri_start: int,
+	tri_count: int,
+}
+
+// The cached tessellation of one top-level Heightfield node.  t.tris[tri_start..tri_start+tri_count]
+// holds its triangles; cells gives each cell's offset inside that range for partial updates.
+Hf_Cache :: struct {
+	node:       scene.Node_ID,
+	version:    u64,
+	stride:     int,
+	nx, nz:     int,
+	tri_start:  int,
+	tri_count:  int,
+	saved:      int,
+	partial_ok: bool,
+	cells:      []Hf_Cell,
+}
+
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
 	w, h:  int,
@@ -26,8 +47,11 @@ Target :: struct {
 	triangles_saved: int,
 	csg_of: []Csg_Ancestor,
 	cache_sig: u64,
+	cache_static_sig: u64,
 	cache_count: int,
 	cache_ready: bool,
+	cache_partial_ok: bool,
+	hf_cache: [dynamic]Hf_Cache,
 	tex_cache: [dynamic]Mesh_Textures,
 	tex_groups: [dynamic]^Mesh_Group_Tex,
 	tex_generation: u64,
@@ -70,6 +94,8 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.sky)
 	delete(t.ids)
 	delete(t.tris)
+	for hf in t.hf_cache do delete(hf.cells)
+	delete(t.hf_cache)
 	for set in t.tex_cache do delete(set.groups)
 	delete(t.tex_cache)
 	for g in t.tex_groups {
@@ -396,6 +422,90 @@ heightfield_slope :: proc(hf: scene.Heightfield, ix, iz: int, dx, dz: f32) -> (g
 	return
 }
 
+material_pattern :: proc(s: ^scene.Scene, id: scene.Material_ID) -> (pattern: scene.Pattern, base: maths.Vec3, pixel: bool) {
+	base = {0.8, 0.8, 0.8}
+	if int(id) >= 0 && int(id) < len(s.materials) {
+		m := s.materials[int(id)]
+		pattern = m.pattern
+		base = m.color
+	}
+	pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
+	return
+}
+
+heightfield_node_transmissive :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
+		return s.materials[int(n.material)].transmission > 1e-5
+	}
+	return false
+}
+
+// Build one terrain cell's 0, 1 or 2 triangles into out (which must have room for the triangles
+// it writes).  Both the full tessellation and the partial cache update use this so every field
+// is filled identically.
+@(private)
+heightfield_cell_triangles :: proc(
+	s: ^scene.Scene, n: ^scene.Node, sh: scene.Heightfield,
+	resx, resz, stride: int, dx, dz: f32,
+	pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
+	transmissive: bool, i, j: int, out: []World_Tri,
+) -> (built: int, saved: int) {
+	ix0 := min(i * stride, resx - 1)
+	ix1 := min(ix0 + stride, resx - 1)
+	iz0 := min(j * stride, resz - 1)
+	iz1 := min(iz0 + stride, resz - 1)
+	if ix1 <= ix0 || iz1 <= iz0 do return
+	h00 := heightfield_height(sh, ix0, iz0)
+	h10 := heightfield_height(sh, ix1, iz0)
+	h01 := heightfield_height(sh, ix0, iz1)
+	h11 := heightfield_height(sh, ix1, iz1)
+	p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	gx00, gz00 := heightfield_slope(sh, ix0, iz0, dx, dz)
+	gx10, gz10 := heightfield_slope(sh, ix1, iz0, dx, dz)
+	gx01, gz01 := heightfield_slope(sh, ix0, iz1, dx, dz)
+	gx11, gz11 := heightfield_slope(sh, ix1, iz1, dx, dz)
+	n00 := local_normal(n, {-gx00, 1, -gz00})
+	n10 := local_normal(n, {-gx10, 1, -gz10})
+	n01 := local_normal(n, {-gx01, 1, -gz01})
+	n11 := local_normal(n, {-gx11, 1, -gz11})
+	l00 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+	l10 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+	l01 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+	l11 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+	c00 := shade_node_local(s, n, n00, p00, l00)
+	c10 := shade_node_local(s, n, n10, p10, l10)
+	c01 := shade_node_local(s, n, n01, p01, l01)
+	c11 := shade_node_local(s, n, n11, p11, l11)
+	if h00 == 0 && h10 == 0 && h11 == 0 {
+		saved += 1
+	} else {
+		tri := smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11)
+		tri.node = u32(n.id)
+		tri.pattern = pattern
+		tri.pattern_base = pattern_base
+		tri.pattern_pixel = pattern_pixel
+		tri.transmissive = transmissive
+		if built < len(out) do out[built] = tri
+		built += 1
+	}
+	if h00 == 0 && h11 == 0 && h01 == 0 {
+		saved += 1
+	} else {
+		tri := smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01)
+		tri.node = u32(n.id)
+		tri.pattern = pattern
+		tri.pattern_base = pattern_base
+		tri.pattern_pixel = pattern_pixel
+		tri.transmissive = transmissive
+		if built < len(out) do out[built] = tri
+		built += 1
+	}
+	return
+}
+
 shape_triangles :: proc(s: ^scene.Scene, n: ^scene.Node) -> int {
 	if n.hidden do return 0
 	shape, ok := n.kind.(scene.Shape)
@@ -554,51 +664,17 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		if resx < 2 || resz < 2 || len(sh.samples) < resx * resz do return
 		stride := heightfield_stride(sh)
 		nx, nz := heightfield_cells(sh, stride)
-		col := material_color(s, n.material)
 		dx := sh.size.x / f32(resx - 1)
 		dz := sh.size.z / f32(resz - 1)
+		pattern, base, pattern_pixel := material_pattern(s, n.material)
+		transmissive := heightfield_node_transmissive(s, n)
 		for j in 0 ..< nz {
-			iz0 := min(j * stride, resz - 1)
-			iz1 := min(iz0 + stride, resz - 1)
-			if iz1 <= iz0 do continue
 			for i in 0 ..< nx {
-				ix0 := min(i * stride, resx - 1)
-				ix1 := min(ix0 + stride, resx - 1)
-				if ix1 <= ix0 do continue
-				h00 := heightfield_height(sh, ix0, iz0)
-				h10 := heightfield_height(sh, ix1, iz0)
-				h01 := heightfield_height(sh, ix0, iz1)
-				h11 := heightfield_height(sh, ix1, iz1)
-				p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
-				gx00, gz00 := heightfield_slope(sh, ix0, iz0, dx, dz)
-				gx10, gz10 := heightfield_slope(sh, ix1, iz0, dx, dz)
-				gx01, gz01 := heightfield_slope(sh, ix0, iz1, dx, dz)
-				gx11, gz11 := heightfield_slope(sh, ix1, iz1, dx, dz)
-				n00 := local_normal(n, {-gx00, 1, -gz00})
-				n10 := local_normal(n, {-gx10, 1, -gz10})
-				n01 := local_normal(n, {-gx01, 1, -gz01})
-				n11 := local_normal(n, {-gx11, 1, -gz11})
-				l00 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
-				l10 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
-				l01 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
-				l11 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
-				c00 := shade_node_local(s, n, n00, p00, l00)
-				c10 := shade_node_local(s, n, n10, p10, l10)
-				c01 := shade_node_local(s, n, n01, p01, l01)
-				c11 := shade_node_local(s, n, n11, p11, l11)
-				if h00 == 0 && h10 == 0 && h11 == 0 {
-					t.triangles_saved += 1
-				} else {
-					add_tri(out, count, smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11))
-				}
-				if h00 == 0 && h11 == 0 && h01 == 0 {
-					t.triangles_saved += 1
-				} else {
-					add_tri(out, count, smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01))
-				}
+				remaining := out[count^:]
+				built, saved := heightfield_cell_triangles(s, n, sh, resx, resz, stride, dx, dz,
+					pattern, base, pattern_pixel, transmissive, i, j, remaining)
+				count^ += min(built, len(remaining))
+				t.triangles_saved += saved
 			}
 		}
 	case scene.Mesh_Ref:
@@ -1282,7 +1358,7 @@ hxf :: proc(h: u64, x: scene.Transform) -> u64 {
 	return hvec(r, x.scale)
 }
 
-scene_signature :: proc(s: ^scene.Scene) -> u64 {
+scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 	h: u64 = 1469598103934665603
 	for n in s.nodes {
 		h = hu32(h, u32(n.id))
@@ -1312,7 +1388,14 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 			case scene.Heightfield:
 				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
 				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
-				for sample in sh.samples do h = hf32(h, sample)
+				if !static_terrain {
+					if sh.version > 0 {
+						h = hu32(h, u32(sh.version))
+						h = hu32(h, u32(sh.version >> 32))
+					} else {
+						for sample in sh.samples do h = hf32(h, sample)
+					}
+				}
 			case scene.Mesh_Ref:
 				h = hu32(h, u32(sh.mesh))
 				if m := scene.find_mesh(s, sh.mesh); m != nil {
@@ -1342,6 +1425,15 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
 	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)
 	return h
+}
+
+scene_signature :: proc(s: ^scene.Scene) -> u64 {
+	return scene_signature_impl(s, false)
+}
+
+@(private)
+scene_static_signature :: proc(s: ^scene.Scene) -> u64 {
+	return scene_signature_impl(s, true)
 }
 
 scene_has_metal :: proc(s: ^scene.Scene) -> bool {
@@ -1658,6 +1750,203 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 	}
 }
 
+@(private)
+node_has_children :: proc(s: ^scene.Scene, id: scene.Node_ID) -> bool {
+	for n in s.nodes do if n.parent == id do return true
+	return false
+}
+
+@(private)
+terrain_clear_node_dirty :: proc(s: ^scene.Scene, index: int) {
+	if index < 0 || index >= len(s.nodes) do return
+	if _, ok := scene.as_heightfield(s.nodes[index]); !ok do return
+	kind_ptr := &s.nodes[index].kind
+	shape_ptr := &kind_ptr.(scene.Shape)
+	switch &hf in shape_ptr^ {
+	case scene.Heightfield:
+		if hf.dirty do scene.terrain_dirty_clear(&hf)
+	case scene.Sphere, scene.Box, scene.Cylinder, scene.Torus, scene.Plane, scene.Mesh_Ref, scene.Cone:
+	}
+}
+
+@(private)
+terrain_clear_all_dirty :: proc(s: ^scene.Scene) {
+	for i in 0 ..< len(s.nodes) {
+		if _, ok := scene.as_heightfield(s.nodes[i]); ok {
+			terrain_clear_node_dirty(s, i)
+		}
+	}
+}
+
+@(private)
+scene_has_dirty_terrain :: proc(s: ^scene.Scene) -> bool {
+	for n in s.nodes {
+		if hf, ok := scene.as_heightfield(n); ok && hf.dirty do return true
+	}
+	return false
+}
+
+@(private)
+hf_cache_clear :: proc(t: ^Target) {
+	for hf in t.hf_cache do delete(hf.cells)
+	clear(&t.hf_cache)
+}
+
+// Per-cell triangle offsets for a terrain, computed from the same zero-height skipping rules as
+// heightfield_cell_triangles.  Used when the cache entries are rebuilt.
+@(private)
+heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells: []Hf_Cell) -> (total, saved: int) {
+	offset := 0
+	for j in 0 ..< nz {
+		for i in 0 ..< nx {
+			ix0 := min(i * stride, sh.res[0] - 1)
+			ix1 := min(ix0 + stride, sh.res[0] - 1)
+			iz0 := min(j * stride, sh.res[1] - 1)
+			iz1 := min(iz0 + stride, sh.res[1] - 1)
+			built := 0
+			skipped := 0
+			if ix1 > ix0 && iz1 > iz0 {
+				h00 := heightfield_height(sh, ix0, iz0)
+				h10 := heightfield_height(sh, ix1, iz0)
+				h01 := heightfield_height(sh, ix0, iz1)
+				h11 := heightfield_height(sh, ix1, iz1)
+				if !(h00 == 0 && h10 == 0 && h11 == 0) do built += 1
+				if !(h00 == 0 && h11 == 0 && h01 == 0) do built += 1
+				skipped = 2 - built
+			}
+			cells[j * nx + i] = Hf_Cell{tri_start = offset, tri_count = built}
+			offset += built
+			saved += skipped
+		}
+	}
+	return offset, saved
+}
+
+@(private)
+rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -> int {
+	needed := 0
+	for &n in s.nodes do needed += shape_triangles(s, &n)
+	ensure_triangles(t, needed)
+	t.triangles_saved = 0
+	hf_cache_clear(t)
+	t.cache_partial_ok = true
+	for n in s.nodes {
+		if _, is_hf := scene.as_heightfield(n); is_hf {
+			if n.parent != 0 || node_has_children(s, n.id) do t.cache_partial_ok = false
+		}
+	}
+	count := 0
+	for ni in 0 ..< len(s.nodes) {
+		n := &s.nodes[ni]
+		if n.parent != 0 do continue
+		start := count
+		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris, &count)
+		hf, is_hf := scene.as_heightfield(n^)
+		if !is_hf do continue
+		entry := Hf_Cache{node = n.id, version = hf.version}
+		if !n.hidden {
+			resx, resz := hf.res[0], hf.res[1]
+			if resx >= 2 && resz >= 2 && len(hf.samples) >= resx * resz {
+				stride := heightfield_stride(hf)
+				nx, nz := heightfield_cells(hf, stride)
+				entry.stride = stride
+				entry.nx, entry.nz = nx, nz
+				entry.tri_start = start
+				if nx > 0 && nz > 0 {
+					entry.cells = make([]Hf_Cell, nx * nz)
+					total, saved := heightfield_fill_cells(hf, stride, nx, nz, entry.cells)
+					entry.tri_count = total
+					entry.saved = saved
+					has_children := node_has_children(s, n.id)
+					entry.partial_ok = !has_children && start + total <= count
+					if !has_children && start + total != count do entry.partial_ok = false
+				}
+			}
+		}
+		append(&t.hf_cache, entry)
+	}
+	terrain_clear_all_dirty(s)
+	t.cache_sig = sig
+	t.cache_static_sig = static_sig
+	t.cache_count = count
+	t.cache_ready = !scene_has_metal(s)
+	return count
+}
+
+// Try to refresh only the dirty terrain cells in the cached triangle buffer.  Returns false when
+// anything about the request is unsafe, leaving the caller to rebuild the whole scene cache.
+@(private)
+partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene) -> bool {
+	if !t.cache_ready || !t.cache_partial_ok do return false
+	if len(t.hf_cache) == 0 do return false
+	entry_idx := 0
+	for ni in 0 ..< len(s.nodes) {
+		node := &s.nodes[ni]
+		if node.parent != 0 do continue
+		hf, is_hf := scene.as_heightfield(node^)
+		if !is_hf do continue
+		if entry_idx >= len(t.hf_cache) do return false
+		entry := &t.hf_cache[entry_idx]
+		entry_idx += 1
+		if entry.node != node.id do return false
+		// An unsculpted terrain's samples are only tracked by the full signature; if the full
+		// signature differed we cannot tell where an untouched version-0 terrain changed.
+		if hf.version == 0 && !hf.dirty do return false
+		changed := hf.version != entry.version || hf.dirty
+		if !changed do continue
+		if !entry.partial_ok do return false
+		if !hf.dirty do return false
+		minx, maxx := hf.dirty_min[0], hf.dirty_max[0]
+		minz, maxz := hf.dirty_min[1], hf.dirty_max[1]
+		if minx > maxx || minz > maxz do return false
+		resx, resz := hf.res[0], hf.res[1]
+		if resx < 2 || resz < 2 || len(hf.samples) < resx * resz do return false
+		stride := heightfield_stride(hf)
+		nx, nz := heightfield_cells(hf, stride)
+		if stride != entry.stride || nx != entry.nx || nz != entry.nz do return false
+		if len(entry.cells) != nx * nz do return false
+		pad := stride + 1
+		dx0 := clamp(minx, 0, resx - 1)
+		dx1 := clamp(maxx, 0, resx - 1)
+		dz0 := clamp(minz, 0, resz - 1)
+		dz1 := clamp(maxz, 0, resz - 1)
+		ex0 := max(dx0 - pad, 0)
+		ex1 := min(dx1 + pad, resx - 1)
+		ez0 := max(dz0 - pad, 0)
+		ez1 := min(dz1 + pad, resz - 1)
+		i0 := clamp(ex0 / stride, 0, nx - 1)
+		i1 := clamp(ex1 / stride, 0, nx - 1)
+		j0 := clamp(ez0 / stride, 0, nz - 1)
+		j1 := clamp(ez1 / stride, 0, nz - 1)
+		node_copy := node^
+		node_copy.xform = scene.node_place(s, node, scene.IDENTITY)
+		pattern, base, pattern_pixel := material_pattern(s, node.material)
+		transmissive := heightfield_node_transmissive(s, &node_copy)
+		dx := hf.size.x / f32(resx - 1)
+		dz := hf.size.z / f32(resz - 1)
+		for j in j0 ..= j1 {
+			for i in i0 ..= i1 {
+				cell := entry.cells[j * nx + i]
+				scratch: [2]World_Tri
+				built, _ := heightfield_cell_triangles(s, &node_copy, hf, resx, resz, stride, dx, dz,
+					pattern, base, pattern_pixel, transmissive, i, j, scratch[:])
+				if built != cell.tri_count do return false
+				if cell.tri_start < 0 || cell.tri_start + built > len(t.tris) do return false
+				for k in 0 ..< built {
+					t.tris[cell.tri_start + k] = scratch[k]
+				}
+			}
+		}
+		entry.version = hf.version
+		terrain_clear_node_dirty(s, ni)
+	}
+	if entry_idx != len(t.hf_cache) do return false
+	total_saved := 0
+	for h in t.hf_cache do total_saved += h.saved
+	t.triangles_saved = total_saved
+	return true
+}
+
 // Draw the scene as its camera sees it.  An optional profile records the phases; the cache keeps
 // world triangles across camera-only moves (vertex colours here do not depend on the eye).
 draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
@@ -1682,6 +1971,8 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		// rebuild triangles next so they cannot refer to old Mesh_Group_Tex values.
 		t.tex_generation = tex_generation
 		t.cache_ready = false
+		t.cache_partial_ok = false
+		hf_cache_clear(t)
 		for set in t.tex_cache do delete(set.groups)
 		clear(&t.tex_cache)
 		for g in t.tex_groups {
@@ -1714,21 +2005,25 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	collect_point_lights(s)
 	build_csg_cache(t, s)
 	sig := scene_signature(s)
-	reuse := t.cache_ready && t.cache_sig == sig && !scene_has_metal(s)
+	metal := scene_has_metal(s)
+	dirty_terrain := scene_has_dirty_terrain(s)
+	reuse := t.cache_ready && t.cache_sig == sig && !dirty_terrain && !metal
 	count := 0
 	if reuse {
 		count = t.cache_count
 	} else {
-		needed := 0
-		for &n in s.nodes do needed += shape_triangles(s, &n)
-		ensure_triangles(t, needed)
-		t.triangles_saved = 0
-		for &n in s.nodes {
-			if n.parent == 0 do tessellate_scene_node(s, int(n.id) - 1, scene.IDENTITY, false, t, t.tris, &count)
+		partial_done := false
+		static_sig := scene_static_signature(s)
+		if t.cache_ready && !metal && t.cache_partial_ok && t.cache_static_sig == static_sig {
+			if partial_heightfield_update(t, s) {
+				count = t.cache_count
+				t.cache_sig = sig
+				partial_done = true
+			}
 		}
-		t.cache_sig = sig
-		t.cache_count = count
-		t.cache_ready = !scene_has_metal(s)
+		if !partial_done {
+			count = rebuild_scene_cache(t, s, sig, static_sig)
+		}
 	}
 	t.triangles_submitted = count
 	if profile != nil {
