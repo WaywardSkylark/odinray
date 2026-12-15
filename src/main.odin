@@ -531,7 +531,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
 			}
 		}
-		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .md3, .md2 or .mdl model")
+		ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .gltf, .glb, .md3, .md2 or .mdl model")
 		if ui.button(c, 58, X, 200, W, 18, "Terrain") {
 			// A new landscape each time: the seed is the node's number.
 			hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}

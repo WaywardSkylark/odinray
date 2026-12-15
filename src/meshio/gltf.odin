@@ -1,0 +1,1019 @@
+// SPDX-License-Identifier: MIT
+// Reading and writing glTF 2.0. Import handles .gltf (JSON with embedded base64 or side .bin)
+// and .glb, triangle primitives only, baked node transforms, UVs, groups and morph targets as
+// animation frames. Export writes a .glb (and embedded .gltf) with triangles from the shared
+// scene triangulator and frames as morph targets.
+package meshio
+
+import "core:encoding/base64"
+import "core:encoding/json"
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strings"
+import "src:scene"
+
+@(private)
+gltf_f32 :: proc(v: json.Value) -> (f32, bool) {
+	if x, ok := v.(json.Integer); ok do return f32(x), true
+	if x, ok := v.(json.Float); ok do return f32(x), true
+	return 0, false
+}
+
+@(private)
+gltf_int :: proc(v: json.Value) -> (int, bool) {
+	if x, ok := v.(json.Integer); ok do return int(x), true
+	if x, ok := v.(json.Float); ok {
+		if x != math.trunc(x) do return 0, false
+		return int(x), true
+	}
+	return 0, false
+}
+
+@(private)
+gltf_string :: proc(v: json.Value) -> (string, bool) {
+	if x, ok := v.(json.String); ok do return string(x), true
+	return "", false
+}
+
+@(private)
+gltf_obj :: proc(v: json.Value) -> (json.Object, bool) {
+	if x, ok := v.(json.Object); ok do return x, true
+	return {}, false
+}
+
+@(private)
+gltf_arr :: proc(v: json.Value) -> ([]json.Value, bool) {
+	if x, ok := v.(json.Array); ok do return x[:], true
+	return nil, false
+}
+
+@(private)
+gltf_field_arr :: proc(o: json.Object, key: string) -> ([]json.Value, bool) {
+	v, has := o[key]
+	if !has do return nil, false
+	return gltf_arr(v)
+}
+
+@(private)
+gltf_field_obj :: proc(o: json.Object, key: string) -> (json.Object, bool) {
+	v, has := o[key]
+	if !has do return {}, false
+	return gltf_obj(v)
+}
+
+@(private)
+gltf_field_int :: proc(o: json.Object, key: string, default_value: int) -> (int, bool) {
+	v, has := o[key]
+	if !has do return default_value, true
+	return gltf_int(v)
+}
+
+@(private)
+gltf_le_u16 :: proc(data: []u8, at: int) -> u16 {
+	return u16(data[at]) | u16(data[at + 1]) << 8
+}
+
+@(private)
+gltf_le_u32 :: proc(data: []u8, at: int) -> u32 {
+	return u32(data[at]) | u32(data[at + 1]) << 8 | u32(data[at + 2]) << 16 | u32(data[at + 3]) << 24
+}
+
+@(private)
+Gltf_Buffer :: struct {
+	data:     []u8,
+	declared: int,
+}
+
+@(private)
+Gltf_Accessor_Info :: struct {
+	data:       []u8,
+	start:      int,
+	count:      int,
+	comps:      int,
+	comp_size:  int,
+	comp_type:  int,
+	stride:     int,
+	normalized: bool,
+}
+
+@(private)
+gltf_component_size :: proc(t: int) -> int {
+	switch t {
+	case 5120, 5121: return 1
+	case 5122, 5123: return 2
+	case 5125, 5126: return 4
+	}
+	return 0
+}
+
+@(private)
+gltf_type_comps :: proc(t: string) -> int {
+	switch t {
+	case "SCALAR": return 1
+	case "VEC2": return 2
+	case "VEC3": return 3
+	case "VEC4": return 4
+	case "MAT2": return 4
+	case "MAT3": return 9
+	case "MAT4": return 16
+	}
+	return 0
+}
+
+@(private)
+gltf_accessor_info :: proc(root: json.Object, buffers: []Gltf_Buffer, idx: int) -> (info: Gltf_Accessor_Info, ok: bool, message: string) {
+	accessors, aok := gltf_field_arr(root, "accessors")
+	if !aok && len(root) > 0 do return info, false, "glTF has no accessors"
+	if idx < 0 || idx >= len(accessors) do return info, false, "accessor index is out of range"
+	acc_obj, ok2 := gltf_obj(accessors[idx])
+	if !ok2 do return info, false, "an accessor is not an object"
+	if _, sparse := acc_obj["sparse"]; sparse do return info, false, "sparse accessors are not supported"
+	view_idx, vok := gltf_field_int(acc_obj, "bufferView", -1)
+	if !vok || view_idx < 0 do return info, false, "an accessor has no bufferView"
+	views, vwok := gltf_field_arr(root, "bufferViews")
+	if !vwok && len(root) > 0 do return info, false, "glTF has no bufferViews"
+	if view_idx >= len(views) do return info, false, "bufferView index is out of range"
+	view_obj, vobjok := gltf_obj(views[view_idx])
+	if !vobjok do return info, false, "a bufferView is not an object"
+	buf_idx, bok := gltf_field_int(view_obj, "buffer", -1)
+	if !bok || buf_idx < 0 || buf_idx >= len(buffers) do return info, false, "bufferView buffer index is out of range"
+	view_off, vook := gltf_field_int(view_obj, "byteOffset", 0)
+	view_len, vlok := gltf_field_int(view_obj, "byteLength", -1)
+	if !vook || !vlok || view_off < 0 || view_len < 0 do return info, false, "a bufferView has a bad range"
+	buf := buffers[buf_idx]
+	if i64(view_off) + i64(view_len) > i64(buf.declared) do return info, false, "a bufferView runs past its buffer"
+	if i64(view_off) + i64(view_len) > i64(len(buf.data)) do return info, false, "the buffer is shorter than its bufferView"
+	stride, striok := gltf_field_int(view_obj, "byteStride", 0)
+	if !striok || stride < 0 do return info, false, "a bufferView has a bad byteStride"
+	acc_off, aook := gltf_field_int(acc_obj, "byteOffset", 0)
+	count, cok := gltf_field_int(acc_obj, "count", -1)
+	comp_type, ctok := gltf_field_int(acc_obj, "componentType", 0)
+	if !aook || !cok || !ctok || acc_off < 0 || count < 0 do return info, false, "an accessor has a bad range"
+	comp_size := gltf_component_size(comp_type)
+	if comp_size == 0 do return info, false, "an accessor has an unknown componentType"
+	type_name, tok := "", false
+	if tv, has := acc_obj["type"]; has do type_name, tok = gltf_string(tv)
+	if !tok do return info, false, "an accessor has no type"
+	comps := gltf_type_comps(type_name)
+	if comps == 0 do return info, false, "an accessor has an unknown type"
+	elem_size := comp_size * comps
+	if stride == 0 do stride = elem_size
+	if stride < elem_size do return info, false, "a bufferView stride is smaller than its element"
+	if acc_off > view_len do return info, false, "an accessor runs past its bufferView"
+	if count > 0 {
+		// Check with subtraction and division so a hostile huge count cannot overflow.
+		if view_len - acc_off < elem_size do return info, false, "an accessor runs past its bufferView"
+		if count > 1 && count - 1 > (view_len - acc_off - elem_size) / stride do return info, false, "an accessor runs past its bufferView"
+	}
+	normalized := false
+	if nv, has := acc_obj["normalized"]; has {
+		if b, bok := nv.(json.Boolean); bok do normalized = bool(b)
+	}
+	info.data = buf.data
+	info.start = view_off + acc_off
+	info.count = count
+	info.comps = comps
+	info.comp_size = comp_size
+	info.comp_type = comp_type
+	info.stride = stride
+	info.normalized = normalized
+	return info, true, ""
+}
+
+@(private)
+gltf_sample_float :: proc(info: Gltf_Accessor_Info, at: int) -> f32 {
+	switch info.comp_type {
+	case 5126:
+		return transmute(f32)gltf_le_u32(info.data, at)
+	case 5121:
+		v := f32(info.data[at])
+		return v / 255 if info.normalized else v
+	case 5120:
+		v := f32(i8(info.data[at]))
+		return max(v / 127, -1) if info.normalized else v
+	case 5123:
+		v := f32(gltf_le_u16(info.data, at))
+		return v / 65535 if info.normalized else v
+	case 5122:
+		v := f32(i16(gltf_le_u16(info.data, at)))
+		return max(v / 32767, -1) if info.normalized else v
+	case 5125:
+		return f32(gltf_le_u32(info.data, at))
+	}
+	return 0
+}
+
+@(private)
+gltf_read_floats :: proc(root: json.Object, buffers: []Gltf_Buffer, idx: int, comps: int) -> (values: []f32, ok: bool, message: string) {
+	info, iok, msg := gltf_accessor_info(root, buffers, idx)
+	if !iok do return nil, false, msg
+	if info.comps != comps do return nil, false, fmt.tprintf("accessor has %d components, expected %d", info.comps, comps)
+	values = make([]f32, info.count * comps, context.temp_allocator)
+	for i in 0 ..< info.count {
+		for c in 0 ..< comps {
+			values[i * comps + c] = gltf_sample_float(info, info.start + i * info.stride + c * info.comp_size)
+		}
+	}
+	return values, true, ""
+}
+
+@(private)
+gltf_read_u32 :: proc(root: json.Object, buffers: []Gltf_Buffer, idx: int) -> (values: []u32, ok: bool, message: string) {
+	info, iok, msg := gltf_accessor_info(root, buffers, idx)
+	if !iok do return nil, false, msg
+	if info.comps != 1 do return nil, false, "an index accessor is not SCALAR"
+	if info.comp_type != 5121 && info.comp_type != 5123 && info.comp_type != 5125 do return nil, false, "an index accessor has a bad componentType"
+	values = make([]u32, info.count, context.temp_allocator)
+	for i in 0 ..< info.count {
+		at := info.start + i * info.stride
+		switch info.comp_type {
+		case 5121: values[i] = u32(info.data[at])
+		case 5123: values[i] = u32(gltf_le_u16(info.data, at))
+		case 5125: values[i] = gltf_le_u32(info.data, at)
+		}
+	}
+	return values, true, ""
+}
+
+@(private)
+Gltf_Pending :: struct {
+	positions:    [dynamic]scene.Vec3,
+	targets:      [dynamic][dynamic]scene.Vec3,
+	indices:      [dynamic]u32,
+	uvs:          [dynamic][2]f32,
+	has_uv:       bool,
+	group:        string,
+	target_names: [dynamic]string,
+}
+
+@(private)
+Gltf_Context :: struct {
+	root:     json.Object,
+	buffers:  []Gltf_Buffer,
+	pending:  [dynamic]Gltf_Pending,
+	nodes:    []json.Value,
+	visited:  []bool,
+	meshes:   []json.Value,
+}
+
+@(private)
+gltf_transform_point :: proc(xf: scene.Mat4, p: scene.Vec3) -> scene.Vec3 {
+	v := [4]f32{p.x, p.y, p.z, 1}
+	r := [4]f32{}
+	// Column-major 4x4 matrix times column vector.
+	for row in 0 ..< 4 {
+		r[row] = xf[0][row] * v[0] + xf[1][row] * v[1] + xf[2][row] * v[2] + xf[3][row] * v[3]
+	}
+	if abs(r[3]) > 1e-9 && abs(r[3] - 1) > 1e-6 do return {r[0] / r[3], r[1] / r[3], r[2] / r[3]}
+	return {r[0], r[1], r[2]}
+}
+
+@(private)
+gltf_identity :: proc() -> scene.Mat4 {
+	m: scene.Mat4
+	for i in 0 ..< 4 do m[i][i] = 1
+	return m
+}
+
+@(private)
+gltf_det3 :: proc(xf: scene.Mat4) -> f32 {
+	m00, m01, m02 := xf[0][0], xf[0][1], xf[0][2]
+	m10, m11, m12 := xf[1][0], xf[1][1], xf[1][2]
+	m20, m21, m22 := xf[2][0], xf[2][1], xf[2][2]
+	return m00 * (m11 * m22 - m12 * m21) - m01 * (m10 * m22 - m12 * m20) + m02 * (m10 * m21 - m11 * m20)
+}
+
+@(private)
+gltf_node_local :: proc(node: json.Object) -> (local: scene.Mat4, ok: bool, message: string) {
+	if mv, has := node["matrix"]; has {
+		arr, aok := gltf_arr(mv)
+		if !aok || len(arr) != 16 do return {}, false, "a node matrix is not 16 numbers"
+		local = gltf_identity()
+		for i in 0 ..< 16 {
+			v, vok := gltf_f32(arr[i])
+			if !vok do return {}, false, "a node matrix has a non-number"
+			local[i / 4][i % 4] = v
+		}
+		return local, true, ""
+	}
+	t := scene.Vec3{0, 0, 0}
+	r := [4]f32{0, 0, 0, 1}
+	s := scene.Vec3{1, 1, 1}
+	if tv, has := node["translation"]; has {
+		a, aok := gltf_arr(tv)
+		if !aok || len(a) != 3 do return {}, false, "a node translation is not three numbers"
+		for i in 0 ..< 3 {
+			v, vok := gltf_f32(a[i]); if !vok do return {}, false, "a node translation has a non-number"
+			t[i] = v
+		}
+	}
+	if sv, has := node["scale"]; has {
+		a, aok := gltf_arr(sv)
+		if !aok || len(a) != 3 do return {}, false, "a node scale is not three numbers"
+		for i in 0 ..< 3 {
+			v, vok := gltf_f32(a[i]); if !vok do return {}, false, "a node scale has a non-number"
+			s[i] = v
+		}
+	}
+	if rv, has := node["rotation"]; has {
+		a, aok := gltf_arr(rv)
+		if !aok || len(a) != 4 do return {}, false, "a node rotation is not four numbers"
+		for i in 0 ..< 4 {
+			v, vok := gltf_f32(a[i]); if !vok do return {}, false, "a node rotation has a non-number"
+			r[i] = v
+		}
+	}
+	// Normalise the quaternion; zero becomes identity.
+	l := math.sqrt(r[0] * r[0] + r[1] * r[1] + r[2] * r[2] + r[3] * r[3])
+	if l > 1e-12 {
+		for i in 0 ..< 4 do r[i] /= l
+	} else {
+		r = {0, 0, 0, 1}
+	}
+	x, y, z, w := r[0], r[1], r[2], r[3]
+	rot := gltf_identity()
+	rot[0][0] = 1 - 2 * (y * y + z * z)
+	rot[0][1] = 2 * (x * y + z * w)
+	rot[0][2] = 2 * (x * z - y * w)
+	rot[1][0] = 2 * (x * y - z * w)
+	rot[1][1] = 1 - 2 * (x * x + z * z)
+	rot[1][2] = 2 * (y * z + x * w)
+	rot[2][0] = 2 * (x * z + y * w)
+	rot[2][1] = 2 * (y * z - x * w)
+	rot[2][2] = 1 - 2 * (x * x + y * y)
+	tr := gltf_identity()
+	tr[3][0], tr[3][1], tr[3][2] = t.x, t.y, t.z
+	sc := gltf_identity()
+	sc[0][0], sc[1][1], sc[2][2] = s.x, s.y, s.z
+	local = linalg_mat_mul(tr, linalg_mat_mul(rot, sc))
+	return local, true, ""
+}
+
+@(private)
+linalg_mat_mul :: proc(a, b: scene.Mat4) -> scene.Mat4 {
+	out: scene.Mat4
+	for col in 0 ..< 4 {
+		for row in 0 ..< 4 {
+			s: f32
+			for k in 0 ..< 4 do s += a[k][row] * b[col][k]
+			out[col][row] = s
+		}
+	}
+	return out
+}
+
+@(private)
+gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: scene.Mat4, mesh_obj: json.Object, node_name: string, mesh_idx: int) -> (ok: bool, message: string) {
+	mode, mok := gltf_field_int(prim_obj, "mode", 4)
+	if !mok do return false, "a primitive has a bad mode"
+	if mode != 4 do return false, fmt.tprintf("primitive mode %d is not supported: only triangles are supported", mode)
+	attrs, aok := gltf_field_obj(prim_obj, "attributes")
+	if !aok do return false, "a primitive has no attributes"
+	pos_val, has_pos := attrs["POSITION"]
+	if !has_pos do return false, "a triangle primitive has no POSITION attribute"
+	pos_idx, pok := gltf_int(pos_val)
+	if !pok do return false, "POSITION accessor index is not a number"
+	pos, rok, msg := gltf_read_floats(ctx.root, ctx.buffers, pos_idx, 3)
+	if !rok do return false, msg
+	count := len(pos) / 3
+	if count == 0 do return false, "a primitive has no points"
+
+	pending: Gltf_Pending
+	pending.positions.allocator = context.temp_allocator
+	pending.targets.allocator = context.temp_allocator
+	pending.indices.allocator = context.temp_allocator
+	pending.uvs.allocator = context.temp_allocator
+	pending.target_names.allocator = context.temp_allocator
+	flip := gltf_det3(world) < 0
+	for i in 0 ..< count {
+		p := scene.Vec3{pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}
+		append(&pending.positions, gltf_transform_point(world, p))
+	}
+	// Indices: explicit or trivially sequential.
+	if iv, has_i := prim_obj["indices"]; has_i {
+		idx, iok := gltf_int(iv)
+		if !iok do return false, "primitive indices is not an accessor number"
+		vals, uok, umsg := gltf_read_u32(ctx.root, ctx.buffers, idx)
+		if !uok do return false, umsg
+		pending.indices = make([dynamic]u32, 0, len(vals), context.temp_allocator)
+		for v in vals do append(&pending.indices, v)
+	} else {
+		pending.indices = make([dynamic]u32, 0, count, context.temp_allocator)
+		for i in 0 ..< count do append(&pending.indices, u32(i))
+	}
+	if len(pending.indices) % 3 != 0 do return false, "triangle indices are not a multiple of 3"
+	for v in pending.indices do if int(v) >= count do return false, "a triangle index names a point that is not there"
+	if flip {
+		for i := 0; i + 2 < len(pending.indices); i += 3 {
+			pending.indices[i + 1], pending.indices[i + 2] = pending.indices[i + 2], pending.indices[i + 1]
+		}
+	}
+	if tuv, has_uv := attrs["TEXCOORD_0"]; has_uv {
+		uv_idx, uok := gltf_int(tuv)
+		if !uok do return false, "TEXCOORD_0 accessor index is not a number"
+		uvs, vok, vmsg := gltf_read_floats(ctx.root, ctx.buffers, uv_idx, 2)
+		if !vok do return false, vmsg
+		if len(uvs) / 2 != count do return false, "TEXCOORD_0 count does not match POSITION"
+		for i in 0 ..< count do append(&pending.uvs, [2]f32{uvs[i * 2], uvs[i * 2 + 1]})
+		pending.has_uv = true
+	}
+	// Target names live in mesh.extras.targetNames.
+	if extras, eok := gltf_field_obj(mesh_obj, "extras"); eok {
+		if tn, has := extras["targetNames"]; has {
+			if arr, aok := gltf_arr(tn); aok {
+				for item in arr {
+					if s, sok := gltf_string(item); sok do append(&pending.target_names, s)
+				}
+			}
+		}
+	}
+	if targets_val, has_targets := prim_obj["targets"]; has_targets {
+		targets, tok := gltf_arr(targets_val)
+		if !tok do return false, "primitive targets is not an array"
+		for t in targets {
+			tobj, tok2 := gltf_obj(t)
+			if !tok2 do return false, "a morph target is not an object"
+			delta: []f32
+			if tp, has_tp := tobj["POSITION"]; has_tp {
+				tpi, tpok := gltf_int(tp)
+				if !tpok do return false, "a morph target POSITION index is not a number"
+				d, dok, dmsg := gltf_read_floats(ctx.root, ctx.buffers, tpi, 3)
+				if !dok do return false, dmsg
+				if len(d) / 3 != count do return false, "morph target POSITION count does not match POSITION"
+				delta = d
+			}
+			frame: [dynamic]scene.Vec3
+			frame.allocator = context.temp_allocator
+			for i in 0 ..< count {
+				local := scene.Vec3{pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}
+				if delta != nil do local += scene.Vec3{delta[i * 3], delta[i * 3 + 1], delta[i * 3 + 2]}
+				append(&frame, gltf_transform_point(world, local))
+			}
+			append(&pending.targets, frame)
+		}
+	}
+	group := ""
+	if pv, has := prim_obj["name"]; has do if s, ok := gltf_string(pv); ok do group = s
+	if group == "" {
+		if mv, has := mesh_obj["name"]; has do if s, ok := gltf_string(mv); ok do group = s
+	}
+	if group == "" do group = node_name
+	if group == "" do group = fmt.tprintf("mesh%d", mesh_idx)
+	pending.group = strings.clone(group, context.temp_allocator)
+	append(&ctx.pending, pending)
+	return true, ""
+}
+
+@(private)
+gltf_add_mesh :: proc(ctx: ^Gltf_Context, mesh_idx: int, world: scene.Mat4, node_name: string) -> (ok: bool, message: string) {
+	if mesh_idx < 0 || mesh_idx >= len(ctx.meshes) do return false, "a node names a mesh that does not exist"
+	mesh_obj, mok := gltf_obj(ctx.meshes[mesh_idx])
+	if !mok do return false, "a mesh is not an object"
+	prims, pok := gltf_field_arr(mesh_obj, "primitives")
+	if !pok do return false, "a mesh has no primitives"
+	for pv in prims {
+		prim_obj, o := gltf_obj(pv)
+		if !o do return false, "a primitive is not an object"
+		ok2, msg := gltf_add_primitive(ctx, prim_obj, world, mesh_obj, node_name, mesh_idx)
+		if !ok2 do return false, msg
+	}
+	return true, ""
+}
+
+@(private)
+gltf_visit_node :: proc(ctx: ^Gltf_Context, idx: int, parent: scene.Mat4, depth: int, node_name: string) -> (ok: bool, message: string) {
+	if depth > 256 do return false, "node hierarchy is too deep"
+	if idx < 0 || idx >= len(ctx.nodes) do return false, "a node index is out of range"
+	if ctx.visited[idx] do return false, "node hierarchy is not a tree"
+	ctx.visited[idx] = true
+	node, nok := gltf_obj(ctx.nodes[idx])
+	if !nok do return false, "a node is not an object"
+	local, lok, lmsg := gltf_node_local(node)
+	if !lok do return false, lmsg
+	world := linalg_mat_mul(parent, local)
+	name := node_name
+	if nv, has := node["name"]; has do if s, sok := gltf_string(nv); sok do name = s
+	if mv, has := node["mesh"]; has {
+		mi, miok := gltf_int(mv)
+		if !miok do return false, "a node mesh index is not a number"
+		ok2, msg := gltf_add_mesh(ctx, mi, world, name)
+		if !ok2 do return false, msg
+	}
+	if cv, has := node["children"]; has {
+		children, cok := gltf_arr(cv)
+		if !cok do return false, "node children is not an array"
+		for ch in children {
+			ci, ciok := gltf_int(ch)
+			if !ciok do return false, "a child node index is not a number"
+			ok2, msg := gltf_visit_node(ctx, ci, world, depth + 1, name)
+			if !ok2 do return false, msg
+		}
+	}
+	return true, ""
+}
+
+@(private)
+gltf_split_data_uri :: proc(uri: string) -> (payload: string, ok: bool, message: string) {
+	comma := strings.index_byte(uri, ',')
+	if comma < 0 do return "", false, "a data URI has no comma"
+	head := uri[:comma]
+	if !strings.has_suffix(head, ";base64") do return "", false, "only base64 data URIs are supported"
+	return uri[comma + 1:], true, ""
+}
+
+@(private)
+gltf_dir_of :: proc(path: string) -> string {
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' do return path[:i + 1]
+	}
+	return ""
+}
+
+// Read a .gltf or .glb from bytes. base_dir is used for external .bin URIs.
+read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	json_bytes := data
+	bin_chunk: []u8
+	if len(data) >= 12 && string(data[:4]) == "glTF" {
+		if gltf_le_u32(data, 4) != 2 do return {}, false, "only glTF 2.0 binary files are supported"
+		total := int(gltf_le_u32(data, 8))
+		if total < 20 || total > len(data) do return {}, false, "the GLB length is past the end of the file"
+		at := 12
+		have_json := false
+		for at + 8 <= total {
+			clen := int(gltf_le_u32(data, at))
+			ctype := gltf_le_u32(data, at + 4)
+			at += 8
+			if clen < 0 || at + clen > total do return {}, false, "a GLB chunk runs past the end of the file"
+			chunk := data[at:at + clen]
+			if ctype == 0x4E4F534A && !have_json {
+				json_bytes = chunk
+				have_json = true
+			} else if ctype == 0x004E4942 && bin_chunk == nil {
+				bin_chunk = chunk
+			}
+			at += clen
+			at += (4 - (at % 4)) % 4   // chunks are padded to four bytes
+		}
+		if !have_json do return {}, false, "the GLB has no JSON chunk"
+	}
+	// JSON parsers here require NUL padding, while .gltf files and GLB chunks pad with spaces/newlines.
+	for len(json_bytes) > 0 {
+		c := json_bytes[len(json_bytes) - 1]
+		if c == 0 || c == ' ' || c == '\n' || c == '\r' || c == '\t' do json_bytes = json_bytes[:len(json_bytes) - 1]
+		else do break
+	}
+	root_val, jerr := json.parse(json_bytes, .JSON, true, context.temp_allocator)
+	if jerr != .None do return {}, false, fmt.tprintf("not valid glTF JSON: %v", jerr)
+	root, rok := gltf_obj(root_val)
+	if !rok do return {}, false, "the glTF root is not an object"
+
+	// Resolve buffers: embedded base64, GLB binary chunk, or side files.
+	buffers: [dynamic]Gltf_Buffer
+	buffers.allocator = context.temp_allocator
+	buf_arr, has_buffers := gltf_field_arr(root, "buffers")
+	if !has_buffers do return {}, false, "glTF has no buffers"
+	bin_used := false
+	for bv in buf_arr {
+		bobj, bok := gltf_obj(bv)
+		if !bok do return {}, false, "a buffer is not an object"
+		declared, dok := gltf_field_int(bobj, "byteLength", -1)
+		if !dok || declared < 0 do return {}, false, "a buffer has no byteLength"
+		bdata: []u8
+		has_uri := false
+		uri := ""
+		if uv, has := bobj["uri"]; has {
+			has_uri = true
+			s, sok := gltf_string(uv)
+			if !sok do return {}, false, "a buffer uri is not a string"
+			uri = s
+		}
+		if has_uri {
+			if strings.has_prefix(uri, "data:") {
+				payload, pok, pmsg := gltf_split_data_uri(uri)
+				if !pok do return {}, false, pmsg
+				decoded, derr := base64.decode(payload, base64.DEC_TABLE, context.temp_allocator)
+				if derr != nil do return {}, false, "a base64 buffer is damaged"
+				bdata = decoded
+			} else {
+				path := uri
+				if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") do path = strings.concatenate({base_dir, uri}, context.temp_allocator)
+				file_data, ferr := os.read_entire_file(path, context.temp_allocator)
+				if ferr != nil do return {}, false, fmt.tprintf("could not read buffer %s", uri)
+				bdata = file_data
+			}
+		} else {
+			if bin_chunk == nil || bin_used do return {}, false, "a buffer has no uri and there is no GLB binary chunk"
+			bin_used = true
+			bdata = bin_chunk
+		}
+		if declared > len(bdata) do return {}, false, "a buffer is shorter than its byteLength"
+		append(&buffers, Gltf_Buffer{bdata, declared})
+	}
+
+	// Nodes and meshes.
+	meshes, has_meshes := gltf_field_arr(root, "meshes")
+	if !has_meshes do return {}, false, "glTF has no meshes"
+	nodes, has_nodes := gltf_field_arr(root, "nodes")
+	ctx := Gltf_Context{root = root, buffers = buffers[:], meshes = meshes, nodes = nodes}
+	ctx.pending.allocator = context.temp_allocator
+	if has_nodes {
+		ctx.visited = make([]bool, len(nodes), context.temp_allocator)
+		roots: [dynamic]int
+		roots.allocator = context.temp_allocator
+		scenes, has_scenes := gltf_field_arr(root, "scenes")
+		if has_scenes && len(scenes) > 0 {
+			si, siok := gltf_field_int(root, "scene", 0)
+			if !siok || si < 0 || si >= len(scenes) do return {}, false, "the default scene index is out of range"
+			sobj, sok := gltf_obj(scenes[si])
+			if !sok do return {}, false, "a scene is not an object"
+			sn, snok := gltf_field_arr(sobj, "nodes")
+			if !snok do return {}, false, "a scene has no nodes"
+			for n in sn {
+				ni, niok := gltf_int(n)
+				if !niok do return {}, false, "a scene node index is not a number"
+				append(&roots, ni)
+			}
+		} else {
+			parent_of := make([]bool, len(nodes), context.temp_allocator)
+			for nv in nodes {
+				if nobj, ok2 := gltf_obj(nv); ok2 {
+					if cv, has := nobj["children"]; has {
+						if carr, cok := gltf_arr(cv); cok {
+							for ch in carr {
+								ci, ciok := gltf_int(ch)
+								if ciok && ci >= 0 && ci < len(parent_of) do parent_of[ci] = true
+							}
+						}
+					}
+				}
+			}
+			for i in 0 ..< len(nodes) do if !parent_of[i] do append(&roots, i)
+		}
+		for r in roots {
+			ok2, msg := gltf_visit_node(&ctx, r, gltf_identity(), 0, "")
+			if !ok2 do return {}, false, msg
+		}
+	} else {
+		for mesh_idx in 0 ..< len(meshes) {
+			ok2, msg := gltf_add_mesh(&ctx, mesh_idx, gltf_identity(), "")
+			if !ok2 do return {}, false, msg
+		}
+	}
+	if len(ctx.pending) == 0 do return {}, false, "no triangle primitives were found"
+
+	// Assemble the scene mesh: one group per pending primitive/mesh, morph targets as frames.
+	max_targets := 0
+	for p in ctx.pending do max_targets = max(max_targets, len(p.targets))
+	has_names := false
+	names: [dynamic]string
+	names.allocator = context.temp_allocator
+	for t in 0 ..< max_targets {
+		name := ""
+		for p in ctx.pending do if t < len(p.target_names) && p.target_names[t] != "" {
+			name = p.target_names[t]
+			break
+		}
+		if name != "" do has_names = true
+		append(&names, name)
+	}
+	if has_names {
+		append(&m.frame_names, strings.clone("base"))
+		for t in 0 ..< max_targets {
+			name := names[t]
+			if name == "" do name = fmt.tprintf("frame %d", t + 1)
+			append(&m.frame_names, strings.clone(name))
+		}
+	}
+	for p in ctx.pending {
+		gi := len(m.groups)
+		append(&m.groups, strings.clone(p.group))
+		append(&m.group_images, strings.clone(""))
+		base := u32(len(m.positions))
+		for pt in p.positions do append(&m.positions, pt)
+		for i := 0; i + 2 < len(p.indices); i += 3 {
+			first := u32(len(m.corners))
+			idx := [3]u32{p.indices[i], p.indices[i + 1], p.indices[i + 2]}
+			for k in 0 ..< 3 {
+				uv: [2]f32
+				if p.has_uv && int(idx[k]) < len(p.uvs) do uv = p.uvs[idx[k]]
+				append(&m.corners, scene.Mesh_Corner{base + idx[k], uv})
+			}
+			append(&m.faces, scene.Mesh_Face{first, 3, u16(gi), false})
+		}
+	}
+	for t in 0 ..< max_targets {
+		frame: [dynamic]scene.Vec3
+		for p in ctx.pending {
+			if t < len(p.targets) {
+				for pt in p.targets[t] do append(&frame, pt)
+			} else {
+				for pt in p.positions do append(&frame, pt)
+			}
+		}
+		append(&m.frames, frame)
+	}
+	m.version += 1
+	return m, true, ""
+}
+
+@(private)
+gltf_uri_encode :: proc(s: string, allocator := context.temp_allocator) -> string {
+	// Escape characters that would break a JSON string or URI; model names are short.
+	b := strings.builder_make(allocator)
+	for ch in transmute([]u8)s {
+		switch ch {
+		case '\\': strings.write_string(&b, "\\\\")
+		case '"': strings.write_string(&b, "\\\"")
+		case '\n': strings.write_string(&b, "\\n")
+		case '\r': strings.write_string(&b, "\\r")
+		case '\t': strings.write_string(&b, "\\t")
+		case: 
+			if ch < 0x20 do fmt.sbprintf(&b, "\\u%04x", ch)
+			else do strings.write_byte(&b, ch)
+		}
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+gltf_json_string :: proc(s: string) -> string {
+	// Reuse the JSON escaper for embedding names.
+	return gltf_uri_encode(s)
+}
+
+@(private)
+gltf_put_u32_le :: proc(out: ^[dynamic]u8, v: u32) {
+	append(out, u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24))
+}
+
+@(private)
+gltf_put_f32_le :: proc(out: ^[dynamic]u8, v: f32) {
+	gltf_put_u32_le(out, transmute(u32)v)
+}
+
+@(private)
+gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
+	for len(out^) % 4 != 0 do append(out, pad_byte)
+}
+
+// Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
+write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
+	if len(m.faces) == 0 do return nil, false, "no faces to write"
+	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
+	// Gather vertices/indices per group.
+	Group_Part :: struct {
+		name:      string,
+		positions: [dynamic]scene.Vec3,
+		uvs:       [dynamic][2]f32,
+		indices:   [dynamic]u32,
+		old_vertex: [dynamic]u32,
+	}
+	parts: [dynamic]Group_Part
+	parts.allocator = context.temp_allocator
+	max_corners := 0
+	for f in m.faces do max_corners = max(max_corners, int(f.count))
+	tri_buf := make([]u32, max(0, max_corners - 2) * 3, context.temp_allocator)
+	part_of := make(map[int]int, context.temp_allocator)
+	for f in m.faces {
+		gi := int(f.group)
+		pi, has := part_of[gi]
+		if !has {
+			pi = len(parts)
+			part_of[gi] = pi
+			p: Group_Part
+			p.positions.allocator = context.temp_allocator
+			p.uvs.allocator = context.temp_allocator
+			p.indices.allocator = context.temp_allocator
+			p.old_vertex.allocator = context.temp_allocator
+			name := "mesh"
+			if gi < len(m.groups) && m.groups[gi] != "" do name = m.groups[gi]
+			p.name = name
+			append(&parts, p)
+		}
+		p := &parts[pi]
+	}
+	// Vertex dedup map keyed by group and (vertex, uv).
+	V_Key :: struct { group: int, vertex: u32, u: f32, v: f32 }
+	vmap := make(map[V_Key]u32, context.temp_allocator)
+	for f in m.faces {
+		gi := int(f.group)
+		pi := part_of[gi]
+		p := &parts[pi]
+		tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
+		for ti in 0 ..< tn {
+			for k in 0 ..< 3 {
+				ci := tri_buf[ti * 3 + k]
+				c := m.corners[ci]
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y}
+				li, has := vmap[vk]
+				if !has {
+					li = u32(len(p.positions))
+					vmap[vk] = li
+					append(&p.positions, m.positions[c.vertex])
+					append(&p.uvs, c.uv)
+					append(&p.old_vertex, c.vertex)
+				}
+				append(&p.indices, li)
+			}
+		}
+	}
+	if len(parts) == 0 do return nil, false, "no triangle faces to write"
+	bin: [dynamic]u8
+	bin.allocator = context.temp_allocator
+	acc_s: [dynamic]string
+	view_s: [dynamic]string
+	mesh_s: [dynamic]string
+	node_s: [dynamic]string
+	acc_s.allocator = context.temp_allocator
+	view_s.allocator = context.temp_allocator
+	mesh_s.allocator = context.temp_allocator
+	node_s.allocator = context.temp_allocator
+	acc_count, view_count := 0, 0
+	add_view :: proc(view_s: ^[dynamic]string, view_count: ^int, off, byte_len, target: int) -> int {
+		append(view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d,\"target\":%d}}", off, byte_len, target, allocator = context.temp_allocator))
+		idx := view_count^
+		view_count^ += 1
+		return idx
+	}
+	add_acc :: proc(acc_s: ^[dynamic]string, acc_count: ^int, bv: int, count: int, typ: string, comp: int, minmax: string) -> int {
+		append(acc_s, fmt.aprintf("{{\"bufferView\":%d,\"componentType\":%d,\"count\":%d,\"type\":\"%s\"%s}}", bv, comp, count, typ, minmax, allocator = context.temp_allocator))
+		idx := acc_count^
+		acc_count^ += 1
+		return idx
+	}
+	for p, pi in parts {
+		// POSITION
+		gltf_pad4(&bin)
+		off := len(bin)
+		lo, hi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
+		for pos in p.positions {
+			gltf_put_f32_le(&bin, pos.x); gltf_put_f32_le(&bin, pos.y); gltf_put_f32_le(&bin, pos.z)
+			lo.x = min(lo.x, pos.x); lo.y = min(lo.y, pos.y); lo.z = min(lo.z, pos.z)
+			hi.x = max(hi.x, pos.x); hi.y = max(hi.y, pos.y); hi.z = max(hi.z, pos.z)
+		}
+		bv_pos := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		mm := fmt.tprintf(",\"min\":[%v,%v,%v],\"max\":[%v,%v,%v]", lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)
+		apos := add_acc(&acc_s, &acc_count, bv_pos, len(p.positions), "VEC3", 5126, mm)
+		// TEXCOORD_0
+		gltf_pad4(&bin)
+		off = len(bin)
+		for uv in p.uvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
+		bv_uv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		auv := add_acc(&acc_s, &acc_count, bv_uv, len(p.uvs), "VEC2", 5126, "")
+		// indices (uint32)
+		gltf_pad4(&bin)
+		off = len(bin)
+		for idx in p.indices do gltf_put_u32_le(&bin, idx)
+		bv_idx := add_view(&view_s, &view_count, off, len(bin) - off, 34963)
+		aidx := add_acc(&acc_s, &acc_count, bv_idx, len(p.indices), "SCALAR", 5125, "")
+		// Morph targets.
+		target_json: [dynamic]string
+		target_json.allocator = context.temp_allocator
+		for frame in m.frames {
+			gltf_pad4(&bin)
+			off = len(bin)
+			dlo, dhi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
+			for old_v in p.old_vertex {
+				d := frame[old_v] - m.positions[old_v]
+				gltf_put_f32_le(&bin, d.x); gltf_put_f32_le(&bin, d.y); gltf_put_f32_le(&bin, d.z)
+				dlo.x = min(dlo.x, d.x); dlo.y = min(dlo.y, d.y); dlo.z = min(dlo.z, d.z)
+				dhi.x = max(dhi.x, d.x); dhi.y = max(dhi.y, d.y); dhi.z = max(dhi.z, d.z)
+			}
+			bv_t := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			dmm := fmt.tprintf(",\"min\":[%v,%v,%v],\"max\":[%v,%v,%v]", dlo.x, dlo.y, dlo.z, dhi.x, dhi.y, dhi.z)
+			at := add_acc(&acc_s, &acc_count, bv_t, len(p.positions), "VEC3", 5126, dmm)
+			append(&target_json, fmt.aprintf("{{\"POSITION\":%d}}", at, allocator = context.temp_allocator))
+		}
+		// Mesh JSON.
+		mj := strings.builder_make(context.temp_allocator)
+		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d}},\"indices\":%d", gltf_json_string(p.name), apos, auv, aidx)
+		names_json := ""
+		if len(target_json) > 0 {
+			strings.write_string(&mj, ",\"targets\":[")
+			for idx, ti in target_json {
+				if ti > 0 do strings.write_string(&mj, ",")
+				strings.write_string(&mj, idx)
+			}
+			strings.write_string(&mj, "]")
+			// targetNames from frame_names[1..] when present.
+			names_b := strings.builder_make(context.temp_allocator)
+			any_name := false
+			for k in 0 ..< len(m.frames) {
+				name := ""
+				if k + 1 < len(m.frame_names) do name = m.frame_names[k + 1]
+				else if k < len(m.frame_names) do name = m.frame_names[k]
+				if name != "" do any_name = true
+				if k > 0 do strings.write_string(&names_b, ",")
+				fmt.sbprintf(&names_b, "\"%s\"", gltf_json_string(name))
+			}
+			if any_name {
+				names_json = fmt.aprintf(",\"extras\":{{\"targetNames\":[%s]}}", strings.to_string(names_b), allocator = context.temp_allocator)
+			}
+		}
+		strings.write_string(&mj, "}]")
+		if names_json != "" do strings.write_string(&mj, names_json)
+		strings.write_string(&mj, "}")
+		append(&mesh_s, strings.to_string(mj))
+		append(&node_s, fmt.aprintf("{{\"mesh\":%d,\"name\":\"%s\"}}", pi, gltf_json_string(p.name), allocator = context.temp_allocator))
+	}
+	// Final JSON.
+	j := strings.builder_make(context.temp_allocator)
+	strings.write_string(&j, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"odinray\"},\"scene\":0,\"scenes\":[{\"nodes\":[")
+	for i in 0 ..< len(parts) {
+		if i > 0 do strings.write_string(&j, ",")
+		fmt.sbprintf(&j, "%d", i)
+	}
+	strings.write_string(&j, "]}],\"nodes\":[")
+	for s, i in node_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	strings.write_string(&j, "],\"meshes\":[")
+	for s, i in mesh_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	strings.write_string(&j, "],\"accessors\":[")
+	for s, i in acc_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	strings.write_string(&j, "],\"bufferViews\":[")
+	for s, i in view_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	gltf_pad4(&bin)
+	fmt.sbprintf(&j, "],\"buffers\":[{{\"byteLength\":%d}}]}}", len(bin))
+	json_str := strings.to_string(j)
+	// GLB container: 12-byte header, padded JSON chunk, padded BIN chunk.
+	json_padded := len(json_str)
+	for json_padded % 4 != 0 do json_padded += 1
+	out: [dynamic]u8
+	out.allocator = context.temp_allocator
+	gltf_put_u32_le(&out, 0x46546C67)
+	gltf_put_u32_le(&out, 2)
+	gltf_put_u32_le(&out, u32(12 + 8 + json_padded + 8 + len(bin)))
+	gltf_put_u32_le(&out, u32(json_padded))
+	gltf_put_u32_le(&out, 0x4E4F534A)
+	for i in 0 ..< json_padded do append(&out, json_str[i] if i < len(json_str) else u8(' '))
+	gltf_put_u32_le(&out, u32(len(bin)))
+	gltf_put_u32_le(&out, 0x004E4942)
+	append(&out, ..bin[:])
+	result := make([]u8, len(out))
+	copy(result, out[:])
+	return result, true, ""
+}
+
+@(private)
+write_gltf_json :: proc(m: scene.Mesh) -> (text: string, ok: bool, message: string) {
+	// Reuse write_glb by converting the GLB's JSON chunk and binary into an embedded data URI.
+	glb, gok, gmsg := write_glb(m)
+	if !gok do return "", false, gmsg
+	defer delete(glb)
+	if len(glb) < 20 do return "", false, "internal glTF write failed"
+	json_len := int(gltf_le_u32(glb, 12))
+	json_start := 20
+	bin_start := json_start + json_len + 8
+	if bin_start > len(glb) do return "", false, "internal glTF write failed"
+	bin_len := int(gltf_le_u32(glb, json_start + json_len))
+	if bin_start + bin_len > len(glb) do return "", false, "internal glTF write failed"
+	json_text := string(glb[json_start:json_start + json_len])
+	// Replace the buffers array (last field) with an embedded base64 data URI.
+	marker := "],\"buffers\":[{\"byteLength\":"
+	at := strings.last_index(json_text, marker)
+	if at < 0 do return "", false, "internal glTF write failed"
+	b64, _ := base64.encode(glb[bin_start:bin_start + bin_len], base64.ENC_TABLE, context.temp_allocator)
+	b := strings.builder_make()
+	strings.write_string(&b, json_text[:at + 2])
+	fmt.sbprintf(&b, "\"buffers\":[{{\"byteLength\":%d,\"uri\":\"data:application/octet-stream;base64,%s\"}}]}}", bin_len, b64)
+	return strings.to_string(b), true, ""
+}
+
+load_gltf :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return {}, false, "could not read the file"
+	m, ok, message = read_gltf_bytes(data, gltf_dir_of(path))
+	if ok {
+		m.source = strings.clone(path)
+		m.saved = m.version
+	}
+	return
+}
+
+save_glb :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m)
+	if !wok do return false, wmsg
+	defer delete(bytes)
+	if os.write_entire_file(path, bytes) != nil do return false, "could not write the file"
+	return true, ""
+}
+
+save_gltf :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
+	text, wok, wmsg := write_gltf_json(m)
+	if !wok do return false, wmsg
+	defer delete(text)
+	if os.write_entire_file(path, transmute([]u8)text) != nil do return false, "could not write the file"
+	return true, ""
+}

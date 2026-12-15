@@ -169,6 +169,7 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	if strings.has_suffix(lower, ".md2") do return load_md2(path)
 	if strings.has_suffix(lower, ".mdl") do return load_mdl(path)
 	if strings.has_suffix(lower, ".md3") do return load_md3(path)
+	if strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb") do return load_gltf(path)
 	return load_obj(path)
 }
 
@@ -185,6 +186,14 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 	}
 	if strings.has_suffix(lower, ".md3") {
 		ok, _ := save_md3(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".glb") {
+		ok, _ := save_glb(path, m)
+		return ok
+	}
+	if strings.has_suffix(lower, ".gltf") {
+		ok, _ := save_gltf(path, m)
 		return ok
 	}
 	return save_obj(path, m)
