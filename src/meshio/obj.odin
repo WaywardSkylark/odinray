@@ -14,6 +14,13 @@ import "src:scene"
 import "src:texture"
 
 @(private)
+meshio_native_path :: proc(path: string) -> string {
+	if path == "" do return path
+	native, err := os.replace_path_separators(path, rune(filepath.SEPARATOR), context.temp_allocator)
+	return native if err == nil else path
+}
+
+@(private)
 obj_dir_of :: proc(path: string) -> string {
 	for i := len(path) - 1; i >= 0; i -= 1 {
 		if path[i] == '/' || path[i] == '\\' do return path[:i + 1]
@@ -23,9 +30,11 @@ obj_dir_of :: proc(path: string) -> string {
 
 @(private)
 obj_read_mtl :: proc(materials: ^map[string]string, base_dir, mtl_name: string) {
-	path := mtl_name
 	if mtl_name == "" do return
-	if !strings.has_prefix(mtl_name, "/") && !strings.has_prefix(mtl_name, "\\") do path = strings.concatenate({base_dir, mtl_name}, context.temp_allocator)
+	base := meshio_native_path(base_dir)
+	name := meshio_native_path(mtl_name)
+	path := name
+	if !strings.has_prefix(name, "/") && !strings.has_prefix(name, "\\") do path = strings.concatenate({base, name}, context.temp_allocator)
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	if err != nil do return
 	text := string(data)
@@ -52,6 +61,7 @@ obj_read_mtl :: proc(materials: ^map[string]string, base_dir, mtl_name: string) 
 
 // The message is static or temporary text; when ok is false the mesh is empty.
 read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: bool, message: string) {
+	bdir := meshio_native_path(base_dir)
 	materials := make(map[string]string, context.temp_allocator)
 	current_material := ""
 	uvs := make([dynamic][2]f32, context.temp_allocator)
@@ -87,7 +97,7 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 			append(&uvs, uv)
 		case "mtllib":
 			rest_mtl := strings.trim_space(line[len("mtllib"):])
-			if rest_mtl != "" do obj_read_mtl(&materials, base_dir, rest_mtl)
+			if rest_mtl != "" do obj_read_mtl(&materials, bdir, rest_mtl)
 		case "g", "o", "usemtl":
 			// Each of these starts a new named part, except a material on an unused part.
 			if f[0] == "usemtl" && len(f) > 1 do current_material = f[1]
@@ -203,9 +213,10 @@ write_obj :: proc(m: scene.Mesh, mtl_name: string = "") -> string {
 }
 
 load_obj :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	data, err := os.read_entire_file(path, context.temp_allocator)
+	native := meshio_native_path(path)
+	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
-	m, ok, message = read_obj(string(data), obj_dir_of(path))
+	m, ok, message = read_obj(string(data), obj_dir_of(native))
 	if ok {
 		m.source = strings.clone(path)
 		m.saved = m.version
@@ -228,9 +239,10 @@ obj_path_stem :: proc(path: string) -> string {
 }
 
 save_obj :: proc(path: string, m: scene.Mesh) -> bool {
-	stem := obj_path_stem(path)
+	native := meshio_native_path(path)
+	stem := obj_path_stem(native)
 	mtl_basename := fmt.aprintf("%s.odinray.mtl", stem, allocator = context.temp_allocator)
-	obj_dir := obj_dir_of(path)
+	obj_dir := obj_dir_of(native)
 	mtl_path := strings.concatenate({obj_dir, mtl_basename}, context.temp_allocator)
 	used_group := make([]bool, len(m.groups), context.temp_allocator)
 	for f in m.faces do if int(f.group) < len(used_group) do used_group[f.group] = true
@@ -243,7 +255,7 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 		if img == "" || strings.has_prefix(img, "data:") do continue
 		resolved := texture.resolve_mesh_image(m.source, m.groups[g], img)
 		if resolved == "" {
-			candidate := strings.concatenate({obj_dir, img}, context.temp_allocator)
+			candidate := meshio_native_path(strings.concatenate({obj_dir, img}, context.temp_allocator))
 			if os.exists(candidate) do resolved = candidate
 		}
 		if resolved == "" do continue
@@ -269,28 +281,38 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 	}
 	text := write_obj(m, mtl_basename if len(entries) > 0 else "")
 	defer delete(text)
-	return os.write_entire_file(path, transmute([]u8)text) == nil
+	return os.write_entire_file(native, transmute([]u8)text) == nil
 }
 
 // Before a scene is saved: write every mesh that has changed, or has never had a file, to its
 // OBJ. A mesh with no file gets one beside the scene: "room.odinray" gives "room-mesh2.obj".
 // Meshes no visible node uses are left alone.
 save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
-	all_ok := paint.paint_save_scene(s, scene_path)
+	sp := meshio_native_path(scene_path)
+	all_ok := paint.paint_save_scene(s, sp)
 	for &m, i in s.meshes {
 		used := false
+		has_node_color := false
+		node_color := scene.Vec3{}
 		for n in s.nodes {
 			if n.hidden do continue
 			if shape, is_shape := n.kind.(scene.Shape); is_shape {
-				if ref, is_mesh := shape.(scene.Mesh_Ref); is_mesh && int(ref.mesh) == i + 1 do used = true
+				if ref, is_mesh := shape.(scene.Mesh_Ref); is_mesh && int(ref.mesh) == i + 1 {
+					if !used && int(n.material) >= 0 && int(n.material) < len(s.materials) {
+						node_color = s.materials[int(n.material)].color
+						has_node_color = true
+					}
+					used = true
+				}
 			}
 		}
 		if !used || (m.source != "" && m.saved == m.version) do continue
-		base := strings.trim_suffix(scene_path, ".odinray")
+		base := strings.trim_suffix(sp, ".odinray")
 		if m.source == "" do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		// Never write over someone's glTF: it holds materials, skins and animations odinray drops.
-		lower := strings.to_lower(m.source, context.temp_allocator)
-		if (strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")) && !strings.has_prefix(m.source, base) {
+		source_native := meshio_native_path(m.source)
+		lower := strings.to_lower(source_native, context.temp_allocator)
+		if (strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")) && !strings.has_prefix(source_native, base) {
 			// Pictures beside the original are found from its folder: pin them before the move.
 			for &img, g in m.group_images {
 				if img == "" || strings.has_prefix(img, "data:") do continue
@@ -302,7 +324,9 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			}
 			m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 		}
-		if save_mesh(m.source, m) {
+		color_arg: Maybe(scene.Vec3) = nil
+		if has_node_color do color_arg = node_color
+		if save_mesh(m.source, m, color_arg) {
 			m.saved = m.version
 		} else {
 			all_ok = false
@@ -332,7 +356,7 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 }
 
 // Write a mesh in the format its file name asks for.
-save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
+save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> bool {
 	lower := strings.to_lower(path, context.temp_allocator)
 	if strings.has_suffix(lower, ".md2") {
 		ok, _ := save_md2(path, m)
@@ -347,11 +371,11 @@ save_mesh :: proc(path: string, m: scene.Mesh) -> bool {
 		return ok
 	}
 	if strings.has_suffix(lower, ".glb") {
-		ok, _ := save_glb(path, m)
+		ok, _ := save_glb(path, m, material_color)
 		return ok
 	}
 	if strings.has_suffix(lower, ".gltf") {
-		ok, _ := save_gltf(path, m)
+		ok, _ := save_gltf(path, m, material_color)
 		return ok
 	}
 	return save_obj(path, m)

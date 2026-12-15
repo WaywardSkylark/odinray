@@ -722,6 +722,7 @@ gltf_dir_of :: proc(path: string) -> string {
 
 // Read a .gltf or .glb from bytes. base_dir is used for external .bin URIs.
 read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	base := meshio_native_path(base_dir)
 	json_bytes := data
 	bin_chunk: []u8
 	if len(data) >= 12 && string(data[:4]) == "glTF" {
@@ -786,9 +787,9 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 				if derr != nil do return {}, false, "a base64 buffer is damaged"
 				bdata = decoded
 			} else {
-				decoded := gltf_percent_decode(uri)
+				decoded := meshio_native_path(gltf_percent_decode(uri))
 				path := decoded
-				if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") do path = strings.concatenate({base_dir, decoded}, context.temp_allocator)
+				if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") do path = strings.concatenate({base, decoded}, context.temp_allocator)
 				file_data, ferr := os.read_entire_file(path, context.temp_allocator)
 				if ferr != nil do return {}, false, fmt.tprintf("could not read buffer %s", uri)
 				bdata = file_data
@@ -955,7 +956,7 @@ gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
 }
 
 // Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
-write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
+write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (bytes: []u8, ok: bool, message: string) {
 	if len(m.faces) == 0 do return nil, false, "no faces to write"
 	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
 	// Gather vertices/indices per group.
@@ -970,6 +971,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		image_bytes: []u8,
 		image_mime:  string,
 		has_image:   bool,
+		alpha_cutoff: f32,
 	}
 	parts: [dynamic]Group_Part
 	parts.allocator = context.temp_allocator
@@ -993,6 +995,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			if gi < len(m.groups) && m.groups[gi] != "" do name = m.groups[gi]
 			p.name = name
 			p.group = gi
+			if gi < len(m.group_alpha_cutoff) do p.alpha_cutoff = m.group_alpha_cutoff[gi]
 			append(&parts, p)
 		}
 		p := &parts[pi]
@@ -1080,6 +1083,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			gname := m.groups[p.group] if p.group >= 0 && p.group < len(m.groups) else p.name
 			resolved := texture.resolve_mesh_image(m.source, gname, img)
 			if resolved == "" do continue
+			resolved = meshio_native_path(resolved)
 			file_data, ferr := os.read_entire_file(resolved, context.temp_allocator)
 			if ferr != nil || len(file_data) == 0 do continue
 			data = file_data
@@ -1116,6 +1120,15 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 	mat_s.allocator = context.temp_allocator
 	tex_s.allocator = context.temp_allocator
 	img_s.allocator = context.temp_allocator
+	has_factor := false
+	factor := scene.Vec3{}
+	if c, cok := material_color.?; cok {
+		factor = c
+		has_factor = true
+	} else if m.has_import_color {
+		factor = m.import_color
+		has_factor = true
+	}
 	acc_count, view_count := 0, 0
 	add_view :: proc(view_s: ^[dynamic]string, view_count: ^int, off, byte_len, target: int) -> int {
 		append(view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d,\"target\":%d}}", off, byte_len, target, allocator = context.temp_allocator))
@@ -1180,8 +1193,9 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			at := add_acc(&acc_s, &acc_count, bv_t, len(p.positions), "VEC3", 5126, dmm)
 			append(&target_json, fmt.aprintf("{{\"POSITION\":%d}}", at, allocator = context.temp_allocator))
 		}
-		// Material and embedded image, when the group has a picture.
+		// Material, embedded image and alpha cutout for this group.
 		mat_idx := -1
+		tex_idx := -1
 		if p.has_image {
 			gltf_pad4(&bin)
 			img_off := len(bin)
@@ -1191,10 +1205,24 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			view_count += 1
 			img_idx := len(img_s)
 			append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"%s\"}}", img_bv, gltf_json_string(p.image_mime), allocator = context.temp_allocator))
-			tex_idx := len(tex_s)
+			tex_idx = len(tex_s)
 			append(&tex_s, fmt.aprintf("{{\"source\":%d}}", img_idx, allocator = context.temp_allocator))
+		}
+		if p.has_image || p.alpha_cutoff > 0 || has_factor {
+			mb := strings.builder_make(context.temp_allocator)
+			strings.write_string(&mb, "{\"pbrMetallicRoughness\":{")
+			if has_factor {
+				fmt.sbprintf(&mb, "\"baseColorFactor\":[%v,%v,%v,1]", clamp(factor.x, 0, 1), clamp(factor.y, 0, 1), clamp(factor.z, 0, 1))
+			}
+			if p.has_image {
+				if has_factor do strings.write_byte(&mb, ',')
+				fmt.sbprintf(&mb, "\"baseColorTexture\":{{\"index\":%d}}", tex_idx)
+			}
+			strings.write_byte(&mb, '}')
+			if p.alpha_cutoff > 0 do fmt.sbprintf(&mb, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%v", clamp(p.alpha_cutoff, 0, 1))
+			strings.write_byte(&mb, '}')
 			mat_idx = len(mat_s)
-			append(&mat_s, fmt.aprintf("{{\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":%d}}}}}}", tex_idx, allocator = context.temp_allocator))
+			append(&mat_s, strings.to_string(mb))
 		}
 		// Mesh JSON.
 		mj := strings.builder_make(context.temp_allocator)
@@ -1298,9 +1326,9 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 }
 
 @(private)
-write_gltf_json :: proc(m: scene.Mesh) -> (text: string, ok: bool, message: string) {
+write_gltf_json :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (text: string, ok: bool, message: string) {
 	// Reuse write_glb by converting the GLB's JSON chunk and binary into an embedded data URI.
-	glb, gok, gmsg := write_glb(m)
+	glb, gok, gmsg := write_glb(m, material_color)
 	if !gok do return "", false, gmsg
 	defer delete(glb)
 	if len(glb) < 20 do return "", false, "internal glTF write failed"
@@ -1323,9 +1351,10 @@ write_gltf_json :: proc(m: scene.Mesh) -> (text: string, ok: bool, message: stri
 }
 
 load_gltf :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	data, err := os.read_entire_file(path, context.temp_allocator)
+	native := meshio_native_path(path)
+	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
-	m, ok, message = read_gltf_bytes(data, gltf_dir_of(path))
+	m, ok, message = read_gltf_bytes(data, gltf_dir_of(native))
 	if ok {
 		m.source = strings.clone(path)
 		m.saved = m.version
@@ -1333,18 +1362,20 @@ load_gltf :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	return
 }
 
-save_glb :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
-	bytes, wok, wmsg := write_glb(m)
+save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m, material_color)
 	if !wok do return false, wmsg
 	defer delete(bytes)
-	if os.write_entire_file(path, bytes) != nil do return false, "could not write the file"
+	native := meshio_native_path(path)
+	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }
 
-save_gltf :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
-	text, wok, wmsg := write_gltf_json(m)
+save_gltf :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (ok: bool, message: string) {
+	text, wok, wmsg := write_gltf_json(m, material_color)
 	if !wok do return false, wmsg
 	defer delete(text)
-	if os.write_entire_file(path, transmute([]u8)text) != nil do return false, "could not write the file"
+	native := meshio_native_path(path)
+	if os.write_entire_file(native, transmute([]u8)text) != nil do return false, "could not write the file"
 	return true, ""
 }

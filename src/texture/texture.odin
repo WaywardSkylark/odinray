@@ -47,6 +47,13 @@ has_transparency :: proc(tex: ^Texture) -> bool {
 }
 
 @(private)
+texture_native_path :: proc(path: string) -> string {
+	if path == "" do return path
+	native, err := os.replace_path_separators(path, rune(filepath.SEPARATOR), context.temp_allocator)
+	return native if err == nil else path
+}
+
+@(private)
 texture_cache_ensure :: proc() {
 	if texture_cache == nil do texture_cache = make(map[string]^Texture)
 }
@@ -119,20 +126,24 @@ texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, m
 // The returned texture stays owned by the cache until texture_cache_clear.
 texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string) {
 	is_data := strings.has_prefix(path, "data:")
+	file_path := path if is_data else texture_native_path(path)
 	key: string
 	if is_data {
 		key = strings.clone(path, context.temp_allocator)
 	} else {
-		abs, aerr := filepath.abs(path, context.temp_allocator)
-		key = abs if aerr == nil else strings.clone(path, context.temp_allocator)
+		abs, aerr := filepath.abs(file_path, context.temp_allocator)
+		key = abs if aerr == nil else strings.clone(file_path, context.temp_allocator)
 	}
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
 	if found, has := texture_cache[key]; has do return found, true, ""
-	if found, has := texture_cache[path]; has do return found, true, ""
+	if found, has := texture_cache[file_path]; has do return found, true, ""
+	if !is_data && file_path != path {
+		if found, has := texture_cache[path]; has do return found, true, ""
+	}
 	data: []u8
-	label := path
+	label := file_path
 	if is_data {
 		comma := strings.index_byte(path, ',')
 		if comma < 0 do return nil, false, "the image data URI has no comma"
@@ -142,7 +153,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 		data = decoded
 		label = "embedded image"
 	} else {
-		file_data, ferr := os.read_entire_file(path, context.allocator)
+		file_data, ferr := os.read_entire_file(file_path, context.allocator)
 		if ferr != nil do return nil, false, fmt.tprintf("could not read the image %s", path)
 		data = file_data
 	}
@@ -358,13 +369,14 @@ texture_skin_override :: proc(model_path, group_name, image_name: string) -> str
 // Side files are relative to the model; Quake shader names try .tga/.jpg/.png under
 // the model's game root; a matching .skin beside an MD3 overrides the shader.
 resolve_mesh_image :: proc(model_path, group_name, image_name: string) -> string {
-	name := texture_skin_override(model_path, group_name, image_name)
+	mp := texture_native_path(model_path)
+	name := texture_skin_override(mp, group_name, image_name)
 	if name == "" do return ""
 	if strings.has_prefix(name, "data:") || strings.has_prefix(name, "DATA:") do return name
-	name = texture_percent_decode(name)
+	name = texture_native_path(texture_percent_decode(name))
 	// Absolute path already on disk.
 	if os.exists(name) do return name
-	model_dir := texture_dir_of(model_path)
+	model_dir := texture_dir_of(mp)
 	// Relative to the model file first.
 	direct := strings.concatenate({model_dir, name}, context.temp_allocator)
 	if os.exists(direct) do return direct
@@ -375,7 +387,7 @@ resolve_mesh_image :: proc(model_path, group_name, image_name: string) -> string
 		}
 	}
 	// Quake shader names: under the folder holding models/.
-	root := texture_game_root(model_path)
+	root := texture_game_root(mp)
 	if root != "" || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models/") || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models\\") {
 		under := strings.concatenate({root, name}, context.temp_allocator)
 		if os.exists(under) do return under
