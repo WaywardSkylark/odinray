@@ -31,6 +31,8 @@ Texture :: struct {
 texture_cache: map[string]^Texture
 @(private)
 texture_lock: sync.Mutex
+@(private)
+texture_generation: u64
 
 @(private)
 texture_cache_ensure :: proc() {
@@ -48,7 +50,16 @@ texture_cache_clear :: proc() {
 		delete(texture_cache)
 		texture_cache = nil
 	}
+	texture_generation += 1
 	sync.mutex_unlock(&texture_lock)
+}
+
+// A token that changes whenever the cache is cleared, so renderers can drop any pointers or
+// copies they took from it rather than keep dangling ^Texture values.
+texture_cache_generation :: proc() -> u64 {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	return texture_generation
 }
 
 @(private)

@@ -30,6 +30,7 @@ Target :: struct {
 	cache_ready: bool,
 	tex_cache: [dynamic]Mesh_Textures,
 	tex_groups: [dynamic]^Mesh_Group_Tex,
+	tex_generation: u64,
 }
 
 Mesh_Group_Tex :: struct {
@@ -1665,6 +1666,20 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	sky_table_build(s)
 	_ = srgb_to_linear(0)   // make sure the sRGB table is built for textured fill
 	srgb_out_build()
+	tex_generation := texture.texture_cache_generation()
+	if t.tex_generation != tex_generation {
+		// The texture package may have freed every Texture; drop cached pointers/copies and
+		// rebuild triangles next so they cannot refer to old Mesh_Group_Tex values.
+		t.tex_generation = tex_generation
+		t.cache_ready = false
+		for set in t.tex_cache do delete(set.groups)
+		clear(&t.tex_cache)
+		for g in t.tex_groups {
+			delete(g.linear)
+			free(g)
+		}
+		clear(&t.tex_groups)
+	}
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
 	view := scene.camera_view(s.camera)
