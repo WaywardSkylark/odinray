@@ -187,14 +187,14 @@ terrain_sculpt_world_normal :: proc(hf: scene.Heightfield, xform: scene.Transfor
 	return maths.normalize(wn)
 }
 
-// Collect heightfield sample vertices whose projected points lie in the screen-space brush disc.
-// The caller clears `out`; existing entries are kept and new hits are appended.
+// Collect heightfield sample vertices inside the brush's terrain-local XZ disc around the
+// cursor hit. The caller clears `out`; existing entries are kept and new hits are appended.
 terrain_brush_hits :: proc(
 	s: ^scene.Scene, node: ^scene.Node, px, py, w, h: int,
 	size_px, softness: f32, out: ^[dynamic]scene.Terrain_Hit,
 ) -> bool {
 	if s == nil || node == nil || out == nil || w <= 0 || h <= 0 do return false
-	radius_px := size_px * 0.5
+	radius_px := max(size_px, f32(0)) * 0.5
 	if !(radius_px > 0) do return false
 	local_hit, _, picked := terrain_pick(s, node, px, py, w, h)
 	if !picked do return false
@@ -208,60 +208,42 @@ terrain_brush_hits :: proc(
 	if !projected || !(view_depth > 0) do return false
 
 	tan_half := math.tan(s.camera.fov_y * 0.5)
-	angular := radius_px * 2 * tan_half / f32(h)
-	world_radius := angular * view_depth
+	world_radius := radius_px * 2 * tan_half * view_depth / f32(h)
 	if !(world_radius > 0) do return false
-
-	aspect := f32(w) / f32(h)
-	pointer_ray := scene.camera_ray(s.camera, (f32(px) + 0.5) / f32(w), (f32(py) + 0.5) / f32(h), aspect)
-	normal := terrain_sculpt_world_normal(hf, xform, local_hit)
-	c := math.abs(maths.dot(normal, pointer_ray.dir))
-	sin_c := math.sqrt(max(1 - c * c, 0))
-	// A screen disc projected obliquely onto the terrain stretches by roughly 1 / (c - sin_c * angular).
-	// The floor keeps nearly edge-on views finite while still expanding the search box.
-	margin := f32(1.5) / max(c - sin_c * angular, f32(0.15))
 	scale := xform.scale
-	if math.abs(scale.x) <= 1e-12 || math.abs(scale.z) <= 1e-12 do return false
-	local_rx := world_radius * margin / math.abs(scale.x)
-	local_rz := world_radius * margin / math.abs(scale.z)
+	local_rx := world_radius / max(math.abs(scale.x), f32(1e-9))
+	local_rz := world_radius / max(math.abs(scale.z), f32(1e-9))
+	if !(local_rx > 0) || !(local_rz > 0) do return false
 
 	resx, resz := hf.res[0], hf.res[1]
+	nx, nz := resx - 1, resz - 1
+	cell_x := hf.size.x / f32(nx)
+	cell_z := hf.size.z / f32(nz)
 	hx := hf.size.x * 0.5
 	hz := hf.size.z * 0.5
-	fx0 := ((local_hit.x - local_rx) + hx) / hf.size.x * f32(resx - 1)
-	fx1 := ((local_hit.x + local_rx) + hx) / hf.size.x * f32(resx - 1)
-	fz0 := ((local_hit.z - local_rz) + hz) / hf.size.z * f32(resz - 1)
-	fz1 := ((local_hit.z + local_rz) + hz) / hf.size.z * f32(resz - 1)
-	ix0 := max(0, int(math.floor(fx0 - 1e-3)))
-	ix1 := min(resx - 1, int(math.ceil(fx1 + 1e-3)))
-	iz0 := max(0, int(math.floor(fz0 - 1e-3)))
-	iz1 := min(resz - 1, int(math.ceil(fz1 + 1e-3)))
+	ix0 := max(0, int(math.floor((local_hit.x - local_rx + hx) / cell_x)) - 1)
+	ix1 := min(resx - 1, int(math.ceil((local_hit.x + local_rx + hx) / cell_x)) + 1)
+	iz0 := max(0, int(math.floor((local_hit.z - local_rz + hz) / cell_z)) - 1)
+	iz1 := min(resz - 1, int(math.ceil((local_hit.z + local_rz + hz) / cell_z)) + 1)
 	if ix0 > ix1 || iz0 > iz1 do return false
 
 	soft := softness
 	if soft != soft do soft = 0
-	inner := radius_px * (1 - clamp(soft, 0, 1))
-	limit2 := radius_px * radius_px
-	center := mesh_pick_center(px, py)
-	inv_resx := 1 / f32(resx - 1)
-	inv_resz := 1 / f32(resz - 1)
+	inner := f32(1) - clamp(soft, 0, 1)
+	inv_resx := 1 / f32(nx)
+	inv_resz := 1 / f32(nz)
 
 	for iz in iz0 ..= iz1 {
-		zl := (f32(iz) * inv_resz - 0.5) * hf.size.z
+		sz := (f32(iz) * inv_resz - 0.5) * hf.size.z
+		dz := (sz - local_hit.z) / local_rz
 		for ix in ix0 ..= ix1 {
-			xl := (f32(ix) * inv_resx - 0.5) * hf.size.x
-			yl := hf.samples[iz * resx + ix] * hf.size.y
-			world := linalg.quaternion_mul_vector3(xform.rotation, maths.Vec3{xl, yl, zl} * scale) + xform.position
-			screen, _, ok := project(vp, world, w, h)
-			if !ok do continue
-			dx := screen.x - center.x
-			dy := screen.y - center.y
-			d2 := dx * dx + dy * dy
-			if d2 > limit2 do continue
-			d := math.sqrt(d2)
+			sx := (f32(ix) * inv_resx - 0.5) * hf.size.x
+			dx := (sx - local_hit.x) / local_rx
+			d := math.sqrt(dx * dx + dz * dz)
+			if d > 1 do continue
 			falloff := f32(1)
-			if d > inner && radius_px > inner {
-				t := clamp((radius_px - d) / (radius_px - inner), 0, 1)
+			if d > inner && inner < 1 {
+				t := clamp((1 - d) / (1 - inner), 0, 1)
 				falloff = t * t * (3 - 2 * t)
 			}
 			append(out, scene.Terrain_Hit{sample = u32(iz * resx + ix), falloff = falloff})
