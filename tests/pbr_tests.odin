@@ -147,10 +147,14 @@ alpha_cutout_hides_transparent_texels_in_trace :: proc(t: ^testing.T) {
 	defer os.remove(skin_dir); defer os.remove(players); defer os.remove(models); defer os.remove(game)
 	model := strings.concatenate({skin_dir, "/lower.md3"}, context.temp_allocator)
 	tex_path := strings.concatenate({skin_dir, "/default.tga"}, context.temp_allocator)
-	defer os.remove(model); defer os.remove(tex_path)
+	scripts := strings.concatenate({game, "/scripts"}, context.temp_allocator)
+	shader := strings.concatenate({scripts, "/test.shader"}, context.temp_allocator)
+	_ = os.make_directory(scripts)
+	defer os.remove(model); defer os.remove(tex_path); defer os.remove(scripts); defer os.remove(shader)
 	_ = os.write_entire_file(model, transmute([]u8)string(""))
 	tdata, derr := base64.decode(PBR_TGA_ALPHA, base64.DEC_TABLE, context.temp_allocator)
 	testing.expect(t, derr == nil && os.write_entire_file(tex_path, tdata) == nil, "transparent TGA written")
+	_ = os.write_entire_file(shader, transmute([]u8)string("models/players/test/default\n{\n  {\n    map models/players/test/default.tga\n    alphaFunc GE128\n  }\n}\n"))
 
 	qm: scene.Mesh
 	qm.source = strings.clone(model)

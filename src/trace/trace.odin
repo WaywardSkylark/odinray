@@ -180,7 +180,8 @@ Snapshot :: struct {
 PassJob :: struct {
 	snap:  ^Snapshot,
 	edit:  u64,
-	live:  ^u64,   // the renderer's current edit_count; workers load it atomically
+	token: u64,    // cancellation token; changes on every restart, even a texture-cache clear
+	live:  ^u64,   // the renderer's current token; workers load it atomically
 	pass:  int,
 	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
 	sample: int,  // full-sample index, for the low-discrepancy sun disk
@@ -215,6 +216,8 @@ Renderer :: struct {
 	diffuse_bounce: bool,
 	has_glass: bool,
 	seen_edit:   u64,
+	tex_generation: u64,
+	job_token:   u64,
 	started:     bool,
 	height_cache: [dynamic]Height_Cache,
 	mesh_cache:   [dynamic]Mesh_Cache,
@@ -1258,6 +1261,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	} else {
 		// A spare avoids 5 MB of allocation when dragging restarts every frame. partial
 		// does not need clearing: start_pass copies accum over it before any worker runs.
+		if snap.mesh_cache != nil do free_meshes(&snap.scene, snap.mesh_cache)
 		mem.set(&snap.accum[0], 0, len(snap.accum) * size_of(Vec3))
 	}
 	snap.refs = 1
@@ -1292,6 +1296,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.planes)
 	delete(snap.scene.bvh)
 	delete(snap.scene.order)
+	for &n in snap.scene.nodes do delete(n.children)
 	delete(snap.scene.nodes)
 	delete(snap.scene.roots)
 	delete(snap.scene.csg_bvh)
@@ -1461,6 +1466,7 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job := new(PassJob)
 	job.snap = r.snap
 	job.edit = r.snap.edit
+	job.token = sync.atomic_load(r.edit_now)
 	job.live = r.edit_now
 	job.pass = index
 	job.block = block
@@ -1493,7 +1499,7 @@ start_pass :: proc(r: ^Renderer, index: int) {
 pass_task :: proc(task: thread.Task) {
 	job := cast(^PassJob)task.data
 	snap := job.snap
-	for sync.atomic_load(job.live) == job.edit {
+	for sync.atomic_load(job.live) == job.token {
 		i := sync.atomic_add(&job.next_tile, 1)
 		if i >= job.total do break
 		render_tile(job, snap, i)
@@ -1517,7 +1523,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 
 	if block == 1 {
 		for y in y0 ..< y1 {
-			if sync.atomic_load(job.live) != job.edit do return
+			if sync.atomic_load(job.live) != job.token do return
 			for x in x0 ..< x1 {
 				rng := maths.rng_seed(hash3(job.seed, u64(x), u64(y)))
 				jx := f32(x) + maths.rng_f32(&rng)
@@ -1532,7 +1538,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 	// A coarse look is one ray per block: every pixel of the block gets that colour.
 	by := (y0 / block) * block
 	for by < y1 {
-		if sync.atomic_load(job.live) != job.edit do return
+		if sync.atomic_load(job.live) != job.token do return
 		bh := min(block, snap.h - by)
 		bx := (x0 / block) * block
 		for bx < x1 {
@@ -1628,6 +1634,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	mem.set(&r.spare.accum[0], 0, len(r.spare.accum) * size_of(Vec3))
 	mem.set(&r.spare.partial[0], 0, len(r.spare.partial) * size_of(Vec3))
 	r.edit_now = new(u64)
+	r.tex_generation = texture.texture_cache_generation()
 	r.pool = new(thread.Pool)
 	thread.pool_init(r.pool, context.allocator, r.workers)
 	thread.pool_start(r.pool)
@@ -1767,6 +1774,8 @@ free_retired :: proc(r: ^Renderer) {
 			dead := p^
 			p^ = dead.next_retired
 			if r.spare == nil && dead.w == r.w && dead.h == r.h {
+				if dead.mesh_cache != nil do free_meshes(&dead.scene, dead.mesh_cache)
+				dead.mesh_cache = nil
 				r.spare = dead
 			} else {
 				free_snapshot(dead)
@@ -1775,6 +1784,7 @@ free_retired :: proc(r: ^Renderer) {
 			p = &p^.next_retired
 		}
 	}
+	prune_mesh_cache(&r.mesh_cache)
 }
 
 // Call once a frame. Starts a new picture when the scene changed, collects what is
@@ -1783,7 +1793,23 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	if r.pool == nil do return false
 
 	changed := false
-	restarted := !r.started || r.seen_edit != s.edit_count
+	gen := texture.texture_cache_generation()
+	tex_changed := r.tex_generation != gen
+	if tex_changed {
+		r.tex_generation = gen
+		// Only a geometry that actually holds ^Texture pointers must restart; scenes with
+		// no textured mesh (and tests clearing the cache elsewhere) keep rendering.
+		has_tex := false
+		for c in r.mesh_cache {
+			for t in c.geom.textures do if t != nil {
+				has_tex = true
+				break
+			}
+			if has_tex do break
+		}
+		if !has_tex do tex_changed = false
+	}
+	restarted := !r.started || r.seen_edit != s.edit_count || tex_changed
 	if restarted {
 		if r.refine && r.base_scale > 1 && r.seen_edit != s.edit_count && (r.scale != r.base_scale || r.refined) {
 			if r.spare != nil {
@@ -1808,7 +1834,8 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		for &f in r.settle_frames do f.valid = false
 
 		old := r.snap
-		sync.atomic_store(r.edit_now, s.edit_count)
+		r.job_token += 1
+		sync.atomic_store(r.edit_now, r.job_token)
 		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples, &r.mesh_cache)
 		r.spare = nil
 		if old != nil {
