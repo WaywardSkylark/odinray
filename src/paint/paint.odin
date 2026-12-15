@@ -108,6 +108,8 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	paint_serial += 1
 	name := fmt.aprintf("paint-mesh%d-group%d-%d.png", mesh_id, group, paint_serial)
 	new_tex := texture.texture_register_painted(name, w, hgt, pixels)
+	new_tex.owner_scene = s
+	new_tex.owner_mesh = mesh_id
 	delete(m.group_images[group])
 	m.group_images[group] = strings.clone(name)
 	delete(name)
@@ -233,10 +235,17 @@ paint_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, colour: s
 		}
 	}
 	if touched {
+		tex.version += 1
 		texture.texture_mark_dirty(tex)
-		if st != nil && st.scr != nil {
-			if m := scene.find_mesh(st.scr, st.mesh_id); m != nil do m.version += 1
-			scene.touch(st.scr)
+		scr := tex.owner_scene
+		mid := tex.owner_mesh
+		if scr == nil && st != nil {
+			scr = st.scr
+			mid = st.mesh_id
+		}
+		if scr != nil {
+			if m := scene.find_mesh(scr, mid); m != nil do m.version += 1
+			scene.touch(scr)
 		}
 	}
 }
@@ -317,6 +326,7 @@ paint_apply :: proc(name: string, tiles: []scene.Paint_Tile, after: bool) {
 			copy(tex.pixels[dst_off:dst_off + t.w * 4], src[src_off:src_off + t.w * 4])
 		}
 	}
+	tex.version += 1
 	texture.texture_mark_dirty(tex)
 }
 

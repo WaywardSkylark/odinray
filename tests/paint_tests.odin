@@ -42,7 +42,10 @@ paint_stamp_colours_soft_edge_srgb_and_wrap :: proc(t: ^testing.T) {
 	testing.expect(t, texture.texture_is_painted(scene.find_mesh(&s, id).group_images[0]), "painted texture registered in the cache")
 
 	// Hard red stamp: centre is exactly red, radius outside is untouched.
+	tex_ver_before := tex.version
+	mesh_ver_before := scene.find_mesh(&s, id).version
 	paint.paint_stamp(tex, {0.5, 0.5}, 0.05, {1, 0, 0}, 1, 1)
+	testing.expectf(t, tex.version > tex_ver_before && scene.find_mesh(&s, id).version > mesh_ver_before, "stamp bumps texture and mesh versions")
 	testing.expect(t, paint_px(tex, 512, 512) == [4]u8{255, 0, 0, 255}, "hard stamp paints exact red")
 	testing.expect(t, paint_px(tex, 512 + 100, 512) == [4]u8{255, 255, 255, 255}, "outside the brush stays white")
 
@@ -137,14 +140,22 @@ paint_stroke_undo_redo_restores_tiles_exactly :: proc(t: ^testing.T) {
 	copy(after_two, tex.pixels)
 	defer delete(after_two)
 
+	tv0, mv0 := tex.version, scene.find_mesh(&s, id).version
 	scene.undo(&s, &h)
 	testing.expect(t, len(tex.pixels) == len(after_one) && strings.compare(string(tex.pixels), string(after_one)) == 0, "undo restores first stroke state exactly")
+	testing.expectf(t, tex.version > tv0 && scene.find_mesh(&s, id).version > mv0, "undo bumps texture and mesh versions")
+	tv1, mv1 := tex.version, scene.find_mesh(&s, id).version
 	scene.undo(&s, &h)
 	testing.expect(t, strings.compare(string(tex.pixels), string(original)) == 0, "second undo restores the original pixels exactly")
+	testing.expectf(t, tex.version > tv1 && scene.find_mesh(&s, id).version > mv1, "second undo bumps versions")
+	tv2, mv2 := tex.version, scene.find_mesh(&s, id).version
 	scene.redo(&s, &h)
 	testing.expect(t, strings.compare(string(tex.pixels), string(after_one)) == 0, "redo restores first stroke pixels")
+	testing.expectf(t, tex.version > tv2 && scene.find_mesh(&s, id).version > mv2, "redo bumps versions")
+	tv3, mv3 := tex.version, scene.find_mesh(&s, id).version
 	scene.redo(&s, &h)
 	testing.expect(t, strings.compare(string(tex.pixels), string(after_two)) == 0, "second redo restores second stroke pixels")
+	testing.expectf(t, tex.version > tv3 && scene.find_mesh(&s, id).version > mv3, "second redo bumps versions")
 }
 
 @(private)

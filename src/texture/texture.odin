@@ -28,6 +28,8 @@ Texture :: struct {
 	version:     u64,    // bumped whenever pixels change (painting), so renderers' copies refresh
 	painted:     bool,   // created or copied by the paint tools (odinray may overwrite its PNG)
 	paint_dirty: bool,   // pixels changed since the last scene save
+	owner_scene: ^scene.Scene,   // where a painted texture bump should mark its mesh changed
+	owner_mesh:  scene.Mesh_ID,
 }
 
 @(private)
