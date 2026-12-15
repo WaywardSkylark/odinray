@@ -2,6 +2,7 @@
 // Rig weight heat map overlay, weight brush sampling and the brush cursor outline.
 package raster
 
+import "core:sync"
 import "core:math"
 import "core:math/linalg"
 import "src:maths"
@@ -175,6 +176,8 @@ rig_weight_raster_triangle :: proc(
 // Paint the selected mesh surface with the selected bone's weights. The overlay depth-tests
 // against the picture already in `target` and leaves the depth buffer untouched.
 draw_rig_weights :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, bone: int) {
+	sync.mutex_lock(&raster_draw_mutex)
+	defer sync.mutex_unlock(&raster_draw_mutex)
 	if target == nil || s == nil || node == nil || target.w <= 0 || target.h <= 0 do return
 	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
 	if node.hidden do return

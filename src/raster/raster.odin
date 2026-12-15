@@ -9,6 +9,7 @@ import "core:thread"
 import "src:maths"
 import "src:scene"
 import "core:simd"
+import "core:sync"
 import "src:texture"
 
 // One terrain grid cell's slice of the cached triangles, plus how many triangles the full
@@ -2023,7 +2024,13 @@ draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID)
 	}
 }
 
+// The sky table, point lights and sRGB tables are shared by every draw call.
+@(private)
+raster_draw_mutex: sync.Mutex
+
 draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile) {
+	sync.mutex_lock(&raster_draw_mutex)
+	defer sync.mutex_unlock(&raster_draw_mutex)
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
 	sky_table_build(s)
