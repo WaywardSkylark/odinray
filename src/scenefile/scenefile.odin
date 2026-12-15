@@ -239,6 +239,11 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 	wstr(w, "  material ")
 	wfloat(w, f32(node.material))
 	wline(w)
+	if node.tag != "" {
+		wstr(w, "  tag ")
+		wstr(w, node.tag)
+		wline(w)
+	}
 	if node.hidden {
 		wstr(w, "  hidden")
 		wline(w)
@@ -719,6 +724,9 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "hidden":
 		if !need(r, 1) { return false }
 		s.nodes[current].hidden = true
+	case "tag":   // a parent mesh tag to attach at
+		if !need(r, 2) { return false }
+		s.nodes[current].tag = strings.clone(r.fields[1])
 	case "frame":   // which animation frame a model shows; 0 is its first
 		if !need(r, 2) { return false }
 		shape, _ := s.nodes[current].kind.(scene.Shape)

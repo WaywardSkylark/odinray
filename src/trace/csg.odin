@@ -3,7 +3,6 @@
 package trace
 
 import "core:math"
-import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 
@@ -19,15 +18,6 @@ Csg_Piece :: struct {
 Csg_Set :: struct {
 	pieces: [CSG_MAX]Csg_Piece,
 	count:  int,
-}
-
-@(private)
-compose_xform :: proc(p, c: scene.Transform) -> scene.Transform {
-	return scene.Transform{
-		position = p.position + mul4(p.rotation, c.position * p.scale),
-		rotation = linalg.normalize(linalg.quaternion_mul_quaternion(p.rotation, c.rotation)),
-		scale = p.scale * c.scale,
-	}
 }
 
 @(private)
@@ -299,7 +289,7 @@ build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
 build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn: ^[dynamic]Flat_Node) -> int {
 	n := s.nodes[index]
 	if n.hidden do return -1
-	xf := compose_xform(parent, n.xform)
+	xf := scene.node_place(s, &n, parent)
 	node: Flat_Node
 	node.source = n.id
 	node.bounds = AABB{{INF, INF, INF}, {-INF, -INF, -INF}}

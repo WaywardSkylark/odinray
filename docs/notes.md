@@ -43,6 +43,17 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: parts attach at tags (knob's tag1)
+
+- `Node.tag`: a child sits at a tag of its parent's shown mesh, so playing a Quake player's legs
+  carries body and head. Scene files write `tag NAME`. Shape tab: Attach at. Add tab: Import
+  whole player (lower > upper at tag_torso > head at tag_head, 1/32). Every renderer, pick and
+  edit placement now goes through one `scene.node_world_xform`. MD3 tag axes are converted to
+  Y-up properly (they were left in Quake's axis order).
+- Checked by hand: OpenArena Sarge at leg frames 171, 140 and 100, body and head follow.
+- Merge: the mesh scaling tests now take the best of 15 runs, not 5; the heavier new tests
+  running alongside pushed split edges past its limit (it passes alone).
+
 ### 2026-12-15: textures, part 1: loading and finding them (lanturn's tex1)
 
 - `src/texture`: PNG/TGA/JPEG/BMP to RGBA8 through `core:image`, cached, capped at 2048x2048;

@@ -15,3 +15,13 @@ LOOK_Y :: 334
 LOOK_H :: 12
 SHAPE_LAST_ROW_END :: 334
 PANEL_BOTTOM :: 347
+
+// The Shape tab's bottom row splits between the Attach at dropdown and Look at it when the
+// selected node's parent is a tagged mesh.
+ATTACH_W :: 78
+SHAPE_ROW_GAP :: 2
+LOOK_W :: 62
+
+// Add tab rows below the Model file field.
+ADD_PLAYER_Y :: 282
+ADD_BUTTON_H :: 18
