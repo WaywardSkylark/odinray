@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Making meshes: a box, a revolved outline, and the mesh form of a basic shape.
+package scene
+
+import "core:math"
+import "core:strings"
+
+// A box of six quads, centred on its own origin: the simplest mesh to start editing from.
+mesh_box :: proc(size: Vec3) -> Mesh {
+	m: Mesh
+	h := size * 0.5
+	for i in 0 ..< 8 do append(&m.positions, Vec3{h.x if i & 1 != 0 else -h.x, h.y if i & 2 != 0 else -h.y, h.z if i & 4 != 0 else -h.z})
+	append(&m.groups, strings.clone("box"))
+	quads := [6][4]u32{{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}}
+	uvs := [4][2]f32{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
+	for q in quads {
+		q := q
+		mesh_add_face(&m, q[:], uvs[:])
+	}
+	return m
+}
+
+// Turn a profile in (distance from the y axis, height) round the y axis, `segments` times, into
+// faces that look outwards. The profile runs upwards on its outer side; a point on the axis
+// becomes one point. `closed` joins the last profile point back to the first (a torus).
+@(private)
+mesh_revolve :: proc(m: ^Mesh, profile: [][2]f32, segments: int, closed, cap_bottom, cap_top, smooth: bool) {
+	first := make([]u32, len(profile), context.temp_allocator)   // each profile point's first index
+	for p, j in profile {
+		first[j] = u32(len(m.positions))
+		if p.x < 1e-6 {
+			append(&m.positions, Vec3{0, p.y, 0})
+			continue
+		}
+		for i in 0 ..< segments {
+			a := 2 * math.PI * f32(i) / f32(segments)
+			append(&m.positions, Vec3{p.x * math.cos(a), p.y, p.x * math.sin(a)})
+		}
+	}
+	at :: proc(first: []u32, profile: [][2]f32, j, i, segments: int) -> u32 {
+		return first[j] if profile[j].x < 1e-6 else first[j] + u32(i % segments)
+	}
+	rows := len(profile) if closed else len(profile) - 1
+	for j in 0 ..< rows {
+		k := (j + 1) % len(profile)
+		for i in 0 ..< segments {
+			quad := [4]u32{at(first, profile, j, i, segments), at(first, profile, k, i, segments), at(first, profile, k, i + 1, segments), at(first, profile, j, i + 1, segments)}
+			face: [4]u32
+			n := 0
+			for q in quad do if n == 0 || (q != face[n - 1] && q != face[0]) {
+				face[n] = q
+				n += 1
+			}
+			if n >= 3 do mesh_add_face(m, face[:n], nil, 0, smooth)
+		}
+	}
+	ring := make([]u32, segments, context.temp_allocator)
+	if cap_bottom && profile[0].x >= 1e-6 {
+		for i in 0 ..< segments do ring[i] = first[0] + u32(i)
+		mesh_add_face(m, ring, nil, 0, false)
+	}
+	last := len(profile) - 1
+	if cap_top && profile[last].x >= 1e-6 {
+		for i in 0 ..< segments do ring[i] = first[last] + u32(segments - 1 - i)
+		mesh_add_face(m, ring, nil, 0, false)
+	}
+}
+
+// The same shape as a plain one, made of faces that can be edited. False for shapes with no
+// mesh form (planes, terrain, meshes already).
+mesh_from_shape :: proc(shape: Shape) -> (m: Mesh, ok: bool) {
+	SEGMENTS :: 24
+	profile: [dynamic][2]f32
+	profile.allocator = context.temp_allocator
+	#partial switch sh in shape {
+	case Box:
+		return mesh_box(sh.size), true
+	case Sphere:
+		RINGS :: 12
+		for j in 0 ..= RINGS {
+			a := math.PI * (f32(j) / RINGS - 0.5)
+			append(&profile, [2]f32{sh.radius * math.cos(a) if 0 < j && j < RINGS else 0, sh.radius * math.sin(a)})
+		}
+		mesh_revolve(&m, profile[:], SEGMENTS, false, false, false, true)
+	case Cylinder:
+		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{sh.radius, sh.height / 2})
+		mesh_revolve(&m, profile[:], SEGMENTS, false, true, true, true)
+	case Cone:
+		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{0, sh.height / 2})
+		mesh_revolve(&m, profile[:], SEGMENTS, false, true, false, true)
+	case Torus:
+		for j in 0 ..< 12 {
+			a := 2 * math.PI * f32(j) / 12
+			append(&profile, [2]f32{sh.major + sh.minor * math.cos(a), sh.minor * math.sin(a)})
+		}
+		mesh_revolve(&m, profile[:], SEGMENTS, true, false, false, true)
+	case:
+		return {}, false
+	}
+	append(&m.groups, strings.clone("shape"))
+	return m, true
+}

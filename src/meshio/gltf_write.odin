@@ -1,0 +1,568 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// glTF 2.0 writing: .glb with embedded buffers and pictures, or .gltf beside a .bin.
+package meshio
+
+import "core:encoding/base64"
+import "core:fmt"
+import "core:math/linalg"
+import "core:os"
+import "core:strings"
+import "src:scene"
+import "src:texture"
+
+@(private)
+gltf_uri_encode :: proc(s: string, allocator := context.temp_allocator) -> string {
+	// Escape characters that would break a JSON string or URI; model names are short.
+	b := strings.builder_make(allocator)
+	for ch in transmute([]u8)s {
+		switch ch {
+		case '\\': strings.write_string(&b, "\\\\")
+		case '"': strings.write_string(&b, "\\\"")
+		case '\n': strings.write_string(&b, "\\n")
+		case '\r': strings.write_string(&b, "\\r")
+		case '\t': strings.write_string(&b, "\\t")
+		case: 
+			if ch < 0x20 do fmt.sbprintf(&b, "\\u%04x", ch)
+			else do strings.write_byte(&b, ch)
+		}
+	}
+	return strings.to_string(b)
+}
+
+@(private)
+gltf_json_string :: proc(s: string) -> string {
+	// Reuse the JSON escaper for embedding names.
+	return gltf_uri_encode(s)
+}
+
+@(private)
+gltf_put_u32_le :: proc(out: ^[dynamic]u8, v: u32) {
+	append(out, u8(v), u8(v >> 8), u8(v >> 16), u8(v >> 24))
+}
+
+@(private)
+gltf_put_u16_le :: proc(out: ^[dynamic]u8, v: u16) {
+	append(out, u8(v), u8(v >> 8))
+}
+
+@(private)
+gltf_put_f32_le :: proc(out: ^[dynamic]u8, v: f32) {
+	gltf_put_u32_le(out, transmute(u32)v)
+}
+
+@(private)
+gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
+	for len(out^) % 4 != 0 do append(out, pad_byte)
+}
+
+// Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
+write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (bytes: []u8, ok: bool, message: string) {
+	if len(m.faces) == 0 do return nil, false, "no faces to write"
+	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
+	// Gather vertices/indices per group.
+	Group_Part :: struct {
+		name:      string,
+		group:     int,
+		positions: [dynamic]scene.Vec3,
+		uvs:       [dynamic][2]f32,
+		normals:   [dynamic]scene.Vec3,
+		indices:   [dynamic]u32,
+		old_vertex: [dynamic]u32,
+		image_bytes: []u8,
+		image_mime:  string,
+		has_image:   bool,
+		alpha_cutoff: f32,
+	}
+	parts: [dynamic]Group_Part
+	parts.allocator = context.temp_allocator
+	max_corners := 0
+	for f in m.faces do max_corners = max(max_corners, int(f.count))
+	tri_buf := make([]u32, max(0, max_corners - 2) * 3, context.temp_allocator)
+	part_of := make(map[int]int, context.temp_allocator)
+	for f in m.faces {
+		gi := int(f.group)
+		pi, has := part_of[gi]
+		if !has {
+			pi = len(parts)
+			part_of[gi] = pi
+			p: Group_Part
+			p.positions.allocator = context.temp_allocator
+			p.uvs.allocator = context.temp_allocator
+			p.normals.allocator = context.temp_allocator
+			p.indices.allocator = context.temp_allocator
+			p.old_vertex.allocator = context.temp_allocator
+			name := "mesh"
+			if gi < len(m.groups) && m.groups[gi] != "" do name = m.groups[gi]
+			p.name = name
+			p.group = gi
+			if gi < len(m.group_alpha_cutoff) do p.alpha_cutoff = m.group_alpha_cutoff[gi]
+			append(&parts, p)
+		}
+		p := &parts[pi]
+	}
+	// Smooth vertex normals average the smooth faces at each point; flat faces use their own.
+	face_normals := make([]scene.Vec3, len(m.faces), context.temp_allocator)
+	smooth_acc := make([]scene.Vec3, len(m.positions), context.temp_allocator)
+	for f, fi in m.faces {
+		fn := scene.mesh_face_normal(m, fi)
+		if gltf_len(fn) < 1e-9 do fn = {0, 1, 0}   // glTF wants unit normals, even on a face with no area
+		face_normals[fi] = fn
+		if f.smooth {
+			for k in 0 ..< f.count {
+				v := m.corners[f.first + k].vertex
+				smooth_acc[v].x += fn.x
+				smooth_acc[v].y += fn.y
+				smooth_acc[v].z += fn.z
+			}
+		}
+	}
+	for &n in smooth_acc {
+		l := gltf_len(n)
+		if l > 1e-9 {
+			n.x /= l; n.y /= l; n.z /= l
+		} else {
+			n = {}
+		}
+	}
+	// Vertex dedup key: group, point, texture position, normal and smooth/flat side.
+	V_Key :: struct {
+		group:  int,
+		vertex: u32,
+		u, v:   f32,
+		nx, ny, nz: f32,
+		smooth: bool,
+	}
+	vmap := make(map[V_Key]u32, context.temp_allocator)
+	for f, fi in m.faces {
+		gi := int(f.group)
+		pi := part_of[gi]
+		p := &parts[pi]
+		fn := face_normals[fi]
+		tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
+		for ti in 0 ..< tn {
+			for k in 0 ..< 3 {
+				ci := tri_buf[ti * 3 + k]
+				c := m.corners[ci]
+				nrm := fn
+				if f.smooth {
+					nrm = smooth_acc[c.vertex]
+					if gltf_len(nrm) < 1e-9 do nrm = fn
+				}
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
+				li, has := vmap[vk]
+				if !has {
+					li = u32(len(p.positions))
+					vmap[vk] = li
+					append(&p.positions, m.positions[c.vertex])
+					append(&p.uvs, c.uv)
+					append(&p.normals, nrm)
+					append(&p.old_vertex, c.vertex)
+				}
+				append(&p.indices, li)
+			}
+		}
+	}
+	if len(parts) == 0 do return nil, false, "no triangle faces to write"
+	// Resolve each group's picture into bytes to embed as a bufferView image.
+	for &p in parts {
+		img := m.group_images[p.group] if p.group >= 0 && p.group < len(m.group_images) else ""
+		if img == "" do continue
+		data: []u8
+		mime := "image/png"
+		if strings.has_prefix(img, "data:") {
+			comma := strings.index_byte(img, ',')
+			if comma < 0 do continue
+			head := img[:comma]
+			if !strings.has_suffix(head, ";base64") do continue
+			semi := strings.index_byte(head, ';')
+			if semi > 5 do mime = head[5:semi]
+			decoded, derr := base64.decode(img[comma + 1:], base64.DEC_TABLE, context.temp_allocator)
+			if derr != nil || len(decoded) == 0 do continue
+			data = decoded
+		} else {
+			gname := m.groups[p.group] if p.group >= 0 && p.group < len(m.groups) else p.name
+			resolved := texture.resolve_mesh_image(m.source, gname, img)
+			if resolved == "" do continue
+			resolved = meshio_native_path(resolved)
+			file_data, ferr := os.read_entire_file(resolved, context.temp_allocator)
+			if ferr != nil || len(file_data) == 0 do continue
+			data = file_data
+			lower := strings.to_lower(resolved, context.temp_allocator)
+			if strings.has_suffix(lower, ".jpg") || strings.has_suffix(lower, ".jpeg") do mime = "image/jpeg"
+			else if strings.has_suffix(lower, ".tga") do mime = "image/x-tga"
+			else if strings.has_suffix(lower, ".bmp") do mime = "image/bmp"
+		}
+		if mime != "image/png" && mime != "image/jpeg" {
+			// glTF images must be PNG or JPEG; Quake skins are TGA.
+			tex, tok, _ := texture.texture_load(img if strings.has_prefix(img, "data:") else texture.resolve_mesh_image(m.source, m.groups[p.group] if p.group < len(m.groups) else p.name, img))
+			if !tok do continue
+			png_data, pok := texture.texture_png(tex)
+			if !pok do continue
+			data, mime = png_data, "image/png"
+		}
+		p.image_bytes = data
+		p.image_mime = mime
+		p.has_image = true
+	}
+	bin: [dynamic]u8
+	bin.allocator = context.temp_allocator
+	acc_s: [dynamic]string
+	view_s: [dynamic]string
+	mesh_s: [dynamic]string
+	node_s: [dynamic]string
+	mat_s: [dynamic]string
+	tex_s: [dynamic]string
+	img_s: [dynamic]string
+	acc_s.allocator = context.temp_allocator
+	view_s.allocator = context.temp_allocator
+	mesh_s.allocator = context.temp_allocator
+	node_s.allocator = context.temp_allocator
+	mat_s.allocator = context.temp_allocator
+	tex_s.allocator = context.temp_allocator
+	img_s.allocator = context.temp_allocator
+	has_factor := false
+	factor := scene.Vec3{}
+	if c, cok := material_color.?; cok {
+		factor = c
+		has_factor = true
+	} else if m.has_import_color {
+		factor = m.import_color
+		has_factor = true
+	}
+	acc_count, view_count := 0, 0
+	add_view :: proc(view_s: ^[dynamic]string, view_count: ^int, off, byte_len, target: int) -> int {
+		append(view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d,\"target\":%d}}", off, byte_len, target, allocator = context.temp_allocator))
+		idx := view_count^
+		view_count^ += 1
+		return idx
+	}
+	add_acc :: proc(acc_s: ^[dynamic]string, acc_count: ^int, bv: int, count: int, typ: string, comp: int, minmax: string) -> int {
+		append(acc_s, fmt.aprintf("{{\"bufferView\":%d,\"componentType\":%d,\"count\":%d,\"type\":\"%s\"%s}}", bv, comp, count, typ, minmax, allocator = context.temp_allocator))
+		idx := acc_count^
+		acc_count^ += 1
+		return idx
+	}
+	for p, pi in parts {
+		// POSITION
+		gltf_pad4(&bin)
+		off := len(bin)
+		lo, hi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
+		for pos in p.positions {
+			gltf_put_f32_le(&bin, pos.x); gltf_put_f32_le(&bin, pos.y); gltf_put_f32_le(&bin, pos.z)
+			lo.x = min(lo.x, pos.x); lo.y = min(lo.y, pos.y); lo.z = min(lo.z, pos.z)
+			hi.x = max(hi.x, pos.x); hi.y = max(hi.y, pos.y); hi.z = max(hi.z, pos.z)
+		}
+		bv_pos := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		mm := fmt.tprintf(",\"min\":[%v,%v,%v],\"max\":[%v,%v,%v]", lo.x, lo.y, lo.z, hi.x, hi.y, hi.z)
+		apos := add_acc(&acc_s, &acc_count, bv_pos, len(p.positions), "VEC3", 5126, mm)
+		// TEXCOORD_0
+		gltf_pad4(&bin)
+		off = len(bin)
+		for uv in p.uvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
+		bv_uv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		auv := add_acc(&acc_s, &acc_count, bv_uv, len(p.uvs), "VEC2", 5126, "")
+		// NORMAL
+		gltf_pad4(&bin)
+		off = len(bin)
+		for n in p.normals {
+			gltf_put_f32_le(&bin, n.x); gltf_put_f32_le(&bin, n.y); gltf_put_f32_le(&bin, n.z)
+		}
+		bv_norm := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		anorm := add_acc(&acc_s, &acc_count, bv_norm, len(p.normals), "VEC3", 5126, "")
+		// JOINTS_0 / WEIGHTS_0 for rigged meshes.
+		ajoints, aweights := -1, -1
+		if len(m.bones) > 0 {
+			gltf_pad4(&bin)
+			off = len(bin)
+			for old_v in p.old_vertex {
+				sk: scene.Mesh_Skin
+				if int(old_v) < len(m.skin) do sk = m.skin[old_v]
+				for k in 0 ..< 4 do gltf_put_u16_le(&bin, sk.bone[k])
+			}
+			bv_joints := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			ajoints = add_acc(&acc_s, &acc_count, bv_joints, len(p.positions), "VEC4", 5123, "")
+			gltf_pad4(&bin)
+			off = len(bin)
+			for old_v in p.old_vertex {
+				sk: scene.Mesh_Skin
+				if int(old_v) < len(m.skin) do sk = m.skin[old_v]
+				for k in 0 ..< 4 do gltf_put_f32_le(&bin, sk.weight[k])
+			}
+			bv_weights := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			aweights = add_acc(&acc_s, &acc_count, bv_weights, len(p.positions), "VEC4", 5126, "")
+		}
+		// indices (uint32)
+		gltf_pad4(&bin)
+		off = len(bin)
+		for idx in p.indices do gltf_put_u32_le(&bin, idx)
+		bv_idx := add_view(&view_s, &view_count, off, len(bin) - off, 34963)
+		aidx := add_acc(&acc_s, &acc_count, bv_idx, len(p.indices), "SCALAR", 5125, "")
+		// Morph targets.
+		target_json: [dynamic]string
+		target_json.allocator = context.temp_allocator
+		for frame in m.frames {
+			gltf_pad4(&bin)
+			off = len(bin)
+			dlo, dhi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
+			for old_v in p.old_vertex {
+				d := frame[old_v] - m.positions[old_v]
+				gltf_put_f32_le(&bin, d.x); gltf_put_f32_le(&bin, d.y); gltf_put_f32_le(&bin, d.z)
+				dlo.x = min(dlo.x, d.x); dlo.y = min(dlo.y, d.y); dlo.z = min(dlo.z, d.z)
+				dhi.x = max(dhi.x, d.x); dhi.y = max(dhi.y, d.y); dhi.z = max(dhi.z, d.z)
+			}
+			bv_t := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			dmm := fmt.tprintf(",\"min\":[%v,%v,%v],\"max\":[%v,%v,%v]", dlo.x, dlo.y, dlo.z, dhi.x, dhi.y, dhi.z)
+			at := add_acc(&acc_s, &acc_count, bv_t, len(p.positions), "VEC3", 5126, dmm)
+			append(&target_json, fmt.aprintf("{{\"POSITION\":%d}}", at, allocator = context.temp_allocator))
+		}
+		// Material, embedded image and alpha cutout for this group.
+		mat_idx := -1
+		tex_idx := -1
+		if p.has_image {
+			gltf_pad4(&bin)
+			img_off := len(bin)
+			append(&bin, ..p.image_bytes)
+			append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", img_off, len(p.image_bytes), allocator = context.temp_allocator))
+			img_bv := view_count
+			view_count += 1
+			img_idx := len(img_s)
+			append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"%s\"}}", img_bv, gltf_json_string(p.image_mime), allocator = context.temp_allocator))
+			tex_idx = len(tex_s)
+			append(&tex_s, fmt.aprintf("{{\"source\":%d}}", img_idx, allocator = context.temp_allocator))
+		}
+		if p.has_image || p.alpha_cutoff > 0 || has_factor {
+			mb := strings.builder_make(context.temp_allocator)
+			strings.write_string(&mb, "{\"pbrMetallicRoughness\":{")
+			if has_factor {
+				fmt.sbprintf(&mb, "\"baseColorFactor\":[%v,%v,%v,1]", clamp(factor.x, 0, 1), clamp(factor.y, 0, 1), clamp(factor.z, 0, 1))
+			}
+			if p.has_image {
+				if has_factor do strings.write_byte(&mb, ',')
+				fmt.sbprintf(&mb, "\"baseColorTexture\":{{\"index\":%d}}", tex_idx)
+			}
+			strings.write_byte(&mb, '}')
+			if p.alpha_cutoff > 0 do fmt.sbprintf(&mb, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%v", clamp(p.alpha_cutoff, 0, 1))
+			strings.write_byte(&mb, '}')
+			mat_idx = len(mat_s)
+			append(&mat_s, strings.to_string(mb))
+		}
+		// Mesh JSON.
+		mj := strings.builder_make(context.temp_allocator)
+		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d,\"NORMAL\":%d", gltf_json_string(p.name), apos, auv, anorm)
+		if len(m.bones) > 0 do fmt.sbprintf(&mj, ",\"JOINTS_0\":%d,\"WEIGHTS_0\":%d", ajoints, aweights)
+		fmt.sbprintf(&mj, "}},\"indices\":%d", aidx)
+		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)
+		names_json := ""
+		if len(target_json) > 0 {
+			strings.write_string(&mj, ",\"targets\":[")
+			for idx, ti in target_json {
+				if ti > 0 do strings.write_string(&mj, ",")
+				strings.write_string(&mj, idx)
+			}
+			strings.write_string(&mj, "]")
+			// targetNames from frame_names[1..] when present.
+			names_b := strings.builder_make(context.temp_allocator)
+			any_name := false
+			for k in 0 ..< len(m.frames) {
+				name := ""
+				if k + 1 < len(m.frame_names) do name = m.frame_names[k + 1]
+				else if k < len(m.frame_names) do name = m.frame_names[k]
+				if name != "" do any_name = true
+				if k > 0 do strings.write_string(&names_b, ",")
+				fmt.sbprintf(&names_b, "\"%s\"", gltf_json_string(name))
+			}
+			if any_name {
+				names_json = fmt.aprintf(",\"extras\":{{\"targetNames\":[%s]}}", strings.to_string(names_b), allocator = context.temp_allocator)
+			}
+		}
+		strings.write_string(&mj, "}]")
+		if names_json != "" do strings.write_string(&mj, names_json)
+		strings.write_string(&mj, "}")
+		append(&mesh_s, strings.to_string(mj))
+		if len(m.bones) > 0 {
+			append(&node_s, fmt.aprintf("{{\"mesh\":%d,\"name\":\"%s\",\"skin\":0}}", pi, gltf_json_string(p.name), allocator = context.temp_allocator))
+		} else {
+			append(&node_s, fmt.aprintf("{{\"mesh\":%d,\"name\":\"%s\"}}", pi, gltf_json_string(p.name), allocator = context.temp_allocator))
+		}
+	}
+	// Skin: inverse bind matrices and joint nodes with local TRS from rest.
+	joint_s: [dynamic]string
+	joint_s.allocator = context.temp_allocator
+	skin_ibm_acc := -1
+	if len(m.bones) > 0 {
+		part_count := len(parts)
+		children: [dynamic][dynamic]int
+		children.allocator = context.temp_allocator
+		for _ in 0 ..< len(m.bones) {
+			c: [dynamic]int
+			c.allocator = context.temp_allocator
+			append(&children, c)
+		}
+		for b, bi in m.bones do if b.parent >= 0 do append(&children[b.parent], part_count + bi)
+		for b, bi in m.bones {
+			local := b.rest
+			if b.parent >= 0 do local = linalg_mat_mul(linalg.inverse(m.bones[b.parent].rest), b.rest)
+			t, r, sc, dok := gltf_decompose_trs(local)
+			if !dok do return nil, false, "a bone rest matrix could not be decomposed"
+			jb := strings.builder_make(context.temp_allocator)
+			fmt.sbprintf(&jb, "{{\"name\":\"%s\",\"translation\":[%v,%v,%v],\"rotation\":[%v,%v,%v,%v],\"scale\":[%v,%v,%v]",
+				gltf_json_string(b.name), t.x, t.y, t.z, r.x, r.y, r.z, r.w, sc.x, sc.y, sc.z)
+			if len(children[bi]) > 0 {
+				strings.write_string(&jb, ",\"children\":[")
+				for ch, ci in children[bi] {
+					if ci > 0 do strings.write_byte(&jb, ',')
+					fmt.sbprintf(&jb, "%d", ch)
+				}
+				strings.write_byte(&jb, ']')
+			}
+			strings.write_byte(&jb, '}')
+			append(&joint_s, strings.to_string(jb))
+		}
+		gltf_pad4(&bin)
+		ibm_off := len(bin)
+		for b in m.bones {
+			if !gltf_mat4_finite(b.rest) || abs(gltf_det4(b.rest)) < 1e-12 do return nil, false, "a bone rest matrix is singular"
+			inv := linalg.inverse(b.rest)
+			if !gltf_mat4_finite(inv) do return nil, false, "a bone rest matrix is singular"
+			for col in 0 ..< 4 {
+				for row in 0 ..< 4 do gltf_put_f32_le(&bin, inv[col][row])
+			}
+		}
+		append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", ibm_off, len(bin) - ibm_off, allocator = context.temp_allocator))
+		ibm_bv := view_count
+		view_count += 1
+		skin_ibm_acc = add_acc(&acc_s, &acc_count, ibm_bv, len(m.bones), "MAT4", 5126, "")
+	}
+	// Final JSON.
+	j := strings.builder_make(context.temp_allocator)
+	strings.write_string(&j, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"odinray\"},\"scene\":0,\"scenes\":[{\"nodes\":[")
+	for i in 0 ..< len(parts) {
+		if i > 0 do strings.write_string(&j, ",")
+		fmt.sbprintf(&j, "%d", i)
+	}
+	if len(m.bones) > 0 {
+		for b, bi in m.bones {
+			if b.parent >= 0 do continue
+			strings.write_byte(&j, ',')
+			fmt.sbprintf(&j, "%d", len(parts) + bi)
+		}
+	}
+	strings.write_string(&j, "]}],\"nodes\":[")
+	first_node := true
+	for s2 in node_s {
+		if !first_node do strings.write_byte(&j, ',')
+		first_node = false
+		strings.write_string(&j, s2)
+	}
+	for s2 in joint_s {
+		if !first_node do strings.write_byte(&j, ',')
+		first_node = false
+		strings.write_string(&j, s2)
+	}
+	strings.write_string(&j, "],\"meshes\":[")
+	for s, i in mesh_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	strings.write_string(&j, "]")
+	if len(mat_s) > 0 {
+		strings.write_string(&j, ",\"materials\":[")
+		for s2, i in mat_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "],\"textures\":[")
+		for s2, i in tex_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "],\"images\":[")
+		for s2, i in img_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "]")
+	}
+	if len(m.bones) > 0 {
+		strings.write_string(&j, ",\"skins\":[{\"name\":\"skin\",\"joints\":[")
+		for b, bi in m.bones {
+			if bi > 0 do strings.write_byte(&j, ',')
+			fmt.sbprintf(&j, "%d", len(parts) + bi)
+		}
+		strings.write_string(&j, "],\"inverseBindMatrices\":")
+		fmt.sbprintf(&j, "%d}]", skin_ibm_acc)
+	}
+	strings.write_string(&j, ",\"accessors\":[")
+	for s, i in acc_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	strings.write_string(&j, "],\"bufferViews\":[")
+	for s, i in view_s {
+		if i > 0 do strings.write_string(&j, ",")
+		strings.write_string(&j, s)
+	}
+	gltf_pad4(&bin)
+	fmt.sbprintf(&j, "],\"buffers\":[{{\"byteLength\":%d}}]}}", len(bin))
+	json_str := strings.to_string(j)
+	// GLB container: 12-byte header, padded JSON chunk, padded BIN chunk.
+	json_padded := len(json_str)
+	for json_padded % 4 != 0 do json_padded += 1
+	out: [dynamic]u8
+	out.allocator = context.temp_allocator
+	gltf_put_u32_le(&out, 0x46546C67)
+	gltf_put_u32_le(&out, 2)
+	gltf_put_u32_le(&out, u32(12 + 8 + json_padded + 8 + len(bin)))
+	gltf_put_u32_le(&out, u32(json_padded))
+	gltf_put_u32_le(&out, 0x4E4F534A)
+	for i in 0 ..< json_padded do append(&out, json_str[i] if i < len(json_str) else u8(' '))
+	gltf_put_u32_le(&out, u32(len(bin)))
+	gltf_put_u32_le(&out, 0x004E4942)
+	append(&out, ..bin[:])
+	result := make([]u8, len(out))
+	copy(result, out[:])
+	return result, true, ""
+}
+
+@(private)
+write_gltf_json :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (text: string, ok: bool, message: string) {
+	// Reuse write_glb by converting the GLB's JSON chunk and binary into an embedded data URI.
+	glb, gok, gmsg := write_glb(m, material_color)
+	if !gok do return "", false, gmsg
+	defer delete(glb)
+	if len(glb) < 20 do return "", false, "internal glTF write failed"
+	json_len := int(gltf_le_u32(glb, 12))
+	json_start := 20
+	bin_start := json_start + json_len + 8
+	if bin_start > len(glb) do return "", false, "internal glTF write failed"
+	bin_len := int(gltf_le_u32(glb, json_start + json_len))
+	if bin_start + bin_len > len(glb) do return "", false, "internal glTF write failed"
+	json_text := string(glb[json_start:json_start + json_len])
+	// Replace the buffers array (last field) with an embedded base64 data URI.
+	marker := "],\"buffers\":[{\"byteLength\":"
+	at := strings.last_index(json_text, marker)
+	if at < 0 do return "", false, "internal glTF write failed"
+	b64, _ := base64.encode(glb[bin_start:bin_start + bin_len], base64.ENC_TABLE, context.temp_allocator)
+	b := strings.builder_make()
+	strings.write_string(&b, json_text[:at + 2])
+	fmt.sbprintf(&b, "\"buffers\":[{{\"byteLength\":%d,\"uri\":\"data:application/octet-stream;base64,%s\"}}]}}", bin_len, b64)
+	return strings.to_string(b), true, ""
+}
+
+save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m, material_color)
+	if !wok do return false, wmsg
+	defer delete(bytes)
+	native := meshio_native_path(path)
+	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
+	return true, ""
+}
+
+save_gltf :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (ok: bool, message: string) {
+	text, wok, wmsg := write_gltf_json(m, material_color)
+	if !wok do return false, wmsg
+	defer delete(text)
+	native := meshio_native_path(path)
+	if os.write_entire_file(native, transmute([]u8)text) != nil do return false, "could not write the file"
+	return true, ""
+}
