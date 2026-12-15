@@ -42,7 +42,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 7 | glTF 2.0 | Done: read and written, with textures, colours and cut-outs |
 | 8 | Textures on meshes in both renderers | Done |
 | 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
-| 10 | Rigging: bones, weights, posing | Under way |
+| 10 | Rigging: bones, weights, posing | Bones, automatic weights, posing, glTF skins and animations done; a weight brush to come |
 | 11 | Terrain sculpting and Quake levels | |
 
 ## Still to settle
