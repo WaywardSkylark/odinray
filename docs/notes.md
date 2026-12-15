@@ -51,8 +51,10 @@ the plan in `design-item6.md`, after textures and painting.)
 - Review: an edited glTF would have been saved over the user's file, dropping its materials,
   skins and animations; it now goes beside the scene (`scene-meshN.glb`). Primitives with
   normals import smooth. Checked by hand on Khronos samples (Duck, AnimatedMorphCube, CesiumMan).
-- Not done: export writes no normals (engines will shade it flat), no materials, skins, sparse
-  accessors, or percent-encoded `.bin` names.
+- gltf2: export writes normals (smooth faces averaged, flat faces their own, split where they
+  meet), so engines shade it as odinray does; import reads smooth/flat per triangle from them;
+  `%20`-style `.bin` names decode. Review: a face with no area got a zero normal; now (0,1,0).
+- Not done: materials, textures, skins, sparse accessors.
 
 ### 2026-12-14: tools keep animation frames in step (lanturn's edit16)
 

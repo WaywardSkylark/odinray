@@ -140,7 +140,7 @@ gltf_reads_and_writes_files_by_extension :: proc(t: ^testing.T) {
 	dir := os.temp_directory(context.temp_allocator) or_else ""
 	glb_path := strings.concatenate({dir, "/odinray-gltf-test.glb"}, context.temp_allocator)
 	gltf_path := strings.concatenate({dir, "/odinray-gltf-embedded.gltf"}, context.temp_allocator)
-	bin_path := strings.concatenate({dir, "/odinray-gltf-side.bin"}, context.temp_allocator)
+	bin_path := strings.concatenate({dir, "/odinray gltf side.bin"}, context.temp_allocator)
 	side_path := strings.concatenate({dir, "/odinray-gltf-side.gltf"}, context.temp_allocator)
 	defer os.remove(glb_path)
 	defer os.remove(gltf_path)
@@ -162,7 +162,7 @@ gltf_reads_and_writes_files_by_extension :: proc(t: ^testing.T) {
 	bin := make([dynamic]u8, context.temp_allocator)
 	for x in ([9]f32{0, 0, 0, 1, 0, 0, 0, 1, 0}) do gltf_put_u32(&bin, transmute(u32)x)
 	testing.expect(t, os.write_entire_file(bin_path, bin[:]) == nil, "side bin written")
-	side_json := `{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Side"}],"meshes":[{"name":"Side","primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36,"uri":"odinray-gltf-side.bin"}]}`
+	side_json := `{"asset":{"version":"2.0"},"scenes":[{"nodes":[0]}],"nodes":[{"mesh":0,"name":"Side"}],"meshes":[{"name":"Side","primitives":[{"attributes":{"POSITION":0}}]}],"accessors":[{"bufferView":0,"componentType":5126,"count":3,"type":"VEC3"}],"bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":36}],"buffers":[{"byteLength":36,"uri":"odinray%20gltf%20side.bin"}]}`
 	testing.expect(t, os.write_entire_file(side_path, transmute([]u8)side_json) == nil, "side gltf written")
 	back3, ok3, message3 := meshio.load_mesh(side_path)
 	defer scene.mesh_destroy(&back3)
@@ -208,4 +208,40 @@ gltf_refuses_bad_buffers_modes_and_truncated_files :: proc(t: ^testing.T) {
 		}
 		delete(mut)
 	}
+}
+
+
+@(test)
+gltf_smooth_flags_survive_import_export_import :: proc(t: ^testing.T) {
+	m := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&m)
+	for &f, fi in m.faces do f.smooth = fi != 0   // one flat face, five smooth faces
+	first, ok, message := meshio.write_glb(m)
+	defer delete(first)
+	testing.expectf(t, ok, "first export: %s", message)
+	if !ok do return
+	// NORMAL must be in the exported JSON.
+	json_len := int(u32(first[12]) | u32(first[13]) << 8 | u32(first[14]) << 16 | u32(first[15]) << 24)
+	testing.expect(t, strings.contains(string(first[20:20 + json_len]), "\"NORMAL\""), "NORMAL attribute exported")
+
+	back, rok, rmessage := meshio.read_gltf_bytes(first, "")
+	defer scene.mesh_destroy(&back)
+	testing.expectf(t, rok, "first import: %s", rmessage)
+	if !rok do return
+	smooth_count := 0
+	for f in back.faces do if f.smooth do smooth_count += 1
+	testing.expectf(t, smooth_count == 10 && len(back.faces) == 12, "mixed smooth flags kept: %d of %d smooth", smooth_count, len(back.faces))
+	testing.expectf(t, len(back.positions) > 8, "smooth and flat faces use split vertices: %d points", len(back.positions))
+
+	second, sok, smessage := meshio.write_glb(back)
+	defer delete(second)
+	testing.expectf(t, sok, "second export: %s", smessage)
+	if !sok do return
+	back2, rok2, rmessage2 := meshio.read_gltf_bytes(second, "")
+	defer scene.mesh_destroy(&back2)
+	testing.expectf(t, rok2, "second import: %s", rmessage2)
+	if !rok2 do return
+	smooth2 := 0
+	for f in back2.faces do if f.smooth do smooth2 += 1
+	testing.expectf(t, smooth2 == 10 && len(back2.faces) == 12, "flags survive a second cycle: %d of %d smooth", smooth2, len(back2.faces))
 }

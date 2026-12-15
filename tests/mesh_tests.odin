@@ -188,14 +188,14 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 	testing.expect(t, scene.find_mesh(&s, id).source == obj, "and named after it")
 	{
 		m := scene.find_mesh(&s, id)
+		own := m.source
 		m.source = "/nowhere/someones-model.glb"
 		m.version += 1
 		glb := strings.concatenate({dir, "/odinray-test-edited-mesh1.glb"}, context.temp_allocator)
 		defer os.remove(glb)
 		testing.expect(t, meshio.save_scene_meshes(&s, file) && m.source == glb, "an edited glTF is saved beside the scene, not over the original")
-		m.source = obj
-		m.version += 1
-		_ = meshio.save_scene_meshes(&s, file)
+		delete(m.source)
+		m.source = own
 	}
 	kept := scene.without_removed(&s)
 	defer scene.destroy(&kept)
