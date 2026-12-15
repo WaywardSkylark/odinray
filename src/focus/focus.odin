@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Camera framing for "look at it": target the bounds' middle and pull back until the bounds
 // fill about two thirds of the view, keeping the camera's yaw and pitch.
 package focus

@@ -43,7 +43,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 8 | Textures on meshes in both renderers | Done |
 | 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
 | 10 | Rigging: bones, weights, posing | Done: bones, automatic weights, weight brush, posing, glTF skins and animations |
-| 11 | Terrain sculpting and Quake levels | |
+| 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | |
 
 ## Still to settle
 
@@ -52,9 +52,11 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 - **Formats.** glTF 2.0 covers Godot, Unity, Unreal and Blender. FBX is a closed format and is
   not planned.
 - **Levels (step 11).** Read and write each game's `.map` and `.bsp`. A `.map` is brushes (convex
-  solids from planes), which suits the boolean and mesh code. odinray compiles its own `.bsp`
-  (splitting, visibility and light baking), so a level is playable without outside tools.
-  Quake III levels also carry curved patches and lightmaps.
+  solids from planes), which suits the boolean and mesh code. Sculpted terrain becomes brushes
+  when a level is saved. odinray compiles the `.bsp` itself (splitting, visibility and light
+  baking) with the GPL map compilers built in (qbsp, vis and light for Quake and Quake II, q3map2
+  for Quake III), so a level is playable without outside tools. Quake III levels also carry curved
+  patches and lightmaps. Levels are tested in open-source engines.
 - **OpenArena** is its own target: a level made for it loads in OpenArena using only OpenArena's
   files.
 - **Game data** never goes in the repo or ships with odinray; tests that need a game's files skip

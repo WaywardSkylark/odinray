@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Mesh edit overlay: real face edges and point handles, without tessellating a face into
 // triangles (the diagonal of a triangle fan is not an edge of the model).
 package raster

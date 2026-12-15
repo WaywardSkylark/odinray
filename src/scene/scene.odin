@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // What a scene is made of. The editor changes a Scene; the viewport and the raytracer only read one.
 package scene
 

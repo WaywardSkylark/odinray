@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // CSG spans: booleans over the entry/exit intervals of the child shapes.
 package trace
 

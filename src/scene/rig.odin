@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Rigging: bones that turn parts of a mesh, and how much each point follows each bone.
 // `positions` stays the unposed (rest) shape that editing works on; a pose is drawn from `posed`.
 package scene

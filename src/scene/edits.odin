@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Changing a node, with undo. An undo step holds one node's values before and after, never a copy of the scene.
 package scene
 

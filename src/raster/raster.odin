@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The software viewport: tessellates simple shapes, clips them at the near plane and fills them.
 package raster
 

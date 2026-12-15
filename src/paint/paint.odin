@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Texture painting: preparing a painted copy, soft sRGB-correct stamping, tile undo and
 // writing painted pictures beside the scene. No UI and no renderer imports.
 package paint

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Vectors, rays and per-thread random numbers. Imports nothing from the project.
 package maths
 

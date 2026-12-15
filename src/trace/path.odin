@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The recursive path: direct sun/sky/lamp light, one diffuse bounce, and glass/metal
 // reflections that see the scene instead of only the sky.
 package trace

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Tag attachment: a child whose tag names a point on its parent's shown mesh sits at that
 // tag's frame (origin and basis axes) times its own transform.
 package scene

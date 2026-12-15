@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Quake II models (.md2): read and write, every frame kept.
 //
 // Header and frame layout follow the published MD2 description. Quake is Z-up; odinray is Y-up,

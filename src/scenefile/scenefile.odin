@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The plain-text scene file: one thing per line, version 1.  The caller owns read's message.
 package scenefile
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Tidy snapping for edit-mode drags.  A step is one tenth of the shape's size rounded to a
 // familiar number, and a move is snapped component-wise while an axis lock keeps its axis.
 package snapping

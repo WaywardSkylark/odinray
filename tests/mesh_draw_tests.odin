@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Self-tests for drawing mesh nodes in the viewport: ./build.sh test
 package tests
 

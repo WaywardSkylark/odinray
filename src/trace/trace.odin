@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The progressive raytracer: a coarse first look, then jittered passes on a small thread pool.
 package trace
 

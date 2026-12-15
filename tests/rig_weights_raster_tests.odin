@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Self-tests for the rig weight heat map, brush hits and brush cursor outline.
 package tests
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Dropdown and confirmation row for the immediate-mode kit.
 package ui
 

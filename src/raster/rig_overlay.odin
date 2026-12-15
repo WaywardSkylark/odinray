@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Rig overlay and picking: posed bone joints drawn over the viewport, joint selection,
 // and placing a bone inside a rest mesh for the Rig tab.
 package raster

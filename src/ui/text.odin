@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // A built-in 5x7 bitmap font drawn straight into the framebuffer, for the one-line status readout.
 package ui
 

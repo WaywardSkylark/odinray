@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Self-tests for the plain-text scene file: ./build.sh test
 package tests
 

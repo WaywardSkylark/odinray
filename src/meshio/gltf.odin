@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Reading and writing glTF 2.0. Import handles .gltf (JSON with embedded base64 or side .bin)
 // and .glb, triangle primitives only, baked node transforms, UVs, groups and morph targets as
 // animation frames. Export writes a .glb (and embedded .gltf) with triangles from the shared

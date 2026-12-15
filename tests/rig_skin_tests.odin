@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Rig skin stays one entry per point through every mesh tool, and edit mode edits the rest shape.
 package tests
 

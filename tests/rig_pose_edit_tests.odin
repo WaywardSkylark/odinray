@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Pose drags: small per-bone undo steps (no whole-mesh copies), live pose, multi-bone strokes,
 // cancel, empty/invalid cases, and keeping node/mesh drags from folding into pose edits.
 package tests

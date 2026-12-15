@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Reference pictures: an example scene must keep drawing the way it did. When a picture changes
 // on purpose, look at the new one and replace the file in tests/ref:
 //   ./odinray examples/shapes.odinray --shot tests/ref/shapes-viewport.png --size 320x180

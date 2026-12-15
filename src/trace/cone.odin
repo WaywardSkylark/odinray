@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // A finite cone: base radius R at y=-h/2, apex at y=+h/2.
 package trace
 

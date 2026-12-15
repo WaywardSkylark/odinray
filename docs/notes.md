@@ -16,7 +16,8 @@ language in the scene file.
 ## Decisions
 
 - **Name:** odinray. The first commits use the working title "modeler".
-- **Licence:** MIT, with an `SPDX-License-Identifier: MIT` line at the top of every source file.
+- **Licence:** GPL-2.0-or-later, with an `SPDX-License-Identifier: GPL-2.0-or-later` line at the top
+  of every source file. GPL lets odinray use the GPL Quake map compilers (qbsp, vis, light, q3map2).
 - **Compiler:** Odin `dev-2026-12`, pinned in `ODIN_VERSION`. `build.sh` stops if `odin version`
   doesn't contain that string. Upgrade on purpose, one release at a time, in a commit of its own.
   Odin's own `core/` and `vendor/` folders are the reference to read before using a library call,

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Whether the scene has changed since it was last saved. Every change to what the file holds is an
 // undo step, so the history tells: its position, and a count of new steps (an undo then a new
 // edit lands on the same position with different contents). Turning the camera or playing an

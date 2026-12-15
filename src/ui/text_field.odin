@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // A single-line text field.  The caller owns the buffer and fills Context.text_input.
 package ui
 

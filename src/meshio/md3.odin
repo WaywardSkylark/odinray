@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Quake III models (.md3): read and write, every animation frame and tag kept.
 //
 // The layout follows the published format description (icculus.org, "MD3 format"). A model is

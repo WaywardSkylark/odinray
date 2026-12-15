@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Quake I models (.mdl): read and write, every frame kept.
 //
 // The layout is the published Quake alias model: header, one skin, texture positions,

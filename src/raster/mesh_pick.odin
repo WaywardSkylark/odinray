@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Pixel picking for mesh nodes: which face, edge or point is under a viewport pixel.
 //
 // Picking uses the same camera as the viewport. Face picking casts the ray through the pixel

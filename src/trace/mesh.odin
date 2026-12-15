@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Triangle meshes: a BVH per scene.Mesh version, shared by snapshots and built on demand.
 package trace
 

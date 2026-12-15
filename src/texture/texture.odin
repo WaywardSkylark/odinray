@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Texture loading, caching, UV sampling and model texture resolution. No renderer imports.
 package texture
 

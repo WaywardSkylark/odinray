@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Hover hint, drawn in the end-of-frame overlay pass.  The caller supplies time.
 package ui
 

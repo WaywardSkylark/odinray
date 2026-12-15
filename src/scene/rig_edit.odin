@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Editing a rig: bones, weights and poses. Poses can be saved as animation frames.
 package scene
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Self-tests for the two-row tab bar, Rig panel layout and rig joint picking.
 package tests
 

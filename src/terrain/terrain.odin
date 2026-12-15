@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Deterministic value-noise terrain heights.  Heights are row major: z rows, x columns, y up.
 package terrain
 

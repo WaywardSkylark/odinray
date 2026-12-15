@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Randomized stress tests for the mesh tools. A failing case prints its seed, shape and step and
 // the run goes on through the other cases, then the test fails.
 package tests

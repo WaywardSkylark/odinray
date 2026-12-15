@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Edit mode: change a mesh's own points, edges and faces in the viewport.
 //
 package main

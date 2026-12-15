@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // A small immediate-mode kit over the bitmap framebuffer.  No project or SDL imports.
 package ui
 

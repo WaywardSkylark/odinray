@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Vertical layout of the edit-mode panel. Keeping these in one place lets the panel and its
 // layout test agree that the hint line never touches the first tool row.
 package editlayout

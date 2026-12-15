@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Reading and writing Wavefront OBJ, the plain-text mesh format every 3D program understands.
 // Kept: points, texture positions, faces of any size, groups, smoothing. Dropped: normals (they
 // are worked out from the faces), materials (the scene's materials are used), curves.

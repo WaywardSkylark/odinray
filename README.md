@@ -10,4 +10,4 @@ It is at the very start: a window, a sky, and the skeleton the rest will hang on
 - **Test:** `./build.sh test`
 
 The [manual](docs/manual.md) says how to use it; [notes.md](docs/notes.md) says how it is built and why.
-MIT licence.
+GPL licence, version 2 or later (GPL-2.0-or-later).

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Import a Quake III player model as one small hierarchy: Legs > Body > Head, with the body
 // riding lower.md3's tag_torso and the head riding upper.md3's tag_head.
 package player

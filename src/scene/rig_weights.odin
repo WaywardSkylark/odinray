@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Painting skin weights: small per-point edits, weight brushes and weight strokes with undo.
 package scene
 

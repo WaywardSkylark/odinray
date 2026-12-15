@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Sliders, colour fields and tabs for the immediate-mode kit.
 package ui
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Small maths for the edit-panel position fields: the middle of picked points and the world
 // offset that takes an axis value to a typed/dragged one.
 package numeric

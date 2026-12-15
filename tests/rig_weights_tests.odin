@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Weight brush core: add/subtract/smooth, stroke undo (only touched points), cancel, created skin.
 package tests
 

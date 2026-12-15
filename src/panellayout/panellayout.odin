@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The Undo/Redo buttons in the panel title bar.  Kept together so the main panel and the
 // layout test can agree they clear the title and each other.
 package panellayout

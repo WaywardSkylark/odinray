@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Self-tests for the mesh edit overlay: real face edges, point handles and their depth test.
 package tests
 

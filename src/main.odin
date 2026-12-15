@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The program: a window on a scene you can orbit, and a key that raytraces it.
 package main
 

@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // Polygon meshes: points, and faces of three or more corners. Faces keep their corner count
 // (quads stay quads) because editing works on faces; renderers ask for triangles.
 package scene

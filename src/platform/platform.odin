@@ -1,4 +1,4 @@
-// SPDX-License-Identifier: MIT
+// SPDX-License-Identifier: GPL-2.0-or-later
 // The window, the input and putting pixels on screen. Only this package and main know about SDL.
 package platform
 
