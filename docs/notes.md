@@ -43,6 +43,15 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: automatic texture layout (lanturn's uv1)
+
+- `scene.mesh_unwrap`: faces grouped into charts by box direction (split where neighbours turn
+  more than ~45 degrees), flattened, shelf-packed into [0,1] at one shared scale with a margin.
+  50k triangles in about 14 ms. `mesh_unwrap_step` is one undo step. Not yet on a button: it is
+  for painting (step 9).
+- Review: charts were flattened along their average normal, which a lopsided chart could fold
+  over; now along their box axis, which every face in the chart is within 55 degrees of.
+
 ### 2026-12-15: glTF colours and cutouts (lanturn's pbr1)
 
 - glTF `baseColorFactor` becomes the imported material's colour; `alphaMode: MASK` cuts out
