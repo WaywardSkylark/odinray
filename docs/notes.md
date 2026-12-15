@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: painting core (lanturn's paint1)
+
+- `src/paint`: `paint_prepare` gives a part a paintable picture (white 1024x1024, unwrapping first
+  if the model has no uvs; an existing picture is copied, never changed); `paint_stamp` is a soft
+  round brush blended in linear light; a stroke is one undo step holding only the 64x64 tiles it
+  touched; saving writes painted pictures as PNG beside the scene with a marker, never over a file
+  odinray did not write. Stamps bump `Texture.version` and the mesh version.
+- Noted, not changed: a painted Texture keeps a raw pointer to its scene; raytracer threads may
+  read pixels mid-stroke (a frame may mix old and new pixels, nothing worse). No UI yet (knob).
+
 ### 2026-12-15: the viewport draws textures (knob's tex3r)
 
 - Mesh faces: shaded colour x picture, perspective-correct uv (clipped at the near plane too);

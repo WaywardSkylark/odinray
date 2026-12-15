@@ -9,6 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import "src:paint"
 import "src:scene"
 import "src:texture"
 
@@ -275,7 +276,7 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 // OBJ. A mesh with no file gets one beside the scene: "room.odinray" gives "room-mesh2.obj".
 // Meshes no visible node uses are left alone.
 save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
-	all_ok := true
+	all_ok := paint.paint_save_scene(s, scene_path)
 	for &m, i in s.meshes {
 		used := false
 		for n in s.nodes {

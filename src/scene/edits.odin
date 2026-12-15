@@ -16,6 +16,12 @@ Node_Values :: struct {
 	hidden:   bool,
 }
 
+// One changed 64x64 texture tile: pixels before and after a paint stroke.
+Paint_Tile :: struct {
+	x, y, w, h: int,
+	before, after: []u8,
+}
+
 // One undo step: a node's values, or (when is_material) a material's, or (when is_sky) the sky's, before and after.
 Edit :: struct {
 	node:          Node_ID,
@@ -31,6 +37,11 @@ Edit :: struct {
 	mesh:          Mesh_ID,
 	points:        []u32,
 	points_before, points_after: []Vec3,
+	// A paint stroke holds only the 64x64 tiles it touched; the hook in src:paint writes them
+	// into the painted texture, since scene does not import texture.
+	is_paint: bool,
+	paint_name: string,
+	paint_tiles: []Paint_Tile,
 	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
 	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
 	is_mesh_shape: bool,
@@ -65,6 +76,12 @@ edit_free :: proc(e: Edit) {
 	delete(e.name_after)
 	delete(e.tag_before)
 	delete(e.tag_after)
+	delete(e.paint_name)
+	for t in e.paint_tiles {
+		delete(t.before)
+		delete(t.after)
+	}
+	delete(e.paint_tiles)
 }
 
 // Rename a node as one undo step. Does nothing for an empty or unchanged name.
@@ -279,7 +296,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -321,6 +338,40 @@ set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 	return true
 }
 
+@(private)
+Paint_Tile_Apply_Proc :: #type proc(name: string, tiles: []Paint_Tile, after: bool)
+
+@(private)
+paint_tile_apply: Paint_Tile_Apply_Proc
+
+set_paint_tile_apply :: proc(hook: Paint_Tile_Apply_Proc) {
+	paint_tile_apply = hook
+}
+
+@(private)
+apply_paint :: proc(s: ^Scene, e: Edit, after: bool) {
+	if paint_tile_apply != nil do paint_tile_apply(e.paint_name, e.paint_tiles, after)
+	if m := find_mesh(s, e.mesh); m != nil do m.version += 1
+	touch(s)
+}
+
+// Record a finished paint stroke as one undo step. `tiles` and its pixel buffers move to history.
+push_paint_edit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, name: string, tiles: []Paint_Tile) {
+	if find_mesh(s, id) == nil {
+		for t in tiles {
+			delete(t.before)
+			delete(t.after)
+		}
+		delete(tiles)
+		return
+	}
+	drop_undone(h)
+	append(&h.edits, Edit{is_paint = true, mesh = id, paint_name = strings.clone(name), paint_tiles = tiles})
+	h.at += 1
+	if m := find_mesh(s, id); m != nil do m.version += 1
+	touch(s)
+}
+
 undo :: proc(s: ^Scene, h: ^History) -> bool {
 	if h.at == 0 do return false
 	h.at -= 1
@@ -329,6 +380,8 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 		rename_node(s, e.node, e.name_before)
 	} else if e.is_tag {
 		apply_tag(s, e.node, e.tag_before)
+	} else if e.is_paint {
+		apply_paint(s, e, false)
 	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_before)
 	} else if e.is_mesh {
@@ -353,6 +406,8 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		rename_node(s, e.node, e.name_after)
 	} else if e.is_tag {
 		apply_tag(s, e.node, e.tag_after)
+	} else if e.is_paint {
+		apply_paint(s, e, true)
 	} else if e.is_mesh_shape {
 		apply_mesh_shape(s, e.mesh, e.mesh_after)
 	} else if e.is_mesh {
