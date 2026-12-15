@@ -22,9 +22,11 @@ MAX_FILE_BYTES :: 64 << 20
 
 // RGBA8 pixels in the file's sRGB encoding; sample() converts to linear light.
 Texture :: struct {
-	width:  int,
-	height: int,
-	pixels: []u8,
+	width:       int,
+	height:      int,
+	pixels:      []u8,
+	painted:     bool,   // created or copied by the paint tools (odinray may overwrite its PNG)
+	paint_dirty: bool,   // pixels changed since the last scene save
 }
 
 @(private)
@@ -47,11 +49,16 @@ texture_cache_ensure :: proc() {
 texture_cache_clear :: proc() {
 	sync.mutex_lock(&texture_lock)
 	if texture_cache != nil {
+		seen := make(map[^Texture]bool, context.temp_allocator)
 		for key, tex in texture_cache {
-			delete(tex.pixels)
-			free(tex)
+			if !seen[tex] {
+				seen[tex] = true
+				delete(tex.pixels)
+				free(tex)
+			}
 			delete(key)
 		}
+		delete(seen)
 		delete(texture_cache)
 		texture_cache = nil
 	}
@@ -109,6 +116,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
 	if found, has := texture_cache[key]; has do return found, true, ""
+	if found, has := texture_cache[path]; has do return found, true, ""
 	data: []u8
 	label := path
 	if is_data {
@@ -129,6 +137,71 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !dok do return nil, false, dmsg
 	texture_cache[strings.clone(key)] = decoded_tex
 	return decoded_tex, true, ""
+}
+
+// Register a paint-owned texture under a cache name. Ownership of pixels moves to the cache.
+texture_register_painted :: proc(name: string, width, height: int, pixels: []u8) -> ^Texture {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	texture_cache_ensure()
+	if old, has := texture_cache[name]; has {
+		delete(old.pixels)
+		free(old)
+	}
+	tex := new(Texture)
+	tex.width, tex.height, tex.pixels = width, height, pixels
+	tex.painted = true
+	tex.paint_dirty = true
+	texture_cache[strings.clone(name)] = tex
+	return tex
+}
+
+texture_is_painted :: proc(name: string) -> bool {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	if texture_cache == nil do return false
+	if tex, has := texture_cache[name]; has do return tex.painted
+	return false
+}
+
+texture_lookup :: proc(name: string) -> ^Texture {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	if texture_cache == nil do return nil
+	if tex, has := texture_cache[name]; has do return tex
+	return nil
+}
+
+// Register another cache name for the same texture (e.g. its saved file path); cache_clear
+// frees each texture once.
+texture_alias :: proc(name: string, tex: ^Texture) {
+	if tex == nil do return
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	texture_cache_ensure()
+	if old, has := texture_cache[name]; has {
+		if old == tex do return
+		other_key := false
+		for k, v in texture_cache do if k != name && v == old {
+			other_key = true
+			break
+		}
+		if !other_key {
+			delete(old.pixels)
+			free(old)
+		}
+		texture_cache[name] = tex
+		return
+	}
+	texture_cache[strings.clone(name)] = tex
+}
+
+texture_mark_dirty :: proc(tex: ^Texture) {
+	if tex != nil do tex.paint_dirty = true
+}
+
+texture_mark_clean :: proc(tex: ^Texture) {
+	if tex != nil do tex.paint_dirty = false
 }
 
 // The texture as PNG bytes (temp memory), for files that only take PNG or JPEG, such as glTF.
@@ -318,6 +391,13 @@ load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool,
 	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
 	img := m.group_images[group] if group < len(m.group_images) else ""
 	path := resolve_mesh_image(m.source, m.groups[group], img)
-	if path == "" do return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
-	return texture_load(path)
+	if path == "" {
+		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
+		return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
+	}
+	loaded, lok, lmsg := texture_load(path)
+	if !lok && path != img {
+		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
+	}
+	return loaded, lok, lmsg
 }
