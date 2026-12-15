@@ -999,6 +999,7 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	m.positions = positions
 	for &f in m.frames do delete(f)
 	delete(m.frames)
+	m.frames = nil
 	for f in extra do append(&m.frames, f)
 	delete(extra)
 

@@ -43,6 +43,14 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-14: tools keep animation frames in step (lanturn's edit16)
+
+- A property test gives a model two frames that are frame 0 shifted along x, runs every tool,
+  and checks the frames are still the new frame 0 shifted. Mirror X is left out: it can't keep
+  that shift by definition.
+- It found one bug: Weld freed the frame list and then appended to the freed list (bad frees,
+  wrong frame count on animated models).
+
 ### 2026-12-14: scene files keep a model's frame
 
 - A model node writes `frame N` when it shows a frame other than the first, and reading it
