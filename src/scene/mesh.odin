@@ -47,11 +47,15 @@ Mesh :: struct {
 	has_import_color: bool,
 	tags:         [dynamic]Mesh_Tag,
 	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
+	bones:        [dynamic]Mesh_Bone,  // see rig.odin
+	skin:         [dynamic]Mesh_Skin,  // one per point when rigged; a point past the end follows no bone
+	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
 }
 
 // The points of the frame on show.
 mesh_points :: proc(m: Mesh) -> []Vec3 {
 	if m.shown > 0 && m.shown <= len(m.frames) && len(m.frames[m.shown - 1]) == len(m.positions) do return m.frames[m.shown - 1][:]
+	if m.shown == 0 && len(m.posed) == len(m.positions) && len(m.posed) > 0 do return m.posed[:]
 	return m.positions[:]
 }
 
@@ -85,6 +89,10 @@ mesh_destroy :: proc(m: ^Mesh) {
 		delete(t.frames)
 	}
 	delete(m.tags)
+	for b in m.bones do delete(b.name)
+	delete(m.bones)
+	delete(m.skin)
+	delete(m.posed)
 	m^ = {}
 }
 
@@ -116,6 +124,13 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 		append(&c.frames, ..t.frames[:])
 		append(&out.tags, c)
 	}
+	for b in m.bones {
+		c := b
+		c.name = strings.clone(b.name)
+		append(&out.bones, c)
+	}
+	append(&out.skin, ..m.skin[:])
+	append(&out.posed, ..m.posed[:])
 	return out
 }
 

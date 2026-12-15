@@ -36,10 +36,10 @@ in `notes.md` records what has landed.
 | 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Extrude, inset, delete, Mesh box, any plain shape to a mesh, split edges, join points: done |
 | 5 | Saving an edited mesh; OBJ export from the window | Done: meshes saved beside the scene; Save as OBJ in edit mode |
 | 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read then write | Done: all three read and written, frames kept, frames playable in the window |
-| 7 | glTF 2.0, the format current engines take | |
-| 8 | Textures on meshes in both renderers | |
-| 9 | Paint on the model | |
-| 10 | Rigging: bones, weights, posing (decided 14 Dec, after textures and painting) | |
+| 7 | glTF 2.0, the format current engines take | Done: read and written, with textures, colours and cut-outs |
+| 8 | Textures on meshes in both renderers | Done |
+| 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
+| 10 | Rigging: bones, weights, posing (decided 14 Dec, after textures and painting) | Under way: bone and weight data in `src/scene/rig.odin` |
 | 11 | Terrain sculpting | |
 
 The interface restyle runs alongside, because it touches only `src/ui`.
