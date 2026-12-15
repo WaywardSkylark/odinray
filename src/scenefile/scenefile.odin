@@ -22,7 +22,7 @@ VEC_EPS :: 1e-6
 // and context.temp_allocator for its line/token scratch.  The returned message is owned by the
 // caller, who must delete it when it is not "".
 
-Writer :: struct { b: ^strings.Builder, base: string }   // base: the scene file's folder, absolute
+Writer :: struct { b: ^strings.Builder, base: string, stem: string }   // base: the scene file's folder, absolute; stem names terrain side files
 
 wstr :: proc(w: Writer, s: string) { strings.write_string(w.b, s) }
 wbyte :: proc(w: Writer, c: byte) { strings.write_byte(w.b, c) }
@@ -84,12 +84,19 @@ write_pose_name :: proc(w: Writer, name: string) {
 	}
 }
 
+@(private)
+terrain_file_name :: proc(stem: string, id: scene.Node_ID) -> string {
+	return fmt.tprintf("%s-terrain%d.f32", stem, int(id))
+}
+
 // With `base_dir` (the folder the scene is saved in), model files inside it are written relative
-// to it, so the scene and its models can move together.
-write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -> string {
+// to it, so the scene and its models can move together. `stem` names the terrain height side
+// files; when empty it falls back to "scene".
+write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", stem := "") -> string {
 	b := strings.builder_make(allocator)
-	w := Writer{&b, ""}
+	w := Writer{b = &b, stem = stem}
 	if base_dir != "" do w.base, _ = filepath.abs(base_dir, context.temp_allocator)
+	if w.stem == "" do w.stem = "scene"
 	wstr(w, "odinray scene 1")
 	wline(w)
 	wkey(w, "camera target")
@@ -184,6 +191,12 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -
 		source := ""
 		if ref, ok := shape.(scene.Mesh_Ref); ok do source = path_from(w.base, scene.find_mesh(s, ref.mesh).source)
 		write_node(w, node, mapping, source)
+		if hf, ok := shape.(scene.Heightfield); ok && hf.sculpted {
+			wstr(w, "  heights \"")
+			write_escaped(w, terrain_file_name(w.stem, node.id))
+			wstr(w, "\"")
+			wline(w)
+		}
 		// An animated model keeps the frame it shows, so a posed Quake model opens posed.
 		if ref, ok := shape.(scene.Mesh_Ref); ok {
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
@@ -304,8 +317,14 @@ Reader :: struct {
 	base:          string,   // the scene file's folder, where model paths start
 	line:          int,
 	err:           string,
+	warnings:      [dynamic]string,   // non-fatal problems; joined into the message read returns
 	parent_line:   [dynamic]int,
 	material_line: [dynamic]int,
+}
+
+@(private)
+warn :: proc(r: ^Reader, msg: string) {
+	append(&r.warnings, fmt.aprintf("line %d: %s", r.line, msg))
 }
 
 fail :: proc(r: ^Reader, msg: string) {
@@ -649,6 +668,10 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 	}
 	tmp: scene.Scene
 	r := Reader{base = base_dir}
+	defer {
+		for w in r.warnings do delete(w)
+		delete(r.warnings)
+	}
 	defer delete(r.parent_line)
 	defer delete(r.material_line)
 	current := -1
@@ -737,8 +760,24 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 	}
 	scene.touch(&tmp)
 	s^ = tmp
-	if skipped > 0 do return true, fmt.aprintf("skipped %d unknown line%s", skipped, skipped == 1 ? "" : "s")
-	return true, ""
+	return true, reader_message(&r, skipped)
+}
+
+@(private)
+reader_message :: proc(r: ^Reader, skipped: int) -> string {
+	if len(r.warnings) == 0 && skipped == 0 do return ""
+	b := strings.builder_make(context.allocator)
+	first := true
+	for w in r.warnings {
+		if !first do strings.write_string(&b, "; ")
+		strings.write_string(&b, w)
+		first = false
+	}
+	if skipped > 0 {
+		if !first do strings.write_string(&b, "; ")
+		strings.write_string(&b, fmt.tprintf("skipped %d unknown line%s", skipped, skipped == 1 ? "" : "s"))
+	}
+	return strings.to_string(b)
 }
 
 @(private)
@@ -830,11 +869,109 @@ apply_pose_line :: proc(line: string, s: ^scene.Scene, current: int) -> (ok: boo
 	return true, ""
 }
 
+@(private)
+read_f32_le :: proc(data: []byte, at: int) -> f32 {
+	bits := u32(data[at]) | (u32(data[at + 1]) << 8) | (u32(data[at + 2]) << 16) | (u32(data[at + 3]) << 24)
+	return transmute(f32)bits
+}
+
+// The `heights "file"` property loads a sculpted terrain's raw little-endian f32 side file.
+// A missing or bad file is not fatal: the seed samples made when the node was read stay, and a
+// warning says what happened.
+@(private)
+read_heights :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
+	raw := r.rest
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') do i += 1
+	if !strings.has_prefix(raw[i:], "heights") {
+		fail(r, "expected heights")
+		return false
+	}
+	i += len("heights")
+	if i >= len(raw) || (raw[i] != ' ' && raw[i] != '\t') {
+		warn(r, "terrain heights needs a quoted file name; using the seed")
+		return true
+	}
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') do i += 1
+	filename, next, name_ok := read_name(raw, i)
+	if !name_ok {
+		warn(r, "terrain heights needs a quoted file name; using the seed")
+		return true
+	}
+	defer delete(filename)
+	if strings.trim_space(raw[next:]) != "" {
+		warn(r, "terrain heights has extra text after the file name; using the seed")
+		return true
+	}
+	shape, _ := s.nodes[current].kind.(scene.Shape)
+	hf, is_hf := shape.(scene.Heightfield)
+	if !is_hf {
+		warn(r, "heights does not belong to a terrain; ignored")
+		return true
+	}
+	w, h := hf.res[0], hf.res[1]
+	if w <= 0 || h <= 0 {
+		warn(r, fmt.tprintf("terrain heights file %s: bad terrain size; using the seed", filename))
+		return true
+	}
+	resolved := filename
+	if r.base != "" && !filepath.is_abs(filename) {
+		if joined, join_err := filepath.join({r.base, filename}, context.temp_allocator); join_err == .None {
+			resolved = joined
+		}
+	}
+	if !os.exists(resolved) {
+		warn(r, fmt.tprintf("terrain heights file %s: missing; using the seed", filename))
+		return true
+	}
+	data, read_err := os.read_entire_file(resolved, context.allocator)
+	if read_err != nil {
+		warn(r, fmt.tprintf("terrain heights file %s: unreadable; using the seed", filename))
+		return true
+	}
+	defer delete(data)
+	count := w * h
+	if len(data) != count * size_of(f32) {
+		warn(r, fmt.tprintf("terrain heights file %s: wrong size; using the seed", filename))
+		return true
+	}
+	samples := make([]f32, count)
+	reason := ""
+	for k in 0 ..< count {
+		v := read_f32_le(data, k * 4)
+		if math.is_nan(v) || math.is_inf(v, 0) {
+			reason = "non-finite height"
+			break
+		}
+		if v < 0 || v > 1 {
+			reason = "height outside 0..1"
+			break
+		}
+		samples[k] = v
+	}
+	if reason != "" {
+		delete(samples)
+		warn(r, fmt.tprintf("terrain heights file %s: %s; using the seed", filename, reason))
+		return true
+	}
+	delete(hf.samples)
+	hf.samples = samples
+	hf.sculpted = true
+	hf.version = 1
+	hf.dirty = true
+	hf.dirty_min = {0, 0}
+	hf.dirty_max = {w - 1, h - 1}
+	s.nodes[current].kind = scene.Shape(hf)
+	return true
+}
+
 read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	key := r.fields[0]
 	switch key {
 	case "pose":
 		return read_pose(r, s, current)
+	case "heights":
+		return read_heights(r, s, current)
 	case "parent":
 		if !need(r, 2) { return false }
 		s.nodes[current].parent = scene.Node_ID(integer(r, 1))
@@ -896,8 +1033,38 @@ path_from :: proc(base, source: string) -> string {
 	return out
 }
 
+@(private)
+write_f32_le :: proc(buf: []byte, at: int, v: f32) {
+	bits := transmute(u32)v
+	buf[at] = byte(bits & 0xFF)
+	buf[at + 1] = byte((bits >> 8) & 0xFF)
+	buf[at + 2] = byte((bits >> 16) & 0xFF)
+	buf[at + 3] = byte((bits >> 24) & 0xFF)
+}
+
 save :: proc(path: string, s: ^scene.Scene) -> bool {
-	text := write(s, context.allocator, filepath.dir(path))
+	if s == nil do return false
+	dir := filepath.dir(path)
+	stem := filepath.base(path)
+	if strings.has_suffix(stem, ".odinray") do stem = stem[:len(stem) - len(".odinray")]
+	if stem == "" do stem = "scene"
+	// Side files go first: if one cannot be written, leave the old scene file alone.
+	for n in s.nodes {
+		hf, is_hf := scene.as_heightfield(n)
+		if !is_hf || !hf.sculpted do continue
+		w, h := hf.res[0], hf.res[1]
+		if w <= 0 || h <= 0 do return false
+		count := w * h
+		if len(hf.samples) < count do return false
+		side_path, join_err := filepath.join({dir, terrain_file_name(stem, n.id)}, context.temp_allocator)
+		if join_err != .None do return false
+		data := make([]byte, count * size_of(f32))
+		for k in 0 ..< count do write_f32_le(data, k * 4, hf.samples[k])
+		write_err := os.write_entire_file(side_path, data)
+		delete(data)
+		if write_err != nil do return false
+	}
+	text := write(s, context.allocator, dir, stem)
 	defer delete(text)
 	return os.write_entire_file(path, transmute([]byte)text) == nil
 }
