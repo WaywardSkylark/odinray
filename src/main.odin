@@ -18,6 +18,7 @@ import "src:maths"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
+import "src:levelio"
 import "src:terrain"
 import "src:trace"
 import "src:ui"
@@ -43,6 +44,8 @@ USAGE :: `usage: odinray [SCENE] [--import FILE.obj] [--save SCENE] [--draft|--f
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
+  --level q1 OUT.bsp  write a Quake 1 .map, .wad and compiled .bsp to OUT.bsp and exit
+  --quake DIR      Quake folder with id1/pak0.pak for the palette (optional)
 `
 
 PANEL_W :: 150
@@ -63,6 +66,10 @@ safe_buf: [160]u8  // the file this scene was loaded from or last saved to: savi
 safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_save: bool    // the Save button was pressed
+want_export: bool  // the Export level button was pressed
+QUAKE_FIELD :: 83
+quake_buf: [160]u8  // the Sky tab's Quake folder field
+quake_len: int
 PATH_FIELD :: 77
 playing: bool        // the selected mesh's animation is playing
 play_at: time.Time   // when the last frame was shown
@@ -134,6 +141,21 @@ is_flat :: proc(n: scene.Node) -> bool {
 	case scene.Plane, scene.Heightfield: return true
 	}
 	return false
+}
+
+is_player_start :: proc(n: scene.Node) -> bool {
+	_, ok := n.kind.(scene.Player_Start)
+	return ok
+}
+
+// Where the Sky tab's Export level button writes: beside the scene file named in path_buf.
+level_output_path :: proc() -> string {
+	path := string(path_buf[:path_len])
+	if path == "" do return strings.concatenate({"level.bsp"}, context.temp_allocator)
+	lower := strings.to_lower(path, context.temp_allocator)
+	if strings.has_suffix(lower, ".odinray") do path = path[:len(path) - len(".odinray")]
+	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") do return path
+	return strings.concatenate({path, ".bsp"}, context.temp_allocator)
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
@@ -315,6 +337,10 @@ node_bounds_at :: proc(s: ^scene.Scene, n: ^scene.Node, parent: scene.Transform)
 		llo, lhi, lok := shape_local_bounds(s, shape)
 		if !lok do return
 		return transform_bounds(xf, llo, lhi)
+	}
+	if _, is_player := n.kind.(scene.Player_Start); is_player {
+		p := xf.position
+		return {p.x - 0.25, p.y - 0.75, p.z - 0.25}, {p.x + 0.35, p.y + 0.75, p.z + 0.25}, true
 	}
 	if _, is_op := n.kind.(scene.CSG_Op); is_op {
 		for &ch in s.nodes {
@@ -500,21 +526,30 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
 			p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
 			p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
-			shape, _ := n.kind.(scene.Shape)
-			if _, is_plane := shape.(scene.Plane); !is_plane {
-				// One number for all three axes; a shape stretched in a file keeps its proportions.
-				was := v.xform.scale.y
-				now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
-				if now != was do v.xform.scale *= now / was
+			shape, is_shape := n.kind.(scene.Shape)
+			is_plane := false
+			if is_shape {
+				_, is_plane = shape.(scene.Plane)
+			}
+			_, is_player := n.kind.(scene.Player_Start)
+			if !is_plane {
+				if !is_player {
+					// One number for all three axes; a shape stretched in a file keeps its proportions.
+					was := v.xform.scale.y
+					now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
+					if now != was do v.xform.scale *= now / was
+				}
 				// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
 				// change on top of the rotation, so the angles shown may jump but the shape never does.
 				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-				if now := ui.drag_number(c, 36, X, 234, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				if now := ui.drag_number(c, 36, X, 234 if !is_player else 215, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
 					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 				}
-				if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
-					v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+				if !is_player {
+					if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+						v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+					}
 				}
 				v.xform.rotation = linalg.normalize(v.xform.rotation)
 			}
@@ -528,7 +563,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 					"Sculpt this terrain's heights")
 			}
 			_, plain_shape := n.kind.(scene.Shape)
-			can_split := !plain_shape && n.parent == 0   // a boolean or group shares the row with Take apart
+			_, is_pstart := n.kind.(scene.Player_Start)
+			can_split := !plain_shape && !is_pstart && n.parent == 0   // a boolean or group shares the row with Take apart
 			can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
 			if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
 				scene.remove_node(s, history, selected)
@@ -578,10 +614,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 						combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
 					}
 				}
-			} else if n.parent == 0 && !is_flat(n^) {
+			} else if n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
 				others := make([dynamic]string, context.temp_allocator)
 				other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-				for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) {
+				for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) && !is_player_start(o) {
 					if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
 					append(&others, o.name)
 					append(&other_ids, o.id)
@@ -666,13 +702,16 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		scene.set_sky(s, history, k, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
 		ui.tooltip(c, X, 138, W, 18, "Show the sun as a disc in the sky")
 		ui.tooltip(c, X, 198, W, 18, "Fade far things into the sky")
-		ui.tooltip(c, X, 240, W, 18, "Draft: fast. Fine: slow, cleaner")
-		ui.label(c, X, 226, "Render quality")
-		quality = trace.Quality(ui.tabs(c, 74, X, 240, W, {"Draft", "Normal", "Fine"}, int(quality)))
-		ui.label(c, X, 268, "File")
-		ui.text_field(c, PATH_FIELD, X, 282, W, 18, path_buf[:len(path_buf) - 8], &path_len)   // room for ".odinray"
+		ui.label(c, X, 218, "Render quality")
+		quality = trace.Quality(ui.tabs(c, 74, X, 230, W, {"Draft", "Normal", "Fine"}, int(quality)))
+		ui.tooltip(c, X, 230, W, 18, "Draft: fast. Fine: slow, cleaner")
+		ui.label(c, X, 250, "File")
+		ui.text_field(c, PATH_FIELD, X, 262, W, 18, path_buf[:len(path_buf) - 8], &path_len)   // room for ".odinray"
 		if c.focus_id == PATH_FIELD do save_armed = false   // a new name is a new question
-		if ui.button(c, 78, X, 304, W, 18, "Replace file" if save_armed else "Save") do want_save = true
+		ui.label(c, X, 282, "Quake folder")
+		ui.text_field(c, QUAKE_FIELD, X, 294, W, 18, quake_buf[:], &quake_len)
+		if ui.button(c, 78, X, 318, (W - 2) / 2, 18, "Replace file" if save_armed else "Save") do want_save = true
+		if ui.button(c, 79, X + (W - 2) / 2 + 2, 318, W - (W - 2) / 2 - 2, 18, "Export level") do want_export = true
 	case panel_tab == 2:
 		Choice :: struct { label, name: string, kind: scene.Shape }
 		choices := [5]Choice{
@@ -734,6 +773,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
 			selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 		}
+		if ui.button(c, 63, X, 304, W, 18, "Player start") {
+			// Quake's player origin sits 24 units (0.75 odinray units) above the floor.
+			at := maths.Vec3{s.camera.target.x, 0.75, s.camera.target.z}
+			material := scene.Material_ID(0)
+			if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
+			selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, material)
+		}
+		ui.tooltip(c, X, 304, W, 18, "Where the player starts in an exported Quake level")
 	case panel_tab == 4:
 		// Brush settings; the colour field starts at the same row as the Look tab's.
 		paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
@@ -1013,7 +1060,7 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot, scene_path, save_path, import_path: string
+	shot, scene_path, save_path, import_path, level_game, level_out, quake_dir: string
 	use_trace := false
 	with_panel := false
 	w, h := FB_W, FB_H
@@ -1040,6 +1087,20 @@ main :: proc() {
 			panel_tab = 4
 		case "--tab5":   // with --panel: show the Rig tab
 			panel_tab = 5
+		case "--level":
+			if i + 1 >= len(args) {
+				fmt.eprintf("odinray: %s needs a game name (q1)\n%s", args[i], USAGE)
+				os.exit(2)
+			}
+			level_game = args[i + 1]
+			i += 1
+		case "--quake":
+			if i + 1 >= len(args) {
+				fmt.eprintf("odinray: %s needs a folder\n%s", args[i], USAGE)
+				os.exit(2)
+			}
+			quake_dir = args[i + 1]
+			i += 1
 		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
@@ -1063,11 +1124,18 @@ main :: proc() {
 			}
 			i += 1
 		case:
-			if strings.has_prefix(args[i], "-") || scene_path != "" {
+			if strings.has_prefix(args[i], "-") {
 				fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
 				os.exit(2)
 			}
-			scene_path = args[i]
+			if scene_path == "" {
+				scene_path = args[i]
+			} else if level_game != "" && level_out == "" {
+				level_out = args[i]
+			} else {
+				fmt.eprintf("odinray: too many arguments: %s\n%s", args[i], USAGE)
+				os.exit(2)
+			}
 		}
 	}
 
@@ -1098,7 +1166,29 @@ main :: proc() {
 			fmt.eprintf("odinray: could not write %s\n", save_path)
 			os.exit(1)
 		}
-		if shot == "" do return
+		if shot == "" && level_game == "" do return
+	}
+	if level_game != "" {
+		if level_game != "q1" {
+			fmt.eprintf("odinray: unknown level format %s (supported: q1)\n", level_game)
+			os.exit(2)
+		}
+		if level_out == "" {
+			fmt.eprintf("odinray: --level q1 needs an output .bsp path\n%s", USAGE)
+			os.exit(2)
+		}
+		ok, lmsg := levelio.export_q1(&s, level_out, quake_dir)
+		if !ok {
+			fmt.eprintf("odinray: level export: %s\n", lmsg)
+			os.exit(1)
+		}
+		if lmsg != "" {
+			fmt.printf("%s\n", lmsg)
+			delete(lmsg)
+		} else {
+			fmt.printf("wrote %s\n", level_out)
+		}
+		return
 	}
 	view := raster.target_make(w, h)
 	defer raster.target_destroy(&view)
@@ -1310,6 +1400,26 @@ main :: proc() {
 				changed = true
 			}
 			status_at = {}
+		}
+		if want_export {
+			want_export = false
+			out_path := level_output_path()
+			ok, lmsg := levelio.export_q1(&s, out_path, string(quake_buf[:quake_len]))
+			if ok {
+				if lmsg != "" {
+					n := copy(notice_buf[:], lmsg)
+					notice = string(notice_buf[:n])
+				} else {
+					notice = fmt.bprintf(notice_buf[:], "wrote %s", out_path)
+				}
+			} else {
+				notice = fmt.bprintf(notice_buf[:], "level export failed: %s", lmsg)
+			}
+			delete(lmsg)
+			notice_until = time.time_add(time.now(), 8 * time.Second)
+			status_at = {}
+			changed = true
+			redraw_next = true
 		}
 		if input.redo && !stroking {
 			scene.redo(&s, &history)
