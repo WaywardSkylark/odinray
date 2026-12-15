@@ -1205,17 +1205,11 @@ visible_node :: proc(s: ^scene.Scene, n: scene.Node) -> bool {
 @(private)
 flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 	out: [dynamic]Flat_Shape
-	for n in s.nodes {
+	for &n in s.nodes {
 		if !visible_node(s, n) do continue
 		if _, is_group := n.kind.(scene.Group); is_group do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op do continue
-		x := n.xform
-		for up := n.parent; up != 0; {
-			p := scene.find_node(s, up)
-			if p == nil do break
-			x = compose_xform(p.xform, x)
-			up = p.parent
-		}
+		x := scene.node_world_xform(s, &n)
 		sh, ok := flat_shape_x(n, x, s)
 		if ok do append(&out, sh)
 	}
@@ -1225,7 +1219,7 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 @(private)
 flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 	out: [dynamic]Flat_Shape
-	for n in s.nodes {
+	for &n in s.nodes {
 		if !visible_node(s, n) do continue
 		shape, is_shape := n.kind.(scene.Shape)
 		if !is_shape do continue
@@ -1243,13 +1237,7 @@ flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 			up = p.parent
 		}
 		if in_boolean do continue
-		x := n.xform
-		for up := n.parent; up != 0; {
-			p := scene.find_node(s, up)
-			if p == nil do break
-			x = compose_xform(p.xform, x)
-			up = p.parent
-		}
+		x := scene.node_world_xform(s, &n)
 		sh, ok := flat_shape_x(n, x, s)
 		if ok do append(&out, sh)
 	}

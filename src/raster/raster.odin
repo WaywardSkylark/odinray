@@ -162,22 +162,13 @@ shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.
 
 collect_point_lights :: proc(s: ^scene.Scene) {
 	POINT_COUNT = 0
-	for n in s.nodes {
+	for &n in s.nodes {
 		if n.hidden do continue
 		i := int(n.material)
 		if i < 0 || i >= len(s.materials) do continue
 		e := s.materials[i].emission
 		if maths.length(e) < 1e-6 do continue
-		xf := n.xform
-		cur := n
-		for _ in 0 ..< len(s.nodes) {
-			if cur.parent == 0 do break
-			parent: ^scene.Node
-			for pi in 0 ..< len(s.nodes) do if s.nodes[pi].id == cur.parent { parent = &s.nodes[pi]; break }
-			if parent == nil do break
-			xf = compose_xform(parent.xform, xf)
-			cur = parent^
-		}
+		xf := scene.node_world_xform(s, &n)
 		if POINT_COUNT < len(POINT_LIGHTS) {
 			POINT_LIGHTS[POINT_COUNT] = {xf.position, e}
 			POINT_COUNT += 1
@@ -694,9 +685,19 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	t.triangles_drawn += 1
 	node := &s.nodes[0]
+	placed_node: scene.Node
 	if tri.pattern.kind != .None {
 		for &n in s.nodes {
-			if n.id == scene.Node_ID(tri.node) { node = &n; break }
+			if n.id == scene.Node_ID(tri.node) {
+				if n.parent != 0 {
+					placed_node = n
+					placed_node.xform = scene.node_world_xform(s, &n)
+					node = &placed_node
+				} else {
+					node = &n
+				}
+				break
+			}
 		}
 	}
 	poly: [MAX_POLY]Tri_Vertex
@@ -1066,6 +1067,11 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 }
 
 hu32 :: proc(h: u64, v: u32) -> u64 { return (h ~ u64(v)) * 0x100000001B3 }
+hstr :: proc(h: u64, s: string) -> u64 {
+	r := hu32(h, u32(len(s)))
+	for i in 0 ..< len(s) do r = hu32(r, u32(s[i]))
+	return r
+}
 hf32 :: proc(h: u64, v: f32) -> u64 { return hu32(h, transmute(u32)v) }
 hvec :: proc(h: u64, v: maths.Vec3) -> u64 {
 	r := h
@@ -1088,6 +1094,7 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 		h = hu32(h, u32(n.parent))
 		h = hu32(h, u32(n.hidden))
 		h = hu32(h, u32(n.material))
+		h = hstr(h, n.tag)
 		h = hxf(h, n.xform)
 		if shape, ok := n.kind.(scene.Shape); ok {
 			switch sh in shape {
@@ -1111,7 +1118,20 @@ scene_signature :: proc(s: ^scene.Scene) -> u64 {
 				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
 				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
 				for sample in sh.samples do h = hf32(h, sample)
-			case scene.Mesh_Ref: h = hu32(h, u32(sh.mesh)); if m := scene.find_mesh(s, sh.mesh); m != nil do h = hu32(h, u32(m.version))
+			case scene.Mesh_Ref:
+				h = hu32(h, u32(sh.mesh))
+				if m := scene.find_mesh(s, sh.mesh); m != nil {
+					h = hu32(h, u32(m.version))
+					h = hu32(h, u32(m.shown))
+					for tag in m.tags {
+						h = hstr(h, tag.name)
+						h = hu32(h, u32(len(tag.frames)))
+						for frame in tag.frames {
+							h = hvec(h, frame.origin)
+							for axis in frame.axis do h = hvec(h, axis)
+						}
+					}
+				}
 			}
 		}
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
@@ -1134,21 +1154,13 @@ scene_has_metal :: proc(s: ^scene.Scene) -> bool {
 	return false
 }
 
-compose_xform :: proc(parent, child: scene.Transform) -> scene.Transform {
-	return {
-		position = parent.position + linalg.quaternion_mul_vector3(parent.rotation, child.position * parent.scale),
-		rotation = linalg.normalize(linalg.quaternion_mul_quaternion(parent.rotation, child.rotation)),
-		scale = parent.scale * child.scale,
-	}
-}
-
 tessellate_scene_node :: proc(
 	s: ^scene.Scene, index: int, parent: scene.Transform, ghost: bool,
 	t: ^Target, out: []World_Tri, count: ^int,
 ) {
 	n := s.nodes[index]
 	if n.hidden do return
-	xf := compose_xform(parent, n.xform)
+	xf := scene.node_place(s, &n, parent)
 	shape, is_shape := n.kind.(scene.Shape)
 	if is_shape {
 		node := n
@@ -1162,6 +1174,12 @@ tessellate_scene_node :: proc(
 		for i in start ..< count^ {
 			out[i].ghost = ghost
 			out[i].transmissive = transmissive
+		}
+		// Children of a shape (such as a node attached to one of its mesh tags) sit under
+		// the shape's world transform.
+		for child, ci in s.nodes {
+			if child.hidden || child.parent != n.id do continue
+			tessellate_scene_node(s, ci, xf, ghost, t, out, count)
 		}
 		return
 	}

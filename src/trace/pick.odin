@@ -27,20 +27,20 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 	mesh_cache: [dynamic]Mesh_Cache
 	defer free_mesh_cache(&mesh_cache)
 	// Shapes that are not inside a boolean are tested one by one.
-	for n in s.nodes {
+	for &n in s.nodes {
 		if n.hidden do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op do any_boolean = true
-		// A shape inside a group is placed by its parents too.
+		// A shape inside a group or attached to a parent tag is placed in world space.
 		placed := n
 		in_boolean := false
 		for up := n.parent; up != 0; {
 			parent := scene.find_node(s, up)
 			if parent == nil do break
 			if _, is_op := parent.kind.(scene.CSG_Op); is_op do in_boolean = true
-			placed.xform = compose_xform(parent.xform, placed.xform)
 			up = parent.parent
 		}
 		if in_boolean do continue
+		placed.xform = scene.node_world_xform(s, &n)
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane do continue
 		if sh.kind == .Mesh {

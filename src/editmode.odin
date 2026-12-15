@@ -85,12 +85,7 @@ edit_target :: proc(s: ^scene.Scene) -> (^scene.Node, ^scene.Mesh) {
 	m := scene.find_mesh(s, ref.mesh)
 	if m == nil do return nil, nil
 	edit_placed = n^
-	for up := n.parent; up != 0; {
-		p := scene.find_node(s, up)
-		if p == nil do break
-		edit_placed.xform = scene.compose(p.xform, edit_placed.xform)
-		up = p.parent
-	}
+	edit_placed.xform = scene.node_world_xform(s, n)
 	return &edit_placed, m
 }
 
