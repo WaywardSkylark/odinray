@@ -62,8 +62,10 @@ the plan in `design-item6.md`, after textures and painting.)
   or embedded kept as a data URI), Quake shader names under the folder holding `models/`.
 - Review: Quake 3 skins are `lower_default.skin`, not `lower.skin` (Sarge's own shader name is
   junk without it); both are tried now.
-- Not done: saving an edited OBJ drops its `mtllib`/`usemtl` lines, so the link to its pictures
-  is lost on the next load.
+- tex2: saved OBJs write `usemtl` and their own `<stem>.odinray.mtl` (never over a `.mtl` odinray
+  did not write); `.glb` export embeds each part's picture as a material. Review: glTF takes only
+  PNG or JPEG, so TGA/BMP pictures (Quake skins) are converted to PNG; an edited glTF saved
+  beside the scene pins its side-file pictures to full paths first, or they'd be lost.
 
 ### 2026-12-14: glTF import and export (lanturn's gltf1)
 

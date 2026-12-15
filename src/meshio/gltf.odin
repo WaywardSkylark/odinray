@@ -12,6 +12,7 @@ import "core:math"
 import "core:os"
 import "core:strings"
 import "src:scene"
+import "src:texture"
 
 @(private)
 gltf_f32 :: proc(v: json.Value) -> (f32, bool) {
@@ -912,11 +913,15 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 	// Gather vertices/indices per group.
 	Group_Part :: struct {
 		name:      string,
+		group:     int,
 		positions: [dynamic]scene.Vec3,
 		uvs:       [dynamic][2]f32,
 		normals:   [dynamic]scene.Vec3,
 		indices:   [dynamic]u32,
 		old_vertex: [dynamic]u32,
+		image_bytes: []u8,
+		image_mime:  string,
+		has_image:   bool,
 	}
 	parts: [dynamic]Group_Part
 	parts.allocator = context.temp_allocator
@@ -939,6 +944,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			name := "mesh"
 			if gi < len(m.groups) && m.groups[gi] != "" do name = m.groups[gi]
 			p.name = name
+			p.group = gi
 			append(&parts, p)
 		}
 		p := &parts[pi]
@@ -1006,16 +1012,62 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		}
 	}
 	if len(parts) == 0 do return nil, false, "no triangle faces to write"
+	// Resolve each group's picture into bytes to embed as a bufferView image.
+	for &p in parts {
+		img := m.group_images[p.group] if p.group >= 0 && p.group < len(m.group_images) else ""
+		if img == "" do continue
+		data: []u8
+		mime := "image/png"
+		if strings.has_prefix(img, "data:") {
+			comma := strings.index_byte(img, ',')
+			if comma < 0 do continue
+			head := img[:comma]
+			if !strings.has_suffix(head, ";base64") do continue
+			semi := strings.index_byte(head, ';')
+			if semi > 5 do mime = head[5:semi]
+			decoded, derr := base64.decode(img[comma + 1:], base64.DEC_TABLE, context.temp_allocator)
+			if derr != nil || len(decoded) == 0 do continue
+			data = decoded
+		} else {
+			gname := m.groups[p.group] if p.group >= 0 && p.group < len(m.groups) else p.name
+			resolved := texture.resolve_mesh_image(m.source, gname, img)
+			if resolved == "" do continue
+			file_data, ferr := os.read_entire_file(resolved, context.temp_allocator)
+			if ferr != nil || len(file_data) == 0 do continue
+			data = file_data
+			lower := strings.to_lower(resolved, context.temp_allocator)
+			if strings.has_suffix(lower, ".jpg") || strings.has_suffix(lower, ".jpeg") do mime = "image/jpeg"
+			else if strings.has_suffix(lower, ".tga") do mime = "image/x-tga"
+			else if strings.has_suffix(lower, ".bmp") do mime = "image/bmp"
+		}
+		if mime != "image/png" && mime != "image/jpeg" {
+			// glTF images must be PNG or JPEG; Quake skins are TGA.
+			tex, tok, _ := texture.texture_load(img if strings.has_prefix(img, "data:") else texture.resolve_mesh_image(m.source, m.groups[p.group] if p.group < len(m.groups) else p.name, img))
+			if !tok do continue
+			png_data, pok := texture.texture_png(tex)
+			if !pok do continue
+			data, mime = png_data, "image/png"
+		}
+		p.image_bytes = data
+		p.image_mime = mime
+		p.has_image = true
+	}
 	bin: [dynamic]u8
 	bin.allocator = context.temp_allocator
 	acc_s: [dynamic]string
 	view_s: [dynamic]string
 	mesh_s: [dynamic]string
 	node_s: [dynamic]string
+	mat_s: [dynamic]string
+	tex_s: [dynamic]string
+	img_s: [dynamic]string
 	acc_s.allocator = context.temp_allocator
 	view_s.allocator = context.temp_allocator
 	mesh_s.allocator = context.temp_allocator
 	node_s.allocator = context.temp_allocator
+	mat_s.allocator = context.temp_allocator
+	tex_s.allocator = context.temp_allocator
+	img_s.allocator = context.temp_allocator
 	acc_count, view_count := 0, 0
 	add_view :: proc(view_s: ^[dynamic]string, view_count: ^int, off, byte_len, target: int) -> int {
 		append(view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d,\"target\":%d}}", off, byte_len, target, allocator = context.temp_allocator))
@@ -1080,9 +1132,26 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			at := add_acc(&acc_s, &acc_count, bv_t, len(p.positions), "VEC3", 5126, dmm)
 			append(&target_json, fmt.aprintf("{{\"POSITION\":%d}}", at, allocator = context.temp_allocator))
 		}
+		// Material and embedded image, when the group has a picture.
+		mat_idx := -1
+		if p.has_image {
+			gltf_pad4(&bin)
+			img_off := len(bin)
+			append(&bin, ..p.image_bytes)
+			append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", img_off, len(p.image_bytes), allocator = context.temp_allocator))
+			img_bv := view_count
+			view_count += 1
+			img_idx := len(img_s)
+			append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"%s\"}}", img_bv, gltf_json_string(p.image_mime), allocator = context.temp_allocator))
+			tex_idx := len(tex_s)
+			append(&tex_s, fmt.aprintf("{{\"source\":%d}}", img_idx, allocator = context.temp_allocator))
+			mat_idx = len(mat_s)
+			append(&mat_s, fmt.aprintf("{{\"pbrMetallicRoughness\":{{\"baseColorTexture\":{{\"index\":%d}}}}}}", tex_idx, allocator = context.temp_allocator))
+		}
 		// Mesh JSON.
 		mj := strings.builder_make(context.temp_allocator)
 		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d,\"NORMAL\":%d}},\"indices\":%d", gltf_json_string(p.name), apos, auv, anorm, aidx)
+		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)
 		names_json := ""
 		if len(target_json) > 0 {
 			strings.write_string(&mj, ",\"targets\":[")
@@ -1129,7 +1198,26 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		if i > 0 do strings.write_string(&j, ",")
 		strings.write_string(&j, s)
 	}
-	strings.write_string(&j, "],\"accessors\":[")
+	strings.write_string(&j, "]")
+	if len(mat_s) > 0 {
+		strings.write_string(&j, ",\"materials\":[")
+		for s2, i in mat_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "],\"textures\":[")
+		for s2, i in tex_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "],\"images\":[")
+		for s2, i in img_s {
+			if i > 0 do strings.write_string(&j, ",")
+			strings.write_string(&j, s2)
+		}
+		strings.write_string(&j, "]")
+	}
+	strings.write_string(&j, ",\"accessors\":[")
 	for s, i in acc_s {
 		if i > 0 do strings.write_string(&j, ",")
 		strings.write_string(&j, s)

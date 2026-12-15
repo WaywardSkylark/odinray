@@ -7,6 +7,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:meshio"
 import "src:scene"
@@ -76,8 +77,13 @@ tex_close :: proc(a, b: [4]f32, eps: f32 = 0.002) -> bool {
 	return true
 }
 
+@(private)
+TEXTURE_TEST_LOCK: sync.Mutex
+
 @(test)
 textures_load_sample_and_resolve :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
 	root := strings.concatenate({tex_temp_root("odinray-tex-test"), "/"}, context.temp_allocator)

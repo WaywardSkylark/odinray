@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:image"
 @(require) import "core:image/bmp"
 @(require) import "core:image/jpeg"
-@(require) import "core:image/png"
+import "core:image/png"
 @(require) import "core:image/tga"
 import "core:math"
 import "core:os"
@@ -122,6 +122,16 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !dok do return nil, false, dmsg
 	texture_cache[strings.clone(key)] = decoded_tex
 	return decoded_tex, true, ""
+}
+
+// The texture as PNG bytes (temp memory), for files that only take PNG or JPEG, such as glTF.
+texture_png :: proc(tex: ^Texture) -> (data: []u8, ok: bool) {
+	img := image.Image{width = tex.width, height = tex.height, channels = 4, depth = 8}
+	img.pixels = make([dynamic]byte, len(tex.pixels), context.temp_allocator)
+	copy(img.pixels[:], tex.pixels)
+	out := make([dynamic]u8, context.temp_allocator)
+	if png.save_to_buffer(&out, &img, allocator = context.temp_allocator) != nil do return nil, false
+	return out[:], true
 }
 
 srgb_to_linear :: proc(c: f32) -> f32 {
