@@ -263,6 +263,7 @@ Gltf_Pending :: struct {
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
 	image:        string,
+	alpha_cutoff: f32,
 	target_names: [dynamic]string,
 }
 
@@ -274,6 +275,8 @@ Gltf_Context :: struct {
 	nodes:    []json.Value,
 	visited:  []bool,
 	meshes:   []json.Value,
+	has_import_color: bool,
+	import_color:     scene.Vec3,
 }
 
 @(private)
@@ -383,63 +386,100 @@ linalg_mat_mul :: proc(a, b: scene.Mat4) -> scene.Mat4 {
 }
 
 @(private)
-gltf_primitive_image :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (image: string, ok: bool, message: string) {
+Gltf_Material_Info :: struct {
+	image:       string,
+	color:       scene.Vec3,
+	has_color:   bool,
+	alpha_cutoff: f32,
+}
+
+@(private)
+gltf_primitive_material :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (info: Gltf_Material_Info, ok: bool, message: string) {
 	mv, has_material := prim_obj["material"]
-	if !has_material do return "", true, ""
+	if !has_material do return info, true, ""
 	mi, miok := gltf_int(mv)
-	if !miok do return "", false, "primitive material index is not a number"
+	if !miok do return info, false, "primitive material index is not a number"
 	mats, mok := gltf_field_arr(ctx.root, "materials")
-	if !mok || mi < 0 || mi >= len(mats) do return "", false, "primitive material index is out of range"
+	if !mok || mi < 0 || mi >= len(mats) do return info, false, "primitive material index is out of range"
 	mobj, mobjok := gltf_obj(mats[mi])
-	if !mobjok do return "", false, "a material is not an object"
+	if !mobjok do return info, false, "a material is not an object"
+	// glTF's default base colour is white, so any material overrides the importer's grey.
+	info.color = {1, 1, 1}
+	info.has_color = true
+	if am, has_am := mobj["alphaMode"]; has_am {
+		s, sok := gltf_string(am)
+		if !sok do return info, false, "a material alphaMode is not a string"
+		if s == "MASK" {
+			cutoff := f32(0.5)
+			if ac, has_ac := mobj["alphaCutoff"]; has_ac {
+				v, vok := gltf_f32(ac)
+				if !vok do return info, false, "a material alphaCutoff is not a number"
+				cutoff = v
+			}
+			info.alpha_cutoff = clamp(cutoff, 0, 1)
+		}
+	}
 	pbr_val, has_pbr := mobj["pbrMetallicRoughness"]
-	if !has_pbr do return "", true, ""
+	if !has_pbr do return info, true, ""
 	pbr, pbrok := gltf_obj(pbr_val)
-	if !pbrok do return "", false, "a material pbrMetallicRoughness is not an object"
+	if !pbrok do return info, false, "a material pbrMetallicRoughness is not an object"
+	if bcf, has_bcf := pbr["baseColorFactor"]; has_bcf {
+		arr, aok := gltf_arr(bcf)
+		if !aok || len(arr) < 3 do return info, false, "a material baseColorFactor is not a colour"
+		vals: [3]f32
+		for i in 0 ..< 3 {
+			v, vok := gltf_f32(arr[i])
+			if !vok do return info, false, "a material baseColorFactor is not a colour"
+			vals[i] = v
+		}
+		info.color = {vals[0], vals[1], vals[2]}
+	}
 	bc_val, has_bc := pbr["baseColorTexture"]
-	if !has_bc do return "", true, ""
+	if !has_bc do return info, true, ""
 	bc, bcok := gltf_obj(bc_val)
-	if !bcok do return "", false, "baseColorTexture is not an object"
+	if !bcok do return info, false, "baseColorTexture is not an object"
 	ti, tiok := gltf_field_int(bc, "index", -1)
-	if !tiok || ti < 0 do return "", false, "baseColorTexture has no texture index"
+	if !tiok || ti < 0 do return info, false, "baseColorTexture has no texture index"
 	textures, tok := gltf_field_arr(ctx.root, "textures")
-	if !tok || ti >= len(textures) do return "", false, "baseColorTexture texture index is out of range"
+	if !tok || ti >= len(textures) do return info, false, "baseColorTexture texture index is out of range"
 	tex_obj, texok := gltf_obj(textures[ti])
-	if !texok do return "", false, "a texture is not an object"
+	if !texok do return info, false, "a texture is not an object"
 	source_val, has_source := tex_obj["source"]
-	if !has_source do return "", true, ""
+	if !has_source do return info, true, ""
 	si, siok := gltf_int(source_val)
-	if !siok || si < 0 do return "", false, "a texture source is not a valid image index"
+	if !siok || si < 0 do return info, false, "a texture source is not a valid image index"
 	images, iok := gltf_field_arr(ctx.root, "images")
-	if !iok || si >= len(images) do return "", false, "texture image index is out of range"
+	if !iok || si >= len(images) do return info, false, "texture image index is out of range"
 	img_obj, imgok := gltf_obj(images[si])
-	if !imgok do return "", false, "an image is not an object"
+	if !imgok do return info, false, "an image is not an object"
 	if uv, has_uri := img_obj["uri"]; has_uri {
 		s, sok := gltf_string(uv)
-		if !sok do return "", false, "an image uri is not a string"
-		return strings.clone(s, context.temp_allocator), true, ""
+		if !sok do return info, false, "an image uri is not a string"
+		info.image = strings.clone(s, context.temp_allocator)
+		return info, true, ""
 	}
 	if bv, has_bv := img_obj["bufferView"]; has_bv {
 		vi, viok := gltf_int(bv)
-		if !viok || vi < 0 do return "", false, "an image bufferView index is not a number"
+		if !viok || vi < 0 do return info, false, "an image bufferView index is not a number"
 		views, vok := gltf_field_arr(ctx.root, "bufferViews")
-		if !vok || vi >= len(views) do return "", false, "image bufferView index is out of range"
+		if !vok || vi >= len(views) do return info, false, "image bufferView index is out of range"
 		vobj, vok2 := gltf_obj(views[vi])
-		if !vok2 do return "", false, "an image bufferView is not an object"
+		if !vok2 do return info, false, "an image bufferView is not an object"
 		bi, bok := gltf_field_int(vobj, "buffer", -1)
 		off, ook := gltf_field_int(vobj, "byteOffset", 0)
 		length, lok := gltf_field_int(vobj, "byteLength", -1)
-		if !bok || !ook || !lok || bi < 0 || bi >= len(ctx.buffers) || off < 0 || length < 0 do return "", false, "an image bufferView has a bad range"
+		if !bok || !ook || !lok || bi < 0 || bi >= len(ctx.buffers) || off < 0 || length < 0 do return info, false, "an image bufferView has a bad range"
 		buf := ctx.buffers[bi]
-		if i64(off) + i64(length) > i64(buf.declared) || i64(off) + i64(length) > i64(len(buf.data)) do return "", false, "an image bufferView runs past its buffer"
+		if i64(off) + i64(length) > i64(buf.declared) || i64(off) + i64(length) > i64(len(buf.data)) do return info, false, "an image bufferView runs past its buffer"
 		mime := "image/png"
 		if mt, has_mt := img_obj["mimeType"]; has_mt {
 			if s, sok := gltf_string(mt); sok && s != "" do mime = s
 		}
 		b64, _ := base64.encode(buf.data[off:off + length], base64.ENC_TABLE, context.temp_allocator)
-		return fmt.aprintf("data:%s;base64,%s", mime, b64, allocator = context.temp_allocator), true, ""
+		info.image = fmt.aprintf("data:%s;base64,%s", mime, b64, allocator = context.temp_allocator)
+		return info, true, ""
 	}
-	return "", false, "a texture image has neither uri nor bufferView"
+	return info, false, "a texture image has neither uri nor bufferView"
 }
 
 @(private)
@@ -573,9 +613,14 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	if group == "" do group = node_name
 	if group == "" do group = fmt.tprintf("mesh%d", mesh_idx)
 	pending.group = strings.clone(group, context.temp_allocator)
-	img, iok, imsg := gltf_primitive_image(ctx, prim_obj)
+	mi_info, iok, imsg := gltf_primitive_material(ctx, prim_obj)
 	if !iok do return false, imsg
-	pending.image = img
+	pending.image = mi_info.image
+	pending.alpha_cutoff = mi_info.alpha_cutoff
+	if !ctx.has_import_color && mi_info.has_color {
+		ctx.has_import_color = true
+		ctx.import_color = mi_info.color
+	}
 	append(&ctx.pending, pending)
 	return true, ""
 }
@@ -835,6 +880,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		gi := len(m.groups)
 		append(&m.groups, strings.clone(p.group))
 		append(&m.group_images, strings.clone(p.image))
+		append(&m.group_alpha_cutoff, p.alpha_cutoff)
 		base := u32(len(m.positions))
 		for pt in p.positions do append(&m.positions, pt)
 		for i := 0; i + 2 < len(p.indices); i += 3 {
@@ -862,6 +908,8 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		}
 		append(&m.frames, frame)
 	}
+	m.import_color = ctx.import_color
+	m.has_import_color = ctx.has_import_color
 	m.version += 1
 	return m, true, ""
 }

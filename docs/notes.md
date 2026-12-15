@@ -43,6 +43,16 @@ the plan in `design-item6.md`, after textures and painting.)
 
 ## Log
 
+### 2026-12-15: glTF colours and cutouts (lanturn's pbr1)
+
+- glTF `baseColorFactor` becomes the imported material's colour; `alphaMode: MASK` cuts out
+  pixels below `alphaCutoff` in the raytracer (camera and shadow rays). Quake skins with
+  transparent pixels are cut at 0.5 (guessed from pixels, not `.shader` scripts: a shortcut).
+- Checked by hand: Khronos AlphaBlendModeTest, all three cutoff panels cut at their markers.
+  OpenArena's 12 TGA player skins have no transparent pixels, so the guess holes nothing there.
+- Not done: BLEND (draws solid), one colour per imported model (the first material's), cutouts
+  in the viewport, MASK kept on glTF export.
+
 ### 2026-12-15: the raytracer draws textures (lanturn's tex3t)
 
 - Base colour = material colour x the part's picture at the hit's uv. Pictures load once per

@@ -42,6 +42,9 @@ Mesh :: struct {
 	frames:       [dynamic][dynamic]Vec3,
 	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
 	group_images: [dynamic]string,   // per group: its texture or shader path, "" for none
+	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
+	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
+	has_import_color: bool,
 	tags:         [dynamic]Mesh_Tag,
 	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
 }
@@ -76,6 +79,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.frame_names)
 	for g in m.group_images do delete(g)
 	delete(m.group_images)
+	delete(m.group_alpha_cutoff)
 	for t in m.tags {
 		delete(t.name)
 		delete(t.frames)
@@ -94,7 +98,7 @@ mesh_all_frames :: proc(m: ^Mesh) -> []^[dynamic]Vec3 {
 }
 
 mesh_clone :: proc(m: Mesh) -> Mesh {
-	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved}
+	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color}
 	append(&out.positions, ..m.positions[:])
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])
@@ -106,6 +110,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	}
 	for n in m.frame_names do append(&out.frame_names, strings.clone(n))
 	for g in m.group_images do append(&out.group_images, strings.clone(g))
+	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -2115,6 +2120,9 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for g in m.groups do append(&part.groups, strings.clone(g))
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
+	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
+	part.import_color = m.import_color
+	part.has_import_color = m.has_import_color
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -2139,8 +2147,9 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 
 @(private)
 mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
-	// Keep group_images parallel to groups on dst first.
+	// Keep group_images and group_alpha_cutoff parallel to groups on dst first.
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
 	for g, gi in src.groups {
 		idx := -1
 		for d, di in dst.groups {
@@ -2149,20 +2158,26 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 				break
 			}
 		}
+		src_cutoff := src.group_alpha_cutoff[gi] if gi < len(src.group_alpha_cutoff) else 0
 		if idx < 0 {
 			idx = len(dst.groups)
 			append(&dst.groups, strings.clone(g))
 			img := ""
 			if gi < len(src.group_images) do img = src.group_images[gi]
 			append(&dst.group_images, strings.clone(img))
-		} else if idx < len(dst.group_images) && dst.group_images[idx] == "" {
-			img := ""
-			if gi < len(src.group_images) do img = src.group_images[gi]
-			if img != "" do dst.group_images[idx] = strings.clone(img)
+			append(&dst.group_alpha_cutoff, src_cutoff)
+		} else {
+			if idx < len(dst.group_images) && dst.group_images[idx] == "" {
+				img := ""
+				if gi < len(src.group_images) do img = src.group_images[gi]
+				if img != "" do dst.group_images[idx] = strings.clone(img)
+			}
+			if idx < len(dst.group_alpha_cutoff) && dst.group_alpha_cutoff[idx] == 0 && src_cutoff > 0 do dst.group_alpha_cutoff[idx] = src_cutoff
 		}
 		src_groups[gi] = idx
 	}
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
 }
 
 // Append src's points (transformed by xf, which takes src local space into dst local space),

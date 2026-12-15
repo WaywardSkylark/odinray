@@ -32,6 +32,13 @@ texture_cache: map[string]^Texture
 @(private)
 texture_lock: sync.Mutex
 
+// True when any pixel has alpha below opaque; used to alpha-test Quake model skins.
+has_transparency :: proc(tex: ^Texture) -> bool {
+	if tex == nil || len(tex.pixels) < tex.width * tex.height * 4 do return false
+	for i := 3; i < len(tex.pixels); i += 4 do if tex.pixels[i] != 255 do return true
+	return false
+}
+
 @(private)
 texture_cache_ensure :: proc() {
 	if texture_cache == nil do texture_cache = make(map[string]^Texture)
