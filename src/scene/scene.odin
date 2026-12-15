@@ -66,8 +66,9 @@ Mesh_Ref    :: struct { mesh: Mesh_ID }                            // a polygon 
 Shape  :: union { Sphere, Box, Cylinder, Torus, Plane, Heightfield, Mesh_Ref, Cone }
 CSG_Op :: enum { Union, Difference, Intersection }
 Group  :: struct {}
+Player_Start :: struct {}   // a Quake level player start marker; ignored by the raytracer
 
-Node_Kind :: union { Shape, CSG_Op, Group }   // a CSG node combines its children
+Node_Kind :: union { Shape, CSG_Op, Group, Player_Start }   // a CSG node combines its children
 
 Node :: struct {
 	id:       Node_ID,

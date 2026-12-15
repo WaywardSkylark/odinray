@@ -272,6 +272,8 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		case .Difference: wstr(w, "difference")
 		case .Intersection: wstr(w, "intersection")
 		}
+	} else if _, is_player := node.kind.(scene.Player_Start); is_player {
+		wstr(w, "player_start")
 	} else {
 		wstr(w, "group")
 	}
@@ -481,6 +483,10 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		if !need(r, 1) do return false
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Group{}, xform = scene.IDENTITY})
+	case "player_start":
+		if !need(r, 1) do return false
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Node_Kind(scene.Player_Start{}), xform = scene.IDENTITY})
 	case "mesh":
 		path, _, path_ok := read_name(r.rest, len("mesh"))   // unescapes, so Windows backslashes come back single
 		if !path_ok {

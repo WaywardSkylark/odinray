@@ -1414,6 +1414,7 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		}
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
 		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
+		if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
 	}
 	for m in s.materials {
 		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
@@ -1959,6 +1960,69 @@ draw_profile :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) -
 	return p
 }
 
+
+@(private)
+raster_node_visible :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	if n.hidden do return false
+	cur := n.parent
+	for _ in 0 ..< len(s.nodes) {
+		if cur == 0 do break
+		p := scene.find_node(s, cur)
+		if p == nil do break
+		if p.hidden do return false
+		cur = p.parent
+	}
+	return true
+}
+
+@(private)
+draw_line_3d :: proc(t: ^Target, vp: maths.Mat4, a, b: maths.Vec3, color: u32) {
+	pa, wa, oka := project(vp, a, t.w, t.h)
+	pb, wb, okb := project(vp, b, t.w, t.h)
+	if !oka || !okb || wa <= 1e-4 || wb <= 1e-4 do return
+	dx := pb.x - pa.x
+	dy := pb.y - pa.y
+	steps := int(max(abs(dx), abs(dy))) + 1
+	steps = clamp(steps, 1, 2000)
+	for k in 0 ..= steps {
+		f := f32(k) / f32(steps)
+		x := int(math.floor(pa.x + dx * f + 0.5))
+		y := int(math.floor(pa.y + dy * f + 0.5))
+		if x < 0 || x >= t.w || y < 0 || y >= t.h do continue
+		w := wa + (wb - wa) * f
+		inv := 1 / max(w, 1e-4)
+		i := y * t.w + x
+		if inv >= t.depth[i] - 0.0001 do t.color[i] = color
+	}
+}
+
+// A small upright marker for each Player start.  It is viewport-only: the raytracer's flattening
+// only accepts Shape nodes, so Player_Start never enters its scene.
+draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
+	aspect := f32(t.w) / f32(t.h)
+	vp := viewport_matrix(s, aspect)
+	for &n in s.nodes {
+		if _, is_player := n.kind.(scene.Player_Start); !is_player do continue
+		if !raster_node_visible(s, &n) do continue
+		xf := scene.node_world_xform(s, &n)
+		q := linalg.normalize(xf.rotation)
+		origin := xf.position
+		feet := origin - scene.Vec3{0, 0.75, 0}
+		head := origin + scene.Vec3{0, 0.75, 0}
+		fwd := linalg.quaternion_mul_vector3(q, scene.Vec3{1, 0, 0})
+		mid := origin + scene.Vec3{0, 0.15, 0}
+		tip := mid + fwd * 0.38
+		back := mid + fwd * 0.24
+		side := maths.normalize(maths.cross(fwd, scene.Vec3{0, 1, 0}))
+		if maths.length(side) < 1e-4 do side = scene.Vec3{0, 0, 1}
+		col := u32(0x00FFE040) if n.id == selected else u32(0x00E0B840)
+		draw_line_3d(t, vp, feet, head, col)
+		draw_line_3d(t, vp, mid, tip, col)
+		draw_line_3d(t, vp, tip, back + side * 0.12, col)
+		draw_line_3d(t, vp, tip, back - side * 0.12, col)
+	}
+}
+
 draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile) {
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
@@ -2054,6 +2118,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		t0 = now
 	}
 	if selected != 0 do outline(t, selected, s)
+	draw_player_starts(t, s, selected)
 	if profile != nil {
 		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}
