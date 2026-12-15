@@ -39,3 +39,19 @@ PAINT_SOFT_Y :: 260
 PAINT_OPACITY_Y :: 280
 PAINT_HINT_Y :: 304
 PAINT_ROW_H :: 18
+
+// Rig tab rows: a scrollable bone list, rename field, button rows and two hint/status
+// lines, all between the tab content start (138) and PANEL_BOTTOM.
+RIG_LIST_Y :: 138
+RIG_LIST_H :: 64
+RIG_RENAME_Y :: 204
+RIG_RENAME_H :: 18
+RIG_ADD_Y :: 224
+RIG_BTN_H :: 16
+RIG_BTN_GAP :: 2
+RIG_DELETE_Y :: 242
+RIG_AUTO_Y :: 260
+RIG_RESET_POSE_Y :: 278
+RIG_KEEP_Y :: 296
+RIG_HINT_Y :: 318
+RIG_STATUS_Y :: 330

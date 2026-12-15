@@ -54,6 +54,36 @@ write_escaped :: proc(w: Writer, name: string) {
 	}
 }
 
+@(private)
+write_pose_name :: proc(w: Writer, name: string) {
+	simple := len(name) > 0
+	if simple {
+		for c in name {
+			if c <= ' ' || c == '"' || c == '\\' {
+				simple = false
+				break
+			}
+		}
+	}
+	if simple {
+		all_digits := true
+		for c in name {
+			if c < '0' || c > '9' {
+				all_digits = false
+				break
+			}
+		}
+		if all_digits do simple = false
+	}
+	if simple {
+		wstr(w, name)
+	} else {
+		wbyte(w, '"')
+		write_escaped(w, name)
+		wbyte(w, '"')
+	}
+}
+
 // With `base_dir` (the folder the scene is saved in), model files inside it are written relative
 // to it, so the scene and its models can move together.
 write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -> string {
@@ -156,10 +186,28 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "") -
 		write_node(w, node, mapping, source)
 		// An animated model keeps the frame it shows, so a posed Quake model opens posed.
 		if ref, ok := shape.(scene.Mesh_Ref); ok {
-			if m := scene.find_mesh(s, ref.mesh); m != nil && m.shown != 0 {
-				wstr(w, "  frame ")
-				wfloat(w, f32(m.shown))
-				wline(w)
+			if m := scene.find_mesh(s, ref.mesh); m != nil {
+				if m.shown > 0 {
+					wstr(w, "  frame ")
+					wfloat(w, f32(m.shown))
+					wline(w)
+				}
+				for b in m.bones {
+					if b.turn == 1 && b.move == {} do continue
+					wstr(w, "  pose ")
+					write_pose_name(w, b.name)
+					wbyte(w, ' ')
+					wfloat(w, b.turn.x)
+					wbyte(w, ' ')
+					wfloat(w, b.turn.y)
+					wbyte(w, ' ')
+					wfloat(w, b.turn.z)
+					wbyte(w, ' ')
+					wfloat(w, b.turn.w)
+					wbyte(w, ' ')
+					wvec3(w, b.move)
+					wline(w)
+				}
 			}
 		}
 	}
@@ -252,7 +300,7 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 
 Reader :: struct {
 	fields:        []string,
-	rest:          string,   // the node line after its name, for the quoted mesh path
+	rest:          string,   // the node line after its name (quoted mesh path), or the raw property line
 	base:          string,   // the scene file's folder, where model paths start
 	line:          int,
 	err:           string,
@@ -621,6 +669,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 				fail(&r, "indented line has no node above it")
 				break
 			}
+			r.rest = line   // quoted pose bone names need the raw property line
 			if !read_property(&r, &tmp, current) {
 				skipped += 1
 			}
@@ -692,9 +741,100 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 	return true, ""
 }
 
+@(private)
+read_pose :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
+	raw := r.rest
+	i := 0
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') { i += 1 }
+	if !strings.has_prefix(raw[i:], "pose") {
+		fail(r, "expected pose")
+		return false
+	}
+	i += len("pose")
+	if i >= len(raw) || (raw[i] != ' ' && raw[i] != '\t') {
+		fail(r, "pose needs a bone name and 7 numbers")
+		return false
+	}
+	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') { i += 1 }
+	if i >= len(raw) {
+		fail(r, "pose needs a bone name and 7 numbers")
+		return false
+	}
+	name: string
+	name_owned := false
+	if raw[i] == '"' {
+		nm, next, ok := read_name(raw, i)
+		if !ok {
+			fail(r, "pose bone name has no closing quote")
+			return false
+		}
+		name = nm
+		name_owned = true
+		i = next
+	} else {
+		start := i
+		for i < len(raw) && raw[i] != ' ' && raw[i] != '\t' { i += 1 }
+		name = raw[start:i]
+	}
+	defer if name_owned do delete(name)
+	numbers := strings.fields(strings.trim_space(raw[i:]), context.temp_allocator)
+	if len(numbers) != 7 {
+		fail(r, fmt.tprintf("pose needs 7 numbers (qx qy qz qw mx my mz), got %d", len(numbers)))
+		return false
+	}
+	r.fields = numbers
+	qx, qy, qz, qw := num(r, 0), num(r, 1), num(r, 2), num(r, 3)
+	mx, my, mz := num(r, 4), num(r, 5), num(r, 6)
+	if r.err != "" do return false
+	l := math.sqrt(qx * qx + qy * qy + qz * qz + qw * qw)
+	if l < VEC_EPS {
+		fail(r, "pose rotation must not be zero")
+		return false
+	}
+	if current < 0 || current >= len(s.nodes) {
+		fail(r, "pose has no mesh node above it")
+		return false
+	}
+	shape, _ := s.nodes[current].kind.(scene.Shape)
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+	// A model that failed to load, or has since lost the bone, skips the line: the scene still opens.
+	if m == nil do return false
+	bone := -1
+	for b, bi in m.bones {
+		if b.name == name {
+			bone = bi
+			break
+		}
+	}
+	if bone < 0 {
+		if idx, ok := strconv.parse_int(name); ok && idx >= 0 && idx < len(m.bones) do bone = idx
+	}
+	if bone < 0 do return false
+	m.bones[bone].turn = quaternion(w = qw / l, x = qx / l, y = qy / l, z = qz / l)
+	m.bones[bone].move = {mx, my, mz}
+	scene.mesh_pose_update(m)
+	return true
+}
+
+// Apply one scene-file pose line (e.g. `pose Root 0 0 0 1 0 0 0`) to the mesh node at index
+// `current` in s. Returns "" or an error message owned by the caller.
+apply_pose_line :: proc(line: string, s: ^scene.Scene, current: int) -> (ok: bool, message: string) {
+	trimmed := strings.trim_space(line)
+	fields := strings.fields(trimmed, context.temp_allocator)
+	r := Reader{fields = fields, rest = trimmed, line = 1}
+	if !read_pose(&r, s, current) {
+		if r.err == "" do r.err = fmt.aprintf("line 1: bad pose line")
+		return false, r.err
+	}
+	return true, ""
+}
+
 read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	key := r.fields[0]
 	switch key {
+	case "pose":
+		return read_pose(r, s, current)
 	case "parent":
 		if !need(r, 2) { return false }
 		s.nodes[current].parent = scene.Node_ID(integer(r, 1))

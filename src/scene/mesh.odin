@@ -105,8 +105,116 @@ mesh_all_frames :: proc(m: ^Mesh) -> []^[dynamic]Vec3 {
 	return out
 }
 
+// Keep one skin per point whenever the mesh is rigged. A missing or extra entry is padded with
+// an unweighted skin or trimmed; tools that add points append their own entries.
+@(private)
+mesh_skin_ensure_len :: proc(m: ^Mesh, n: int) {
+	if len(m.skin) == 0 do return
+	if len(m.skin) < n {
+		old := len(m.skin)
+		resize(&m.skin, n)
+		for i in old ..< n do m.skin[i] = {}
+	} else if len(m.skin) > n {
+		resize(&m.skin, n)
+	}
+}
+
+// A valid skin: positive weights on real bones, adding up to 1, or all zero for an unweighted point.
+@(private)
+mesh_skin_valid :: proc(m: ^Mesh, s: Mesh_Skin) -> Mesh_Skin {
+	out: Mesh_Skin
+	total: f32
+	for k in 0 ..< 4 {
+		w := s.weight[k]
+		if !(w > 0) || int(s.bone[k]) >= len(m.bones) do continue
+		out.bone[k] = s.bone[k]
+		out.weight[k] = w
+		total += w
+	}
+	if !(total > 0) do return {}
+	for k in 0 ..< 4 do if out.weight[k] > 0 do out.weight[k] /= total
+	return out
+}
+
+@(private)
+mesh_skin_from_point :: proc(m: ^Mesh, idx: int) -> Mesh_Skin {
+	if idx < 0 || idx >= len(m.skin) do return {}
+	return mesh_skin_valid(m, m.skin[idx])
+}
+
+@(private)
+Skin_Total :: struct { bone: u16, weight: f32 }
+
+@(private)
+mesh_skin_accum :: proc(acc: ^[dynamic]Skin_Total, m: ^Mesh, s: Mesh_Skin) {
+	for k in 0 ..< 4 {
+		w := s.weight[k]
+		if !(w > 0) || int(s.bone[k]) >= len(m.bones) do continue
+		found := false
+		for &e in acc {
+			if e.bone == s.bone[k] {
+				e.weight += w
+				found = true
+				break
+			}
+		}
+		if !found do append(acc, Skin_Total{s.bone[k], w})
+	}
+}
+
+// Turn an accumulated bone weight list into a skin: the four strongest bones, normalized.
+@(private)
+mesh_skin_finish :: proc(acc: ^[dynamic]Skin_Total, m: ^Mesh) -> Mesh_Skin {
+	slice.sort_by(acc[:], proc(a, b: Skin_Total) -> bool {
+		if a.weight != b.weight do return a.weight > b.weight
+		return a.bone < b.bone
+	})
+	out: Mesh_Skin
+	total: f32
+	n := 0
+	for e in acc {
+		if n >= 4 || !(e.weight > 0) do break
+		if int(e.bone) >= len(m.bones) do continue
+		out.bone[n] = e.bone
+		out.weight[n] = e.weight
+		total += e.weight
+		n += 1
+	}
+	if !(total > 0) do return {}
+	for k in 0 ..< n do out.weight[k] /= total
+	return out
+}
+
+@(private)
+mesh_skin_average_points :: proc(m: ^Mesh, points: []u32) -> Mesh_Skin {
+	acc: [dynamic]Skin_Total
+	acc.allocator = context.temp_allocator
+	for p in points {
+		i := int(p)
+		if i >= 0 && i < len(m.skin) do mesh_skin_accum(&acc, m, m.skin[i])
+	}
+	return mesh_skin_finish(&acc, m)
+}
+
+@(private)
+mesh_skin_average_face :: proc(m: ^Mesh, f: Mesh_Face) -> Mesh_Skin {
+	acc: [dynamic]Skin_Total
+	acc.allocator = context.temp_allocator
+	for k in 0 ..< f.count {
+		i := int(m.corners[f.first + k].vertex)
+		if i >= 0 && i < len(m.skin) do mesh_skin_accum(&acc, m, m.skin[i])
+	}
+	return mesh_skin_finish(&acc, m)
+}
+
+@(private)
+mesh_skin_push_copy :: proc(m: ^Mesh, src: int) {
+	if len(m.skin) == 0 do return
+	append(&m.skin, mesh_skin_from_point(m, src))
+}
+
 mesh_clone :: proc(m: Mesh) -> Mesh {
-	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color}
+	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color, shown = m.shown}
 	append(&out.positions, ..m.positions[:])
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])
@@ -366,17 +474,20 @@ mesh_extrude_face :: proc(m: ^Mesh, face: int, distance: f32) -> bool {
 	if mesh_face_normal(m^, face) == {} do return false
 	old := make([]u32, f.count, context.temp_allocator)
 	base := u32(len(m.positions))
+	mesh_skin_ensure_len(m, int(base))
 	for i in 0 ..< f.count do old[i] = m.corners[f.first + i].vertex
 	for pos in mesh_all_frames(m) {   // each frame pushes the face out along its own normal
 		n := face_normal_in(m^, pos[:], face)
 		for v in old do append(pos, pos[v] + n * distance)
 	}
+	for v in old do mesh_skin_push_copy(m, int(v))
 	for i in 0 ..< f.count do m.corners[f.first + i].vertex = base + i
 	for i in 0 ..< f.count {
 		j := (i + 1) % f.count
 		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
 	}
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -387,6 +498,7 @@ mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 	f := m.faces[face]
 	old := make([]u32, f.count, context.temp_allocator)
 	base := u32(len(m.positions))
+	mesh_skin_ensure_len(m, int(base))
 	for i in 0 ..< f.count do old[i] = m.corners[f.first + i].vertex
 	for pos in mesh_all_frames(m) {
 		middle: Vec3
@@ -394,12 +506,14 @@ mesh_inset_face :: proc(m: ^Mesh, face: int, amount: f32) -> bool {
 		middle /= f32(f.count)
 		for v in old do append(pos, pos[v] + (middle - pos[v]) * clamp(amount, 0, 1))
 	}
+	for v in old do mesh_skin_push_copy(m, int(v))
 	for i in 0 ..< f.count do m.corners[f.first + i].vertex = base + i
 	for i in 0 ..< f.count {
 		j := (i + 1) % f.count
 		mesh_add_face(m, {old[i], old[j], base + j, base + i}, nil, f.group, false)
 	}
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -541,8 +655,10 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 	mesh_element_points(m^, .Edge, corner, &pts)
 	if len(pts) != 2 do return -1
 	a, b := pts[0], pts[1]
+	mesh_skin_ensure_len(m, len(m.positions))
 	mid := u32(len(m.positions))
 	for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+	mesh_skin_push_copy(m, int(a))
 	corners: [dynamic]Mesh_Corner
 	for &f in m.faces {
 		first := u32(len(corners))
@@ -559,6 +675,7 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 	delete(m.corners)
 	m.corners = corners
 	m.version += 1
+	mesh_pose_refresh(m)
 	return int(mid)
 }
 
@@ -582,12 +699,14 @@ mesh_split_edges :: proc(m: ^Mesh, corners: []int) -> bool {
 		append(&pairs, Pair{a, b})
 	}
 	if len(pairs) == 0 do return false
+	mesh_skin_ensure_len(m, len(m.positions))
 	mid_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
 	for p in pairs {
 		key := mesh_edge_key(p.a, p.b)
 		idx := u32(len(m.positions))
 		mid_of[key] = idx
 		for pos in mesh_all_frames(m) do append(pos, (pos[p.a] + pos[p.b]) * 0.5)
+		mesh_skin_push_copy(m, int(p.a))
 	}
 	corners_out: [dynamic]Mesh_Corner
 	for &f in m.faces {
@@ -605,6 +724,7 @@ mesh_split_edges :: proc(m: ^Mesh, corners: []int) -> bool {
 	delete(m.corners)
 	m.corners = corners_out
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -615,6 +735,8 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 	if len(points) < 2 do return -1
 	for p in points do if int(p) >= len(m.positions) do return -1
 	keep := points[0]
+	mesh_skin_ensure_len(m, len(m.positions))
+	if len(m.skin) > 0 do m.skin[keep] = mesh_skin_average_points(m, points)
 	for pos in mesh_all_frames(m) {
 		middle: Vec3
 		for p in points do middle += pos[p]
@@ -651,13 +773,17 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 	delete(m.faces)
 	m.corners, m.faces = corners, faces
 	m.version += 1
-	return mesh_drop_unused(m)[keep]
+	remap := mesh_drop_unused(m)
+	new_keep := remap[keep]
+	mesh_pose_refresh(m)
+	return new_keep
 }
 
 // Remove points that no face uses and renumber the rest. Returns each old point's new number,
 // -1 for a dropped one (temp memory).
 mesh_drop_unused :: proc(m: ^Mesh) -> []int {
 	remap := make([]int, len(m.positions), context.temp_allocator)
+	mesh_skin_ensure_len(m, len(m.positions))
 	for &r in remap do r = -1
 	for f in m.faces do for k in f.first ..< f.first + f.count do remap[m.corners[k].vertex] = 0
 	next := 0
@@ -666,13 +792,21 @@ mesh_drop_unused :: proc(m: ^Mesh) -> []int {
 		r = next
 		next += 1
 	}
-	if next == len(m.positions) do return remap
+	if next == len(m.positions) {
+		mesh_pose_refresh(m)
+		return remap
+	}
 	for pos in mesh_all_frames(m) {
 		for r, i in remap do if r >= 0 do pos[r] = pos[i]
 		resize(pos, next)
 	}
+	if len(m.skin) > 0 {
+		for r, i in remap do if r >= 0 do m.skin[r] = mesh_skin_valid(m, m.skin[i])
+		resize(&m.skin, next)
+	}
 	for &c in m.corners do c.vertex = u32(remap[c.vertex])
 	m.version += 1
+	mesh_pose_refresh(m)
 	return remap
 }
 
@@ -779,6 +913,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 	if len(steps) == 0 do return false
 
 	// One new point per cut edge, in every animation frame.
+	mesh_skin_ensure_len(m, len(m.positions))
 	point_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
 	for st in steps {
 		f := m.faces[st.face]
@@ -790,6 +925,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 			if key in point_of do continue
 			idx := u32(len(m.positions))
 			for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+			mesh_skin_push_copy(m, int(a))
 			point_of[key] = idx
 		}
 	}
@@ -850,6 +986,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 	corners = nil
 	faces = nil
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -860,6 +997,7 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 	f := m.faces[face]
 	if f.count < 3 do return false
 	base := u32(len(m.positions))
+	mesh_skin_ensure_len(m, int(base))
 	// Edge points, one per edge, plus the middle.
 	keys := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
 	edge_idx := make([]u32, f.count, context.temp_allocator)
@@ -872,6 +1010,7 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 		} else {
 			p := u32(len(m.positions))
 			for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+			mesh_skin_push_copy(m, int(a))
 			keys[key] = p
 			edge_idx[k] = p
 		}
@@ -882,6 +1021,7 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 		for k in 0 ..< f.count do c += pos[m.corners[f.first + k].vertex]
 		append(pos, c / f32(f.count))
 	}
+	if len(m.skin) > 0 do append(&m.skin, mesh_skin_average_face(m, f))
 	corners: [dynamic]Mesh_Corner
 	faces: [dynamic]Mesh_Face
 	defer delete(corners)
@@ -920,6 +1060,7 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 	corners = nil
 	faces = nil
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -1000,6 +1141,15 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	if roots == n do return 0
 	cluster_count := make([]int, roots, context.temp_allocator)
 	for i in 0 ..< n do cluster_count[new_index[i]] += 1
+	mesh_skin_ensure_len(m, n)
+	new_skin: [dynamic]Mesh_Skin
+	if len(m.skin) > 0 {
+		sums := make([][dynamic]Skin_Total, roots, context.temp_allocator)
+		for &sum in sums do sum.allocator = context.temp_allocator
+		for i in 0 ..< n do mesh_skin_accum(&sums[new_index[i]], m, m.skin[i])
+		resize(&new_skin, roots)
+		for k in 0 ..< roots do new_skin[k] = mesh_skin_finish(&sums[k], m)
+	}
 
 	positions: [dynamic]Vec3
 	extra: [dynamic][dynamic]Vec3
@@ -1017,6 +1167,10 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	// Replace the old points and frames only after every new frame is built.
 	delete(m.positions)
 	m.positions = positions
+	if len(m.skin) > 0 {
+		delete(m.skin)
+		m.skin = new_skin
+	}
 	for &f in m.frames do delete(f)
 	delete(m.frames)
 	m.frames = nil
@@ -1054,6 +1208,7 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 	m.corners, m.faces = corners, faces
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	mesh_pose_refresh(m)
 	return n - len(m.positions)
 }
 
@@ -1107,6 +1262,7 @@ mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
 	eps := f32(1e-5)
 	frames := mesh_all_frames(m)
 	n := len(m.positions)
+	mesh_skin_ensure_len(m, n)
 	on_plane := make([]bool, n, context.temp_allocator)
 	for i in 0 ..< n {
 		on_plane[i] = true
@@ -1129,6 +1285,7 @@ mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
 			p[axis] = -p[axis]
 			append(pos, p)
 		}
+		mesh_skin_push_copy(m, i)
 	}
 	// A face lying wholly on the plane (the cut side of a closed half) would end up inside the
 	// whole, twice: it goes instead.
@@ -1162,6 +1319,7 @@ mesh_mirror :: proc(m: ^Mesh, axis: int) -> bool {
 	m.corners = corners
 	mesh_drop_unused(m)
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -1178,6 +1336,7 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 		}
 	}
 	if !any do return false
+	mesh_skin_ensure_len(m, len(m.positions))
 	point_of := make(map[Mesh_Edge_Key]u32, context.temp_allocator)
 	edges := make([][dynamic]u32, len(m.faces), context.temp_allocator)
 	centers := make([]u32, len(m.faces), context.temp_allocator)
@@ -1198,6 +1357,7 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 			} else {
 				p := u32(len(m.positions))
 				for pos in mesh_all_frames(m) do append(pos, (pos[a] + pos[b]) * 0.5)
+				mesh_skin_push_copy(m, int(a))
 				point_of[key] = p
 				edges[fi][k] = p
 			}
@@ -1208,6 +1368,7 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 			for k in 0 ..< f.count do c += pos[m.corners[f.first + k].vertex]
 			append(pos, c / f32(f.count))
 		}
+		if len(m.skin) > 0 do append(&m.skin, mesh_skin_average_face(m, f))
 	}
 	corners: [dynamic]Mesh_Corner
 	faces_out: [dynamic]Mesh_Face
@@ -1256,6 +1417,7 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 	corners, faces_out = nil, nil
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -1446,8 +1608,23 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
 		}
 	}
+	new_skin: [dynamic]Mesh_Skin
+	if len(m.skin) > 0 {
+		mesh_skin_ensure_len(m, n)
+		resize(&new_skin, total)
+		for v in 0 ..< n do new_skin[v] = mesh_skin_valid(m, m.skin[v])
+		for e, ei in edges {
+			pair := [2]u32{e.a, e.b}
+			new_skin[n + ei] = mesh_skin_average_points(m, pair[:])
+		}
+		for f, fi in m.faces do new_skin[n + len(edges) + fi] = mesh_skin_average_face(m, f)
+	}
 	delete(m.positions)
 	m.positions = new_frames[0]
+	if len(m.skin) > 0 {
+		delete(m.skin)
+		m.skin = new_skin
+	}
 	for &f in m.frames do delete(f)
 	delete(m.frames)
 	m.frames = nil
@@ -1458,6 +1635,7 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 	m.corners, m.faces = corners, faces
 	corners, faces = nil, nil
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -1678,6 +1856,7 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	offset_uv := make(map[FV][2]f32, context.temp_allocator)
 	moved_to := make(map[u32][dynamic]u32, context.temp_allocator)   // new points made for each old one
 	touched := make(map[u32]int, context.temp_allocator)             // old point -> a face that moved it
+	mesh_skin_ensure_len(m, len(m.positions))
 	for f, fi in m.faces {
 		for k in 0 ..< int(f.count) {
 			c := m.corners[f.first + u32(k)]
@@ -1716,6 +1895,7 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 			if !reuse {
 				idx = u32(len(m.positions))
 				for pos, f in mesh_all_frames(m) do append(pos, target[f])
+				mesh_skin_push_copy(m, int(v))
 				list := moved_to[v]
 				if list == nil do list = make([dynamic]u32, context.temp_allocator)
 				append(&list, idx)
@@ -1874,6 +2054,7 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 	corners, faces = nil, nil
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -2007,12 +2188,14 @@ mesh_extrude_edges_internal :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> b
 	}
 	if len(edges) == 0 do return false
 	// One new point per picked endpoint, shared where picked edges meet.
+	mesh_skin_ensure_len(m, len(m.positions))
 	new_of := make(map[u32]u32, context.temp_allocator)
 	for e in edges {
 		for v in ([2]u32{e.a, e.b}) {
 			if v in new_of do continue
 			idx := u32(len(m.positions))
 			for pos in mesh_all_frames(m) do append(pos, pos[v] + offset)
+			mesh_skin_push_copy(m, int(v))
 			new_of[v] = idx
 		}
 	}
@@ -2025,6 +2208,7 @@ mesh_extrude_edges_internal :: proc(m: ^Mesh, corners: []int, offset: Vec3) -> b
 		if !mesh_add_face(m, q[:], uv[:], e.group, e.smooth) do return false
 	}
 	m.version += 1
+	mesh_pose_refresh(m)
 	return true
 }
 
@@ -2057,6 +2241,7 @@ mesh_duplicate_faces :: proc(m: ^Mesh, faces: []int) -> (new_faces: []int, ok: b
 	}
 	if count == 0 do return nil, false
 	remap := make([]int, len(m.positions), context.temp_allocator)
+	mesh_skin_ensure_len(m, len(m.positions))
 	for &r in remap do r = -1
 	// New points first, shared by every copied face that uses the old point.
 	for f, fi in m.faces {
@@ -2067,6 +2252,7 @@ mesh_duplicate_faces :: proc(m: ^Mesh, faces: []int) -> (new_faces: []int, ok: b
 			idx := len(m.positions)
 			remap[v] = idx
 			for pos in mesh_all_frames(m) do append(pos, pos[v])
+			mesh_skin_push_copy(m, int(v))
 		}
 	}
 	out: [dynamic]int
@@ -2085,6 +2271,7 @@ mesh_duplicate_faces :: proc(m: ^Mesh, faces: []int) -> (new_faces: []int, ok: b
 		append(&m.faces, Mesh_Face{first, f.count, f.group, f.smooth})
 	}
 	m.version += 1
+	mesh_pose_refresh(m)
 	return out[:], true
 }
 
@@ -2104,6 +2291,12 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	}
 	if count == 0 do return {}, false
 	part.version = 1   // no `source`: it is a new model, saved to a file of its own (never over m's)
+	for b in m.bones {
+		c := b
+		c.name = strings.clone(b.name)
+		append(&part.bones, c)
+	}
+	mesh_skin_ensure_len(m, len(m.positions))
 	remap := make([]int, len(m.positions), context.temp_allocator)
 	for &r in remap do r = -1
 	// Collect only the points the picked faces use.
@@ -2114,6 +2307,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 			if remap[v] >= 0 do continue
 			remap[v] = len(part.positions)
 			append(&part.positions, m.positions[v])
+			if len(m.skin) > 0 do append(&part.skin, mesh_skin_valid(&part, m.skin[v]))
 		}
 	}
 	for old_frame in m.frames {
@@ -2157,6 +2351,8 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	m.corners, m.faces = corners, faces_out
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	mesh_pose_refresh(m)
+	mesh_pose_refresh(&part)
 	return part, true
 }
 
@@ -2216,6 +2412,7 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 	src_group_map := make([]int, len(src.groups), context.temp_allocator)
 	for &m in src_group_map do m = 0
 	mesh_attach_group(dst, src, src_group_map)
+	old_n := len(dst.positions)
 	base := u32(len(dst.positions))
 	for p in src.positions do append(&dst.positions, transform(xf, p))
 	if len(src.frames) > 0 {
@@ -2225,6 +2422,57 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 	} else {
 		for &frame in dst.frames {
 			for p in src.positions do append(&frame, transform(xf, p))
+		}
+	}
+	// Keep dst's skin long enough for forward appended points. A source with a skin contributes
+	// its weights where its bones exist in dst; otherwise its bones come along and are remapped.
+	if len(src.skin) > 0 || len(dst.skin) > 0 {
+		if len(dst.skin) > 0 {
+			mesh_skin_ensure_len(dst, old_n)
+		} else if len(src.skin) > 0 {
+			for _ in 0 ..< old_n do append(&dst.skin, {})
+		}
+		merge_bones := false
+		if len(src.skin) > 0 {
+			for s in src.skin {
+				for k in 0 ..< 4 {
+					w := s.weight[k]
+					if !(w > 0) do continue
+					b := int(s.bone[k])
+					if b < 0 || b >= len(src.bones) do continue
+					if b >= len(dst.bones) do merge_bones = true
+				}
+			}
+		}
+		bone_offset := 0
+		if merge_bones {
+			bone_offset = len(dst.bones)
+			for b in src.bones {
+				c := b
+				c.name = strings.clone(b.name)
+				c.rest = xf * b.rest
+				c.turn = 1
+				c.move = {}
+				if c.parent >= 0 do c.parent += bone_offset
+				append(&dst.bones, c)
+			}
+		}
+		for i in 0 ..< len(src.positions) {
+			out: Mesh_Skin
+			if i < len(src.skin) {
+				s := src.skin[i]
+				for k in 0 ..< 4 {
+					w := s.weight[k]
+					if !(w > 0) do continue
+					b := int(s.bone[k])
+					if b < 0 || b >= len(src.bones) do continue
+					if merge_bones do b += bone_offset
+					if b >= len(dst.bones) do continue
+					out.bone[k] = u16(b)
+					out.weight[k] = w
+				}
+			}
+			append(&dst.skin, mesh_skin_valid(dst, out))
 		}
 	}
 	for f in src.faces {
@@ -2247,6 +2495,7 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 		append(&dst.faces, Mesh_Face{first, f.count, group, f.smooth})
 	}
 	dst.version += 1
+	mesh_pose_refresh(dst)
 	return true
 }
 

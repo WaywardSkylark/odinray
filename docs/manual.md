@@ -33,7 +33,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Drag left or right on Scale | make the selected shape smaller or larger |
 | Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
-| Shape, Look, Add, Sky tabs in the panel | choose what the lower half of the panel shows |
+| Shape, Look, Add, Sky, Paint, Rig tabs in the panel | choose what the lower half of the panel shows |
 | Look tab: R, G, B, Rough, Metal, Glass, Glow sliders | change the selected shape's material (shapes that share a material change together) |
 | Look tab: pattern list and Size | give the material a checker, stripes, noise, terrain or zigzag colouring; Size sets how big the pattern is (the second colour is picked for you) |
 | Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
@@ -68,6 +68,16 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model. Edit mode shows frame 0, and moving points moves them by the same amount in every frame |
 | Edit mode: Save OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
 | Esc | leave edit mode; otherwise quit |
+
+## Rigging a model
+
+The Rig tab poses a polygon mesh with bones.
+
+- Select a model in the Scene list, then open the Rig tab. The bone list shows each bone indented under its parent; click a bone in the list or a joint dot on the model to select it.
+- Drag on the model to turn the selected bone around its joint. Shift+drag moves a root bone.
+- Add bone: click the button, then click the model where the new joint should sit. The new bone becomes a child of the selected bone, or a root when none is selected.
+- Auto weights makes the nearby points follow each bone. Rename a bone in the text field above the buttons, then press Enter or click elsewhere to keep the name.
+- Keep pose as frame stores the current pose as a new animation frame. Reset bone and Reset pose clear one bone's pose or every bone's pose, and Delete removes the selected bone. Every change can be undone.
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,
 or how the render is getting on. It is not part of a saved picture.
