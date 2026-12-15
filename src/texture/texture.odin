@@ -25,6 +25,7 @@ Texture :: struct {
 	width:  int,
 	height: int,
 	pixels: []u8,
+	version: u64,   // bumped whenever pixels change (painting), so renderers' copies refresh
 }
 
 @(private)

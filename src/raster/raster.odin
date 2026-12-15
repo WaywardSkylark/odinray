@@ -8,6 +8,8 @@ import "core:time"
 import "core:thread"
 import "src:maths"
 import "src:scene"
+import "core:simd"
+import "src:texture"
 
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
@@ -26,6 +28,23 @@ Target :: struct {
 	cache_sig: u64,
 	cache_count: int,
 	cache_ready: bool,
+	tex_cache: [dynamic]Mesh_Textures,
+	tex_groups: [dynamic]^Mesh_Group_Tex,
+}
+
+Mesh_Group_Tex :: struct {
+	tex:     ^texture.Texture,
+	version: u64,            // tex.version this copy was made from
+	w, h:    int,
+	pw, ph:  int,            // padded with a wrapped one-texel border for branch-free bilinear
+	fw, fh:  f32,
+	linear:  []simd.f32x4,   // RGB in linear light (fourth lane unused); alpha is not part of the face colour
+}
+
+Mesh_Textures :: struct {
+	mesh:    scene.Mesh_ID,
+	version: u64,
+	groups:  []^Mesh_Group_Tex,
 }
 
 Profile :: struct {
@@ -50,11 +69,18 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.sky)
 	delete(t.ids)
 	delete(t.tris)
+	for set in t.tex_cache do delete(set.groups)
+	delete(t.tex_cache)
+	for g in t.tex_groups {
+		delete(g.linear)
+		free(g)
+	}
+	delete(t.tex_groups)
 	delete(t.csg_of)
 }
 
 Vec2 :: [2]f32
-Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3, local: maths.Vec3 }
+Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3, local: maths.Vec3, uv: [2]f32 }
 World_Tri :: struct {
 	a, b, c: maths.Vec3,
 	normal:  maths.Vec3,
@@ -67,6 +93,8 @@ World_Tri :: struct {
 	pattern_base: maths.Vec3,
 	pattern_pixel: bool,
 	back_dark: bool,
+	tex: ^Mesh_Group_Tex,
+	uv0, uv1, uv2: [2]f32,
 }
 
 MAX_POLY :: 8
@@ -86,6 +114,8 @@ SKY_TOP, SKY_HORIZON: maths.Vec3
 SKY_READY: bool
 SRGB_INV: [256]f32
 SRGB_INV_READY: bool
+SRGB_OUT: [4096]u8
+SRGB_OUT_READY: bool
 HAZE_LUT: [1024]f32
 HAZE_LUT_READY: bool
 
@@ -106,6 +136,20 @@ srgb_to_linear :: proc(v: f32) -> f32 {
 		SRGB_INV_READY = true
 	}
 	return SRGB_INV[int(clamp(v, 0, 255) + 0.5)]
+}
+
+srgb_out_build :: proc() {
+	if SRGB_OUT_READY do return
+	for i in 0 ..< len(SRGB_OUT) do SRGB_OUT[i] = u8(maths.to_srgb8(f32(i) / f32(len(SRGB_OUT) - 1)))
+	SRGB_OUT_READY = true
+}
+
+@(private)
+pack_rgb_fast :: #force_inline proc(c: maths.Vec3) -> u32 #no_bounds_check {
+	i := int(clamp(c.x, 0, 1) * 4095 + 0.5)
+	j := int(clamp(c.y, 0, 1) * 4095 + 0.5)
+	k := int(clamp(c.z, 0, 1) * 4095 + 0.5)
+	return u32(SRGB_OUT[i]) << 16 | u32(SRGB_OUT[j]) << 8 | u32(SRGB_OUT[k])
 }
 
 sky_table_build :: proc(s: ^scene.Scene) {
@@ -287,11 +331,11 @@ shade_node_local :: proc(
 }
 
 flat_tri :: proc(a, b, c, normal, color: maths.Vec3, two_sided: bool) -> World_Tri {
-	return {a, b, c, normal, color, color, color, two_sided, 0, false, false, {}, color, false, false}
+	return World_Tri{a = a, b = b, c = c, normal = normal, c0 = color, c1 = color, c2 = color, two_sided = two_sided, pattern_base = color}
 }
 
 smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
-	return {a, b, c, normal, c0, c1, c2, false, 0, false, false, {}, {}, false, false}
+	return World_Tri{a = a, b = b, c = c, normal = normal, c0 = c0, c1 = c1, c2 = c2}
 }
 
 push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node) {
@@ -571,6 +615,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
 		}
+		group_tex := mesh_group_textures(t, s, m, sh.mesh)
 		pts := scene.mesh_points(m^)
 		max_tris := 0
 		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
@@ -582,28 +627,36 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			if maths.length(fn) < 1e-9 do continue
 			face_n := local_normal(n, fn)
 			tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
+			face_tex: ^Mesh_Group_Tex
+			if int(f.group) < len(group_tex) do face_tex = group_tex[f.group]
 			for ti in 0 ..< tn {
 				ci := [3]int{int(tri_buf[ti * 3]), int(tri_buf[ti * 3 + 1]), int(tri_buf[ti * 3 + 2])}
 				pw: [3]maths.Vec3
 				nw: [3]maths.Vec3
+				uvs: [3][2]f32
 				for j in 0 ..< 3 {
 					c := m.corners[ci[j]]
 					pw[j] = local_point(n, pts[c.vertex], 1)
+					uvs[j] = c.uv
 					ln := point_n[c.vertex] if f.smooth else fn
 					if maths.length(ln) < 1e-9 do ln = fn
 					nw[j] = local_normal(n, ln)
 				}
 				face := maths.normalize(maths.cross(pw[1] - pw[0], pw[2] - pw[0]))
 				if maths.dot(face, face_n) < 0 do face = -face
+				tri: World_Tri
 				if f.smooth {
-					add_tri(out, count, smooth_tri(pw[0], pw[1], pw[2], face,
+					tri = smooth_tri(pw[0], pw[1], pw[2], face,
 						shade_node(s, n, nw[0], pw[0]),
 						shade_node(s, n, nw[1], pw[1]),
-						shade_node(s, n, nw[2], pw[2])))
+						shade_node(s, n, nw[2], pw[2]))
 				} else {
 					c := shade_node(s, n, face_n, pw[0])
-					add_tri(out, count, flat_tri(pw[0], pw[1], pw[2], face, c, false))
+					tri = flat_tri(pw[0], pw[1], pw[2], face, c, false)
 				}
+				tri.tex = face_tex
+				tri.uv0, tri.uv1, tri.uv2 = uvs[0], uvs[1], uvs[2]
+				add_tri(out, count, tri)
 			}
 		}
 		for i in mesh_start ..< count^ {
@@ -662,6 +715,98 @@ viewport_matrix :: proc(s: ^scene.Scene, aspect: f32) -> maths.Mat4 {
 	return linalg.matrix_mul(scene.camera_proj(s.camera, aspect), scene.camera_view(s.camera))
 }
 
+// The picture for every group of a mesh, loaded through texture.load_mesh_group once per
+// mesh version (keyed by mesh id, so camera moves and repeated draws do not reload).  Each
+// group keeps its ^Texture and a linear-light copy for fast perspective-correct sampling.
+mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> []^Mesh_Group_Tex {
+	for &set in t.tex_cache {
+		if set.mesh == mesh_id && set.version == m.version && len(set.groups) == len(m.groups) do return set.groups
+	}
+	for &set in t.tex_cache {
+		if set.mesh != mesh_id do continue
+		delete(set.groups)
+		set.version = m.version
+		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
+		for g in 0 ..< len(m.groups) {
+			tex, ok, _ := texture.load_mesh_group(m, g)
+			if ok do set.groups[g] = cached_group_tex(t, tex)
+		}
+		return set.groups
+	}
+	set := Mesh_Textures{mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups))}
+	for g in 0 ..< len(m.groups) {
+		tex, ok, _ := texture.load_mesh_group(m, g)
+		if ok do set.groups[g] = cached_group_tex(t, tex)
+	}
+	append(&t.tex_cache, set)
+	return set.groups
+}
+
+@(private)
+cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture) -> ^Mesh_Group_Tex {
+	g: ^Mesh_Group_Tex
+	for old in t.tex_groups do if old.tex == tex {
+		if old.version == tex.version do return old
+		g = old   // painted since: refill the copy in place
+		break
+	}
+	if g == nil {
+		g = new(Mesh_Group_Tex)
+		append(&t.tex_groups, g)
+	}
+	delete(g.linear)
+	g.tex = tex
+	g.version = tex.version
+	g.w, g.h = tex.width, tex.height
+	g.pw, g.ph = tex.width + 2, tex.height + 2
+	g.fw, g.fh = f32(tex.width), f32(tex.height)
+	g.linear = make([]simd.f32x4, max(g.pw * g.ph, 0))
+	pix := tex.pixels
+	for y in 0 ..< g.ph {
+		sy := y - 1
+		if sy < 0 do sy += g.h
+		if sy >= g.h do sy -= g.h
+		for x in 0 ..< g.pw {
+			sx := x - 1
+			if sx < 0 do sx += g.w
+			if sx >= g.w do sx -= g.w
+			b := (sy * g.w + sx) * 4
+			if b + 2 >= len(pix) do continue
+			g.linear[y * g.pw + x] = simd.f32x4{srgb_to_linear(f32(pix[b])), srgb_to_linear(f32(pix[b + 1])), srgb_to_linear(f32(pix[b + 2])), 1}
+		}
+	}
+	return g
+}
+
+@(private)
+fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> maths.Vec3 #no_bounds_check {
+	w, h := tex.w, tex.h
+	if w <= 0 || h <= 0 do return {1, 1, 1}
+	u := uv.x
+	if u < 0 || u >= 1 do u -= math.floor(u)
+	v := uv.y
+	if v < 0 || v >= 1 do v -= math.floor(v)
+	x := u * tex.fw - 0.5
+	y := v * tex.fh - 0.5
+	xi := int(x)
+	if f32(xi) > x do xi -= 1
+	yi := int(y)
+	if f32(yi) > y do yi -= 1
+	fx := x - f32(xi)
+	fy := y - f32(yi)
+	row0 := (yi + 1) * tex.pw + xi + 1
+	row1 := row0 + tex.pw
+	pix := tex.linear
+	c00 := pix[row0]
+	c10 := pix[row0 + 1]
+	c01 := pix[row1]
+	c11 := pix[row1 + 1]
+	f1x := 1 - fx
+	f1y := 1 - fy
+	out := (c00 * f1x + c10 * fx) * f1y + (c01 * f1x + c11 * fx) * fy
+	return {simd.extract(out, 0), simd.extract(out, 1), simd.extract(out, 2)}
+}
+
 // A world point to screen and view depth. The camera ray and this use the same matrices.
 project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
 	clip := linalg.matrix_mul_vector(vp, [4]f32{p.x, p.y, p.z, 1})
@@ -705,6 +850,7 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
 	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
 	locals: [3]maths.Vec3
+	uvs: [3][2]f32 = {tri.uv0, tri.uv1, tri.uv2}
 	if tri.pattern_pixel {
 		locals = {world_to_local(node, tri.a), world_to_local(node, tri.b), world_to_local(node, tri.c)}
 	}
@@ -715,19 +861,21 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 		cb := cols[(i + 1) % 3]
 		la := locals[i]
 		lb := locals[(i + 1) % 3]
+		ua := uvs[i]
+		ub := uvs[(i + 1) % 3]
 		va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 		vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 		ain := va.z <= -scene.NEAR
 		bin := vb.z <= -scene.NEAR
 		if ain {
-			poly[n] = Tri_Vertex{a, -va.z, ca, la}
+			poly[n] = Tri_Vertex{a, -va.z, ca, la, ua}
 			n += 1
 			if n >= MAX_POLY do return
 		}
 		if ain != bin {
 			k := (-scene.NEAR - va.z) / (vb.z - va.z)
 			p := a + (b - a) * k
-			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k}
+			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k, ua + (ub - ua) * k}
 			n += 1
 			if n >= MAX_POLY do return
 		}
@@ -735,15 +883,15 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	if n < 3 do return
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex)
 	}
 }
 
 draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
-	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node,
-) {
+	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex,
+) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
 	pc, wc, okc := project(vp, c.p, t.w, t.h)
@@ -752,12 +900,15 @@ draw_projected :: proc(
 	if math.abs(area) < 1e-5 do return
 	ca, cb, cc := a.color, b.color, c.color
 	la, lb, lc := a.local, b.local, c.local
+	ua, ub, uc := a.uv, b.uv, c.uv
 	if area < 0 {
 		pb, pc = pc, pb
 		wb, wc = wc, wb
 		cb, cc = cc, cb
 		lb, lc = lc, lb
+		ub, uc = uc, ub
 	}
+	has_tex := tex != nil && tex.w > 0 && tex.h > 0 && len(tex.linear) >= tex.pw * tex.ph
 	col0 := maths.pack_rgb(ca)
 	col1 := maths.pack_rgb(cb)
 	col2 := maths.pack_rgb(cc)
@@ -767,6 +918,17 @@ draw_projected :: proc(
 	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
 	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
 	if miny > maxy do return
+	need_weights := pattern_pixel || has_tex
+	inv_wa, inv_wb, inv_wc := 1 / wa, 1 / wb, 1 / wc
+	db0_dx := (pb.y - pc.y) / den
+	db1_dx := (pc.y - pa.y) / den
+	dp0_dx := db0_dx * inv_wa
+	dp1_dx := db1_dx * inv_wb
+	flat_col := col0 == col1 && col1 == col2
+	uax, ubx, ucx := ua.x, ub.x, uc.x
+	uay, uby, ucy := ua.y, ub.y, uc.y
+	du0x, du1x := uax - ucx, ubx - ucx
+	du0y, du1y := uay - ucy, uby - ucy
 	for y in miny ..= maxy {
 		py := f32(y) + 0.5
 		xs: [3]f32
@@ -795,23 +957,52 @@ draw_projected :: proc(
 		if xa > xb do continue
 		diw := (zs[1] - zs[0]) / max(xs[1] - xs[0], 1e-6)
 		iw := zs[0] + (f32(xa) + 0.5 - xs[0]) * diw
+		p0, p1: f32
+		if need_weights {
+			px0 := f32(xa) + 0.5
+			b0r := ((pb.y - pc.y) * (px0 - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
+			b1r := ((pc.y - pa.y) * (px0 - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
+			p0 = b0r * inv_wa
+			p1 = b1r * inv_wb
+		}
 		for x in xa ..= xb {
 			if (ghost || transmissive) && (x + y) % 2 != 0 {
 				iw += diw
+				if need_weights {
+					p0 += dp0_dx; p1 += dp1_dx
+				}
 				continue
 			}
 			i := y * t.w + x
 			if ghost || iw > t.depth[i] {
 				if !ghost do t.depth[i] = iw
-				if pattern_pixel {
-					px := f32(x) + 0.5
-					w0 := ((pb.y - pc.y) * (px - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
-					w1 := ((pc.y - pa.y) * (px - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
-					// Perspective-correct: weights are divided by each corner's depth.
-					w0 /= wa; w1 /= wb
-					w2 := (1 - w0 * wa - w1 * wb) / wc
-					local := (la * w0 + lb * w1 + lc * w2) / (w0 + w1 + w2)
-					point := (a.p * w0 + b.p * w1 + c.p * w2) / (w0 + w1 + w2)
+				if has_tex && !pattern_pixel {
+					inv_sum := 1 / iw
+					u := ucx + (du0x * p0 + du1x * p1) * inv_sum
+					v := ucy + (du0y * p0 + du1y * p1) * inv_sum
+					tex_col := fast_texture_sample(tex, {u, v})
+					if flat_col {
+						t.color[i] = pack_rgb_fast(ca * tex_col)
+					} else {
+						sb0 := p0 * wa
+						sb1 := p1 * wb
+						c := (ca * sb0 + cb * sb1 + cc * (1 - sb0 - sb1)) * tex_col
+						t.color[i] = pack_rgb_fast(c)
+					}
+				} else if pattern_pixel {
+					p2 := iw - p0 - p1
+					inv_sum := 1 / iw
+					tex_col := maths.Vec3{1, 1, 1}
+					if has_tex {
+						u := (uax * p0 + ubx * p1 + ucx * p2) * inv_sum
+						v := (uay * p0 + uby * p1 + ucy * p2) * inv_sum
+						tex_col = fast_texture_sample(tex, {u, v})
+					}
+					n0 := p0 * inv_sum
+					n1 := p1 * inv_sum
+					n2 := p2 * inv_sum
+					local := la * n0 + lb * n1 + lc * n2
+					point := a.p * n0 + b.p * n1 + c.p * n2
 					if shape, ok := node_ptr.kind.(scene.Shape); ok {
 						if _, is_plane := shape.(scene.Plane); is_plane {
 							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
@@ -824,9 +1015,9 @@ draw_projected :: proc(
 							}
 						}
 					}
-					pcol := pattern_color(pattern_base, pattern, local, normal)
+					pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
 					t.color[i] = maths.pack_rgb(shade_point(s, pcol, normal, point))
-				} else if col0 == col1 && col1 == col2 {
+				} else if flat_col {
 					t.color[i] = col0
 				} else {
 					px := f32(x) + 0.5
@@ -847,6 +1038,9 @@ draw_projected :: proc(
 				t.ids[i] = node
 			}
 			iw += diw
+			if need_weights {
+				p0 += dp0_dx; p1 += dp1_dx
+			}
 		}
 	}
 }
@@ -1479,6 +1673,8 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
 	sky_table_build(s)
+	_ = srgb_to_linear(0)   // make sure the sRGB table is built for textured fill
+	srgb_out_build()
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
 	view := scene.camera_view(s.camera)

@@ -9,7 +9,9 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "src:maths"
 import "src:meshio"
+import "src:raster"
 import "src:scene"
 import "src:texture"
 
@@ -251,4 +253,202 @@ textures_load_sample_and_resolve :: proc(t: ^testing.T) {
 	qm.group_images[0] = strings.clone("models/players/sarge/default")
 	alt_paths := texture.resolve_mesh_images(&qm)
 	testing.expectf(t, len(alt_paths) == 1 && strings.has_suffix(alt_paths[0], "alt.png"), "MD3 .skin overrides the shader: %v", alt_paths)
+}
+
+
+// --- tex3: the viewport multiplies material colour by the group's picture ---
+
+@(private="file")
+tex3_quad_scene :: proc(image_path: string, material_color: scene.Vec3) -> (s: scene.Scene, w: int, h: int) {
+	w, h = 128, 128
+	m: scene.Mesh
+	append(&m.positions, {-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3}, [][2]f32{{0, 1}, {1, 1}, {1, 0}, {0, 0}}, 0)
+	append(&m.groups, strings.clone("face"))
+	append(&m.group_images, strings.clone(image_path))
+	mat := scene.add_material(&s, scene.Material{color = material_color, roughness = 1})
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 3, fov_y = math.to_radians_f32(45)}
+	s.sky = scene.Sky{top = {0.1, 0.2, 0.4}, horizon = {0.3, 0.4, 0.5}}
+	append(&s.lights, scene.Light{dir = {0, 0, 1}, color = {1, 1, 1}})
+	return s, w, h
+}
+
+@(test)
+viewport_textured_quad_shows_picture_colours_and_plain_when_missing :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root := strings.concatenate({tex_temp_root("odinray-tex3-quad"), "/"}, context.temp_allocator)
+	defer os.remove(root)
+	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
+	defer os.remove(img)
+	tex_write(img, TEX_PNG22)
+
+	s, w, h := tex3_quad_scene(img, {0.5, 0.5, 0.5})
+	defer scene.destroy(&s)
+	v := raster.target_make(w, h)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	// Pick centre pixels by projection of the four texture quadrant centres.
+	for uv in ([4][2]f32{{0.25, 0.25}, {0.75, 0.25}, {0.25, 0.75}, {0.75, 0.75}}) {
+		world := scene.Vec3{(uv.x * 2 - 1), (1 - uv.y * 2), 0}
+		vp := raster.viewport_matrix(&s, f32(w) / f32(h))
+		sp, _, ok := raster.project(vp, world, w, h)
+		testing.expect(t, ok, "the quad projects")
+		if !ok do continue
+		x, y := int(sp[0]), int(sp[1])
+		ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(w), (f32(y) + 0.5) / f32(h), f32(w) / f32(h))
+		tt := -ray.origin.z / ray.dir.z
+		p := ray.origin + ray.dir * tt
+		u := (p.x + 1) * 0.5
+		vv := (1 - p.y) * 0.5
+		// Use the same picture through the raster cache's mesh group.
+		mid := scene.Mesh_ID(1)
+		tex, tok, _ := texture.load_mesh_group(scene.find_mesh(&s, mid), 0)
+		testing.expect(t, tok && tex != nil, "the quad picture loads")
+		if !tok do continue
+		sc := texture.sample(tex, {u, vv})
+		expected := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * 1.16 * {sc[0], sc[1], sc[2]})
+		got := v.color[y * w + x]
+		testing.expectf(t, got == expected, "uv %v pixel %d,%d got %08x want %08x", uv, x, y, got, expected)
+	}
+
+	// Painting changes the pixels in place: the viewport must show the new ones.
+	{
+		m := scene.find_mesh(&s, scene.Mesh_ID(1))
+		tex, tok, _ := texture.load_mesh_group(m, 0)
+		if tok {
+			centre_before := v.color[(h / 2) * w + w / 2]
+			for i in 0 ..< len(tex.pixels) / 4 do tex.pixels[i * 4], tex.pixels[i * 4 + 1], tex.pixels[i * 4 + 2] = 0, 0, 255
+			tex.version += 1
+			m.version += 1
+			raster.draw(&v, &s)
+			centre := v.color[(h / 2) * w + w / 2]
+			testing.expectf(t, centre != centre_before && centre & 0xFFFF00 == 0, "the viewport shows painted pixels: %08x", centre)
+		}
+	}
+
+	// A group with no picture falls back to the plain shaded material colour.
+	miss, mw, mh := tex3_quad_scene("missing-picture.png", {0.5, 0.5, 0.5})
+	defer scene.destroy(&miss)
+	mv := raster.target_make(mw, mh)
+	defer raster.target_destroy(&mv)
+	raster.draw(&mv, &miss)
+	centre := mv.color[(mh / 2) * mw + mw / 2]
+	plain := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * 1.16)
+	testing.expectf(t, centre == plain, "missing picture is plain material colour: %08x want %08x", centre, plain)
+}
+
+@(test)
+viewport_textured_uv_is_perspective_correct :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root := strings.concatenate({tex_temp_root("odinray-tex3-persp"), "/"}, context.temp_allocator)
+	defer os.remove(root)
+	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
+	defer os.remove(img)
+	tex_write(img, TEX_PNG22)
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m: scene.Mesh
+	// A tilted quad: z = x, so its interpolation is strongly perspective.
+	append(&m.positions, {-1, -1, -1}, {1, -1, 1}, {1, 1, 1}, {-1, 1, -1})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3}, [][2]f32{{0, 1}, {1, 1}, {1, 0}, {0, 0}}, 0)
+	append(&m.groups, strings.clone("face"))
+	append(&m.group_images, strings.clone(img))
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Tilted", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	append(&s.lights, scene.Light{dir = {0, 0, 1}, color = {1, 1, 1}})
+	w, h := 128, 128
+	v := raster.target_make(w, h)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	tex, tok, _ := texture.load_mesh_group(scene.find_mesh(&s, mid), 0)
+	testing.expect(t, tok && tex != nil, "tilted picture loads")
+	if !tok do return
+	// Points right of center see a large affine-vs-perspective difference.
+	for x in ([2]int{72, 100}) {
+		y := 55
+		ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(w), (f32(y) + 0.5) / f32(h), f32(w) / f32(h))
+		den := ray.dir.z - ray.dir.x
+		if abs(den) < 1e-8 do continue
+		tt := (ray.origin.x - ray.origin.z) / den
+		if tt <= 0 do continue
+		p := ray.origin + ray.dir * tt
+		u := (p.x + 1) * 0.5
+		vv := (1 - p.y) * 0.5
+		if u < 0.02 || u > 0.98 || vv < 0.02 || vv > 0.98 do continue
+		sc := texture.sample(tex, {u, vv})
+		// The tilted face's normal is (-1,0,1)/sqrt(2), so the sun contributes 1/sqrt(2).
+		shade := 0.16 + 1 / math.sqrt_f32(2)
+		expected := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * shade * {sc[0], sc[1], sc[2]})
+		got := v.color[y * w + x]
+		testing.expectf(t, got == expected, "pixel %d,%d uv %v got %08x want %08x", x, y, [2]f32{u, vv}, got, expected)
+	}
+}
+
+
+@(test)
+viewport_uses_each_groups_own_picture :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root := strings.concatenate({tex_temp_root("odinray-tex3-groups"), "/"}, context.temp_allocator)
+	defer os.remove(root)
+	img := strings.concatenate({root, "red.png"}, context.temp_allocator)
+	defer os.remove(img)
+	tex_write(img, TEX_PNG22)
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m: scene.Mesh
+	visited := [4][2]f32{{0, 1}, {1, 1}, {1, 0}, {0, 0}}
+	for x0, i in ([2]f32{-2, 1}) {
+		base := u32(len(m.positions))
+		append(&m.positions, {x0, -1, 0}, {x0 + 1, -1, 0}, {x0 + 1, 1, 0}, {x0, 1, 0})
+		_ = scene.mesh_add_face(&m, {base, base + 1, base + 2, base + 3}, visited[:], u16(i))
+	}
+	append(&m.groups, strings.clone("painted"), strings.clone("bare"))
+	append(&m.group_images, strings.clone(img), strings.clone("missing-groups-picture.png"))
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	mid := scene.add_mesh(&s, m)
+	_ = scene.add_node(&s, "Two", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 6, fov_y = math.to_radians_f32(45)}
+	append(&s.lights, scene.Light{dir = {0, 0, 1}, color = {1, 1, 1}})
+	w, h := 192, 96
+	v := raster.target_make(w, h)
+	defer raster.target_destroy(&v)
+	raster.draw(&v, &s)
+	tex, tok, _ := texture.load_mesh_group(scene.find_mesh(&s, mid), 0)
+	testing.expect(t, tok && tex != nil, "the painted group's picture loads")
+	if !tok do return
+	vp := raster.viewport_matrix(&s, f32(w) / f32(h))
+	for pair in ([2]struct{ world: scene.Vec3, painted: bool }{{{ -1.5, 0, 0 }, true}, {{ 1.5, 0, 0 }, false}}) {
+		sp, _, ok := raster.project(vp, pair.world, w, h)
+		testing.expect(t, ok, "group centre projects")
+		if !ok do continue
+		x, y := int(sp[0]), int(sp[1])
+		ray := scene.camera_ray(s.camera, (f32(x) + 0.5) / f32(w), (f32(y) + 0.5) / f32(h), f32(w) / f32(h))
+		tt := -ray.origin.z / ray.dir.z
+		p := ray.origin + ray.dir * tt
+		sc := [3]f32{1, 1, 1}
+		if pair.painted {
+			u := p.x - (pair.world.x - 0.5)
+			vv := (1 - p.y) * 0.5
+			samp := texture.sample(tex, {clamp(u, 0, 1), vv})
+			sc = {samp[0], samp[1], samp[2]}
+		}
+		expected := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * 1.16 * sc)
+		got := v.color[y * w + x]
+		testing.expectf(t, got == expected, "group painted=%v pixel got %08x want %08x", pair.painted, got, expected)
+	}
 }
