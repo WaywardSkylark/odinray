@@ -471,8 +471,9 @@ flat_terrain_has_the_plane_shade :: proc(t: ^testing.T) {
 	testing.expect(t, a.color[45 * 160 + 80] == b.color[45 * 160 + 80], "a flat terrain has exactly the plane's shade")
 }
 
+// Flat ground at height zero is drawn, as the raytracer draws it.
 @(test)
-all_zero_heightfield_saves_triangles :: proc(t: ^testing.T) {
+all_zero_heightfield_is_drawn :: proc(t: ^testing.T) {
 	s := flat_shade_scene(true)
 	defer scene.destroy(&s)
 	hf := s.nodes[0].kind.(scene.Shape).(scene.Heightfield)
@@ -480,8 +481,8 @@ all_zero_heightfield_saves_triangles :: proc(t: ^testing.T) {
 	v := raster.target_make(96, 54)
 	defer raster.target_destroy(&v)
 	raster.draw(&v, &s)
-	testing.expect(t, v.triangles_submitted == 0, "no all-zero terrain triangle is submitted")
-	testing.expect(t, v.triangles_saved > 0, "the skipped triangles are counted")
+	testing.expect(t, v.triangles_submitted == 16 * 16 * 2, "every all-zero terrain triangle is submitted")
+	testing.expect(t, v.ids[27 * 96 + 48] == u32(s.nodes[0].id), "the ground covers the middle of the view")
 }
 
 simple_material_scene :: proc(m: scene.Material) -> scene.Scene {

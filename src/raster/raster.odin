@@ -11,8 +11,7 @@ import "src:scene"
 import "core:simd"
 import "src:texture"
 
-// One terrain grid cell's slice of the cached triangles, plus how many triangles the full
-// tessellation skipped because every corner was at height zero.
+// One terrain grid cell's slice of the cached triangles.
 Hf_Cell :: struct {
 	tri_start: int,
 	tri_count: int,
@@ -27,7 +26,6 @@ Hf_Cache :: struct {
 	nx, nz:     int,
 	tri_start:  int,
 	tri_count:  int,
-	saved:      int,
 	partial_ok: bool,
 	cells:      []Hf_Cell,
 }
@@ -44,7 +42,6 @@ Target :: struct {
 	tris: []World_Tri,
 	triangles_submitted: int,
 	triangles_drawn: int,
-	triangles_saved: int,
 	csg_of: []Csg_Ancestor,
 	cache_sig: u64,
 	cache_static_sig: u64,
@@ -449,7 +446,7 @@ heightfield_cell_triangles :: proc(
 	resx, resz, stride: int, dx, dz: f32,
 	pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
 	transmissive: bool, i, j: int, out: []World_Tri,
-) -> (built: int, saved: int) {
+) -> (built: int) {
 	ix0 := min(i * stride, resx - 1)
 	ix1 := min(ix0 + stride, resx - 1)
 	iz0 := min(j * stride, resz - 1)
@@ -479,9 +476,7 @@ heightfield_cell_triangles :: proc(
 	c10 := shade_node_local(s, n, n10, p10, l10)
 	c01 := shade_node_local(s, n, n01, p01, l01)
 	c11 := shade_node_local(s, n, n11, p11, l11)
-	if h00 == 0 && h10 == 0 && h11 == 0 {
-		saved += 1
-	} else {
+	{
 		tri := smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11)
 		tri.node = u32(n.id)
 		tri.pattern = pattern
@@ -491,9 +486,7 @@ heightfield_cell_triangles :: proc(
 		if built < len(out) do out[built] = tri
 		built += 1
 	}
-	if h00 == 0 && h11 == 0 && h01 == 0 {
-		saved += 1
-	} else {
+	{
 		tri := smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01)
 		tri.node = u32(n.id)
 		tri.pattern = pattern
@@ -671,10 +664,9 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		for j in 0 ..< nz {
 			for i in 0 ..< nx {
 				remaining := out[count^:]
-				built, saved := heightfield_cell_triangles(s, n, sh, resx, resz, stride, dx, dz,
+				built := heightfield_cell_triangles(s, n, sh, resx, resz, stride, dx, dz,
 					pattern, base, pattern_pixel, transmissive, i, j, remaining)
 				count^ += min(built, len(remaining))
-				t.triangles_saved += saved
 			}
 		}
 	case scene.Mesh_Ref:
@@ -1795,7 +1787,7 @@ hf_cache_clear :: proc(t: ^Target) {
 // Per-cell triangle offsets for a terrain, computed from the same zero-height skipping rules as
 // heightfield_cell_triangles.  Used when the cache entries are rebuilt.
 @(private)
-heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells: []Hf_Cell) -> (total, saved: int) {
+heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells: []Hf_Cell) -> (total: int) {
 	offset := 0
 	for j in 0 ..< nz {
 		for i in 0 ..< nx {
@@ -1804,22 +1796,12 @@ heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells
 			iz0 := min(j * stride, sh.res[1] - 1)
 			iz1 := min(iz0 + stride, sh.res[1] - 1)
 			built := 0
-			skipped := 0
-			if ix1 > ix0 && iz1 > iz0 {
-				h00 := heightfield_height(sh, ix0, iz0)
-				h10 := heightfield_height(sh, ix1, iz0)
-				h01 := heightfield_height(sh, ix0, iz1)
-				h11 := heightfield_height(sh, ix1, iz1)
-				if !(h00 == 0 && h10 == 0 && h11 == 0) do built += 1
-				if !(h00 == 0 && h11 == 0 && h01 == 0) do built += 1
-				skipped = 2 - built
-			}
+			if ix1 > ix0 && iz1 > iz0 do built = 2   // every cell is drawn, flat ones too, as the raytracer does
 			cells[j * nx + i] = Hf_Cell{tri_start = offset, tri_count = built}
 			offset += built
-			saved += skipped
 		}
 	}
-	return offset, saved
+	return offset
 }
 
 @(private)
@@ -1827,7 +1809,6 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -
 	needed := 0
 	for &n in s.nodes do needed += shape_triangles(s, &n)
 	ensure_triangles(t, needed)
-	t.triangles_saved = 0
 	hf_cache_clear(t)
 	t.cache_partial_ok = true
 	for n in s.nodes {
@@ -1854,9 +1835,8 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -
 				entry.tri_start = start
 				if nx > 0 && nz > 0 {
 					entry.cells = make([]Hf_Cell, nx * nz)
-					total, saved := heightfield_fill_cells(hf, stride, nx, nz, entry.cells)
+					total := heightfield_fill_cells(hf, stride, nx, nz, entry.cells)
 					entry.tri_count = total
-					entry.saved = saved
 					has_children := node_has_children(s, n.id)
 					entry.partial_ok = !has_children && start + total <= count
 					if !has_children && start + total != count do entry.partial_ok = false
@@ -1928,7 +1908,7 @@ partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene) -> bool {
 			for i in i0 ..= i1 {
 				cell := entry.cells[j * nx + i]
 				scratch: [2]World_Tri
-				built, _ := heightfield_cell_triangles(s, &node_copy, hf, resx, resz, stride, dx, dz,
+				built := heightfield_cell_triangles(s, &node_copy, hf, resx, resz, stride, dx, dz,
 					pattern, base, pattern_pixel, transmissive, i, j, scratch[:])
 				if built != cell.tri_count do return false
 				if cell.tri_start < 0 || cell.tri_start + built > len(t.tris) do return false
@@ -1941,9 +1921,6 @@ partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene) -> bool {
 		terrain_clear_node_dirty(s, ni)
 	}
 	if entry_idx != len(t.hf_cache) do return false
-	total_saved := 0
-	for h in t.hf_cache do total_saved += h.saved
-	t.triangles_saved = total_saved
 	return true
 }
 

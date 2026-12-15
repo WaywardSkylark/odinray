@@ -31,6 +31,17 @@ Pose_Change :: struct {
 	move_after:  Vec3,
 }
 
+// A terrain before or after a terrain-settings step. `samples` is nil unless that settings change
+// replaced the sample grid (detail, flat, hills).
+Terrain_State :: struct {
+	res:       [2]int,
+	size:      Vec3,
+	seed:      u64,
+	roughness: f32,
+	sculpted:  bool,
+	samples:   []f32,
+}
+
 // One undo step: a node's values, or (when is_material) a material's, or (when is_sky) the sky's, before and after.
 Edit :: struct {
 	node:          Node_ID,
@@ -65,6 +76,10 @@ Edit :: struct {
 	terrain_indices: []u32,
 	terrain_before, terrain_after: []f32,
 	terrain_sculpted_before, terrain_sculpted_after: bool,
+	// A terrain settings step holds the settings and, when samples changed, both whole grids.
+	is_terrain_shape: bool,
+	terrain_shape_node: Node_ID,
+	terrain_shape_before, terrain_shape_after: Terrain_State,
 	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
 	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
 	is_mesh_shape: bool,
@@ -112,6 +127,8 @@ edit_free :: proc(e: Edit) {
 	delete(e.terrain_indices)
 	delete(e.terrain_before)
 	delete(e.terrain_after)
+	delete(e.terrain_shape_before.samples)
+	delete(e.terrain_shape_after.samples)
 }
 
 // Rename a node as one undo step. Does nothing for an empty or unchanged name.
@@ -205,6 +222,11 @@ terrain_edit_bytes :: proc(e: Edit) -> int {
 	return len(e.terrain_indices) * size_of(u32) + (len(e.terrain_before) + len(e.terrain_after)) * size_of(f32)
 }
 
+@(private)
+terrain_shape_edit_bytes :: proc(e: Edit) -> int {
+	return (len(e.terrain_shape_before.samples) + len(e.terrain_shape_after.samples)) * size_of(f32)
+}
+
 // Forget the oldest steps (a whole action at a time) while the mesh copies held for undo are over
 // `budget` bytes. The newest action is always kept.
 history_trim :: proc(h: ^History, budget: int) {
@@ -214,6 +236,7 @@ history_trim :: proc(h: ^History, budget: int) {
 		if e.is_weights do total += weight_edit_bytes(e)
 		if e.is_pose do total += pose_edit_bytes(e)
 		if e.is_terrain do total += terrain_edit_bytes(e)
+		if e.is_terrain_shape do total += terrain_shape_edit_bytes(e)
 	}
 	for total > budget {
 		n := 1   // the oldest action: its first step and the steps that go with it
@@ -224,6 +247,7 @@ history_trim :: proc(h: ^History, budget: int) {
 			if e.is_weights do total -= weight_edit_bytes(e)
 			if e.is_pose do total -= pose_edit_bytes(e)
 			if e.is_terrain do total -= terrain_edit_bytes(e)
+			if e.is_terrain_shape do total -= terrain_shape_edit_bytes(e)
 			edit_free(e)
 		}
 		remove_range(&h.edits, 0, n)
@@ -348,6 +372,28 @@ apply_terrain :: proc(s: ^Scene, e: Edit, after: bool) {
 }
 
 @(private)
+apply_terrain_shape :: proc(s: ^Scene, e: Edit, after: bool) {
+	n := find_node(s, e.terrain_shape_node)
+	hf, is_hf := terrain_node_hf(n)
+	if !is_hf do return
+	st := e.terrain_shape_after if after else e.terrain_shape_before
+	if st.samples != nil {
+		new_samples := slice.clone(st.samples)
+		retire_samples(s, hf.samples)
+		hf.samples = new_samples
+		hf.res = st.res
+		terrain_mark_full_dirty(&hf)
+	}
+	hf.size = st.size
+	hf.seed = st.seed
+	hf.roughness = st.roughness
+	hf.sculpted = st.sculpted
+	hf.version += 1
+	n.kind = Shape(hf)
+	touch(s)
+}
+
+@(private)
 apply_pose_changes :: proc(s: ^Scene, e: Edit, after: bool) {
 	m := find_mesh(s, e.mesh)
 	if m == nil do return
@@ -436,6 +482,12 @@ same_shape :: proc(a, b: Shape) -> bool {
 apply :: proc(s: ^Scene, id: Node_ID, v: Node_Values) {
 	n := find_node(s, id)
 	if n == nil do return
+	// Heights put back by an older step replace a copy undo made: keep that copy until the end.
+	if now, was_hf := as_heightfield(n^); was_hf {
+		if shape, is_shape := v.kind.(Shape); is_shape {
+			if next, is_hf := shape.(Heightfield); is_hf && raw_data(next.samples) != raw_data(now.samples) do retire_samples(s, now.samples)
+		}
+	}
 	n.parent, n.xform, n.kind, n.material, n.hidden = v.parent, v.xform, v.kind, v.material, v.hidden
 	touch(s)
 }
@@ -448,7 +500,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -544,6 +596,8 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_pose_changes(s, e, false)
 	} else if e.is_terrain {
 		apply_terrain(s, e, false)
+	} else if e.is_terrain_shape {
+		apply_terrain_shape(s, e, false)
 	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
@@ -576,6 +630,8 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_pose_changes(s, e, true)
 	} else if e.is_terrain {
 		apply_terrain(s, e, true)
+	} else if e.is_terrain_shape {
+		apply_terrain_shape(s, e, true)
 	} else if e.is_sky {
 		s.sky = e.sky_after
 		touch(s)

@@ -245,7 +245,7 @@ hit_heightfield :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 			iz += step_z
 			t_max_z += t_delta_z
 		}
-		if min(t_max_x, t_max_z) > t1 do break
+		if t_cur > t1 do break   // the cell just entered can still hold the hit (flat ground is hit as the ray leaves the box)
 	}
 	return {}, false
 }

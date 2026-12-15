@@ -126,6 +126,13 @@ Scene :: struct {
 	camera:     Camera,
 	sky:        Sky,
 	edit_count: u64,   // bumped on every change; the renderer watches it
+	// Terrain heights an edit replaced. Older undo steps can still point at them (a move step
+	// keeps the whole shape), so they are freed only with the scene.
+	retired:    [dynamic][]f32,
+}
+
+retire_samples :: proc(s: ^Scene, samples: []f32) {
+	if samples != nil do append(&s.retired, samples)
 }
 
 IDENTITY :: Transform{scale = {1, 1, 1}, rotation = quaternion(w = 1, x = 0, y = 0, z = 0)}
@@ -173,11 +180,21 @@ default_scene :: proc() -> Scene {
 }
 
 destroy :: proc(s: ^Scene) {
+	// Undo can put a retired block back on a node, so free each block once.
+	freed := make(map[rawptr]bool, context.temp_allocator)
 	for n in s.nodes {
 		delete(n.name)
 		delete(n.tag)
-		if hf, ok := as_heightfield(n); ok do delete(hf.samples)
+		if hf, ok := as_heightfield(n); ok && !freed[raw_data(hf.samples)] {
+			freed[raw_data(hf.samples)] = true
+			delete(hf.samples)
+		}
 	}
+	for r in s.retired do if !freed[raw_data(r)] {
+		freed[raw_data(r)] = true
+		delete(r)
+	}
+	delete(s.retired)
 	delete(s.nodes)
 	for &m in s.meshes do mesh_destroy(&m)
 	delete(s.meshes)

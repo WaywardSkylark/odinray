@@ -180,14 +180,12 @@ terrain_cache_partial_dirty_update_matches_full_draw :: proc(t: ^testing.T) {
 	sig := v.cache_sig
 	static_sig := v.cache_static_sig
 	cached_count := v.cache_count
-	cached_saved := v.triangles_saved
 	cached_tris := raw_data(v.tris)
 	cached_hf_version := v.hf_cache[0].version
 	copy(before, v.color)
 	raster.draw(&v, &s)
 	testing.expect(t, v.cache_sig == sig && v.cache_static_sig == static_sig, "unchanged redraw reuses the cache signature")
 	testing.expect(t, v.cache_count == cached_count && v.triangles_submitted == cached_count, "unchanged redraw keeps the cached triangle count")
-	testing.expect(t, v.triangles_saved == cached_saved, "unchanged redraw keeps the skipped-triangle count")
 	testing.expect(t, raw_data(v.tris) == cached_tris, "unchanged redraw reuses the triangle buffer")
 	testing.expect(t, v.hf_cache[0].version == cached_hf_version && !hf.dirty, "unchanged redraw leaves the terrain cache alone")
 	testing.expect(t, len(before) == len(v.color), "same target size")
@@ -261,7 +259,7 @@ terrain_cache_falls_back_when_static_scene_changes :: proc(t: ^testing.T) {
 }
 
 @(test)
-terrain_cache_falls_back_for_children_and_saved_triangle_changes :: proc(t: ^testing.T) {
+terrain_cache_falls_back_for_children_and_draws_zero_cells :: proc(t: ^testing.T) {
 	// A terrain with a child must always use the full tessellation path.
 	s := trc_scene(33, {6, 2, 6})
 	defer scene.destroy(&s)
@@ -290,7 +288,7 @@ terrain_cache_falls_back_for_children_and_saved_triangle_changes :: proc(t: ^tes
 	raster.draw(&fresh, &s)
 	trc_expect_same_image(t, &v, &fresh, "terrain with child")
 
-	// Turning a whole cell to zero changes its 0/1/2 triangle count: fall back to full rebuild.
+	// Turning a whole cell to zero keeps its two triangles: zero ground is drawn.
 	z2 := trc_scene(17, {6, 2, 6})
 	defer scene.destroy(&z2)
 	hf2 := trc_hf_ptr(&z2.nodes[0])
@@ -303,7 +301,7 @@ terrain_cache_falls_back_for_children_and_saved_triangle_changes :: proc(t: ^tes
 	defer raster.target_destroy(&fresh2)
 	raster.draw(&v2, &z2)
 	count_before := v2.triangles_submitted
-	// Make the top-left cell completely flat zero so its two triangles become saved.
+	// Make the top-left cell completely flat zero.
 	hf2.samples[0 * 17 + 0] = 0
 	hf2.samples[0 * 17 + 1] = 0
 	hf2.samples[1 * 17 + 0] = 0
@@ -312,10 +310,10 @@ terrain_cache_falls_back_for_children_and_saved_triangle_changes :: proc(t: ^tes
 	hf2.version += 1
 	scene.touch(&z2)
 	raster.draw(&v2, &z2)
-	testing.expect(t, !hf2.dirty, "saved-triangle change fallback clears dirty")
-	testing.expect(t, v2.triangles_submitted == count_before - 2, "the all-zero cell saves two triangles")
+	testing.expect(t, !hf2.dirty, "the zero cell update clears dirty")
+	testing.expect(t, v2.triangles_submitted == count_before, "the all-zero cell keeps its two triangles")
 	raster.draw(&fresh2, &z2)
-	trc_expect_same_image(t, &v2, &fresh2, "saved triangle count change rebuild")
+	trc_expect_same_image(t, &v2, &fresh2, "zero cell update")
 }
 
 @(test)
