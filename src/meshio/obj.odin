@@ -6,9 +6,11 @@ package meshio
 
 import "core:fmt"
 import "core:os"
+import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 import "src:scene"
+import "src:texture"
 
 @(private)
 obj_dir_of :: proc(path: string) -> string {
@@ -141,10 +143,23 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 	return m, true, ""
 }
 
+@(private)
+obj_material_name :: proc(m: scene.Mesh, group: int) -> string {
+	name := "part"
+	if group >= 0 && group < len(m.groups) && m.groups[group] != "" do name = m.groups[group]
+	b := strings.builder_make(context.temp_allocator)
+	for ch in transmute([]u8)name {
+		if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' do strings.write_byte(&b, '_')
+		else do strings.write_byte(&b, ch)
+	}
+	return strings.to_string(b)
+}
+
 // The caller owns the text. Points no face uses are left out.
-write_obj :: proc(m: scene.Mesh) -> string {
+write_obj :: proc(m: scene.Mesh, mtl_name: string = "") -> string {
 	b := strings.builder_make()
 	strings.write_string(&b, "# odinray mesh\n")
+	if mtl_name != "" do fmt.sbprintf(&b, "mtllib %s\n", mtl_name)
 	number := make([]u32, len(m.positions), context.temp_allocator)   // a point's number in the file; 0 is unused
 	for f in m.faces do for i in f.first ..< f.first + f.count do number[m.corners[i].vertex] = 1
 	next: u32 = 0
@@ -166,6 +181,7 @@ write_obj :: proc(m: scene.Mesh) -> string {
 		if int(f.group) != group {
 			group = int(f.group)
 			fmt.sbprintf(&b, "g %s\n", m.groups[group] if group < len(m.groups) else "part")
+			fmt.sbprintf(&b, "usemtl %s\n", obj_material_name(m, group))
 		}
 		if f.smooth != smooth {
 			smooth = f.smooth
@@ -195,8 +211,61 @@ load_obj :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	return
 }
 
+@(private)
+obj_path_stem :: proc(path: string) -> string {
+	base := path
+	for i := len(path) - 1; i >= 0; i -= 1 {
+		if path[i] == '/' || path[i] == '\\' {
+			base = path[i + 1:]
+			break
+		}
+	}
+	lower := strings.to_lower(base, context.temp_allocator)
+	if strings.has_suffix(lower, ".obj") do return base[:len(base) - 4]
+	return base
+}
+
 save_obj :: proc(path: string, m: scene.Mesh) -> bool {
-	text := write_obj(m)
+	stem := obj_path_stem(path)
+	mtl_basename := fmt.aprintf("%s.odinray.mtl", stem, allocator = context.temp_allocator)
+	obj_dir := obj_dir_of(path)
+	mtl_path := strings.concatenate({obj_dir, mtl_basename}, context.temp_allocator)
+	used_group := make([]bool, len(m.groups), context.temp_allocator)
+	for f in m.faces do if int(f.group) < len(used_group) do used_group[f.group] = true
+	Mtl_Entry :: struct { material: string, image: string }
+	entries: [dynamic]Mtl_Entry
+	entries.allocator = context.temp_allocator
+	for g in 0 ..< len(m.groups) {
+		if !used_group[g] do continue
+		img := m.group_images[g] if g < len(m.group_images) else ""
+		if img == "" || strings.has_prefix(img, "data:") do continue
+		resolved := texture.resolve_mesh_image(m.source, m.groups[g], img)
+		if resolved == "" {
+			candidate := strings.concatenate({obj_dir, img}, context.temp_allocator)
+			if os.exists(candidate) do resolved = candidate
+		}
+		if resolved == "" do continue
+		out_path := resolved
+		base := obj_dir if obj_dir != "" else "."
+		if rel, rerr := filepath.rel(base, resolved, context.temp_allocator); rerr == .None && rel != "" do out_path = rel
+		append(&entries, Mtl_Entry{obj_material_name(m, g), out_path})
+	}
+	if len(entries) > 0 {
+		// Only replace a material file that carries our marker.
+		if os.exists(mtl_path) {
+			old, rerr := os.read_entire_file(mtl_path, context.temp_allocator)
+			if rerr != nil do return false
+			if !strings.has_prefix(string(old), "# odinray material\n") do return false
+		}
+		mtl := strings.builder_make()
+		defer strings.builder_destroy(&mtl)
+		strings.write_string(&mtl, "# odinray material\n")
+		for e in entries {
+			fmt.sbprintf(&mtl, "newmtl %s\nmap_Kd %s\n\n", e.material, e.image)
+		}
+		if os.write_entire_file(mtl_path, transmute([]u8)strings.to_string(mtl)) != nil do return false
+	}
+	text := write_obj(m, mtl_basename if len(entries) > 0 else "")
 	defer delete(text)
 	return os.write_entire_file(path, transmute([]u8)text) == nil
 }
