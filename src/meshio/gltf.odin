@@ -80,6 +80,21 @@ gltf_le_u32 :: proc(data: []u8, at: int) -> u32 {
 }
 
 @(private)
+gltf_cross :: proc(a, b: scene.Vec3) -> scene.Vec3 {
+	return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x}
+}
+
+@(private)
+gltf_dot :: proc(a, b: scene.Vec3) -> f32 {
+	return a.x * b.x + a.y * b.y + a.z * b.z
+}
+
+@(private)
+gltf_len :: proc(a: scene.Vec3) -> f32 {
+	return math.sqrt(a.x * a.x + a.y * a.y + a.z * a.z)
+}
+
+@(private)
 Gltf_Buffer :: struct {
 	data:     []u8,
 	declared: int,
@@ -244,6 +259,7 @@ Gltf_Pending :: struct {
 	uvs:          [dynamic][2]f32,
 	has_uv:       bool,
 	smooth:       bool,   // the file gave normals: the model is meant to look curved
+	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
 	target_names: [dynamic]string,
 }
@@ -385,6 +401,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	pending.targets.allocator = context.temp_allocator
 	pending.indices.allocator = context.temp_allocator
 	pending.uvs.allocator = context.temp_allocator
+	pending.face_smooth.allocator = context.temp_allocator
 	pending.target_names.allocator = context.temp_allocator
 	flip := gltf_det3(world) < 0
 	for i in 0 ..< count {
@@ -405,12 +422,43 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	}
 	if len(pending.indices) % 3 != 0 do return false, "triangle indices are not a multiple of 3"
 	for v in pending.indices do if int(v) >= count do return false, "a triangle index names a point that is not there"
+	// NORMAL: per-face smooth/flat follows whether the corner normals agree with the face.
+	if nv, has_n := attrs["NORMAL"]; has_n {
+		nidx, nok := gltf_int(nv)
+		if !nok do return false, "NORMAL accessor index is not a number"
+		normals, nrok, nmsg := gltf_read_floats(ctx.root, ctx.buffers, nidx, 3)
+		if !nrok do return false, nmsg
+		if len(normals) / 3 != count do return false, "NORMAL count does not match POSITION"
+		for t := 0; t + 2 < len(pending.indices); t += 3 {
+			i0, i1, i2 := pending.indices[t], pending.indices[t + 1], pending.indices[t + 2]
+			p0 := scene.Vec3{pos[int(i0) * 3], pos[int(i0) * 3 + 1], pos[int(i0) * 3 + 2]}
+			p1 := scene.Vec3{pos[int(i1) * 3], pos[int(i1) * 3 + 1], pos[int(i1) * 3 + 2]}
+			p2 := scene.Vec3{pos[int(i2) * 3], pos[int(i2) * 3 + 1], pos[int(i2) * 3 + 2]}
+			fn := gltf_cross(p1 - p0, p2 - p0)
+			fl := gltf_len(fn)
+			smooth := true
+			if fl > 1e-12 {
+				un := scene.Vec3{fn.x / fl, fn.y / fl, fn.z / fl}
+				flat := true
+				for vi in ([3]u32{i0, i1, i2}) {
+					n := scene.Vec3{normals[int(vi) * 3], normals[int(vi) * 3 + 1], normals[int(vi) * 3 + 2]}
+					nl := gltf_len(n)
+					if nl < 1e-9 || gltf_dot(scene.Vec3{n.x / nl, n.y / nl, n.z / nl}, un) < 0.9995 {
+						flat = false
+						break
+					}
+				}
+				smooth = !flat
+			}
+			append(&pending.face_smooth, smooth)
+		}
+		pending.smooth = true
+	}
 	if flip {
 		for i := 0; i + 2 < len(pending.indices); i += 3 {
 			pending.indices[i + 1], pending.indices[i + 2] = pending.indices[i + 2], pending.indices[i + 1]
 		}
 	}
-	_, pending.smooth = attrs["NORMAL"]
 	if tuv, has_uv := attrs["TEXCOORD_0"]; has_uv {
 		uv_idx, uok := gltf_int(tuv)
 		if !uok do return false, "TEXCOORD_0 accessor index is not a number"
@@ -525,6 +573,36 @@ gltf_split_data_uri :: proc(uri: string) -> (payload: string, ok: bool, message:
 }
 
 @(private)
+gltf_hex_digit :: proc(c: u8) -> int {
+	switch c {
+	case '0' ..= '9': return int(c - '0')
+	case 'a' ..= 'f': return int(c - 'a') + 10
+	case 'A' ..= 'F': return int(c - 'A') + 10
+	}
+	return -1
+}
+
+@(private)
+gltf_percent_decode :: proc(s: string, allocator := context.temp_allocator) -> string {
+	b := strings.builder_make(allocator)
+	i := 0
+	for i < len(s) {
+		if s[i] == '%' && i + 2 < len(s) {
+			hi := gltf_hex_digit(s[i + 1])
+			lo := gltf_hex_digit(s[i + 2])
+			if hi >= 0 && lo >= 0 {
+				strings.write_byte(&b, u8(hi * 16 + lo))
+				i += 3
+				continue
+			}
+		}
+		strings.write_byte(&b, s[i])
+		i += 1
+	}
+	return strings.to_string(b)
+}
+
+@(private)
 gltf_dir_of :: proc(path: string) -> string {
 	for i := len(path) - 1; i >= 0; i -= 1 {
 		if path[i] == '/' || path[i] == '\\' do return path[:i + 1]
@@ -598,8 +676,9 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 				if derr != nil do return {}, false, "a base64 buffer is damaged"
 				bdata = decoded
 			} else {
-				path := uri
-				if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") do path = strings.concatenate({base_dir, uri}, context.temp_allocator)
+				decoded := gltf_percent_decode(uri)
+				path := decoded
+				if !strings.has_prefix(path, "/") && !strings.has_prefix(path, "\\") do path = strings.concatenate({base_dir, decoded}, context.temp_allocator)
 				file_data, ferr := os.read_entire_file(path, context.temp_allocator)
 				if ferr != nil do return {}, false, fmt.tprintf("could not read buffer %s", uri)
 				bdata = file_data
@@ -701,7 +780,10 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 				if p.has_uv && int(idx[k]) < len(p.uvs) do uv = p.uvs[idx[k]]
 				append(&m.corners, scene.Mesh_Corner{base + idx[k], uv})
 			}
-			append(&m.faces, scene.Mesh_Face{first, 3, u16(gi), p.smooth})
+			smooth := p.smooth
+			tri := i / 3
+			if tri < len(p.face_smooth) do smooth = p.face_smooth[tri]
+			append(&m.faces, scene.Mesh_Face{first, 3, u16(gi), smooth})
 		}
 	}
 	for t in 0 ..< max_targets {
@@ -768,6 +850,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		name:      string,
 		positions: [dynamic]scene.Vec3,
 		uvs:       [dynamic][2]f32,
+		normals:   [dynamic]scene.Vec3,
 		indices:   [dynamic]u32,
 		old_vertex: [dynamic]u32,
 	}
@@ -786,6 +869,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 			p: Group_Part
 			p.positions.allocator = context.temp_allocator
 			p.uvs.allocator = context.temp_allocator
+			p.normals.allocator = context.temp_allocator
 			p.indices.allocator = context.temp_allocator
 			p.old_vertex.allocator = context.temp_allocator
 			name := "mesh"
@@ -795,25 +879,61 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		}
 		p := &parts[pi]
 	}
-	// Vertex dedup map keyed by group and (vertex, uv).
-	V_Key :: struct { group: int, vertex: u32, u: f32, v: f32 }
+	// Smooth vertex normals average the smooth faces at each point; flat faces use their own.
+	face_normals := make([]scene.Vec3, len(m.faces), context.temp_allocator)
+	smooth_acc := make([]scene.Vec3, len(m.positions), context.temp_allocator)
+	for f, fi in m.faces {
+		fn := scene.mesh_face_normal(m, fi)
+		face_normals[fi] = fn
+		if f.smooth {
+			for k in 0 ..< f.count {
+				v := m.corners[f.first + k].vertex
+				smooth_acc[v].x += fn.x
+				smooth_acc[v].y += fn.y
+				smooth_acc[v].z += fn.z
+			}
+		}
+	}
+	for &n in smooth_acc {
+		l := gltf_len(n)
+		if l > 1e-9 {
+			n.x /= l; n.y /= l; n.z /= l
+		} else {
+			n = {}
+		}
+	}
+	// Vertex dedup key: group, point, texture position, normal and smooth/flat side.
+	V_Key :: struct {
+		group:  int,
+		vertex: u32,
+		u, v:   f32,
+		nx, ny, nz: f32,
+		smooth: bool,
+	}
 	vmap := make(map[V_Key]u32, context.temp_allocator)
-	for f in m.faces {
+	for f, fi in m.faces {
 		gi := int(f.group)
 		pi := part_of[gi]
 		p := &parts[pi]
+		fn := face_normals[fi]
 		tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
 		for ti in 0 ..< tn {
 			for k in 0 ..< 3 {
 				ci := tri_buf[ti * 3 + k]
 				c := m.corners[ci]
-				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y}
+				nrm := fn
+				if f.smooth {
+					nrm = smooth_acc[c.vertex]
+					if gltf_len(nrm) < 1e-9 do nrm = fn
+				}
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
 				li, has := vmap[vk]
 				if !has {
 					li = u32(len(p.positions))
 					vmap[vk] = li
 					append(&p.positions, m.positions[c.vertex])
 					append(&p.uvs, c.uv)
+					append(&p.normals, nrm)
 					append(&p.old_vertex, c.vertex)
 				}
 				append(&p.indices, li)
@@ -863,6 +983,14 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		for uv in p.uvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
 		bv_uv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 		auv := add_acc(&acc_s, &acc_count, bv_uv, len(p.uvs), "VEC2", 5126, "")
+		// NORMAL
+		gltf_pad4(&bin)
+		off = len(bin)
+		for n in p.normals {
+			gltf_put_f32_le(&bin, n.x); gltf_put_f32_le(&bin, n.y); gltf_put_f32_le(&bin, n.z)
+		}
+		bv_norm := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+		anorm := add_acc(&acc_s, &acc_count, bv_norm, len(p.normals), "VEC3", 5126, "")
 		// indices (uint32)
 		gltf_pad4(&bin)
 		off = len(bin)
@@ -889,7 +1017,7 @@ write_glb :: proc(m: scene.Mesh) -> (bytes: []u8, ok: bool, message: string) {
 		}
 		// Mesh JSON.
 		mj := strings.builder_make(context.temp_allocator)
-		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d}},\"indices\":%d", gltf_json_string(p.name), apos, auv, aidx)
+		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d,\"NORMAL\":%d}},\"indices\":%d", gltf_json_string(p.name), apos, auv, anorm, aidx)
 		names_json := ""
 		if len(target_json) > 0 {
 			strings.write_string(&mj, ",\"targets\":[")
