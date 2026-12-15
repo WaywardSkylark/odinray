@@ -78,6 +78,9 @@ The Rig tab poses a polygon mesh with bones.
 - Add bone: click the button, then click the model where the new joint should sit. The new bone becomes a child of the selected bone, or a root when none is selected.
 - Auto weights makes the nearby points follow each bone. Rename a bone in the text field above the buttons, then press Enter or click elsewhere to keep the name.
 - Keep pose as frame stores the current pose as a new animation frame. Reset bone and Reset pose clear one bone's pose or every bone's pose, and Delete removes the selected bone. Every change can be undone.
+- Weights shows the selected bone's weights as a colour map on the model. Select a bone, then drag on the model to paint its weights; the pose updates as you paint. Turn Weights off to go back to the pose buttons.
+- In the Weights view, Add, Subtract and Smooth choose what the brush does, while Size sets the brush circle's width in screen pixels, Strength how fast the weights change and Soft how quickly the edge fades. X-ray lets the brush reach points on the far side of the model.
+- Each brush drag is one stroke and one undo step: Ctrl+Z undoes the whole stroke.
 
 The line at the bottom left says what you are looking at: the viewport and how long a frame took,
 or how the render is getting on. It is not part of a saved picture.

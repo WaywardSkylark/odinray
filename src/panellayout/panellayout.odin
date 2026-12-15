@@ -40,18 +40,31 @@ PAINT_OPACITY_Y :: 280
 PAINT_HINT_Y :: 304
 PAINT_ROW_H :: 18
 
-// Rig tab rows: a scrollable bone list, rename field, button rows and two hint/status
-// lines, all between the tab content start (138) and PANEL_BOTTOM.
+// Rig tab rows: a scrollable bone list, rename field, toggle row, weight-brush or pose
+// controls, and two hint/status lines, all between the tab content start (138) and
+// PANEL_BOTTOM. The weight-brush rows and the pose-button rows share the same space.
 RIG_LIST_Y :: 138
-RIG_LIST_H :: 64
-RIG_RENAME_Y :: 204
+RIG_LIST_H :: 56
+RIG_RENAME_Y :: 196
 RIG_RENAME_H :: 18
-RIG_ADD_Y :: 224
+RIG_TOGGLE_Y :: 216
+RIG_TOGGLE_H :: 16
 RIG_BTN_H :: 16
 RIG_BTN_GAP :: 2
-RIG_DELETE_Y :: 242
-RIG_AUTO_Y :: 260
-RIG_RESET_POSE_Y :: 278
-RIG_KEEP_Y :: 296
-RIG_HINT_Y :: 318
-RIG_STATUS_Y :: 330
+
+// Weight-brush controls: mode tabs, then Size, Strength and Soft sliders.
+RIG_MODE_Y :: 234
+RIG_MODE_H :: 22
+RIG_SIZE_Y :: 258
+RIG_STRENGTH_Y :: 278
+RIG_SOFT_Y :: 298
+RIG_SLIDER_H :: 18
+
+// Pose controls, shown when Weights is off.
+RIG_ADD_Y :: 234
+RIG_DELETE_Y :: 252
+RIG_AUTO_Y :: 270
+RIG_RESET_POSE_Y :: 288
+RIG_KEEP_Y :: 306
+RIG_HINT_Y :: 326
+RIG_STATUS_Y :: 336
