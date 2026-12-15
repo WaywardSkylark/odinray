@@ -1860,7 +1860,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	free_pass_jobs(r)
 
 	job := r.pass_job
-	if !restarted && job != nil && sync.atomic_load(&job.tiles_done) >= job.total {
+	if !restarted && job != nil && sync.atomic_load(&job.tiles_done) >= job.total && sync.atomic_load(&job.refs) == 0 {
 		r.snap.accum, r.snap.partial = r.snap.partial, r.snap.accum
 		if job.block > 1 {
 			r.passes = 1   // a coarse look replaces the previous one
