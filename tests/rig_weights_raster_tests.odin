@@ -107,7 +107,7 @@ draw_rig_weights_paints_blue_red_and_blended_middle :: proc(t: ^testing.T) {
 	s, nid, _ := rig_wt_strip_scene()
 	defer scene.destroy(&s)
 	node := scene.find_node(&s, nid)
-	raster.collect_point_lights(&s)
+	_ = raster.collect_point_lights(&s)
 	normal := maths.Vec3{0, 0, 1}
 	blue := rig_wt_expected_colour(&s, 0, normal, {-1, 0, 0})
 	middle := rig_wt_expected_colour(&s, 0.5, normal, {0, 0, 0})
@@ -380,7 +380,7 @@ draw_rig_weights_shades_differently_oriented_faces :: proc(t: ^testing.T) {
 	nid := scene.add_node(&s, "Oriented", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
 	defer scene.destroy(&s)
 	node := scene.find_node(&s, nid)
-	raster.collect_point_lights(&s)
+	_ = raster.collect_point_lights(&s)
 	w, h := 200, 120
 	v := raster.target_make(w, h)
 	defer raster.target_destroy(&v)
@@ -429,7 +429,7 @@ draw_rig_weights_shades_smooth_point_normals :: proc(t: ^testing.T) {
 	smooth_node := scene.add_node(&s, "SmoothRoof", scene.Shape(scene.Mesh_Ref{mesh = smooth_id}), {0, 0, 0}, mat)
 	flat_node := scene.add_node(&s, "FlatRoof", scene.Shape(scene.Mesh_Ref{mesh = flat_id}), {0, 0, 0}, mat)
 	defer scene.destroy(&s)
-	raster.collect_point_lights(&s)
+	_ = raster.collect_point_lights(&s)
 	w, h := 240, 160
 	vs := raster.target_make(w, h)
 	defer raster.target_destroy(&vs)

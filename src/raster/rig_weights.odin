@@ -230,7 +230,7 @@ draw_rig_weights :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, bo
 	depth_buf := make([]f32, target.w * target.h, context.temp_allocator)
 	copy(depth_buf, target.depth[:target.w * target.h])
 
-	collect_point_lights(s)
+	lights := collect_point_lights(s)
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
 	for face in mesh.faces {
@@ -267,7 +267,7 @@ draw_rig_weights :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, bo
 					if maths.length(ln) < 1e-9 do ln = fn
 					n = rig_weight_world_normal(xf, ln)
 				}
-				colours[j] = shade_point(s, rig_weight_base_colour(weights[v]), n, world[v])
+				colours[j] = shade_point_lit(s, lights, rig_weight_base_colour(weights[v]), n, world[v])
 			}
 			rig_weight_raster_triangle(
 				target, depth_buf, vp, view,

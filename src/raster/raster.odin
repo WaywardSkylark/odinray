@@ -30,6 +30,9 @@ Hf_Cache :: struct {
 	cells:      []Hf_Cell,
 }
 
+Point_Light :: struct { pos, color: maths.Vec3 }
+Point_Lights :: struct { items: [4]Point_Light, count: int }
+
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
 	w, h:  int,
@@ -38,6 +41,9 @@ Target :: struct {
 	sky:  []u32,     // cached sky for a still camera
 	sky_key: u64,
 	sky_valid: bool,
+	sky_lut: [512]u32,   // per-target sky gradient, rebuilt when the sky colours change
+	sky_lut_top, sky_lut_horizon: maths.Vec3,
+	sky_lut_ready: bool,
 	ids: []u32,       // node id of the pixel in font, 0 for sky
 	tris: []World_Tri,
 	triangles_submitted: int,
@@ -52,6 +58,7 @@ Target :: struct {
 	tex_cache: [dynamic]Mesh_Textures,
 	tex_groups: [dynamic]^Mesh_Group_Tex,
 	tex_generation: u64,
+	point_lights: Point_Lights,   // collected fresh for each draw
 }
 
 Mesh_Group_Tex :: struct {
@@ -124,24 +131,25 @@ World_Tri :: struct {
 MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
-POINT_LIGHTS: [4]Point_Light
-POINT_COUNT: int
 POINT_STRENGTH :: f32(0.07)
 POINT_FALLOFF :: f32(0.55)
 POINT_AMBIENT :: f32(0.0)
 
-Point_Light :: struct { pos, color: maths.Vec3 }
-
-// The sky is a smooth gradient: 512 steps of it, rebuilt when the sky colours change.
-SKY_LUT: [512]u32
-SKY_TOP, SKY_HORIZON: maths.Vec3
-SKY_READY: bool
+// Fixed colour and haze tables, filled once before main() and only read afterwards so any
+// thread may sample them without synchronisation.
 SRGB_INV: [256]f32
-SRGB_INV_READY: bool
 SRGB_OUT: [4096]u8
-SRGB_OUT_READY: bool
 HAZE_LUT: [1024]f32
-HAZE_LUT_READY: bool
+
+@(init, private)
+fill_fixed_tables :: proc "contextless" () {
+	for i in 0 ..< 256 {
+		c := f32(i) / 255
+		SRGB_INV[i] = c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
+	}
+	for i in 0 ..< len(SRGB_OUT) do SRGB_OUT[i] = u8(maths.to_srgb8(f32(i) / f32(len(SRGB_OUT) - 1)))
+	for i in 0 ..< len(HAZE_LUT) do HAZE_LUT[i] = 1 - math.exp(-f32(i) / f32(len(HAZE_LUT) - 1) * 8)
+}
 
 fast_inv_sqrt :: proc(x: f32) -> f32 {
 	// One Newton step from the usual bit trick; the sky is smooth enough for it.
@@ -152,20 +160,11 @@ fast_inv_sqrt :: proc(x: f32) -> f32 {
 }
 
 srgb_to_linear :: proc(v: f32) -> f32 {
-	if !SRGB_INV_READY {
-		for i in 0 ..< 256 {
-			c := f32(i) / 255
-			SRGB_INV[i] = c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
-		}
-		SRGB_INV_READY = true
-	}
 	return SRGB_INV[int(clamp(v, 0, 255) + 0.5)]
 }
 
+// Kept as a no-op for callers: the table is filled at startup.
 srgb_out_build :: proc() {
-	if SRGB_OUT_READY do return
-	for i in 0 ..< len(SRGB_OUT) do SRGB_OUT[i] = u8(maths.to_srgb8(f32(i) / f32(len(SRGB_OUT) - 1)))
-	SRGB_OUT_READY = true
 }
 
 @(private)
@@ -176,14 +175,14 @@ pack_rgb_fast :: #force_inline proc(c: maths.Vec3) -> u32 #no_bounds_check {
 	return u32(SRGB_OUT[i]) << 16 | u32(SRGB_OUT[j]) << 8 | u32(SRGB_OUT[k])
 }
 
-sky_table_build :: proc(s: ^scene.Scene) {
-	if !SKY_READY || SKY_TOP != s.sky.top || SKY_HORIZON != s.sky.horizon {
+sky_table_build :: proc(t: ^Target, s: ^scene.Scene) {
+	if !t.sky_lut_ready || t.sky_lut_top != s.sky.top || t.sky_lut_horizon != s.sky.horizon {
 		for i in 0 ..< 512 {
-			t := f32(i) / 511
-			SKY_LUT[i] = maths.pack_rgb(s.sky.horizon + (s.sky.top - s.sky.horizon) * t)
+			f := f32(i) / 511
+			t.sky_lut[i] = maths.pack_rgb(s.sky.horizon + (s.sky.top - s.sky.horizon) * f)
 		}
-		SKY_TOP = s.sky.top; SKY_HORIZON = s.sky.horizon
-		SKY_READY = true
+		t.sky_lut_top = s.sky.top; t.sky_lut_horizon = s.sky.horizon
+		t.sky_lut_ready = true
 	}
 }
 
@@ -207,7 +206,12 @@ shade :: proc(s: ^scene.Scene, color, normal: maths.Vec3) -> maths.Vec3 {
 	return shade_point(s, color, normal, {0, 0, 0})
 }
 
+// Backward-compatible entry point; internal rendering calls shade_point_lit with Target.point_lights.
 shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.Vec3 {
+	return shade_point_lit(s, collect_point_lights(s), color, normal, point)
+}
+
+shade_point_lit :: proc(s: ^scene.Scene, lights: Point_Lights, color, normal, point: maths.Vec3) -> maths.Vec3 {
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -215,10 +219,10 @@ shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	amb := POINT_AMBIENT if lights.count > 0 else AMBIENT
 	out := color * (maths.Vec3{amb, amb, amb} + light_col * d)
-	for i in 0 ..< POINT_COUNT {
-		p := POINT_LIGHTS[i]
+	for i in 0 ..< lights.count {
+		p := lights.items[i]
 		v := p.pos - point
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
@@ -228,8 +232,8 @@ shade_point :: proc(s: ^scene.Scene, color, normal, point: maths.Vec3) -> maths.
 	return out
 }
 
-collect_point_lights :: proc(s: ^scene.Scene) {
-	POINT_COUNT = 0
+collect_point_lights :: proc(s: ^scene.Scene) -> Point_Lights {
+	out: Point_Lights
 	for &n in s.nodes {
 		if n.hidden do continue
 		i := int(n.material)
@@ -237,11 +241,12 @@ collect_point_lights :: proc(s: ^scene.Scene) {
 		e := s.materials[i].emission
 		if maths.length(e) < 1e-6 do continue
 		xf := scene.node_world_xform(s, &n)
-		if POINT_COUNT < len(POINT_LIGHTS) {
-			POINT_LIGHTS[POINT_COUNT] = {xf.position, e}
-			POINT_COUNT += 1
+		if out.count < len(out.items) {
+			out.items[out.count] = {xf.position, e}
+			out.count += 1
 		}
 	}
+	return out
 }
 
 world_to_local :: proc(n: ^scene.Node, p: maths.Vec3) -> maths.Vec3 {
@@ -302,19 +307,31 @@ value_noise3 :: proc(p: maths.Vec3) -> f32 {
 	return y0 + (y1-y0)*w
 }
 
+// Backward-compatible entry point; internal rendering calls shade_node_lit with Target.point_lights.
 shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: maths.Vec3) -> maths.Vec3 {
+	return shade_node_lit(s, collect_point_lights(s), n, normal, point)
+}
+
+shade_node_lit :: proc(s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point: maths.Vec3) -> maths.Vec3 {
 	i := int(n.material)
 	if i >= 0 && i < len(s.materials) {
 		m := s.materials[i]
 		if m.pattern.kind == .None && m.metal == 0 && maths.length(m.emission) < 1e-6 {
-			return shade_point(s, m.color, normal, point)
+			return shade_point_lit(s, lights, m.color, normal, point)
 		}
 	}
-	return shade_node_local(s, n, normal, point, world_to_local(n, point))
+	return shade_node_local_lit(s, lights, n, normal, point, world_to_local(n, point))
 }
 
+// Backward-compatible entry point; internal rendering calls shade_node_local_lit with Target.point_lights.
 shade_node_local :: proc(
 	s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3,
+) -> maths.Vec3 {
+	return shade_node_local_lit(s, collect_point_lights(s), n, normal, point, local)
+}
+
+shade_node_local_lit :: proc(
+	s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3,
 ) -> maths.Vec3 {
 	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
@@ -329,7 +346,7 @@ shade_node_local :: proc(
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	amb := POINT_AMBIENT if POINT_COUNT > 0 else AMBIENT
+	amb := POINT_AMBIENT if lights.count > 0 else AMBIENT
 	ambient := maths.Vec3{amb, amb, amb}
 	if _, is_hf := scene.as_heightfield(n^); is_hf {
 		slope := clamp(1 - abs(normal.y), 0, 1)
@@ -337,8 +354,8 @@ shade_node_local :: proc(
 		ambient = ambient * (1 - slope) + sky * (0.22 * slope)
 	}
 	out := base * (ambient + light_col * d)
-	for pi in 0 ..< POINT_COUNT {
-		pl := POINT_LIGHTS[pi]
+	for pi in 0 ..< lights.count {
+		pl := lights.items[pi]
 		v := pl.pos - point
 		d2 := maths.dot(v, v)
 		if d2 < 1e-6 do continue
@@ -362,19 +379,19 @@ smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
 	return World_Tri{a = a, b = b, c = c, normal = normal, c0 = c0, c1 = c1, c2 = c2}
 }
 
-push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node) {
-	shaded := shade_node(s, node, normal, node.xform.position)
+push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node, lights: Point_Lights) {
+	shaded := shade_node_lit(s, lights, node, normal, node.xform.position)
 	add_tri(out, count, flat_tri(a, b, c, normal, shaded, false))
 	add_tri(out, count, flat_tri(a, c, d, normal, shaded, false))
 }
 
-push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene) {
+push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, lights: Point_Lights) {
 	centre := local_point(n, {0, y, 0}, 1)
 	prev := local_point(n, {radius, y, 0}, 1)
 	for i in 1 ..= 24 {
 		angle := math.PI * 2 * f32(i) / 24
 		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
-		add_tri(out, count, flat_tri(centre, prev, next, normal, shade_node(s, n, normal, n.xform.position), false))
+		add_tri(out, count, flat_tri(centre, prev, next, normal, shade_node_lit(s, lights, n, normal, n.xform.position), false))
 		prev = next
 	}
 }
@@ -445,7 +462,7 @@ heightfield_cell_triangles :: proc(
 	s: ^scene.Scene, n: ^scene.Node, sh: scene.Heightfield,
 	resx, resz, stride: int, dx, dz: f32,
 	pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
-	transmissive: bool, i, j: int, out: []World_Tri,
+	transmissive: bool, i, j: int, out: []World_Tri, lights: Point_Lights,
 ) -> (built: int) {
 	ix0 := min(i * stride, resx - 1)
 	ix1 := min(ix0 + stride, resx - 1)
@@ -472,10 +489,10 @@ heightfield_cell_triangles :: proc(
 	l10 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
 	l01 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
 	l11 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
-	c00 := shade_node_local(s, n, n00, p00, l00)
-	c10 := shade_node_local(s, n, n10, p10, l10)
-	c01 := shade_node_local(s, n, n01, p01, l01)
-	c11 := shade_node_local(s, n, n11, p11, l11)
+	c00 := shade_node_local_lit(s, lights, n, n00, p00, l00)
+	c10 := shade_node_local_lit(s, lights, n, n10, p10, l10)
+	c01 := shade_node_local_lit(s, lights, n, n01, p01, l01)
+	c11 := shade_node_local_lit(s, lights, n, n11, p11, l11)
 	{
 		tri := smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11)
 		tri.node = u32(n.id)
@@ -539,7 +556,7 @@ mesh_face_normal :: proc(m: ^scene.Mesh, f: scene.Mesh_Face) -> maths.Vec3 {
 }
 
 // One tessellation procedure per shape; adding a shape means another case here and nothing else.
-tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []World_Tri, count: ^int) {
+tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []World_Tri, count: ^int, lights: Point_Lights) {
 	if n.hidden do return
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return
@@ -568,9 +585,9 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				face = maths.normalize(face)
 				if maths.dot(face, n00) < 0 do face = -face
 				add_tri(out, count, smooth_tri(v00, v10, v01, face,
-					shade_node(s, n, n00, v00), shade_node(s, n, n10, v10), shade_node(s, n, n01, v01)))
+					shade_node_lit(s, lights, n, n00, v00), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n01, v01)))
 				add_tri(out, count, smooth_tri(v01, v10, v11, face,
-					shade_node(s, n, n01, v01), shade_node(s, n, n10, v10), shade_node(s, n, n11, v11)))
+					shade_node_lit(s, lights, n, n01, v01), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n11, v11)))
 			}
 		}
 	case scene.Plane:
@@ -580,7 +597,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		v10 := local_point(n, {-h, 0,  h}, 1)
 		v11 := local_point(n, { h, 0,  h}, 1)
 		pn := local_normal(n, maths.Vec3{0, 1, 0})
-		col := shade_node(s, n, pn, n.xform.position)
+		col := shade_node_lit(s, lights, n, pn, n.xform.position)
 		add_tri(out, count, flat_tri(v00, v10, v01, pn, col, true))
 		add_tri(out, count, flat_tri(v01, v10, v11, pn, col, true))
 	case scene.Box:
@@ -594,18 +611,18 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		x6 := local_point(n, { h.x,  h.y,  h.z}, 1)
 		x7 := local_point(n, {-h.x,  h.y,  h.z}, 1)
 		col := material_color(s, n.material)
-		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col, s, n)
-		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col, s, n)
-		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col, s, n)
-		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col, s, n)
-		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col, s, n)
-		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col, s, n)
+		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col, s, n, lights)
+		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col, s, n, lights)
+		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col, s, n, lights)
+		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col, s, n, lights)
+		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col, s, n, lights)
+		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col, s, n, lights)
 	case scene.Cylinder:
 		col := material_color(s, n.material)
 		top := local_normal(n, {0, 1, 0})
 		bottom := local_normal(n, {0, -1, 0})
-		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col, s)
-		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s)
+		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col, s, lights)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
 		for i in 0 ..< 24 {
 			a0 := math.PI * 2 * f32(i) / 24
 			a1 := math.PI * 2 * f32(i + 1) / 24
@@ -615,8 +632,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			p11 := local_point(n, {sh.radius * math.cos(a1),  sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
 			n00 := local_normal(n, {math.cos(a0), 0, math.sin(a0)})
 			n01 := local_normal(n, {math.cos(a1), 0, math.sin(a1)})
-			c00 := shade_node(s, n, n00, p00)
-			c01 := shade_node(s, n, n01, p01)
+			c00 := shade_node_lit(s, lights, n, n00, p00)
+			c01 := shade_node_lit(s, lights, n, n01, p01)
 			face := maths.normalize(maths.cross(p01 - p00, p11 - p00))
 			if maths.dot(face, n00) < 0 do face = -face
 			add_tri(out, count, smooth_tri(p00, p01, p11, face, c00, c01, c01))
@@ -642,10 +659,10 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				n01 := local_normal(n, {math.cos(v1) * math.cos(u0), math.sin(v1), math.cos(v1) * math.sin(u0)})
 				n10 := local_normal(n, {math.cos(v0) * math.cos(u1), math.sin(v0), math.cos(v0) * math.sin(u1)})
 				n11 := local_normal(n, {math.cos(v1) * math.cos(u1), math.sin(v1), math.cos(v1) * math.sin(u1)})
-				c00 := shade_node(s, n, n00, p00)
-				c01 := shade_node(s, n, n01, p01)
-				c10 := shade_node(s, n, n10, p10)
-				c11 := shade_node(s, n, n11, p11)
+				c00 := shade_node_lit(s, lights, n, n00, p00)
+				c01 := shade_node_lit(s, lights, n, n01, p01)
+				c10 := shade_node_lit(s, lights, n, n10, p10)
+				c11 := shade_node_lit(s, lights, n, n11, p11)
 				face := maths.normalize(maths.cross(p01 - p00, p11 - p00))
 				if maths.dot(face, n00) < 0 do face = -face
 				add_tri(out, count, smooth_tri(p00, p01, p11, face, c00, c01, c11))
@@ -665,7 +682,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			for i in 0 ..< nx {
 				remaining := out[count^:]
 				built := heightfield_cell_triangles(s, n, sh, resx, resz, stride, dx, dz,
-					pattern, base, pattern_pixel, transmissive, i, j, remaining)
+					pattern, base, pattern_pixel, transmissive, i, j, remaining, lights)
 				count^ += min(built, len(remaining))
 			}
 		}
@@ -716,11 +733,11 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				tri: World_Tri
 				if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
-						shade_node(s, n, nw[0], pw[0]),
-						shade_node(s, n, nw[1], pw[1]),
-						shade_node(s, n, nw[2], pw[2]))
+						shade_node_lit(s, lights, n, nw[0], pw[0]),
+						shade_node_lit(s, lights, n, nw[1], pw[1]),
+						shade_node_lit(s, lights, n, nw[2], pw[2]))
 				} else {
-					c := shade_node(s, n, face_n, pw[0])
+					c := shade_node_lit(s, lights, n, face_n, pw[0])
 					tri = flat_tri(pw[0], pw[1], pw[2], face, c, false)
 				}
 				tri.tex = face_tex
@@ -736,10 +753,10 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 	case scene.Cone:
 		col := material_color(s, n.material)
 		bottom := local_normal(n, {0, -1, 0})
-		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
 		apex := local_point(n, {0, sh.height * 0.5, 0}, 1)
 		n_apex := local_normal(n, {0, 1, 0})
-		c_apex := shade_node(s, n, n_apex, apex)
+		c_apex := shade_node_lit(s, lights, n, n_apex, apex)
 		for i in 0 ..< 24 {
 			a0 := math.PI * 2 * f32(i) / 24
 			a1 := math.PI * 2 * f32(i + 1) / 24
@@ -750,7 +767,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			face := maths.normalize(maths.cross(p01 - p00, apex - p00))
 			if maths.dot(face, n00) < 0 do face = -face
 			add_tri(out, count, smooth_tri(p00, p01, apex, face,
-				shade_node(s, n, n00, p00), shade_node(s, n, n01, p01), c_apex))
+				shade_node_lit(s, lights, n, n00, p00), shade_node_lit(s, lights, n, n01, p01), c_apex))
 		}
 	}
 	pattern: scene.Pattern
@@ -886,7 +903,7 @@ project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
 }
 
 // Sutherland-Hodgman against the view-space near plane, then project the resulting fan.
-draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4) {
+draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4, lights: Point_Lights) {
 	tri := tri_arg
 	eye := scene.camera_eye(s.camera)
 	// Closed plain shapes are culled before touching the clipper or any pixel. Meshes are
@@ -952,14 +969,14 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	if n < 3 do return
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights)
 	}
 }
 
 draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
-	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex,
+	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights,
 ) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
@@ -1085,7 +1102,7 @@ draw_projected :: proc(
 						}
 					}
 					pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
-					t.color[i] = maths.pack_rgb(shade_point(s, pcol, normal, point))
+					t.color[i] = maths.pack_rgb(shade_point_lit(s, lights, pcol, normal, point))
 				} else if flat_col {
 					t.color[i] = col0
 				} else {
@@ -1179,7 +1196,7 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 			dy := cf.f.y + cf.r.y * ux + cf.up.y * vy
 			dz := cf.f.z + cf.r.z * ux + cf.up.z * vy
 			inv := fast_inv_sqrt(max(dx * dx + dy * dy + dz * dz, 1e-12))
-			c := SKY_LUT[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
+			c := t.sky_lut[int(clamp(dy * inv, 0, 1) * 511 + 0.5)]
 			t.color[y * t.w + x] = c
 			t.depth[y * t.w + x] = 1 / scene.FAR
 			t.ids[y * t.w + x] = 0
@@ -1195,10 +1212,6 @@ sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: 
 }
 
 haze_factor :: proc(x: f32) -> f32 {
-	if !HAZE_LUT_READY {
-		for i in 0 ..< len(HAZE_LUT) do HAZE_LUT[i] = 1 - math.exp(-f32(i) / f32(len(HAZE_LUT) - 1) * 8)
-		HAZE_LUT_READY = true
-	}
 	t := clamp(x, 0, 8) / 8 * f32(len(HAZE_LUT) - 1)
 	i := int(t)
 	j := min(i + 1, len(HAZE_LUT) - 1)
@@ -1435,7 +1448,7 @@ scene_has_metal :: proc(s: ^scene.Scene) -> bool {
 
 tessellate_scene_node :: proc(
 	s: ^scene.Scene, index: int, parent: scene.Transform, ghost: bool,
-	t: ^Target, out: []World_Tri, count: ^int,
+	t: ^Target, out: []World_Tri, count: ^int, lights: Point_Lights,
 ) {
 	n := s.nodes[index]
 	if n.hidden do return
@@ -1445,7 +1458,7 @@ tessellate_scene_node :: proc(
 		node := n
 		node.xform = xf
 		start := count^
-		tessellate_node(s, &node, t, out, count)
+		tessellate_node(s, &node, t, out, count, lights)
 		transmissive := false
 		if int(node.material) >= 0 && int(node.material) < len(s.materials) {
 			transmissive = s.materials[int(node.material)].transmission > 1e-5
@@ -1458,7 +1471,7 @@ tessellate_scene_node :: proc(
 		// the shape's world transform.
 		for child, ci in s.nodes {
 			if child.hidden || child.parent != n.id do continue
-			tessellate_scene_node(s, ci, xf, ghost, t, out, count)
+			tessellate_scene_node(s, ci, xf, ghost, t, out, count, lights)
 		}
 		return
 	}
@@ -1472,7 +1485,7 @@ tessellate_scene_node :: proc(
 			case .Intersection: child_ghost = true
 			case .Union:
 			}
-			tessellate_scene_node(s, ci, xf, child_ghost, t, out, count)
+			tessellate_scene_node(s, ci, xf, child_ghost, t, out, count, lights)
 			child_index += 1
 		}
 		return
@@ -1480,7 +1493,7 @@ tessellate_scene_node :: proc(
 	if _, is_group := n.kind.(scene.Group); is_group {
 		for child, ci in s.nodes {
 			if child.hidden || child.parent != n.id do continue
-			tessellate_scene_node(s, ci, xf, ghost, t, out, count)
+			tessellate_scene_node(s, ci, xf, ghost, t, out, count, lights)
 		}
 	}
 }
@@ -1584,7 +1597,7 @@ csg_first_shape :: proc(s: ^scene.Scene, op_id: scene.Node_ID) -> ^scene.Node {
 	return nil
 }
 
-draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Mat4) {
+draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Mat4, lights: Point_Lights) {
 	_ = view
 	for op_node in s.nodes {
 		if op_node.hidden do continue
@@ -1721,7 +1734,7 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 						if owner != 0 {
 							if first := csg_first_shape(s, owner); first != nil {
 								point := ray.origin + ray.dir * hits[hi].t
-								c = shade_node(s, first, -tri.normal, point)
+								c = shade_node_lit(s, lights, first, -tri.normal, point)
 							}
 						}
 						packed := maths.pack_rgb(c)
@@ -1805,7 +1818,7 @@ heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells
 }
 
 @(private)
-rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -> int {
+rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, lights: Point_Lights) -> int {
 	needed := 0
 	for &n in s.nodes do needed += shape_triangles(s, &n)
 	ensure_triangles(t, needed)
@@ -1821,7 +1834,7 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -
 		n := &s.nodes[ni]
 		if n.parent != 0 do continue
 		start := count
-		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris, &count)
+		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris, &count, lights)
 		hf, is_hf := scene.as_heightfield(n^)
 		if !is_hf do continue
 		entry := Hf_Cache{node = n.id, version = hf.version}
@@ -1856,7 +1869,7 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64) -
 // Try to refresh only the dirty terrain cells in the cached triangle buffer.  Returns false when
 // anything about the request is unsafe, leaving the caller to rebuild the whole scene cache.
 @(private)
-partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene) -> bool {
+partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene, lights: Point_Lights) -> bool {
 	if !t.cache_ready || !t.cache_partial_ok do return false
 	if len(t.hf_cache) == 0 do return false
 	entry_idx := 0
@@ -1909,7 +1922,7 @@ partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene) -> bool {
 				cell := entry.cells[j * nx + i]
 				scratch: [2]World_Tri
 				built := heightfield_cell_triangles(s, &node_copy, hf, resx, resz, stride, dx, dz,
-					pattern, base, pattern_pixel, transmissive, i, j, scratch[:])
+					pattern, base, pattern_pixel, transmissive, i, j, scratch[:], lights)
 				if built != cell.tri_count do return false
 				if cell.tri_start < 0 || cell.tri_start + built > len(t.tris) do return false
 				for k in 0 ..< built {
@@ -1939,9 +1952,8 @@ draw_profile :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) -
 draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile) {
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
-	sky_table_build(s)
-	_ = srgb_to_linear(0)   // make sure the sRGB table is built for textured fill
-	srgb_out_build()
+	t.point_lights = collect_point_lights(s)
+	sky_table_build(t, s)
 	tex_generation := texture.texture_cache_generation()
 	if t.tex_generation != tex_generation {
 		// The texture package may have freed every Texture; drop cached pointers/copies and
@@ -1979,7 +1991,6 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	for &d in t.depth do d = 1 / scene.FAR
 	for &id in t.ids do id = 0
-	collect_point_lights(s)
 	build_csg_cache(t, s)
 	sig := scene_signature(s)
 	metal := scene_has_metal(s)
@@ -1992,14 +2003,14 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		partial_done := false
 		static_sig := scene_static_signature(s)
 		if t.cache_ready && !metal && t.cache_partial_ok && t.cache_static_sig == static_sig {
-			if partial_heightfield_update(t, s) {
+			if partial_heightfield_update(t, s, t.point_lights) {
 				count = t.cache_count
 				t.cache_sig = sig
 				partial_done = true
 			}
 		}
 		if !partial_done {
-			count = rebuild_scene_cache(t, s, sig, static_sig)
+			count = rebuild_scene_cache(t, s, sig, static_sig, t.point_lights)
 		}
 	}
 	t.triangles_submitted = count
@@ -2010,15 +2021,15 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	t.triangles_drawn = 0
 	for i in 0 ..< count {
-		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
 	}
 	for i in 0 ..< count {
-		if t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view)
+		if t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
 	}
-	draw_csg_ops(t, s, vp, view)
+	draw_csg_ops(t, s, vp, view, t.point_lights)
 	if profile != nil {
 		now := time.tick_now()
 		profile.fill = time.duration_milliseconds(time.tick_diff(t0, now))

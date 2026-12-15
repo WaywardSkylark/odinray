@@ -456,7 +456,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			name_len = copy(name_buf[:], n.name)
 			name_for = selected
 		}
-		ui.text_field(c, NAME_FIELD, X, 138, W, 18, name_buf[:], &name_len)
+		ui.text_field(c, NAME_FIELD, X, panellayout.TERRAIN_NAME_Y, W, panellayout.TERRAIN_NAME_H, name_buf[:], &name_len)
 		if name_editing && c.focus_id != NAME_FIELD {
 			if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
 				scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
@@ -495,10 +495,37 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			ui.tooltip(c, X, panellayout.SCULPT_TOGGLE_Y, W, panellayout.SCULPT_TOGGLE_H,
 				"Leave terrain sculpting")
 		} else if is_hf {
-			// A selected terrain outside sculpt mode: size, grid detail and generator settings.
-			// Each row reads the current terrain before editing so changes in one frame build on
-			// each other, and drags pass dragging so they fold into one undo step.
+			// A selected terrain outside sculpt mode: position, size, grid detail and generator
+			// settings. Each row reads the current node before editing so changes in one frame
+			// build on each other, and drags pass dragging so they fold into one undo step.
 			dragging := c.pointer.down && !c.pointer.pressed
+			if cur, ok := visible_heightfield(s, selected); ok {
+				v := scene.node_values(cur)
+				if now := ui.drag_number(c, 230, X, panellayout.TERRAIN_X_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_X_LABEL,
+					v.xform.position.x, -1000, 1000, 0.02); now != v.xform.position.x {
+					v.xform.position.x = now
+					scene.set_node(s, history, selected, v, dragging = dragging)
+				}
+			}
+			if cur, ok := visible_heightfield(s, selected); ok {
+				v := scene.node_values(cur)
+				if now := ui.drag_number(c, 231, X, panellayout.TERRAIN_Y_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_Y_LABEL,
+					v.xform.position.y, -1000, 1000, 0.02); now != v.xform.position.y {
+					v.xform.position.y = now
+					scene.set_node(s, history, selected, v, dragging = dragging)
+				}
+			}
+			if cur, ok := visible_heightfield(s, selected); ok {
+				v := scene.node_values(cur)
+				if now := ui.drag_number(c, 232, X, panellayout.TERRAIN_Z_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_Z_LABEL,
+					v.xform.position.z, -1000, 1000, 0.02); now != v.xform.position.z {
+					v.xform.position.z = now
+					scene.set_node(s, history, selected, v, dragging = dragging)
+				}
+			}
 			if cur, ok := visible_heightfield(s, selected); ok {
 				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
 					size := hf.size
@@ -586,7 +613,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				}
 			}
 			ui.tooltip(c, X, panellayout.TERRAIN_SEED_Y, W, panellayout.TERRAIN_ROW_H,
-				"Seed the hills generator starts from")
+				"Seed for Hills; takes effect with Start over: Hills")
 			if cur, ok := visible_heightfield(s, selected); ok {
 				if hf, still_hf := scene.as_heightfield(cur^); still_hf {
 					was := hf.roughness
@@ -603,22 +630,31 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 				}
 			}
 			ui.tooltip(c, X, panellayout.TERRAIN_ROUGHNESS_Y, W, panellayout.TERRAIN_ROW_H,
-				"Roughness of the generated hills")
+				"Roughness for Hills; takes effect with Start over: Hills")
 			gap := panellayout.TERRAIN_HALF_GAP
-			half := (W - gap) / 2
-			other_half := W - half - gap
-			if ui.button(c, 226, X, panellayout.TERRAIN_START_Y, half, panellayout.TERRAIN_ROW_H,
-				panellayout.TERRAIN_FLAT_LABEL) {
+			// Start over label and its two buttons share one row; the buttons split what
+			// remains after the label and still fit Flat/Hills with padding.
+			ui.label(c, X,
+				panellayout.TERRAIN_START_Y + (panellayout.TERRAIN_ROW_H - ui.GLYPH_H) / 2,
+				panellayout.TERRAIN_START_LABEL)
+			start_x := X + panellayout.TERRAIN_START_LABEL_W
+			start_w := W - panellayout.TERRAIN_START_LABEL_W
+			flat_w := (start_w - gap) / 2
+			hills_w := start_w - flat_w - gap
+			if ui.button(c, 226, start_x, panellayout.TERRAIN_START_Y, flat_w,
+				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_FLAT_LABEL) {
 				scene.terrain_start_flat(s, history, selected)
 			}
-			ui.tooltip(c, X, panellayout.TERRAIN_START_Y, half, panellayout.TERRAIN_ROW_H,
+			ui.tooltip(c, start_x, panellayout.TERRAIN_START_Y, flat_w, panellayout.TERRAIN_ROW_H,
 				"Start over: Flat clears all heights")
-			if ui.button(c, 227, X + half + gap, panellayout.TERRAIN_START_Y, other_half,
+			if ui.button(c, 227, start_x + flat_w + gap, panellayout.TERRAIN_START_Y, hills_w,
 				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_HILLS_LABEL) {
 				scene.terrain_start_hills(s, history, selected)
 			}
-			ui.tooltip(c, X + half + gap, panellayout.TERRAIN_START_Y, other_half, panellayout.TERRAIN_ROW_H,
-				"Start over: Hills regenerates from Seed and Roughness")
+			ui.tooltip(c, start_x + flat_w + gap, panellayout.TERRAIN_START_Y, hills_w,
+				panellayout.TERRAIN_ROW_H, "Start over: Hills regenerates from Seed and Roughness")
+			half := (W - gap) / 2
+			other_half := W - half - gap
 			if ui.button(c, 228, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
 				panellayout.TERRAIN_DELETE_LABEL) {
 				scene.remove_node(s, history, selected)
@@ -626,12 +662,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			}
 			ui.tooltip(c, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
 				"Remove this terrain")
-			if ui.button(c, 229, X + half + gap, panellayout.SCULPT_ENTER_Y, other_half,
-				panellayout.SCULPT_ENTER_H, panellayout.SCULPT_LABEL) {
+			if ui.button(c, 229, X + half + gap, panellayout.TERRAIN_DELETE_Y, other_half,
+				panellayout.TERRAIN_ROW_H, panellayout.SCULPT_LABEL) {
 				sculpt_mode = true
 			}
-			ui.tooltip(c, X + half + gap, panellayout.SCULPT_ENTER_Y, other_half, panellayout.SCULPT_ENTER_H,
+			ui.tooltip(c, X + half + gap, panellayout.TERRAIN_DELETE_Y, other_half, panellayout.TERRAIN_ROW_H,
 				"Sculpt this terrain's heights")
+			hint_clip := ui.Rect{X, panellayout.TERRAIN_HINT_Y, W, ui.GLYPH_H}
+			ui.label(c, X, panellayout.TERRAIN_HINT_Y, panellayout.TERRAIN_HINT, true, &hint_clip)
 		} else {
 			v := scene.node_values(n)
 			p := &v.xform.position
