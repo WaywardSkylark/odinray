@@ -17,6 +17,8 @@ Map_Result :: struct {
 	seal_brushes:   int,
 	player_starts:  int,
 	lights:         int,
+	patches:        int,
+	clip_brushes:   int,
 }
 
 Map_Brush :: struct {
@@ -56,6 +58,14 @@ Map_Format :: struct {
 	write_light:           proc(b: ^strings.Builder, l: Map_Light),
 	// Optional worldspawn sun writer; when nil the shared Quake 1/2 _sunlight keys are written.
 	write_worldspawn_sun:  proc(b: ^strings.Builder, sun: levels.Sun),
+	// Optional generic hooks for formats with extra world content (nil keeps the Quake 1/2 path).
+	// keep_solid decides whether a level solid becomes a brush; before_seal runs after bounds and
+	// entities are collected but before the seal is added; write_worldspawn_extra writes extra
+	// primitives inside worldspawn after its brushes.
+	keep_solid:             proc(solid_index: int, user_data: rawptr) -> bool,
+	before_seal:            proc(b: ^Map_Builder, user_data: rawptr),
+	write_worldspawn_extra: proc(b: ^strings.Builder, bld: ^Map_Builder, user_data: rawptr),
+	user_data:              rawptr,
 }
 
 Map_Builder :: struct {
@@ -65,6 +75,8 @@ Map_Builder :: struct {
 	players:        [dynamic]Map_Player,
 	terrain_prisms: int,
 	seal_brushes:   int,
+	patches:        int,
+	clip_brushes:   int,
 	sun:            levels.Sun,
 	have_sun:       bool,
 	have_bounds:    bool,
