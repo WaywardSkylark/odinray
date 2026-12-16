@@ -1,0 +1,858 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package raster
+
+import "core:math"
+import "core:math/linalg"
+import "core:simd"
+import "src:maths"
+import "src:scene"
+import "src:texture"
+
+add_tri :: proc(out: []World_Tri, count: ^int, tri: World_Tri) {
+	if count^ >= len(out) do return
+	out[count^] = tri
+	count^ += 1
+}
+
+flat_tri :: proc(a, b, c, normal, color: maths.Vec3, two_sided: bool) -> World_Tri {
+	return World_Tri{a = a, b = b, c = c, normal = normal, c0 = color, c1 = color, c2 = color, two_sided = two_sided, pattern_base = color}
+}
+
+smooth_tri :: proc(a, b, c, normal, c0, c1, c2: maths.Vec3) -> World_Tri {
+	return World_Tri{a = a, b = b, c = c, normal = normal, c0 = c0, c1 = c1, c2 = c2}
+}
+
+push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, node: ^scene.Node, lights: Point_Lights) {
+	shaded := shade_node_lit(s, lights, node, normal, node.xform.position)
+	add_tri(out, count, flat_tri(a, b, c, normal, shaded, false))
+	add_tri(out, count, flat_tri(a, c, d, normal, shaded, false))
+}
+
+push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, lights: Point_Lights) {
+	centre := local_point(n, {0, y, 0}, 1)
+	prev := local_point(n, {radius, y, 0}, 1)
+	for i in 1 ..= 24 {
+		angle := math.PI * 2 * f32(i) / 24
+		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
+		add_tri(out, count, flat_tri(centre, prev, next, normal, shade_node_lit(s, lights, n, normal, n.xform.position), false))
+		prev = next
+	}
+}
+
+heightfield_stride :: proc(hf: scene.Heightfield) -> int {
+	if hf.res[0] < 2 || hf.res[1] < 2 do return 1
+	for stride in 1 ..< max(hf.res[0], hf.res[1]) {
+		nx := (hf.res[0] - 1 + stride - 1) / stride
+		nz := (hf.res[1] - 1 + stride - 1) / stride
+		if nx * nz * 2 <= 20000 do return stride
+	}
+	return max(hf.res[0], hf.res[1])
+}
+
+heightfield_cells :: proc(hf: scene.Heightfield, stride: int) -> (nx, nz: int) {
+	nx = (hf.res[0] - 1 + stride - 1) / stride
+	nz = (hf.res[1] - 1 + stride - 1) / stride
+	return
+}
+
+heightfield_height :: proc(hf: scene.Heightfield, ix, iz: int) -> f32 {
+	x := clamp(ix, 0, hf.res[0] - 1)
+	z := clamp(iz, 0, hf.res[1] - 1)
+	return hf.samples[z * hf.res[0] + x] * hf.size.y
+}
+
+heightfield_slope :: proc(hf: scene.Heightfield, ix, iz: int, dx, dz: f32) -> (gx, gz: f32) {
+	if ix <= 0 {
+		gx = (heightfield_height(hf, 1, iz) - heightfield_height(hf, 0, iz)) / dx
+	} else if ix >= hf.res[0] - 1 {
+		gx = (heightfield_height(hf, hf.res[0] - 1, iz) - heightfield_height(hf, hf.res[0] - 2, iz)) / dx
+	} else {
+		gx = (heightfield_height(hf, ix + 1, iz) - heightfield_height(hf, ix - 1, iz)) / (2 * dx)
+	}
+	if iz <= 0 {
+		gz = (heightfield_height(hf, ix, 1) - heightfield_height(hf, ix, 0)) / dz
+	} else if iz >= hf.res[1] - 1 {
+		gz = (heightfield_height(hf, ix, hf.res[1] - 1) - heightfield_height(hf, ix, hf.res[1] - 2)) / dz
+	} else {
+		gz = (heightfield_height(hf, ix, iz + 1) - heightfield_height(hf, ix, iz - 1)) / (2 * dz)
+	}
+	return
+}
+
+heightfield_node_transmissive :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
+		return s.materials[int(n.material)].transmission > 1e-5
+	}
+	return false
+}
+
+// Build one terrain cell's 0, 1 or 2 triangles into out (which must have room for the triangles
+// it writes).  Both the full tessellation and the partial cache update use this so every field
+// is filled identically.
+@(private)
+heightfield_cell_triangles :: proc(
+	s: ^scene.Scene, n: ^scene.Node, sh: scene.Heightfield,
+	resx, resz, stride: int, dx, dz: f32,
+	pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
+	transmissive: bool, i, j: int, out: []World_Tri, lights: Point_Lights,
+) -> (built: int) {
+	ix0 := min(i * stride, resx - 1)
+	ix1 := min(ix0 + stride, resx - 1)
+	iz0 := min(j * stride, resz - 1)
+	iz1 := min(iz0 + stride, resz - 1)
+	if ix1 <= ix0 || iz1 <= iz0 do return
+	h00 := heightfield_height(sh, ix0, iz0)
+	h10 := heightfield_height(sh, ix1, iz0)
+	h01 := heightfield_height(sh, ix0, iz1)
+	h11 := heightfield_height(sh, ix1, iz1)
+	p00 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p10 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p01 := local_point(n, {(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	p11 := local_point(n, {(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}, 1)
+	gx00, gz00 := heightfield_slope(sh, ix0, iz0, dx, dz)
+	gx10, gz10 := heightfield_slope(sh, ix1, iz0, dx, dz)
+	gx01, gz01 := heightfield_slope(sh, ix0, iz1, dx, dz)
+	gx11, gz11 := heightfield_slope(sh, ix1, iz1, dx, dz)
+	n00 := local_normal(n, {-gx00, 1, -gz00})
+	n10 := local_normal(n, {-gx10, 1, -gz10})
+	n01 := local_normal(n, {-gx01, 1, -gz01})
+	n11 := local_normal(n, {-gx11, 1, -gz11})
+	l00 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h00, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+	l10 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h10, (f32(iz0) / f32(resz - 1) - 0.5) * sh.size.z}
+	l01 := maths.Vec3{(f32(ix0) / f32(resx - 1) - 0.5) * sh.size.x, h01, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+	l11 := maths.Vec3{(f32(ix1) / f32(resx - 1) - 0.5) * sh.size.x, h11, (f32(iz1) / f32(resz - 1) - 0.5) * sh.size.z}
+	c00 := shade_node_local_lit(s, lights, n, n00, p00, l00)
+	c10 := shade_node_local_lit(s, lights, n, n10, p10, l10)
+	c01 := shade_node_local_lit(s, lights, n, n01, p01, l01)
+	c11 := shade_node_local_lit(s, lights, n, n11, p11, l11)
+	{
+		tri := smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11)
+		tri.node = u32(n.id)
+		tri.pattern = pattern
+		tri.pattern_base = pattern_base
+		tri.pattern_pixel = pattern_pixel
+		tri.transmissive = transmissive
+		if built < len(out) do out[built] = tri
+		built += 1
+	}
+	{
+		tri := smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01)
+		tri.node = u32(n.id)
+		tri.pattern = pattern
+		tri.pattern_base = pattern_base
+		tri.pattern_pixel = pattern_pixel
+		tri.transmissive = transmissive
+		if built < len(out) do out[built] = tri
+		built += 1
+	}
+	return
+}
+
+shape_triangles :: proc(s: ^scene.Scene, n: ^scene.Node) -> int {
+	if n.hidden do return 0
+	shape, ok := n.kind.(scene.Shape)
+	if !ok do return 0
+	switch sh in shape {
+	case scene.Sphere: return 24 * 16 * 2
+	case scene.Plane: return 2
+	case scene.Box: return 6 * 2
+	case scene.Cylinder: return 24 * 2 + 2 * 24
+	case scene.Torus: return 24 * 12 * 2
+	case scene.Cone: return 24 * 2 + 24
+	case scene.Heightfield:
+		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
+		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
+		return nx * nz * 2
+	case scene.Mesh_Ref:
+		m := scene.find_mesh(s, sh.mesh)
+		if m == nil do return 0
+		n := 0
+		for f in m.faces do n += int(f.count) - 2
+		return n
+	}
+	return 0
+}
+
+ensure_triangles :: proc(t: ^Target, needed: int) {
+	if len(t.tris) >= needed do return
+	delete(t.tris)
+	capacity := max(needed, 1024)
+	t.tris = make([]World_Tri, capacity)
+}
+
+mesh_face_normal :: proc(m: ^scene.Mesh, f: scene.Mesh_Face) -> maths.Vec3 {
+	if f.count < 3 do return {}
+	// All corners count, so a face whose first three lie on one line is still drawn.
+	return scene.mesh_face_direction(m^, scene.mesh_points(m^), f)
+}
+
+// One tessellation procedure per shape; adding a shape means another case here and nothing else.
+tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []World_Tri, count: ^int, lights: Point_Lights) {
+	if n.hidden do return
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return
+	start := count^
+	switch sh in shape {
+	case scene.Sphere:
+		SEG, RING :: 24, 16
+		for j in 0 ..< RING {
+			t0 := math.PI * f32(j) / f32(RING)
+			t1 := math.PI * f32(j + 1) / f32(RING)
+			for i in 0 ..< SEG {
+				p0 := math.PI * 2 * f32(i) / f32(SEG)
+				p1 := math.PI * 2 * f32(i + 1) / f32(SEG)
+				v00 := local_point(n, {math.sin(t0) * math.cos(p0), math.cos(t0), math.sin(t0) * math.sin(p0)}, sh.radius)
+				v01 := local_point(n, {math.sin(t0) * math.cos(p1), math.cos(t0), math.sin(t0) * math.sin(p1)}, sh.radius)
+				v10 := local_point(n, {math.sin(t1) * math.cos(p0), math.cos(t1), math.sin(t1) * math.sin(p0)}, sh.radius)
+				v11 := local_point(n, {math.sin(t1) * math.cos(p1), math.cos(t1), math.sin(t1) * math.sin(p1)}, sh.radius)
+				// Unit-sphere normals at each corner; the inverse scale happens in local_normal.
+				n00 := local_normal(n, {math.sin(t0) * math.cos(p0), math.cos(t0), math.sin(t0) * math.sin(p0)})
+				n01 := local_normal(n, {math.sin(t0) * math.cos(p1), math.cos(t0), math.sin(t0) * math.sin(p1)})
+				n10 := local_normal(n, {math.sin(t1) * math.cos(p0), math.cos(t1), math.sin(t1) * math.sin(p0)})
+				n11 := local_normal(n, {math.sin(t1) * math.cos(p1), math.cos(t1), math.sin(t1) * math.sin(p1)})
+				col := material_color(s, n.material)
+				face := maths.cross(v10 - v00, v01 - v00)
+				if maths.length(face) < 1e-9 do face = maths.cross(v10 - v01, v11 - v01)
+				face = maths.normalize(face)
+				if maths.dot(face, n00) < 0 do face = -face
+				add_tri(out, count, smooth_tri(v00, v10, v01, face,
+					shade_node_lit(s, lights, n, n00, v00), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n01, v01)))
+				add_tri(out, count, smooth_tri(v01, v10, v11, face,
+					shade_node_lit(s, lights, n, n01, v01), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n11, v11)))
+			}
+		}
+	case scene.Plane:
+		h := f32(100000)   // effectively infinite; a finite edge bends the horizon near the sides
+		v00 := local_point(n, {-h, 0, -h}, 1)
+		v01 := local_point(n, { h, 0, -h}, 1)
+		v10 := local_point(n, {-h, 0,  h}, 1)
+		v11 := local_point(n, { h, 0,  h}, 1)
+		pn := local_normal(n, maths.Vec3{0, 1, 0})
+		col := shade_node_lit(s, lights, n, pn, n.xform.position)
+		add_tri(out, count, flat_tri(v00, v10, v01, pn, col, true))
+		add_tri(out, count, flat_tri(v01, v10, v11, pn, col, true))
+	case scene.Box:
+		h := sh.size * 0.5
+		x0 := local_point(n, {-h.x, -h.y, -h.z}, 1)
+		x1 := local_point(n, { h.x, -h.y, -h.z}, 1)
+		x2 := local_point(n, { h.x,  h.y, -h.z}, 1)
+		x3 := local_point(n, {-h.x,  h.y, -h.z}, 1)
+		x4 := local_point(n, {-h.x, -h.y,  h.z}, 1)
+		x5 := local_point(n, { h.x, -h.y,  h.z}, 1)
+		x6 := local_point(n, { h.x,  h.y,  h.z}, 1)
+		x7 := local_point(n, {-h.x,  h.y,  h.z}, 1)
+		col := material_color(s, n.material)
+		push_quad(out, count, x0, x1, x2, x3, local_normal(n, {0, 0, -1}), col, s, n, lights)
+		push_quad(out, count, x4, x7, x6, x5, local_normal(n, {0, 0, 1}), col, s, n, lights)
+		push_quad(out, count, x0, x4, x5, x1, local_normal(n, {0, -1, 0}), col, s, n, lights)
+		push_quad(out, count, x3, x2, x6, x7, local_normal(n, {0, 1, 0}), col, s, n, lights)
+		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col, s, n, lights)
+		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col, s, n, lights)
+	case scene.Cylinder:
+		col := material_color(s, n.material)
+		top := local_normal(n, {0, 1, 0})
+		bottom := local_normal(n, {0, -1, 0})
+		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col, s, lights)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
+		for i in 0 ..< 24 {
+			a0 := math.PI * 2 * f32(i) / 24
+			a1 := math.PI * 2 * f32(i + 1) / 24
+			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			p10 := local_point(n, {sh.radius * math.cos(a0),  sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p11 := local_point(n, {sh.radius * math.cos(a1),  sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			n00 := local_normal(n, {math.cos(a0), 0, math.sin(a0)})
+			n01 := local_normal(n, {math.cos(a1), 0, math.sin(a1)})
+			c00 := shade_node_lit(s, lights, n, n00, p00)
+			c01 := shade_node_lit(s, lights, n, n01, p01)
+			face := maths.normalize(maths.cross(p01 - p00, p11 - p00))
+			if maths.dot(face, n00) < 0 do face = -face
+			add_tri(out, count, smooth_tri(p00, p01, p11, face, c00, c01, c01))
+			add_tri(out, count, smooth_tri(p00, p11, p10, face, c00, c01, c00))
+		}
+	case scene.Torus:
+		col := material_color(s, n.material)
+		for j in 0 ..< 24 {
+			u0 := math.PI * 2 * f32(j) / 24
+			u1 := math.PI * 2 * f32(j + 1) / 24
+			for i in 0 ..< 12 {
+				v0 := math.PI * 2 * f32(i) / 12
+				v1 := math.PI * 2 * f32(i + 1) / 12
+				r0 := sh.major + sh.minor * math.cos(v0)
+				r1 := sh.major + sh.minor * math.cos(v1)
+				y0 := sh.minor * math.sin(v0)
+				y1 := sh.minor * math.sin(v1)
+				p00 := local_point(n, {r0 * math.cos(u0), y0, r0 * math.sin(u0)}, 1)
+				p01 := local_point(n, {r1 * math.cos(u0), y1, r1 * math.sin(u0)}, 1)
+				p10 := local_point(n, {r0 * math.cos(u1), y0, r0 * math.sin(u1)}, 1)
+				p11 := local_point(n, {r1 * math.cos(u1), y1, r1 * math.sin(u1)}, 1)
+				n00 := local_normal(n, {math.cos(v0) * math.cos(u0), math.sin(v0), math.cos(v0) * math.sin(u0)})
+				n01 := local_normal(n, {math.cos(v1) * math.cos(u0), math.sin(v1), math.cos(v1) * math.sin(u0)})
+				n10 := local_normal(n, {math.cos(v0) * math.cos(u1), math.sin(v0), math.cos(v0) * math.sin(u1)})
+				n11 := local_normal(n, {math.cos(v1) * math.cos(u1), math.sin(v1), math.cos(v1) * math.sin(u1)})
+				c00 := shade_node_lit(s, lights, n, n00, p00)
+				c01 := shade_node_lit(s, lights, n, n01, p01)
+				c10 := shade_node_lit(s, lights, n, n10, p10)
+				c11 := shade_node_lit(s, lights, n, n11, p11)
+				face := maths.normalize(maths.cross(p01 - p00, p11 - p00))
+				if maths.dot(face, n00) < 0 do face = -face
+				add_tri(out, count, smooth_tri(p00, p01, p11, face, c00, c01, c11))
+				add_tri(out, count, smooth_tri(p00, p11, p10, face, c00, c11, c10))
+			}
+		}
+	case scene.Heightfield:
+		resx, resz := sh.res[0], sh.res[1]
+		if resx < 2 || resz < 2 || len(sh.samples) < resx * resz do return
+		stride := heightfield_stride(sh)
+		nx, nz := heightfield_cells(sh, stride)
+		dx := sh.size.x / f32(resx - 1)
+		dz := sh.size.z / f32(resz - 1)
+		pattern, base, pattern_pixel := material_pattern(s, n.material)
+		transmissive := heightfield_node_transmissive(s, n)
+		for j in 0 ..< nz {
+			for i in 0 ..< nx {
+				remaining := out[count^:]
+				built := heightfield_cell_triangles(s, n, sh, resx, resz, stride, dx, dz,
+					pattern, base, pattern_pixel, transmissive, i, j, remaining, lights)
+				count^ += min(built, len(remaining))
+			}
+		}
+	case scene.Mesh_Ref:
+		m := scene.find_mesh(s, sh.mesh)
+		if m == nil do break
+		mesh_start := count^
+		// Smooth points average the face normals of the smooth faces that meet there.
+		point_n: []maths.Vec3
+		if len(m.positions) > 0 {
+			point_n = make([]maths.Vec3, len(m.positions))
+			for f in m.faces {
+				if !f.smooth || f.count < 3 do continue
+				fn := mesh_face_normal(m, f)
+				for k in 0 ..< f.count do point_n[m.corners[int(f.first) + int(k)].vertex] += fn
+			}
+			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
+		}
+		group_tex := mesh_group_textures(t, s, m, sh.mesh)
+		pts := scene.mesh_points(m^)
+		max_tris := 0
+		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+		tri_buf := make([]u32, max_tris * 3)
+		defer delete(tri_buf)
+		for f in m.faces {
+			if f.count < 3 do continue
+			fn := mesh_face_normal(m, f)
+			if maths.length(fn) < 1e-9 do continue
+			face_n := local_normal(n, fn)
+			tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
+			face_tex: ^Mesh_Group_Tex
+			if int(f.group) < len(group_tex) do face_tex = group_tex[f.group]
+			for ti in 0 ..< tn {
+				ci := [3]int{int(tri_buf[ti * 3]), int(tri_buf[ti * 3 + 1]), int(tri_buf[ti * 3 + 2])}
+				pw: [3]maths.Vec3
+				nw: [3]maths.Vec3
+				uvs: [3][2]f32
+				for j in 0 ..< 3 {
+					c := m.corners[ci[j]]
+					pw[j] = local_point(n, pts[c.vertex], 1)
+					uvs[j] = c.uv
+					ln := point_n[c.vertex] if f.smooth else fn
+					if maths.length(ln) < 1e-9 do ln = fn
+					nw[j] = local_normal(n, ln)
+				}
+				face := maths.normalize(maths.cross(pw[1] - pw[0], pw[2] - pw[0]))
+				if maths.dot(face, face_n) < 0 do face = -face
+				tri: World_Tri
+				if f.smooth {
+					tri = smooth_tri(pw[0], pw[1], pw[2], face,
+						shade_node_lit(s, lights, n, nw[0], pw[0]),
+						shade_node_lit(s, lights, n, nw[1], pw[1]),
+						shade_node_lit(s, lights, n, nw[2], pw[2]))
+				} else {
+					c := shade_node_lit(s, lights, n, face_n, pw[0])
+					tri = flat_tri(pw[0], pw[1], pw[2], face, c, false)
+				}
+				tri.tex = face_tex
+				tri.uv0, tri.uv1, tri.uv2 = uvs[0], uvs[1], uvs[2]
+				add_tri(out, count, tri)
+			}
+		}
+		for i in mesh_start ..< count^ {
+			out[i].two_sided = true
+			out[i].back_dark = true
+		}
+		delete(point_n)
+	case scene.Cone:
+		col := material_color(s, n.material)
+		bottom := local_normal(n, {0, -1, 0})
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
+		apex := local_point(n, {0, sh.height * 0.5, 0}, 1)
+		n_apex := local_normal(n, {0, 1, 0})
+		c_apex := shade_node_lit(s, lights, n, n_apex, apex)
+		for i in 0 ..< 24 {
+			a0 := math.PI * 2 * f32(i) / 24
+			a1 := math.PI * 2 * f32(i + 1) / 24
+			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
+			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
+			n00 := local_normal(n, {math.cos(a0) * sh.height, sh.radius, math.sin(a0) * sh.height})
+			n01 := local_normal(n, {math.cos(a1) * sh.height, sh.radius, math.sin(a1) * sh.height})
+			face := maths.normalize(maths.cross(p01 - p00, apex - p00))
+			if maths.dot(face, n00) < 0 do face = -face
+			add_tri(out, count, smooth_tri(p00, p01, apex, face,
+				shade_node_lit(s, lights, n, n00, p00), shade_node_lit(s, lights, n, n01, p01), c_apex))
+		}
+	}
+	pattern: scene.Pattern
+	base := material_color(s, n.material)
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
+		pattern = s.materials[int(n.material)].pattern
+		base = s.materials[int(n.material)].color
+	}
+	for i in start ..< count^ {
+		out[i].node = u32(n.id)
+		out[i].pattern = pattern
+		out[i].pattern_base = base
+		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
+	}
+}
+
+// Local shape point -> world. Rotation is a quaternion, then scale, then position.
+local_point :: proc(n: ^scene.Node, p: maths.Vec3, radius: f32) -> maths.Vec3 {
+	q := n.xform.rotation
+	v := linalg.quaternion_mul_vector3(q, p * (radius * n.xform.scale))
+	return v + n.xform.position
+}
+
+// The picture for every group of a mesh, loaded through texture.load_mesh_group once per
+// mesh version (keyed by mesh id, so camera moves and repeated draws do not reload).  Each
+// group keeps its ^Texture and a linear-light copy for fast perspective-correct sampling.
+mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> []^Mesh_Group_Tex {
+	for &set in t.tex_cache {
+		if set.mesh == mesh_id && set.version == m.version && len(set.groups) == len(m.groups) do return set.groups
+	}
+	for &set in t.tex_cache {
+		if set.mesh != mesh_id do continue
+		delete(set.groups)
+		set.version = m.version
+		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
+		for g in 0 ..< len(m.groups) {
+			tex, ok, _ := texture.load_mesh_group(m, g)
+			if ok do set.groups[g] = cached_group_tex(t, tex)
+		}
+		return set.groups
+	}
+	set := Mesh_Textures{mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups))}
+	for g in 0 ..< len(m.groups) {
+		tex, ok, _ := texture.load_mesh_group(m, g)
+		if ok do set.groups[g] = cached_group_tex(t, tex)
+	}
+	append(&t.tex_cache, set)
+	return set.groups
+}
+
+@(private)
+cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture) -> ^Mesh_Group_Tex {
+	g: ^Mesh_Group_Tex
+	for old in t.tex_groups do if old.tex == tex {
+		if old.version == tex.version do return old
+		g = old   // painted since: refill the copy in place
+		break
+	}
+	if g == nil {
+		g = new(Mesh_Group_Tex)
+		append(&t.tex_groups, g)
+	}
+	delete(g.linear)
+	g.tex = tex
+	g.version = tex.version
+	g.w, g.h = tex.width, tex.height
+	g.pw, g.ph = tex.width + 2, tex.height + 2
+	g.fw, g.fh = f32(tex.width), f32(tex.height)
+	g.linear = make([]simd.f32x4, max(g.pw * g.ph, 0))
+	pix := tex.pixels
+	for y in 0 ..< g.ph {
+		sy := y - 1
+		if sy < 0 do sy += g.h
+		if sy >= g.h do sy -= g.h
+		for x in 0 ..< g.pw {
+			sx := x - 1
+			if sx < 0 do sx += g.w
+			if sx >= g.w do sx -= g.w
+			b := (sy * g.w + sx) * 4
+			if b + 2 >= len(pix) do continue
+			g.linear[y * g.pw + x] = simd.f32x4{srgb_to_linear(f32(pix[b])), srgb_to_linear(f32(pix[b + 1])), srgb_to_linear(f32(pix[b + 2])), 1}
+		}
+	}
+	return g
+}
+
+@(private)
+fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> maths.Vec3 #no_bounds_check {
+	w, h := tex.w, tex.h
+	if w <= 0 || h <= 0 do return {1, 1, 1}
+	u := uv.x
+	if u < 0 || u >= 1 do u -= math.floor(u)
+	v := uv.y
+	if v < 0 || v >= 1 do v -= math.floor(v)
+	x := u * tex.fw - 0.5
+	y := v * tex.fh - 0.5
+	xi := int(x)
+	if f32(xi) > x do xi -= 1
+	yi := int(y)
+	if f32(yi) > y do yi -= 1
+	fx := x - f32(xi)
+	fy := y - f32(yi)
+	row0 := (yi + 1) * tex.pw + xi + 1
+	row1 := row0 + tex.pw
+	pix := tex.linear
+	c00 := pix[row0]
+	c10 := pix[row0 + 1]
+	c01 := pix[row1]
+	c11 := pix[row1 + 1]
+	f1x := 1 - fx
+	f1y := 1 - fy
+	out := (c00 * f1x + c10 * fx) * f1y + (c01 * f1x + c11 * fx) * fy
+	return {simd.extract(out, 0), simd.extract(out, 1), simd.extract(out, 2)}
+}
+
+hu32 :: proc(h: u64, v: u32) -> u64 { return (h ~ u64(v)) * 0x100000001B3 }
+
+hstr :: proc(h: u64, s: string) -> u64 {
+	r := hu32(h, u32(len(s)))
+	for i in 0 ..< len(s) do r = hu32(r, u32(s[i]))
+	return r
+}
+
+hf32 :: proc(h: u64, v: f32) -> u64 { return hu32(h, transmute(u32)v) }
+
+hvec :: proc(h: u64, v: maths.Vec3) -> u64 {
+	r := h
+	for c in v do r = hf32(r, c)
+	return r
+}
+
+hxf :: proc(h: u64, x: scene.Transform) -> u64 {
+	r := hvec(h, x.position)
+	r = hf32(r, x.rotation.x)
+	r = hf32(r, x.rotation.y)
+	r = hf32(r, x.rotation.z)
+	r = hf32(r, x.rotation.w)
+	return hvec(r, x.scale)
+}
+
+scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
+	h: u64 = 1469598103934665603
+	for n in s.nodes {
+		h = hu32(h, u32(n.id))
+		h = hu32(h, u32(n.parent))
+		h = hu32(h, u32(n.hidden))
+		h = hu32(h, u32(n.material))
+		h = hstr(h, n.tag)
+		h = hxf(h, n.xform)
+		if shape, ok := n.kind.(scene.Shape); ok {
+			switch sh in shape {
+			case scene.Sphere: h = hu32(h, 1)
+			case scene.Box: h = hu32(h, 2)
+			case scene.Cylinder: h = hu32(h, 3)
+			case scene.Torus: h = hu32(h, 4)
+			case scene.Cone: h = hu32(h, 8)
+			case scene.Plane: h = hu32(h, 5)
+			case scene.Heightfield: h = hu32(h, 6)
+			case scene.Mesh_Ref: h = hu32(h, 7)
+			}
+			switch sh in shape {
+			case scene.Sphere: h = hf32(h, sh.radius)
+			case scene.Box: h = hvec(h, sh.size)
+			case scene.Cylinder: h = hf32(h, sh.radius); h = hf32(h, sh.height)
+			case scene.Torus: h = hf32(h, sh.major); h = hf32(h, sh.minor)
+			case scene.Cone: h = hf32(h, sh.radius); h = hf32(h, sh.height)
+			case scene.Plane:
+			case scene.Heightfield:
+				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
+				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
+				if !static_terrain {
+					if sh.version > 0 {
+						h = hu32(h, u32(sh.version))
+						h = hu32(h, u32(sh.version >> 32))
+					} else {
+						for sample in sh.samples do h = hf32(h, sample)
+					}
+				}
+			case scene.Mesh_Ref:
+				h = hu32(h, u32(sh.mesh))
+				if m := scene.find_mesh(s, sh.mesh); m != nil {
+					h = hu32(h, u32(m.version))
+					h = hu32(h, u32(m.shown))
+					for tag in m.tags {
+						h = hstr(h, tag.name)
+						h = hu32(h, u32(len(tag.frames)))
+						for frame in tag.frames {
+							h = hvec(h, frame.origin)
+							for axis in frame.axis do h = hvec(h, axis)
+						}
+					}
+				}
+			}
+		}
+		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
+		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
+		if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
+	}
+	for m in s.materials {
+		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
+		h = hf32(h, m.ior); h = hf32(h, m.transmission); h = hvec(h, m.emission)
+		h = hu32(h, u32(m.pattern.kind)); h = hvec(h, m.pattern.color_b); h = hvec(h, m.pattern.color_c)
+		h = hf32(h, m.pattern.scale); h = hf32(h, m.pattern.low)
+		h = hf32(h, m.pattern.high); h = hf32(h, m.pattern.slope)
+	}
+	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
+	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)
+	return h
+}
+
+scene_signature :: proc(s: ^scene.Scene) -> u64 {
+	return scene_signature_impl(s, false)
+}
+
+@(private)
+scene_static_signature :: proc(s: ^scene.Scene) -> u64 {
+	return scene_signature_impl(s, true)
+}
+
+scene_has_metal :: proc(s: ^scene.Scene) -> bool {
+	for m in s.materials do if m.metal > 0 do return true
+	return false
+}
+
+tessellate_scene_node :: proc(
+	s: ^scene.Scene, index: int, parent: scene.Transform, ghost: bool,
+	t: ^Target, out: []World_Tri, count: ^int, lights: Point_Lights,
+) {
+	n := s.nodes[index]
+	if n.hidden do return
+	xf := scene.node_place(s, &n, parent)
+	shape, is_shape := n.kind.(scene.Shape)
+	if is_shape {
+		node := n
+		node.xform = xf
+		start := count^
+		tessellate_node(s, &node, t, out, count, lights)
+		transmissive := false
+		if int(node.material) >= 0 && int(node.material) < len(s.materials) {
+			transmissive = s.materials[int(node.material)].transmission > 1e-5
+		}
+		for i in start ..< count^ {
+			out[i].ghost = ghost
+			out[i].transmissive = transmissive
+		}
+		// Children of a shape (such as a node attached to one of its mesh tags) sit under
+		// the shape's world transform.
+		for child, ci in s.nodes {
+			if child.hidden || child.parent != n.id do continue
+			tessellate_scene_node(s, ci, xf, ghost, t, out, count, lights)
+		}
+		return
+	}
+	if _, is_op := n.kind.(scene.CSG_Op); is_op {
+		child_index := 0
+		for child, ci in s.nodes {
+			if child.hidden || child.parent != n.id do continue
+			child_ghost := ghost
+			switch n.kind.(scene.CSG_Op) {
+			case .Difference: if child_index > 0 do child_ghost = true
+			case .Intersection: child_ghost = true
+			case .Union:
+			}
+			tessellate_scene_node(s, ci, xf, child_ghost, t, out, count, lights)
+			child_index += 1
+		}
+		return
+	}
+	if _, is_group := n.kind.(scene.Group); is_group {
+		for child, ci in s.nodes {
+			if child.hidden || child.parent != n.id do continue
+			tessellate_scene_node(s, ci, xf, ghost, t, out, count, lights)
+		}
+	}
+}
+
+@(private)
+node_has_children :: proc(s: ^scene.Scene, id: scene.Node_ID) -> bool {
+	for n in s.nodes do if n.parent == id do return true
+	return false
+}
+
+@(private)
+terrain_clear_node_dirty :: proc(s: ^scene.Scene, index: int) {
+	if index < 0 || index >= len(s.nodes) do return
+	if _, ok := scene.as_heightfield(s.nodes[index]); !ok do return
+	kind_ptr := &s.nodes[index].kind
+	shape_ptr := &kind_ptr.(scene.Shape)
+	switch &hf in shape_ptr^ {
+	case scene.Heightfield:
+		if hf.dirty do scene.terrain_dirty_clear(&hf)
+	case scene.Sphere, scene.Box, scene.Cylinder, scene.Torus, scene.Plane, scene.Mesh_Ref, scene.Cone:
+	}
+}
+
+@(private)
+terrain_clear_all_dirty :: proc(s: ^scene.Scene) {
+	for i in 0 ..< len(s.nodes) {
+		if _, ok := scene.as_heightfield(s.nodes[i]); ok {
+			terrain_clear_node_dirty(s, i)
+		}
+	}
+}
+
+@(private)
+scene_has_dirty_terrain :: proc(s: ^scene.Scene) -> bool {
+	for n in s.nodes {
+		if hf, ok := scene.as_heightfield(n); ok && hf.dirty do return true
+	}
+	return false
+}
+
+@(private)
+hf_cache_clear :: proc(t: ^Target) {
+	for hf in t.hf_cache do delete(hf.cells)
+	clear(&t.hf_cache)
+}
+
+// Per-cell triangle offsets for a terrain, computed from the same zero-height skipping rules as
+// heightfield_cell_triangles.  Used when the cache entries are rebuilt.
+@(private)
+heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells: []Hf_Cell) -> (total: int) {
+	offset := 0
+	for j in 0 ..< nz {
+		for i in 0 ..< nx {
+			ix0 := min(i * stride, sh.res[0] - 1)
+			ix1 := min(ix0 + stride, sh.res[0] - 1)
+			iz0 := min(j * stride, sh.res[1] - 1)
+			iz1 := min(iz0 + stride, sh.res[1] - 1)
+			built := 0
+			if ix1 > ix0 && iz1 > iz0 do built = 2   // every cell is drawn, flat ones too, as the raytracer does
+			cells[j * nx + i] = Hf_Cell{tri_start = offset, tri_count = built}
+			offset += built
+		}
+	}
+	return offset
+}
+
+@(private)
+rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, lights: Point_Lights) -> int {
+	needed := 0
+	for &n in s.nodes do needed += shape_triangles(s, &n)
+	ensure_triangles(t, needed)
+	hf_cache_clear(t)
+	t.cache_partial_ok = true
+	for n in s.nodes {
+		if _, is_hf := scene.as_heightfield(n); is_hf {
+			if n.parent != 0 || node_has_children(s, n.id) do t.cache_partial_ok = false
+		}
+	}
+	count := 0
+	for ni in 0 ..< len(s.nodes) {
+		n := &s.nodes[ni]
+		if n.parent != 0 do continue
+		start := count
+		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris, &count, lights)
+		hf, is_hf := scene.as_heightfield(n^)
+		if !is_hf do continue
+		entry := Hf_Cache{node = n.id, version = hf.version}
+		if !n.hidden {
+			resx, resz := hf.res[0], hf.res[1]
+			if resx >= 2 && resz >= 2 && len(hf.samples) >= resx * resz {
+				stride := heightfield_stride(hf)
+				nx, nz := heightfield_cells(hf, stride)
+				entry.stride = stride
+				entry.nx, entry.nz = nx, nz
+				entry.tri_start = start
+				if nx > 0 && nz > 0 {
+					entry.cells = make([]Hf_Cell, nx * nz)
+					total := heightfield_fill_cells(hf, stride, nx, nz, entry.cells)
+					entry.tri_count = total
+					has_children := node_has_children(s, n.id)
+					entry.partial_ok = !has_children && start + total <= count
+					if !has_children && start + total != count do entry.partial_ok = false
+				}
+			}
+		}
+		append(&t.hf_cache, entry)
+	}
+	terrain_clear_all_dirty(s)
+	t.cache_sig = sig
+	t.cache_static_sig = static_sig
+	t.cache_count = count
+	t.cache_ready = !scene_has_metal(s)
+	return count
+}
+
+// Try to refresh only the dirty terrain cells in the cached triangle buffer.  Returns false when
+// anything about the request is unsafe, leaving the caller to rebuild the whole scene cache.
+@(private)
+partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene, lights: Point_Lights) -> bool {
+	if !t.cache_ready || !t.cache_partial_ok do return false
+	if len(t.hf_cache) == 0 do return false
+	entry_idx := 0
+	for ni in 0 ..< len(s.nodes) {
+		node := &s.nodes[ni]
+		if node.parent != 0 do continue
+		hf, is_hf := scene.as_heightfield(node^)
+		if !is_hf do continue
+		if entry_idx >= len(t.hf_cache) do return false
+		entry := &t.hf_cache[entry_idx]
+		entry_idx += 1
+		if entry.node != node.id do return false
+		// An unsculpted terrain's samples are only tracked by the full signature; if the full
+		// signature differed we cannot tell where an untouched version-0 terrain changed.
+		if hf.version == 0 && !hf.dirty do return false
+		changed := hf.version != entry.version || hf.dirty
+		if !changed do continue
+		if !entry.partial_ok do return false
+		if !hf.dirty do return false
+		minx, maxx := hf.dirty_min[0], hf.dirty_max[0]
+		minz, maxz := hf.dirty_min[1], hf.dirty_max[1]
+		if minx > maxx || minz > maxz do return false
+		resx, resz := hf.res[0], hf.res[1]
+		if resx < 2 || resz < 2 || len(hf.samples) < resx * resz do return false
+		stride := heightfield_stride(hf)
+		nx, nz := heightfield_cells(hf, stride)
+		if stride != entry.stride || nx != entry.nx || nz != entry.nz do return false
+		if len(entry.cells) != nx * nz do return false
+		pad := stride + 1
+		dx0 := clamp(minx, 0, resx - 1)
+		dx1 := clamp(maxx, 0, resx - 1)
+		dz0 := clamp(minz, 0, resz - 1)
+		dz1 := clamp(maxz, 0, resz - 1)
+		ex0 := max(dx0 - pad, 0)
+		ex1 := min(dx1 + pad, resx - 1)
+		ez0 := max(dz0 - pad, 0)
+		ez1 := min(dz1 + pad, resz - 1)
+		i0 := clamp(ex0 / stride, 0, nx - 1)
+		i1 := clamp(ex1 / stride, 0, nx - 1)
+		j0 := clamp(ez0 / stride, 0, nz - 1)
+		j1 := clamp(ez1 / stride, 0, nz - 1)
+		node_copy := node^
+		node_copy.xform = scene.node_place(s, node, scene.IDENTITY)
+		pattern, base, pattern_pixel := material_pattern(s, node.material)
+		transmissive := heightfield_node_transmissive(s, &node_copy)
+		dx := hf.size.x / f32(resx - 1)
+		dz := hf.size.z / f32(resz - 1)
+		for j in j0 ..= j1 {
+			for i in i0 ..= i1 {
+				cell := entry.cells[j * nx + i]
+				scratch: [2]World_Tri
+				built := heightfield_cell_triangles(s, &node_copy, hf, resx, resz, stride, dx, dz,
+					pattern, base, pattern_pixel, transmissive, i, j, scratch[:], lights)
+				if built != cell.tri_count do return false
+				if cell.tri_start < 0 || cell.tri_start + built > len(t.tris) do return false
+				for k in 0 ..< built {
+					t.tris[cell.tri_start + k] = scratch[k]
+				}
+			}
+		}
+		entry.version = hf.version
+		terrain_clear_node_dirty(s, ni)
+	}
+	if entry_idx != len(t.hf_cache) do return false
+	return true
+}
