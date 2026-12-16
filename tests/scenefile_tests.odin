@@ -178,9 +178,7 @@ truncated_files_never_crash :: proc(t: ^testing.T) {
 save_and_load_round_trip :: proc(t: ^testing.T) {
 	a := scene.default_scene()
 	defer scene.destroy(&a)
-	dir, derr := os.temp_directory(context.temp_allocator)
-	if derr != nil do return
-	path := strings.concatenate({dir, "/odinray-scenefile-test.tdaw"}, context.temp_allocator)
+	path := test_temp_path(t, "odinray-scenefile-test.tdaw")
 	testing.expect(t, scenefile.save(path, &a), "save writes the file")
 	b: scene.Scene
 	ok, msg := scenefile.load(path, &b)
@@ -430,7 +428,7 @@ every_example_loads_draws_traces_and_round_trips :: proc(t: ^testing.T) {
 		trace.destroy(&r)
 		// Save and reload equal.
 		first := scenefile.write(&s)
-		out := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-example-", fi.name}, context.temp_allocator)
+		out := test_temp_path(t, strings.concatenate({"odinray-example-", fi.name}, context.temp_allocator))
 		testing.expectf(t, scenefile.save(out, &s), "%s saves", path)
 		b: scene.Scene
 		ok2, msg2 := scenefile.load(out, &b)

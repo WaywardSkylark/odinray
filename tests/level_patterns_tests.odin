@@ -199,7 +199,7 @@ level_pattern_textures_quantize_and_encode :: proc(t: ^testing.T) {
 	}
 
 	// Quake II WAL: first mip contains both palette indices.
-	dir := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-level-patterns"}, context.temp_allocator)
+	dir := strings.concatenate({test_temp_path(t), "/odinray-level-patterns"}, context.temp_allocator)
 	_ = os.remove_all(dir)
 	_ = os.make_directory_all(dir)
 	defer os.remove_all(dir)
@@ -258,7 +258,7 @@ level_patterns_compile_in_each_game :: proc(t: ^testing.T) {
 	append(&s.lights, scene.Light{dir = {0.5, 0.8, 0.3}, color = {1, 0.97, 0.9}})
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-level-patterns-compile"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-level-patterns-compile"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

@@ -26,7 +26,7 @@ md3_shader_name :: proc(data: []u8) -> string {
 
 @(test)
 md3_load_keeps_original_shader_name_for_export :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	root := strings.concatenate({tmp, "/odinray-quake-md3-shader"}, context.temp_allocator)
 	models := strings.concatenate({root, "/models"}, context.temp_allocator)
 	test_dir := strings.concatenate({models, "/test"}, context.temp_allocator)
@@ -73,7 +73,7 @@ md3_load_keeps_original_shader_name_for_export :: proc(t: ^testing.T) {
 
 @(test)
 mdl_and_md2_load_set_import_scale_and_resolve_under_game_root :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	root := strings.concatenate({tmp, "/odinray-quake-mdl-md2-load"}, context.temp_allocator)
 	models := strings.concatenate({root, "/models"}, context.temp_allocator)
 	test_dir := strings.concatenate({models, "/test"}, context.temp_allocator)

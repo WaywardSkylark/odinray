@@ -261,7 +261,7 @@ rig_gltf_write_read_keeps_bones_rest_and_skin :: proc(t: ^testing.T) {
 
 @(test)
 rig_gltf_save_scene_meshes_writes_side_glb_and_keeps_user_file :: proc(t: ^testing.T) {
-	dir := os.temp_directory(context.temp_allocator) or_else ""
+	dir := test_temp_path(t)
 	base := strings.concatenate({dir, "/odinray-rig-save"}, context.temp_allocator)
 	scene_path := strings.concatenate({base, ".odinray"}, context.temp_allocator)
 	user_obj := strings.concatenate({base, "-user.obj"}, context.temp_allocator)

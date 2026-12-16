@@ -43,14 +43,6 @@ tex_write :: proc(path: string, b64: string) {
 }
 
 @(private)
-tex_temp_root :: proc(name: string) -> string {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
-	root := strings.concatenate({tmp, "/", name}, context.temp_allocator)
-	_ = os.make_directory(root)
-	return root
-}
-
-@(private)
 tex_large_bmp :: proc() -> []u8 {
 	// 2049 x 1 24-bit BMP: small on disk but wider than the texture size cap.
 	w, h := 2049, 1
@@ -91,7 +83,9 @@ textures_load_sample_and_resolve :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := strings.concatenate({tex_temp_root("odinray-tex-test"), "/"}, context.temp_allocator)
+	dir := test_temp_path(t, "odinray-tex-test")
+	_ = os.make_directory(dir)
+	root := strings.concatenate({dir, "/"}, context.temp_allocator)
 	defer os.remove(root)
 
 	// Four tiny images: PNG, BMP and TGA share the exact 2x2 red/green/blue/white layout.
@@ -293,7 +287,9 @@ viewport_textured_quad_shows_picture_colours_and_plain_when_missing :: proc(t: ^
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := strings.concatenate({tex_temp_root("odinray-tex3-quad"), "/"}, context.temp_allocator)
+	dir := test_temp_path(t, "odinray-tex3-quad")
+	_ = os.make_directory(dir)
+	root := strings.concatenate({dir, "/"}, context.temp_allocator)
 	defer os.remove(root)
 	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
 	defer os.remove(img)
@@ -360,7 +356,9 @@ viewport_textured_uv_is_perspective_correct :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := strings.concatenate({tex_temp_root("odinray-tex3-persp"), "/"}, context.temp_allocator)
+	dir := test_temp_path(t, "odinray-tex3-persp")
+	_ = os.make_directory(dir)
+	root := strings.concatenate({dir, "/"}, context.temp_allocator)
 	defer os.remove(root)
 	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
 	defer os.remove(img)
@@ -414,7 +412,9 @@ viewport_uses_each_groups_own_picture :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := strings.concatenate({tex_temp_root("odinray-tex3-groups"), "/"}, context.temp_allocator)
+	dir := test_temp_path(t, "odinray-tex3-groups")
+	_ = os.make_directory(dir)
+	root := strings.concatenate({dir, "/"}, context.temp_allocator)
 	defer os.remove(root)
 	img := strings.concatenate({root, "red.png"}, context.temp_allocator)
 	defer os.remove(img)
@@ -472,7 +472,9 @@ texture_cache_clear_invalidates_disposed_viewport_pictures :: proc(t: ^testing.T
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := strings.concatenate({tex_temp_root("odinray-tex3-clear"), "/"}, context.temp_allocator)
+	dir := test_temp_path(t, "odinray-tex3-clear")
+	_ = os.make_directory(dir)
+	root := strings.concatenate({dir, "/"}, context.temp_allocator)
 	defer os.remove(root)
 	img := strings.concatenate({root, "quad.png"}, context.temp_allocator)
 	defer os.remove(img)

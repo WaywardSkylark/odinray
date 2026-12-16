@@ -139,7 +139,7 @@ alpha_cutout_hides_transparent_texels_in_trace :: proc(t: ^testing.T) {
 	}
 
 	// Quake shader skin: transparent TGA pixels alpha-test even without glTF metadata.
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	game := strings.concatenate({tmp, "/odinray-pbr-game"}, context.temp_allocator)
 	models := strings.concatenate({game, "/models"}, context.temp_allocator)
 	players := strings.concatenate({models, "/players"}, context.temp_allocator)

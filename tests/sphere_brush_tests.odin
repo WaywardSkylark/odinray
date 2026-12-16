@@ -114,7 +114,7 @@ sphere_brush_compiles_for_quake_and_quake2 :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	testing.expectf(t, len(lvl.solids) == 2 && lvl.skipped.spheres == 0 && !strings.contains(lvl.skipped_message, "sphere"), "floor and sphere solids, no sphere skip")
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-sphere-brush"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-sphere-brush"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

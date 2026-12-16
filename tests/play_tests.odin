@@ -10,7 +10,7 @@ import "src:games/quake"
 
 @(private = "file")
 play_temp :: proc(t: ^testing.T, name: string) -> string {
-	root, _ := filepath.join({os.temp_directory(context.temp_allocator) or_else "/tmp", strings.concatenate({"odinray-play-", name}, context.temp_allocator)}, context.temp_allocator)
+	root := test_temp_path(t, strings.concatenate({"odinray-play-", name}, context.temp_allocator))
 	_ = os.remove_all(root)
 	testing.expect(t, os.make_directory_all(root) == nil)
 	return root

@@ -505,7 +505,7 @@ terrain_settings_resampled_save_load_roundtrip :: proc(t: ^testing.T) {
 	saved := tset_copy_samples(cur)
 	defer delete(saved)
 
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-settings-resample.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-settings-resample-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)
@@ -552,7 +552,7 @@ terrain_settings_flat_save_load_roundtrip :: proc(t: ^testing.T) {
 
 	testing.expect(t, scene.terrain_start_flat(&s, &h, id), "flat before save")
 	cur := tset_hf(&s, id)
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-settings-flat.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-settings-flat-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)
@@ -604,7 +604,7 @@ terrain_settings_hills_save_load_uses_seed_without_sidecar :: proc(t: ^testing.T
 	generated := terrain.generate(9, 11, 0.5)
 	defer delete(generated)
 
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-settings-hills.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-settings-hills-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)

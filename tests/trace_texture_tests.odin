@@ -51,7 +51,7 @@ textured_quad_renders_the_picture_colours :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	path := strings.concatenate({tmp, "/odinray-trace-texture.png"}, context.temp_allocator)
 	defer os.remove(path)
 	data, derr := base64.decode(TEX_PNG22, base64.DEC_TABLE, context.temp_allocator)
