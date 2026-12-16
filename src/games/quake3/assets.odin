@@ -1,0 +1,57 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Write Quake III / OpenArena level assets: true-colour material TGAs, skybox faces and shader.
+package quake3
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "src:levels"
+import "src:scene"
+
+@(private)
+write_asset_file :: proc(path: string, data: []u8) -> bool {
+	return os.write_entire_file(path, data) == nil
+}
+
+// Write textures/odinray/matN.tga, scripts/odinray.shader and env/odinray_*.tga below out_dir.
+// On failure message is a plain error owned by the caller; "" on success.
+write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, message: string) {
+	if lvl == nil do return false, fmt.aprintf("no level to export")
+	tex_dir, te := filepath.join({out_dir, "textures", TEXTURE_DIR}, context.temp_allocator)
+	script_dir, se := filepath.join({out_dir, "scripts"}, context.temp_allocator)
+	env_dir, ee := filepath.join({out_dir, "env"}, context.temp_allocator)
+	if te != .None || se != .None || ee != .None do return false, fmt.aprintf("bad output folder %s", out_dir)
+	for dir in ([3]string{tex_dir, script_dir, env_dir}) {
+		if err := os.make_directory_all(dir); err != nil && !os.is_dir(dir) {
+			return false, fmt.aprintf("cannot create output folder %s", dir)
+		}
+	}
+	for m, i in lvl.materials {
+		path, pe := filepath.join({tex_dir, fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
+		if pe != .None do return false, fmt.aprintf("could not write texture %d", i)
+		data := build_solid_tga(m.color)
+		written := write_asset_file(path, data)
+		delete(data)
+		if !written do return false, fmt.aprintf("could not write %s", path)
+	}
+	shader := build_shader(lvl)
+	shader_path, spe := filepath.join({script_dir, "odinray.shader"}, context.temp_allocator)
+	if spe != .None {
+		delete(shader)
+		return false, fmt.aprintf("could not write %s", SKY_SHADER_FILE)
+	}
+	written := write_asset_file(shader_path, transmute([]u8)shader)
+	delete(shader)
+	if !written do return false, fmt.aprintf("could not write %s", shader_path)
+	sky_color := lvl.background_color
+	if sky_color == {} do sky_color = scene.Vec3{0.25, 0.4, 0.65}
+	for suffix in SKYBOX_SUFFIXES {
+		path, pe := filepath.join({env_dir, fmt.tprintf("odinray_%s.tga", suffix)}, context.temp_allocator)
+		if pe != .None do return false, fmt.aprintf("could not write skybox %s", suffix)
+		data := build_solid_tga(sky_color)
+		written = write_asset_file(path, data)
+		delete(data)
+		if !written do return false, fmt.aprintf("could not write %s", path)
+	}
+	return true, ""
+}

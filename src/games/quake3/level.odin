@@ -1,0 +1,142 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Export a Quake III Arena or OpenArena level and pack it as a drop-in .pk3.
+package quake3
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "src:games/quake"
+import "src:levels"
+
+Game :: enum { Quake3, OpenArena }
+
+BSP_MAGIC :: "IBSP"
+BSP_VERSION :: 46
+BSP_LUMP_COUNT :: 17
+
+BSP_Lump :: struct {
+	offset: int,
+	length: int,
+}
+
+// Read a Quake III BSP46 header (magic, version and the 17 lump table entries).
+read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP_Lump, ok: bool) {
+	if len(data) < 8 + BSP_LUMP_COUNT * 8 do return
+	if string(data[:4]) != BSP_MAGIC do return
+	version = int(quake.read_le32(data, 4))
+	for i in 0 ..< BSP_LUMP_COUNT {
+		at := 8 + i * 8
+		lumps[i].offset = int(quake.read_le32(data, at))
+		lumps[i].length = int(quake.read_le32(data, at + 4))
+	}
+	return version, lumps, true
+}
+
+// OpenArena is the same engine and map format as Quake III Arena; it only names its game
+// folder baseoa in q3map2's search path.
+@(private)
+basegame_dir :: proc(game: Game) -> string {
+	return "baseoa" if game == .OpenArena else "baseq3"
+}
+
+@(private)
+q3map2_basegame :: proc(game: Game) -> string {
+	return "baseoa" if game == .OpenArena else ""
+}
+
+@(private)
+read_file_temp :: proc(path: string) -> ([]u8, bool) {
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return nil, false
+	return data, true
+}
+
+// Export a plain level as a Quake III Arena or OpenArena level. Writes <stem>.map,
+// <stem>.bsp, <stem>.pk3 and unpacked textures/ scripts/ env/ assets beside bsp_path, then runs
+// q3map2 -bsp/-vis/-light. On success message may list skipped objects; on failure it is a
+// short plain error. Either message is owned by the caller when not "".
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3) -> (ok: bool, message: string) {
+	if lvl == nil do return false, fmt.aprintf("no level to export")
+	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
+	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
+	if !out_ok do return false, out_msg
+
+	res := build_map(lvl)
+	defer delete(res.text)
+	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
+	map_path, _ := filepath.join({out_dir, map_file}, context.temp_allocator)
+	if os.write_entire_file(map_path, transmute([]u8)res.text) != nil {
+		return false, fmt.aprintf("could not write %s", map_path)
+	}
+
+	asset_ok, asset_msg := write_level_assets(lvl, out_dir)
+	if !asset_ok do return false, asset_msg
+	if asset_msg != "" do delete(asset_msg)
+
+	stage, stage_err := filepath.join({out_dir, ".odinray-q3-stage"}, context.temp_allocator)
+	if stage_err != .None do return false, fmt.aprintf("bad output folder %s", out_dir)
+	_ = os.remove_all(stage)
+	_ = os.make_directory_all(stage)
+	defer os.remove_all(stage)
+	base := basegame_dir(game)
+	stage_maps, _ := filepath.join({stage, "maps"}, context.temp_allocator)
+	stage_home, _ := filepath.join({stage, "home"}, context.temp_allocator)
+	stage_base, _ := filepath.join({stage, base}, context.temp_allocator)
+	_ = os.make_directory_all(stage_maps)
+	_ = os.make_directory_all(stage_home)
+	stage_map, _ := filepath.join({stage, "maps", map_file}, context.temp_allocator)
+	if os.write_entire_file(stage_map, transmute([]u8)res.text) != nil {
+		return false, fmt.aprintf("could not write %s", stage_map)
+	}
+	stage_assets_ok, stage_assets_msg := write_level_assets(lvl, stage_base)
+	if !stage_assets_ok do return false, stage_assets_msg
+	if stage_assets_msg != "" do delete(stage_assets_msg)
+
+	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
+	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
+	bsp_rel := strings.concatenate({"maps/", bsp_file}, context.temp_allocator)
+	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game))
+	if !built do return false, build_msg
+	defer delete(bsp_data)
+	version, _, header_ok := read_bsp_header(bsp_data)
+	if !header_ok || version != BSP_VERSION {
+		return false, fmt.aprintf("%s is not a Quake III BSP (IBSP version 46)", bsp_file)
+	}
+	bsp_out, _ := filepath.join({out_dir, bsp_file}, context.temp_allocator)
+	if os.write_entire_file(bsp_out, bsp_data) != nil {
+		return false, fmt.aprintf("could not write %s", bsp_out)
+	}
+
+	// Pack the compiled map and all assets it references as a drop-in .pk3.
+	entries: [dynamic]Zip_Entry
+	entries.allocator = context.temp_allocator
+	for suffix in SKYBOX_SUFFIXES {
+		path, _ := filepath.join({out_dir, "env", fmt.tprintf("odinray_%s.tga", suffix)}, context.temp_allocator)
+		data, rerr := read_file_temp(path)
+		if !rerr do return false, fmt.aprintf("could not read %s", path)
+		append(&entries, Zip_Entry{name = skybox_name(suffix), data = data})
+	}
+	append(&entries, Zip_Entry{name = strings.concatenate({"maps/", bsp_file}, context.temp_allocator), data = bsp_data})
+	shader_path, _ := filepath.join({out_dir, "scripts", "odinray.shader"}, context.temp_allocator)
+	shader_data, shader_read := read_file_temp(shader_path)
+	if !shader_read do return false, fmt.aprintf("could not read %s", shader_path)
+	append(&entries, Zip_Entry{name = SKY_SHADER_FILE, data = shader_data})
+	for m, i in lvl.materials {
+		_ = m
+		name := material_image_name(i)
+		path, _ := filepath.join({out_dir, "textures", "odinray", fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
+		data, rerr := read_file_temp(path)
+		if !rerr do return false, fmt.aprintf("could not read %s", path)
+		append(&entries, Zip_Entry{name = name, data = data})
+	}
+	pk3_file := strings.concatenate({stem, ".pk3"}, context.temp_allocator)
+	pk3_path, _ := filepath.join({out_dir, pk3_file}, context.temp_allocator)
+	pk3_ok, pk3_msg := write_pk3(pk3_path, entries[:])
+	if !pk3_ok do return false, pk3_msg
+	if pk3_msg != "" do delete(pk3_msg)
+
+	msg := ""
+	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
+	return true, msg
+}
