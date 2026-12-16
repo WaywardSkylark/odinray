@@ -56,36 +56,38 @@ PANEL_X :: 4   // left edge of the panel's rows
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
-panel_tab: int     // 0 Shape, 1 Look, 2 Add, 3 Sky, 4 Paint, 5 Rig
+panel_tab: int     // 0 Add, 1 Shape, 2 Look, 3 Paint, 4 Rig, 5 Sky, 6 Level
 combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
 name_buf: [40]u8   // the Shape tab's Name field
 name_len: int
 name_for: scene.Node_ID   // whose name is in name_buf
 name_editing: bool
 NAME_FIELD :: 8
-path_buf: [160]u8  // the file the scene saves to: the Sky tab's File field
+path_buf: [160]u8  // the file the scene saves to, chosen through Open/Save dialogs
 path_len: int
 safe_buf: [160]u8  // the file this scene was loaded from or last saved to: saving there needs no asking
 safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
-want_save: bool    // the Save button was pressed
-want_export: bool  // the Export level button was pressed
-GAME_Q1 :: 0
-GAME_Q2 :: 1
-GAME_Q3 :: 2
-GAME_OA :: 3
-export_game: int   // the Sky tab's game picker: 0 Quake, 1 Quake II, 2 Quake III Arena, 3 OpenArena
-GAME_TABS :: 84    // the Sky tab's game picker dropdown
-GAME_FIELD :: 83
-game_buf: [160]u8  // the Sky tab's game folder field
+want_file_action: File_Action   // the File menu pick, handled by the main loop
+dialog_pending: Dialog_Request  // which native dialog result we are waiting for
+pending_after_save: After_Save  // New/Open/Quit to continue once a prompted save succeeds
+export_game: int   // Level tab game picker: 0 Quake, 1 Quake II, 2 Quake III Arena, 3 OpenArena
+game_buf: [160]u8  // Level tab game folder chosen with a folder dialog
 game_len: int
-PATH_FIELD :: 77
+engine_buf: [160]u8  // optional engine executable chosen once for this session
+engine_len: int
+export_job: Export_Job
+want_export: bool         // the Export level button was pressed
+want_export_cancel: bool  // the Cancel button was pressed while exporting
+want_play: bool           // the Play button was pressed
+level_play_status_buf: [256]u8
+level_play_status: string
 playing: bool        // the selected mesh's animation is playing
 play_at: time.Time   // when the last frame was shown
-IMPORT_FIELD :: 79
-import_buf: [160]u8   // the Add tab's Model file field
+import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
+FILE_MENU_LABELS := [6]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import..."}
 
 // Paint tab brush settings and the stroke currently being dragged in the viewport.
 paint_color := maths.Vec3{0.85, 0.3, 0.25}
@@ -157,7 +159,7 @@ is_player_start :: proc(n: scene.Node) -> bool {
 	return ok
 }
 
-// Where the Sky tab's Export level button writes: beside the scene file named in path_buf.
+// Where the Level tab's Export level button writes: beside the scene file named in path_buf.
 level_output_path :: proc() -> string {
 	path := string(path_buf[:path_len])
 	if path == "" do return strings.concatenate({"level.bsp"}, context.temp_allocator)
@@ -167,17 +169,23 @@ level_output_path :: proc() -> string {
 	return strings.concatenate({path, ".bsp"}, context.temp_allocator)
 }
 
-// Export the scene as a level of the named game. The caller owns message when not "".
-export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string) -> (ok: bool, message: string) {
-	lvl := levels.describe_scene(s)
-	defer levels.destroy_level(&lvl)
+// Export an already-described level as the named game. Runs on the main thread for --level and
+// on the export worker for the Level tab. The caller owns message when not "".
+export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
 	switch game {
-	case "q1": return quake.export_level(&lvl, out_path, game_dir)
-	case "q2": return quake2.export_level(&lvl, out_path, game_dir)
-	case "q3": return quake3.export_level(&lvl, out_path, game_dir, .Quake3)
-	case "oa": return quake3.export_level(&lvl, out_path, game_dir, .OpenArena)
+	case "q1": return quake.export_level(lvl, out_path, game_dir, progress)
+	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
+	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress)
+	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress)
 	}
 	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa)", game)
+}
+
+// Export the scene as a level of the named game. The caller owns message when not "".
+export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
+	lvl := levels.describe_scene(s)
+	defer levels.destroy_level(&lvl)
+	return export_level_description(&lvl, game, out_path, game_dir, progress)
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
@@ -199,6 +207,102 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> (ok: bool, message: string) {
 	saved := painted && meshes_saved && file_saved
 	if saved do safe_len = copy(safe_buf[:], path)
 	return saved, fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+}
+
+// Start the native dialog for a File or Level action. Only one dialog is active at a time, so
+// the main loop remembers which request its result belongs to.
+request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bool {
+	started := false
+	switch request {
+	case .None:
+		return false
+	case .Open_Scene:
+		started = platform.request_open_file("Open scene", []string{"odinray"})
+	case .Save_Scene, .Save_As_Scene:
+		default_buf: [256]u8
+		name := save_dialog_default(current_path, default_buf[:])
+		if len(name) < len(default_buf) do default_buf[len(name)] = 0
+		title: cstring = "Save scene" if request == .Save_Scene else "Save scene as"
+		started = platform.request_save_file(title, cstring(&default_buf[0]), []string{"odinray"})
+	case .Import_Model:
+		pats := FILE_IMPORT_PATTERNS
+		started = platform.request_open_file("Import model or map", pats[:])
+	case .Game_Folder:
+		started = platform.request_folder("Choose game folder")
+	case .Engine_Path:
+		started = platform.request_open_file("Choose engine executable")
+	}
+	if started do dialog_pending = request
+	return started
+}
+
+// Reset the scene and editing state for New. Keeps path/safe buffers in their usual globals.
+perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID) {
+	if edit.on do edit_leave()
+	if paint_active.on do paint_active = {}
+	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
+	if sculpt_painting do scene.terrain_sculpt_cancel(s, &sculpt_stroke)
+	clear(&rig_weight_hits)
+	clear(&sculpt_hits)
+	focus_anim.active = false
+	playing = false
+	sculpt_mode = false
+	sculpt_node_for = 0
+	rig_selected_bone = -1
+	rig_add_armed = false
+	rig_name_editing = false
+	rig_name_for = 0
+	rig_name_bone = -1
+	rig_node_for = 0
+	rig_mesh_for = 0
+	scene.history_destroy(history)
+	history^ = {}
+	scene.destroy(s)
+	s^ = scene.default_scene()
+	selected^ = 0
+	path_len = 0
+	safe_len = 0
+	path_buf[0] = 0
+	_ = copy(path_buf[:min(len(path_buf), len("untitled.odinray"))], "untitled.odinray")
+	safe_buf[0] = 0
+	save_armed = false
+	level_play_status = ""
+	unsaved.mark_clean(s, history, mark)
+}
+
+// Load a scene into an existing editor state, resetting undo, selection and live strokes.
+perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID, path: string) -> (ok: bool, message: string) {
+	loaded: scene.Scene
+	lok, lmsg := scenefile.load(path, &loaded)
+	if !lok do return false, lmsg
+	if edit.on do edit_leave()
+	if paint_active.on do paint_active = {}
+	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
+	if sculpt_painting do scene.terrain_sculpt_cancel(s, &sculpt_stroke)
+	clear(&rig_weight_hits)
+	clear(&sculpt_hits)
+	focus_anim.active = false
+	playing = false
+	sculpt_mode = false
+	sculpt_node_for = 0
+	rig_selected_bone = -1
+	rig_add_armed = false
+	rig_name_editing = false
+	rig_name_for = 0
+	rig_name_bone = -1
+	rig_node_for = 0
+	rig_mesh_for = 0
+	scene.history_destroy(history)
+	history^ = {}
+	scene.destroy(s)
+	s^ = loaded
+	selected^ = 0
+	path_len = copy(path_buf[:len(path_buf) - 8], path)
+	safe_len = copy(safe_buf[:], path_buf[:path_len])
+	save_armed = false
+	level_play_status = ""
+	unsaved.mark_clean(s, history, mark)
+	return true, lmsg
 }
 
 mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
@@ -440,12 +544,25 @@ attach_nodes :: proc(s: ^scene.Scene, history: ^scene.History, a, b: scene.Node_
 
 Quit_Choice :: enum { None, Save, Discard, Cancel }
 
-// The small modal shown before throwing away unsaved changes.
-draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
+// Which unsaved-changes prompt is open: closing, starting a new scene, or opening one.
+Confirm_Kind :: enum { None, Quit, New, Open }
+
+confirm_title :: proc(kind: Confirm_Kind) -> string {
+	switch kind {
+	case .Quit: return "Save changes before closing?"
+	case .New:  return "Save changes before starting a new scene?"
+	case .Open: return "Save changes before opening another scene?"
+	case .None:
+	}
+	return "Save changes?"
+}
+
+// The small modal shown before throwing away unsaved changes (quit, new scene or open).
+draw_unsaved_dialog :: proc(c: ^ui.Context, title: string) -> Quit_Choice {
 	bw, bh := 320, 92
 	x := (c.w - bw) / 2
 	y := (c.h - bh) / 2
-	ui.panel(c, x, y, bw, bh, "Save changes before closing?")
+	ui.panel(c, x, y, bw, bh, title)
 	ui.label(c, x + 12, y + 28, "Unsaved changes will be lost.", true)
 	bw_button, gap, bh_button := 92, 2, 24
 	bx := x + (bw - (3 * bw_button + 2 * gap)) / 2
@@ -454,6 +571,10 @@ draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
 	if ui.button(c, 161, bx + bw_button + gap, by, bw_button, bh_button, "Don't save") do return .Discard
 	if ui.button(c, 162, bx + 2 * (bw_button + gap), by, bw_button, bh_button, "Cancel") do return .Cancel
 	return .None
+}
+
+draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
+	return draw_unsaved_dialog(c, "Save changes before closing?")
 }
 
 // Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
@@ -486,7 +607,13 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		append(&names, n.name)
 		append(&ids, n.id)
 	}
-	if clicked := ui.list(c, 1, X, 18, W, 90, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
+	// A compact File menu at the top of the panel: real dialogs for New/Open/Save/Save as/Import.
+	file_pick := ui.dropdown(c, 200, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H, FILE_MENU_LABELS[:], 0)
+	ui.tooltip(c, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H,
+		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")
+	if file_pick > 0 do want_file_action = File_Action(file_pick)
+
+	if clicked := ui.list(c, 1, X, panellayout.SCENE_LIST_Y, W, panellayout.SCENE_LIST_H, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
 
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
@@ -495,20 +622,22 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.overlays(c)
 		return selected
 	}
-	panel_tab = ui.tabs_fit_2rows(c, 2, X, ui.TABS2_Y, W, {"Shape", "Look", "Add", "Sky", "Paint", "Rig"}, panel_tab)
+	panel_tab = panellayout.panel_tabs(c, 2, X, panellayout.PANEL_TAB_Y, W, panellayout.PANEL_TAB_NAMES[:], panel_tab)
 	switch {
-	case panel_tab == 0 && n != nil:
-		selected = shape_tab(c, s, history, selected, n)
-	case panel_tab == 1 && n != nil && int(n.material) < len(s.materials):
-		selected = look_tab(c, s, history, selected, n)
-	case panel_tab == 3:
-		selected = sky_tab(c, s, history, selected, n)
-	case panel_tab == 2:
+	case panel_tab == panellayout.TAB_ADD:
 		selected = add_tab(c, s, history, selected, n)
-	case panel_tab == 4:
+	case panel_tab == panellayout.TAB_SHAPE && n != nil:
+		selected = shape_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_LOOK && n != nil && int(n.material) < len(s.materials):
+		selected = look_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_PAINT:
 		selected = paint_tab(c, s, history, selected, n)
-	case panel_tab == 5:
+	case panel_tab == panellayout.TAB_RIG:
 		selected = rig_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_SKY:
+		selected = sky_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_LEVEL:
+		selected = level_tab(c, s, history, selected, n)
 	case:
 		ui.label(c, X, 140, "Click a shape", true)
 	}
@@ -532,7 +661,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"G", "editing: x-ray, see hidden parts"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
+			{"Ctrl+N", "new scene"},
+			{"Ctrl+O", "open a scene"},
 			{"Ctrl+S", "save the scene"},
+			{"Ctrl+Shift+S", "save the scene as"},
 			{"F12", "save a picture"},
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
@@ -540,19 +672,16 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(327, c.h - 32), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
-	if !(panel_tab == 0 && n != nil) {
+	if !(panel_tab == panellayout.TAB_SHAPE && n != nil) {
 		if c.focus_id == NAME_FIELD do c.focus_id = 0
 		name_editing = false
 	}
-	if panel_tab != 3 {
-		if c.focus_id == PATH_FIELD || c.focus_id == GAME_FIELD do c.focus_id = 0
-	}
-	if panel_tab != 5 {
+	if panel_tab != panellayout.TAB_RIG {
 		if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
 		rig_name_editing = false
 	}
 	// The edit panel's X/Y/Z fields (170-172) go when edit mode or its tab does; the Shape tab's own fields stay.
-	if c.number_focus && c.focus_id >= 170 && c.focus_id <= 172 && (!edit.on || panel_tab != 0 || n == nil) do ui.clear_number_focus(c)
+	if c.number_focus && c.focus_id >= 170 && c.focus_id <= 172 && (!edit.on || panel_tab != panellayout.TAB_SHAPE || n == nil) do ui.clear_number_focus(c)
 	ui.overlays(c)   // open lists draw over everything else
 	return selected
 }
@@ -602,17 +731,19 @@ main :: proc() {
 		case "--panel":
 			with_panel = true
 		case "--tab1":   // with --panel: show the Look tab
-			panel_tab = 1
+			panel_tab = panellayout.TAB_LOOK
 		case "--tab3":   // with --panel: show the Sky tab
-			panel_tab = 3
+			panel_tab = panellayout.TAB_SKY
 		case "--keys":   // with --panel: show the F1 help
 			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
-			panel_tab = 2
+			panel_tab = panellayout.TAB_ADD
 		case "--tab4":   // with --panel: show the Paint tab
-			panel_tab = 4
+			panel_tab = panellayout.TAB_PAINT
 		case "--tab5":   // with --panel: show the Rig tab
-			panel_tab = 5
+			panel_tab = panellayout.TAB_RIG
+		case "--tab6":   // with --panel: show the Level tab
+			panel_tab = panellayout.TAB_LEVEL
 		case "--level":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
@@ -767,10 +898,11 @@ main :: proc() {
 	save_mark: unsaved.Mark
 	defer unsaved.mark_destroy(&save_mark)
 	unsaved.mark_clean(&s, &history, &save_mark)
-	quit_prompt := false
+	confirm_kind: Confirm_Kind = .None
 	quit_after := false
 	redraw_next := false
 	quit_ctx := ui.Context{w = w, h = h}
+	dialog_path_buf: [1024]u8
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
 	notice_buf: [160]u8
 	notice_until: time.Time
@@ -803,22 +935,26 @@ main :: proc() {
 	defer delete(sculpt_hits)
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
 	defer edit_destroy()
+	defer export_job_shutdown(&export_job)
 	for {
 		rig_weight_cache_ready := false   // each frame prepares the weight brush cache once
+		job_state_before := export_job_current_state(&export_job)
+		export_job_poll(&export_job)
+		poll_engine_process()
 		raw := platform.poll(&win, typing = panel.focus_id != 0)
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
-		if quit_prompt {
+		if confirm_kind != .None {
 			if raw.leave || raw.escape {
-				quit_prompt = false
+				confirm_kind = .None
 				force_changed = true
 				prompt_canceled = true
 				quit_ctx.active = 0
 			}
 		} else if raw.quit || (raw.leave && !edit.on) {
 			if unsaved.is_dirty(&s, &history, &save_mark) {
-				quit_prompt = true
+				confirm_kind = .Quit
 				force_changed = true
 				panel.focus_id = 0
 				name_editing = false
@@ -833,7 +969,7 @@ main :: proc() {
 			input.quit = false
 			input.escape = false
 		}
-		if quit_prompt {
+		if confirm_kind != .None {
 			// Modal: the dialog owns the pointer; nothing behind it may act.
 			input.quit = false
 			input.leave = false
@@ -841,7 +977,10 @@ main :: proc() {
 			input.help = false
 			input.undo = false
 			input.redo = false
+			input.new_scene = false
+			input.open_scene = false
 			input.save_scene = false
+			input.save_scene_as = false
 			input.save_png = false
 			input.focus = false
 			input.xray = false
@@ -876,21 +1015,196 @@ main :: proc() {
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
 		// Animated models play at 10 frames a second. The Rig tab
 		// stops playback and shows the pose frame.
-		if panel_tab == 5 do playing = false
-		if n := scene.find_node(&s, selected); playing && panel_tab != 5 && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
+		if panel_tab == panellayout.TAB_RIG do playing = false
+		if n := scene.find_node(&s, selected); playing && panel_tab != panellayout.TAB_RIG && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
 			if ref, is_mesh := mesh_ref_of(n); is_mesh {
 				if m := scene.find_mesh(&s, ref.mesh); m != nil && len(m.frames) > 0 {
 					scene.mesh_show_frame(&s, ref.mesh, (m.shown + 1) % (len(m.frames) + 1))
 					play_at = time.now()
 				}
 			}
-		} else if n == nil || edit.on || panel_tab == 5 {
+		} else if n == nil || edit.on || panel_tab == panellayout.TAB_RIG {
 			playing = false
 		}
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape || force_changed || redraw_next
 		redraw_next = false
-		if panel_tab == 5 && !edit.on {
+		if export_job_current_state(&export_job) != job_state_before {
+			changed = true
+			redraw_next = true
+			status_at = {}
+		}
+		if export_job_running(&export_job) do changed = true
+
+		// Native dialog results are polled every frame; the borrowed path is copied out at once.
+		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()
+		_ = dialog_kind
+		if dialog_ready {
+			dn := min(len(dialog_path), len(dialog_path_buf))
+			for i in 0 ..< dn do dialog_path_buf[i] = dialog_path[i]
+			req := dialog_pending
+			dialog_pending = .None
+			outcome_buf: [160]u8
+			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
+			switch outcome.kind {
+			case .None:
+			case .Cancelled:
+				pending_after_save = .None
+				notice = "canceled"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				changed = true
+				status_at = {}
+			case .New_Scene:
+				perform_new_scene(&s, &history, &save_mark, &selected)
+				notice = "new scene"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Load_Scene:
+				ok, lmsg := perform_open_scene(&s, &history, &save_mark, &selected, outcome.path)
+				if ok {
+					notice = fmt.bprintf(notice_buf[:], "opened %s", outcome.path)
+				} else {
+					notice = fmt.bprintf(notice_buf[:], "could not open: %s", lmsg)
+				}
+				if lmsg != "" do delete(lmsg)
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Save_To:
+				path_len = copy(path_buf[:len(path_buf) - 1], outcome.path)
+				save_armed = false
+				saved, message := try_save(&s, notice_buf[:])
+				notice = message
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				if saved {
+					unsaved.mark_clean(&s, &history, &save_mark)
+					changed = true
+					after := pending_after_save
+					pending_after_save = .None
+					switch after {
+					case .None:
+					case .Quit:
+						quit_after = true
+					case .New:
+						perform_new_scene(&s, &history, &save_mark, &selected)
+						notice = "new scene"
+						redraw_next = true
+					case .Open:
+						if !request_file_dialog(.Open_Scene, "") {
+							notice = fmt.bprintf(notice_buf[:], "could not open the file dialog")
+						}
+					}
+				}
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Import_Model:
+				import_len = min(len(outcome.path), len(import_buf))
+				for i in 0 ..< import_len do import_buf[i] = outcome.path[i]
+				ipath := string(import_buf[:import_len])
+				if _, is_player := quake.player_files(ipath); is_player {
+					node, message := quake.import_player(&s, &history, ipath)
+					if node != 0 {
+						selected = node
+						edit_message = fmt.bprintf(edit_message_buf[:], "imported whole player %s", ipath)
+					} else {
+						edit_message = fmt.bprintf(edit_message_buf[:], "could not import player %s: %s", ipath, message)
+					}
+				} else {
+					node, message := import_model(&s, &history, ipath)
+					if node != 0 {
+						selected = node
+						edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", ipath)
+					} else {
+						edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", ipath, message)
+					}
+				}
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Set_Game_Folder:
+				game_len = min(len(outcome.path), len(game_buf) - 1)
+				for i in 0 ..< game_len do game_buf[i] = outcome.path[i]
+				notice = fmt.bprintf(notice_buf[:], "game folder: %s", outcome.path)
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Set_Engine_Path:
+				engine_len = min(len(outcome.path), len(engine_buf) - 1)
+				for i in 0 ..< engine_len do engine_buf[i] = outcome.path[i]
+				level_play_status = fmt.bprintf(level_play_status_buf[:], "Engine: %s", outcome.path)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			}
+		}
+
+		// File actions from the File menu or keyboard shortcuts (Ctrl+N/O/S/Shift+S).
+		desired_action := want_file_action
+		want_file_action = .None
+		if desired_action == .None && confirm_kind == .None {
+			if input.new_scene do desired_action = .New
+			else if input.open_scene do desired_action = .Open
+			else if input.save_scene do desired_action = .Save
+			else if input.save_scene_as do desired_action = .Save_As
+		}
+		if desired_action != .None && confirm_kind == .None {
+			plan_buf: [200]u8
+			dirty_now := unsaved.is_dirty(&s, &history, &save_mark)
+			plan := plan_file_action(desired_action, string(path_buf[:path_len]), dirty_now, plan_buf[:])
+			if plan.needs_confirm {
+				confirm_kind = .New if desired_action == .New else .Open
+				panel.focus_id = 0
+				name_editing = false
+				quit_ctx.active = 0
+				changed = true
+			} else if plan.dialog != .None {
+				if !request_file_dialog(plan.dialog, string(path_buf[:path_len])) {
+					notice = "could not open the file dialog"
+					notice_until = time.time_add(time.now(), 3 * time.Second)
+					changed = true
+					status_at = {}
+				}
+			} else if plan.immediate.kind == .New_Scene {
+				perform_new_scene(&s, &history, &save_mark, &selected)
+				notice = "new scene"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			} else if plan.immediate.kind == .Save_To {
+				saved, message := try_save(&s, notice_buf[:])
+				notice = message
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				if saved {
+					unsaved.mark_clean(&s, &history, &save_mark)
+					changed = true
+					after := pending_after_save
+					pending_after_save = .None
+					switch after {
+					case .None:
+					case .Quit:
+						quit_after = true
+					case .New:
+						perform_new_scene(&s, &history, &save_mark, &selected)
+						notice = "new scene"
+						redraw_next = true
+					case .Open:
+						if !request_file_dialog(.Open_Scene, "") {
+							notice = fmt.bprintf(notice_buf[:], "could not open the file dialog")
+						}
+					}
+				}
+				changed = true
+				status_at = {}
+			}
+		}
+
+		if panel_tab == panellayout.TAB_RIG && !edit.on {
 			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
 				if ref, is_mesh := mesh_ref_of(n); is_mesh {
 					if m := scene.find_mesh(&s, ref.mesh); m != nil && m.shown != 0 {
@@ -899,7 +1213,7 @@ main :: proc() {
 					}
 				}
 			}
-		} else if panel_tab != 5 {
+		} else if panel_tab != panellayout.TAB_RIG {
 			rig_add_armed = false
 		}
 		sync_rig_selection(&s, selected)
@@ -915,42 +1229,52 @@ main :: proc() {
 			scene.undo(&s, &history)
 			ui.clear_number_focus(&panel)
 		}
-		if input.save_scene || want_save {
-			want_save = false
-			saved, message := try_save(&s, notice_buf[:])
-			notice = message
-			notice_until = time.time_add(time.now(), 3 * time.Second)
-			if saved {
-				unsaved.mark_clean(&s, &history, &save_mark)
-				changed = true
-			}
-			status_at = {}
-		}
 		if want_export {
 			want_export = false
-			out_path := level_output_path()
-			game := "q1"
-			switch export_game {
-			case GAME_Q2: game = "q2"
-			case GAME_Q3: game = "q3"
-			case GAME_OA: game = "oa"
-			}
-			ok, lmsg := export_scene_level(&s, game, out_path, string(game_buf[:game_len]))
-			if ok {
-				if lmsg != "" {
-					n := copy(notice_buf[:], lmsg)
-					notice = string(notice_buf[:n])
+			if !export_job_running(&export_job) {
+				out_path := level_output_path()
+				game := game_code_for_index(export_game)
+				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len])) {
+					notice = "an export is already running"
+					notice_until = time.time_add(time.now(), 3 * time.Second)
 				} else {
-					notice = fmt.bprintf(notice_buf[:], "wrote %s", out_path)
+					level_play_status = ""
 				}
-			} else {
-				notice = fmt.bprintf(notice_buf[:], "level export failed: %s", lmsg)
+				changed = true
+				redraw_next = true
+				status_at = {}
 			}
-			delete(lmsg)
-			notice_until = time.time_add(time.now(), 8 * time.Second)
-			status_at = {}
-			changed = true
-			redraw_next = true
+		}
+		if want_export_cancel {
+			want_export_cancel = false
+			if export_job_running(&export_job) {
+				export_job_request_cancel(&export_job)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			}
+		}
+		if want_play {
+			want_play = false
+			if export_job_current_state(&export_job) == .Done {
+				play_path_buf: [256]u8
+				bsp_path := export_job_out_path_copy(&export_job, play_path_buf[:])
+				if bsp_path != "" {
+					game := game_code_for_index(export_game)
+					custom := string(engine_buf[:engine_len])
+					found := find_engine(game, custom)
+					if found.source == .None {
+						level_play_status = engine_missing_message(game, level_play_status_buf[:])
+					} else {
+						ok, msg := launch_engine(&found, bsp_path, level_play_status_buf[:])
+						level_play_status = msg
+						if ok do changed = true
+					}
+				}
+				status_at = {}
+				redraw_next = true
+				changed = true
+			}
 		}
 		if input.redo && !stroking {
 			scene.redo(&s, &history)
@@ -991,10 +1315,10 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
 			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
 		}
-		paint_mode := panel_tab == 4 && !edit.on
-		rig_mode := panel_tab == 5 && !edit.on
+		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
+		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
 		sculpt_now := false
-		if panel_tab == 0 && !edit.on && sculpt_mode {
+		if panel_tab == panellayout.TAB_SHAPE && !edit.on && sculpt_mode {
 			_, sculpt_now = visible_heightfield(&s, selected)
 		}
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
@@ -1235,7 +1559,7 @@ main :: proc() {
 			}
 		}
 		if sculpt_painting {
-			if input.released || (!input.held && !input.pressed) || !sculpt_mode || panel_tab != 0 || edit.on {
+			if input.released || (!input.held && !input.pressed) || !sculpt_mode || panel_tab != panellayout.TAB_SHAPE || edit.on {
 				_ = scene.terrain_sculpt_end(&s, &history, &sculpt_stroke)
 				sculpt_painting = false
 				sculpt_last = {}
@@ -1279,7 +1603,7 @@ main :: proc() {
 		}
 		if !input.held do grabbing, edit.grabbing = false, false
 		if paint_mode || rig_mode || sculpt_now do grabbing = false
-		if edit.boxing && !input.held && !quit_prompt do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
+		if edit.boxing && !input.held && confirm_kind == .None do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
 			edit.axis = 0 if edit.axis == input.axis else input.axis
@@ -1290,7 +1614,7 @@ main :: proc() {
 			edit.changed = true
 		} else if edit.grabbing && dragged {
 			edit_drag(&s, &history, mouse_ray, input.ctrl)
-		} else if rig_dragging && dragged && !quit_prompt {
+		} else if rig_dragging && dragged && confirm_kind == .None {
 			// Pose drag: record each changed bone's original pose for one sparse undo step.
 			if m := scene.find_mesh(&s, rig_drag_mesh); m != nil && rig_drag_bone >= 0 && rig_drag_bone < len(m.bones) {
 				if n := scene.find_node(&s, selected); n != nil {
@@ -1371,7 +1695,7 @@ main :: proc() {
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
-			rig_now := panel_tab == 5 && !edit.on
+			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
 			if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
@@ -1432,7 +1756,7 @@ main :: proc() {
 				} else {
 					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
 				}
-			} else if panel_tab == 5 && !edit.on {
+			} else if panel_tab == panellayout.TAB_RIG && !edit.on {
 				if rig_weights_on {
 					bone_ok := false
 					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
@@ -1516,8 +1840,8 @@ main :: proc() {
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
-			panel.modal = quit_prompt
-			panel.modal_all = quit_prompt
+			panel.modal = confirm_kind != .None
+			panel.modal_all = confirm_kind != .None
 			was := selected
 			tab_before := panel_tab
 			weights_before, xray_before := rig_weights_on, rig_xray
@@ -1536,30 +1860,69 @@ main :: proc() {
 			   sculpt_mode != sculpt_before || sculpt_brush != sculpt_brush_before {
 				status_at = {}
 			}
-			if quit_prompt {
+			if confirm_kind != .None {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
 				quit_ctx.modal = false
 				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
-				switch draw_quit_dialog(&quit_ctx) {
+				action_kind := confirm_kind
+				switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:
-					saved, message := try_save(&s, notice_buf[:])
-					notice = message
-					notice_until = time.time_add(time.now(), 3 * time.Second)
-					if saved {
-						unsaved.mark_clean(&s, &history, &save_mark)
-						quit_prompt = false
-						quit_after = true
+					after: After_Save = .None
+					switch action_kind {
+					case .Quit: after = .Quit
+					case .New:  after = .New
+					case .Open: after = .Open
+					case .None:
+					}
+					if path_len == 0 {
+						pending_after_save = after
+						if request_file_dialog(.Save_Scene, string(path_buf[:path_len])) {
+							confirm_kind = .None
+						} else {
+							notice = "could not open the save dialog"
+							notice_until = time.time_add(time.now(), 3 * time.Second)
+							redraw_next = true
+						}
 					} else {
-						notice_until = time.time_add(time.now(), 3 * time.Second)
+						saved, message := try_save(&s, notice_buf[:])
+						notice = message
+						notice_until = time.time_add(time.now(), 4 * time.Second)
+						if saved {
+							unsaved.mark_clean(&s, &history, &save_mark)
+							confirm_kind = .None
+							switch after {
+							case .None:
+							case .Quit:
+								quit_after = true
+							case .New:
+								perform_new_scene(&s, &history, &save_mark, &selected)
+								redraw_next = true
+							case .Open:
+								if !request_file_dialog(.Open_Scene, "") do notice = "could not open the file dialog"
+							}
+						}
 						status_at = {}
 						redraw_next = true
 					}
 				case .Discard:
-					quit_prompt = false
-					quit_after = true
+					confirm_kind = .None
+					switch action_kind {
+					case .Quit:
+						quit_after = true
+					case .New:
+						perform_new_scene(&s, &history, &save_mark, &selected)
+						redraw_next = true
+						status_at = {}
+					case .Open:
+						if !request_file_dialog(.Open_Scene, "") {
+							notice = "could not open the file dialog"
+							notice_until = time.time_add(time.now(), 3 * time.Second)
+						}
+					case .None:
+					}
 				case .Cancel:
-					quit_prompt = false
+					confirm_kind = .None
 					redraw_next = true
 				case .None:
 				}

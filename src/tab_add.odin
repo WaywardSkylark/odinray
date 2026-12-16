@@ -9,6 +9,7 @@ import "src:terrain"
 import "src:ui"
 import "src:panellayout"
 import "src:games/quake"
+import "core:path/filepath"
 
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
@@ -38,20 +39,17 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
 		selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
 	}
-	// A model file: OBJ or a Quake model, by its ending.
-	ui.label(c, X, 226, "Model file")
-	ui.text_field(c, IMPORT_FIELD, X, 238, W, 18, import_buf[:], &import_len)
-	if ui.button(c, 61, X, 260, W, 18, "Import") && import_len > 0 {
-		path := string(import_buf[:import_len])
-		node, message := import_model(s, history, path)
-		if node != 0 {
-			selected = node
-			edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", path)
-		} else {
-			edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
-		}
+	// Import opens a real file dialog; the last chosen path is kept for the player button.
+	label_clip := ui.Rect{X, 226, W, ui.GLYPH_H}
+	if import_len > 0 {
+		ui.label(c, X, 226, filepath.base(string(import_buf[:import_len])), true, &label_clip)
+	} else {
+		ui.label(c, X, 226, "OBJ, glTF, MD3, MD2, MDL, MAP", true, &label_clip)
 	}
-	ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .gltf, .glb, .md3, .md2 or .mdl model")
+	if ui.button(c, 61, X, panellayout.ADD_IMPORT_Y, W, 18, "Import...") {
+		request_file_dialog(.Import_Model, "")
+	}
+	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or map file (.obj, .gltf, .glb, .md3, .md2, .mdl, .map)")
 	if import_len > 0 {
 		if _, is_player := quake.player_files(string(import_buf[:import_len])); is_player {
 			if ui.button(c, 62, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import whole player") {

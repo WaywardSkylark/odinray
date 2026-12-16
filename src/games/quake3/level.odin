@@ -56,7 +56,7 @@ read_file_temp :: proc(path: string) -> ([]u8, bool) {
 // <stem>.bsp, <stem>.pk3 and unpacked textures/ scripts/ env/ assets beside bsp_path, then runs
 // q3map2 -bsp/-vis/-light. On success message may list skipped objects; on failure it is a
 // short plain error. Either message is owned by the caller when not "".
-export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3) -> (ok: bool, message: string) {
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
@@ -97,7 +97,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
 	bsp_rel := strings.concatenate({"maps/", bsp_file}, context.temp_allocator)
-	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game))
+	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress)
 	if !built do return false, build_msg
 	defer delete(bsp_data)
 	version, _, header_ok := read_bsp_header(bsp_data)

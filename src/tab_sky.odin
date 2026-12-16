@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Sky tab: sky colours, sun and haze, model import path, and level export.
+// The Sky tab: sun, haze and render quality. Files and level export live in the File menu and Level tab.
 package main
 
 import "src:scene"
@@ -21,15 +21,5 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	ui.label(c, X, 207, "Render quality")
 	quality = trace.Quality(ui.tabs(c, 74, X, 217, W, {"Draft", "Normal", "Fine"}, int(quality)))
 	ui.tooltip(c, X, 217, W, 18, "Draft: fast. Fine: slow, cleaner")
-	ui.label(c, X, 246, "File")
-	ui.text_field(c, PATH_FIELD, X + 28, 241, W - 28, 18, path_buf[:len(path_buf) - 8], &path_len)   // room for ".odinray"
-	if c.focus_id == PATH_FIELD do save_armed = false   // a new name is a new question
-	ui.label(c, X, 268, "Game")
-	export_game = ui.dropdown(c, GAME_TABS, X + 28, 263, W - 28, 18, {"Quake", "Quake II", "Quake III Arena", "OpenArena"}, export_game)
-	ui.label(c, X, 285, "Game folder")
-	ui.text_field(c, GAME_FIELD, X, 295, W, 18, game_buf[:], &game_len)
-	ui.tooltip(c, X, 295, W, 18, "Quake/Quake II palette folders (id1/ or baseq2/pak0.pak); Q3/OpenArena need no palette; empty grey")
-	if ui.button(c, 78, X, 318, (W - 2) / 2, 18, "Replace file" if save_armed else "Save") do want_save = true
-	if ui.button(c, 79, X + (W - 2) / 2 + 2, 318, W - (W - 2) / 2 - 2, 18, "Export level") do want_export = true
 	return selected
 }

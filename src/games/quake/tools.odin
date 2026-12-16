@@ -69,6 +69,10 @@ run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, 
 	return true, ""
 }
 
+// Called before each tool runs (step 1..total, label "qbsp", "vis", "light").
+// Returning false stops the compile before that step (used for cancellation).
+Progress_Proc :: #type proc(step, total: int, label: string) -> bool
+
 cleanup_tool_files :: proc(dir, stem: string) {
 	suffixes := [11]string{".prt", ".log", "-vis.log", "-light.log", ".pts", ".srf", ".lit", ".content.json", ".texinfo.json", ".leak.prt", ".leak-leaf-volumes.map"}
 	for suffix in suffixes {
@@ -117,7 +121,7 @@ level_output :: proc(bsp_path: string) -> (out_dir, stem: string, ok: bool, mess
 // Run qbsp (qbsp_args go before the map name), vis and light from tools/bin on <stem>.map in
 // out_dir. Returns the compiled .bsp in temp memory; the tools' side files are always removed.
 // On failure message is a short plain error owned by the caller.
-compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8, ok: bool, message: string) {
+compile_level :: proc(out_dir, stem: string, qbsp_args: []string, progress: Progress_Proc = nil) -> (bsp: []u8, ok: bool, message: string) {
 	tools := find_tools_bin()
 	if tools == "" do return nil, false, fmt.aprintf("map tools not found in tools/bin (run tools/get-tools.sh first)")
 	names := [3]string{"qbsp", "vis", "light"}
@@ -137,6 +141,9 @@ compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8,
 	append(&qbsp_cmd, map_file)
 	steps := [3][]string{qbsp_cmd[:], {bsp_file}, {bsp_file}}
 	for args, k in steps {
+		if progress != nil {
+			if !progress(k + 1, len(steps), names[k]) do return nil, false, fmt.aprintf("export canceled")
+		}
 		if tool_ok, tool_msg := run_tool(paths[k], names[k], args, out_dir); !tool_ok do return nil, false, tool_msg
 	}
 	data, rerr := os.read_entire_file(bsp_path, context.temp_allocator)
@@ -173,7 +180,7 @@ find_q3map2_bin :: proc() -> string {
 // Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
 // under root/<baseq3 or baseoa>/; map_rel and bsp_rel are relative to root. The returned BSP
 // data is owned by the caller. On failure message is a short plain error, also owned by the caller.
-compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "") -> (bsp: []u8, ok: bool, message: string) {
+compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil) -> (bsp: []u8, ok: bool, message: string) {
 	q3map2 := find_q3map2_bin()
 	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run tools/get-tools.sh first)")
 	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
@@ -189,6 +196,10 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 		{"-light", bsp_rel},
 	}
 	for step, k in steps {
+		if progress != nil {
+			labels := [3]string{"qbsp", "vis", "light"}
+			if !progress(k + 1, len(steps), labels[k]) do return nil, false, fmt.aprintf("export canceled")
+		}
 		args := make([dynamic]string, context.temp_allocator)
 		append(&args, ..common[:])
 		append(&args, step.flag)
