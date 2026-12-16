@@ -46,12 +46,16 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		node, message := import_model(s, history, path, string(game_buf[:game_len]))
 		if node != 0 {
 			selected = node
-			edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", path)
+			if message != "" {
+				edit_message = fmt.bprintf(edit_message_buf[:], "%s", message)
+			} else {
+				edit_message = fmt.bprintf(edit_message_buf[:], "imported %s", path)
+			}
 		} else {
 			edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", path, message)
 		}
 	}
-	ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .gltf, .glb, .md3, .md2, .mdl model or a .bsp level")
+	ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .gltf, .glb, .md3, .md2, .mdl, .bsp or .map file")
 	if import_len > 0 {
 		if _, is_player := quake.player_files(string(import_buf[:import_len])); is_player {
 			if ui.button(c, 62, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import whole player") {

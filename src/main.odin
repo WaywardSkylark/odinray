@@ -38,7 +38,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
-  --import FILE    add a model or a compiled Quake level (.bsp) to the scene
+  --import FILE    add a model, compiled level (.bsp) or .map file to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -316,10 +316,16 @@ import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 }
 
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
-// A .bsp file ending opens a whole compiled level instead. With a history, adding it is an undo
-// step. Returns the node, or a message saying what went wrong.
+// A .bsp or .map file ending opens a whole level instead; a .map success message is its plain
+// import summary. With a history, adding it is an undo step. Returns the node, or an error message.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
-	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") {
+	lower := strings.to_lower(path, context.temp_allocator)
+	if strings.has_suffix(lower, ".map") {
+		node, ok, message := quake.import_map_scene(s, history, path, game_dir)
+		if !ok do return 0, message
+		return node, message
+	}
+	if strings.has_suffix(lower, ".bsp") {
 		return import_level_file(s, history, path, game_dir)
 	}
 	m, ok, message := meshio.load_mesh(path)
@@ -725,9 +731,11 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
-		if _, message := import_model(&s, nil, import_path, game_dir); message != "" {
+		if node, message := import_model(&s, nil, import_path, game_dir); node == 0 {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
+		} else if message != "" {
+			fmt.printf("%s\n", message)
 		}
 	}
 	if save_path != "" {
