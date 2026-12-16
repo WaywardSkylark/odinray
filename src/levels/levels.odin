@@ -324,6 +324,30 @@ spawn_facing :: proc(xf: scene.Transform) -> scene.Vec3 {
 	return horizontal(fwd)
 }
 
+SPAWN_CLEARANCE :: f32(1)   // odinray units kept between a spawn and solid content
+
+// Whether a player at p would start in or touching a solid or a sphere.
+@(private)
+spawn_blocked :: proc(l: ^Level, p: scene.Vec3) -> bool {
+	for &sol in l.solids {
+		inside := sol.face_count > 0
+		for f in sol.faces[:sol.face_count] {
+			if linalg.dot(p - f.point, f.normal) >= SPAWN_CLEARANCE {
+				inside = false
+				break
+			}
+		}
+		if inside do return true
+	}
+	for c in l.curves {
+		if c.kind != .Sphere do continue   // cylinders and cones also have a solid
+		sc := c.transform.scale
+		r := c.radius * max(abs(sc.x), abs(sc.y), abs(sc.z))
+		if linalg.length(p - c.transform.position) < r + SPAWN_CLEARANCE do return true
+	}
+	return false
+}
+
 @(private)
 camera_facing :: proc(s: ^scene.Scene) -> scene.Vec3 {
 	return horizontal(s.camera.target - scene.camera_eye(s.camera))
@@ -430,8 +454,12 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	for sp in l.spawns do plane_include(&content_lo, &content_hi, &have_content, sp.position)
 	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
 	if len(l.spawns) == 0 {
+		at := s.camera.target
+		// A spawn inside a solid or sphere leaves the bot compiler no open space to flood from:
+		// lift it above all content so the player drops onto the scene.
+		if have_content && spawn_blocked(&l, at) do at.y = content_hi.y + SPAWN_CLEARANCE
 		append(&l.spawns, Spawn{
-			position = s.camera.target,
+			position = at,
 			forward = camera_facing(s),
 		})
 	}

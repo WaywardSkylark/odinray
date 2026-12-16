@@ -450,3 +450,19 @@ tool_error_line_skips_progress_counters :: proc(t: ^testing.T) {
 	text := "depth first bsp building\n     0 splits     0     1     2  8658ERROR: Tried parent\nClosed log\n"
 	testing.expect_value(t, quake.find_error_line(text), "ERROR: Tried parent")
 }
+
+@(test)
+levels_default_spawn_leaves_a_sphere :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	s.camera = scene.Camera{target = {0.6, 0.9, 0}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
+	scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {1.1, 1, 0}, mat)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	testing.expectf(t, len(lvl.spawns) == 1, "one fallback spawn, got %d", len(lvl.spawns))
+	if len(lvl.spawns) == 1 {
+		p := lvl.spawns[0].position
+		testing.expectf(t, level_near3(p, {0.6, 3, 0}), "fallback spawn moves above the sphere it was inside, got %v", p)
+	}
+}
