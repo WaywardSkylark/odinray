@@ -37,7 +37,10 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	res := quake3.build_map(&lvl)
 	defer delete(res.text)
-	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 2, "two boxes and six seal brushes, got %d", res.brushes)
+	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 2 + 1, "two boxes, one sphere clip and six seal brushes, got %d", res.brushes)
+	testing.expectf(t, res.patches == 1 && res.clip_brushes == 1, "one sphere patch and one clip brush, got %d / %d", res.patches, res.clip_brushes)
+	testing.expect(t, strings.contains(res.text, "patchDef2"), "Q3 map writes a patchDef2 block for the sphere")
+	testing.expect(t, strings.contains(res.text, "odinray/clip"), "Q3 map writes the sphere clip brush")
 	testing.expectf(t, res.player_starts == 1 && res.lights == 1, "one spawn and one light")
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"worldspawn\""), "worldspawn class")
 	testing.expect(t, !strings.contains(res.text, "\"wad\""), "Q3 map has no wad key")
@@ -73,6 +76,7 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(shader, "surfaceparm sky"), "sky shader has surfaceparm sky")
 	testing.expect(t, strings.contains(shader, "skyParms env/odinray - -"), "sky shader has skyParms")
 	testing.expect(t, strings.contains(shader, "q3map_sun 1 0.5 0 200 0 90"), "sky shader has q3map_sun for a vertical sun")
+	testing.expect(t, strings.contains(shader, "textures/odinray/clip") && strings.contains(shader, "surfaceparm playerclip"), "shader has the self-contained clip shader")
 }
 
 @(test)
