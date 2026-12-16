@@ -3,6 +3,7 @@
 package quake
 
 import "core:os"
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 
@@ -30,11 +31,21 @@ pak_files_add :: proc(p: ^Pak_Files, path: string) -> bool {
 	return true
 }
 
-// Add every pak*.pak in dir, sorted by file name, so lower paks win as in the games.
+// Add every pak*.pak in dir, sorted by file name, so lower paks win as in the games. If the
+// directory cannot be listed, try the usual pak0 names directly.
 pak_files_add_dir :: proc(p: ^Pak_Files, dir: string) -> bool {
 	if dir == "" do return false
+	added := false
 	entries, derr := os.read_all_directory_by_path(dir, context.temp_allocator)
-	if derr != nil do return false
+	if derr != nil {
+		for name in ([2]string{"pak0.pak", "PAK0.PAK"}) {
+			path, perr := filepath.join({dir, name}, context.temp_allocator)
+			if perr == .None && os.exists(path) && !os.is_dir(path) {
+				if pak_files_add(p, path) do added = true
+			}
+		}
+		return added
+	}
 	paths: [dynamic]string
 	paths.allocator = context.temp_allocator
 	for entry in entries {
@@ -44,13 +55,11 @@ pak_files_add_dir :: proc(p: ^Pak_Files, dir: string) -> bool {
 			append(&paths, entry.fullpath)
 		}
 	}
-	os.file_info_slice_delete(entries, context.temp_allocator)
 	slice.sort(paths[:])
-	added := false
 	for path in paths {
-		// A directory may list duplicate names; adding each path once is enough.
 		if pak_files_add(p, path) do added = true
 	}
+	os.file_info_slice_delete(entries, context.temp_allocator)
 	return added
 }
 
