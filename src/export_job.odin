@@ -11,10 +11,11 @@ import "core:sync"
 import "core:thread"
 import "src:games/quake"
 import "src:levels"
+import "src:trace"
 import "src:scene"
 
 Export_State :: enum { Idle, Running, Done, Failed, Canceled }
-Export_Stage :: enum { None, Qbsp, Vis, Light }
+Export_Stage :: enum { None, Qbsp, Vis, Light, Bake }
 
 EXPORT_STEP_TOTAL :: 3
 
@@ -78,6 +79,7 @@ export_job_stage_name :: proc(stage: Export_Stage) -> string {
 	case .Qbsp: return "qbsp"
 	case .Vis:  return "vis"
 	case .Light: return "light"
+	case .Bake: return "odinray light"
 	case .None: return ""
 	}
 	return ""
@@ -87,6 +89,7 @@ export_job_stage_from_label :: proc(label: string) -> Export_Stage {
 	if label == "qbsp" || label == "bsp" do return .Qbsp
 	if label == "vis" do return .Vis
 	if label == "light" do return .Light
+	if label == "bake" do return .Bake
 	return .None
 }
 
@@ -100,6 +103,7 @@ export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 		return fmt.bprintf(buf, "Ready to export")
 	case .Running:
 		if j.cancel_requested do return fmt.bprintf(buf, "Canceling...")
+		if j.stage == .Bake do return fmt.bprintf(buf, "Lighting with odinray: %d%%", bake_percent)
 		if j.step > 0 && j.total > 0 && j.stage != .None {
 			return fmt.bprintf(buf, "Compiling: %s %d of %d", export_job_stage_name(j.stage), j.step, j.total)
 		}
@@ -130,6 +134,7 @@ Export_Job :: struct {
 	game:         string,
 	out_path:     string,
 	game_dir:     string,
+	baker:        ^trace.Baker,   // set when the lightmaps are baked by odinray; freed with the job
 	is_fake:      bool,
 	fake_runner:  Export_Run_Proc,
 	fake_data:    rawptr,
@@ -152,6 +157,8 @@ export_job_cleanup :: proc(job: ^Export_Job) {
 	delete(job.out_path)
 	delete(job.game_dir)
 	job.game, job.out_path, job.game_dir = "", "", ""
+	trace.bake_free(job.baker)
+	job.baker = nil
 	job.is_fake = false
 	job.fake_runner = nil
 	job.fake_data = nil
@@ -191,6 +198,8 @@ export_job_shutdown :: proc(job: ^Export_Job) {
 	delete(job.out_path)
 	delete(job.game_dir)
 	job.game, job.out_path, job.game_dir = "", "", ""
+	trace.bake_free(job.baker)
+	job.baker = nil
 	job.state = export_job_state_idle()
 }
 
@@ -261,7 +270,7 @@ export_job_progress_cb :: proc(step, total: int, label: string) -> bool {
 @(private = "file")
 export_job_thread_proc :: proc(data: rawptr) {
 	job := cast(^Export_Job)data
-	ok, message := export_level_description(&job.lvl, job.game, job.out_path, job.game_dir, export_job_progress_cb)
+	ok, message := export_level_description(&job.lvl, job.game, job.out_path, job.game_dir, export_job_progress_cb, job.baker)
 	sync.mutex_lock(&job.mutex)
 	canceled := job.state.cancel_requested || sync.atomic_load(&job.cancel_flag)
 	export_job_state_finish(&job.state, ok, message, canceled)
@@ -272,7 +281,8 @@ export_job_thread_proc :: proc(data: rawptr) {
 
 // Snapshot the scene and level description on the main thread, then run the export on a
 // worker thread. Returns false if an export is already running or the thread cannot start.
-export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game_dir: string) -> bool {
+// bake: light Quake III and OpenArena lightmaps with odinray's raytracer (others ignore it).
+export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game_dir: string, bake := false) -> bool {
 	export_job_poll(job)
 	if job.state.state == .Running do return false
 	// Free things from the previous run.
@@ -289,6 +299,9 @@ export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game
 	job.game = strings.clone(game)
 	job.out_path = strings.clone(out_path)
 	job.game_dir = strings.clone(game_dir)
+	trace.bake_free(job.baker)
+	job.baker = nil
+	if bake && (game == "q3" || game == "oa") do job.baker = trace.bake_prepare(s)   // the scene as it is now
 	sync.mutex_lock(&job.mutex)
 	export_job_state_start(&job.state, out_path)
 	sync.atomic_store(&job.cancel_flag, false)
