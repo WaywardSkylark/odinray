@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "src:games/quake"
 
 Engine_Source :: enum { None, Custom, Path, Flatpak }
 
@@ -30,10 +31,10 @@ ENGINE_NAMES_Q1 := [5]string{"quake", "glquake", "quakespasm", "quakespasm-sdl2"
 ENGINE_NAMES_Q2 := [4]string{"quake2", "yamagi-quake2", "yamagiquake2", "quake2-static"}
 ENGINE_NAMES_Q3 := [4]string{"quake3", "ioquake3", "ioq3", "quake3e"}
 ENGINE_NAMES_OA := [4]string{"openarena", "openarena-i386", "openarena.x86_64", "ioquake3"}
-ENGINE_FLATPAK_Q1 := [2]string{"io.github.quakespasm.quakespasm", "org.quakespasm.QuakeSpasm"}
-ENGINE_FLATPAK_Q2 := [2]string{"com.github.yamagi.YamagiQuake2", "org.yamagi.YamagiQuake2"}
-ENGINE_FLATPAK_Q3 := [2]string{"io.github.ioquake3.ioquake3", "org.ioquake3.ioquake3"}
-ENGINE_FLATPAK_OA := [2]string{"io.github.openarena.OpenArena", "org.openarena.OpenArena"}
+ENGINE_FLATPAK_Q1 := [1]string{"net.sourceforge.quakespasm.Quakespasm"}
+ENGINE_FLATPAK_Q2 := [1]string{"org.yamagi.YamagiQ2"}
+ENGINE_FLATPAK_Q3 := [1]string{"org.ioquake3.ioquake3"}
+ENGINE_FLATPAK_OA := [2]string{"ws.openarena.OpenArena", "io.github.ec_.Quake3e.OpenArena"}
 
 engine_program_names :: proc(game: string) -> []string {
 	switch game {
@@ -125,12 +126,6 @@ find_engine :: proc(game: string, custom_path: string) -> Engine_Found {
 	return found
 }
 
-// The argument an engine expects to load an exported level: "+map <stem>".
-engine_level_stem :: proc(bsp_path: string) -> string {
-	base := filepath.base(bsp_path)
-	return filepath.short_stem(base)
-}
-
 engine_missing_message :: proc(game: string, buf: []u8) -> string {
 	names := engine_program_names(game)
 	return fmt.bprintf(buf, "No %s engine found (checked %s on PATH and Flatpak). Set Engine... below.", game_display_name(game), names[0])
@@ -141,25 +136,34 @@ engine_process: os.Process
 @(private = "file")
 engine_process_active: bool
 
-// Start the engine in the background and keep its handle so the main loop can reap it without
-// waiting. Returns a message in buf when it cannot start.
-launch_engine :: proc(found: ^Engine_Found, bsp_path: string, buf: []u8) -> (ok: bool, message: string) {
+// Put the level where the engine reads it, then start the engine in the background and keep its
+// handle so the main loop can reap it without waiting. game_dir is the Level tab's game folder.
+// The message in buf says where the level went, or in one line what is missing.
+launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, buf: []u8) -> (ok: bool, message: string) {
 	if found.source == .None do return false, fmt.bprintf(buf, "no engine to play")
-	stem := engine_level_stem(bsp_path)
+	place := quake.Play_Place{
+		game_dir = game_dir,
+		home     = os.get_env("HOME", context.temp_allocator),
+		appdata  = os.get_env("APPDATA", context.temp_allocator),
+		flatpak  = engine_flatpak_id(found) if found.source == .Flatpak else "",
+		windows  = ODIN_OS == .Windows,
+	}
+	setup, ready, why := quake.play_setup(game, bsp_path, place)
+	if !ready do return false, fmt.bprintf(buf, "%s", why)
 	cmd := make([dynamic]string, context.temp_allocator)
 	if found.source == .Flatpak {
 		append(&cmd, "flatpak", "run", engine_flatpak_id(found))
 	} else {
 		append(&cmd, engine_path(found))
 	}
-	append(&cmd, "+map", stem)
+	append(&cmd, ..setup.args)
 	child, err := os.process_start(os.Process_Desc{command = cmd[:]})
 	if err != nil {
 		return false, fmt.bprintf(buf, "could not start %s: %v", cmd[0], err)
 	}
 	engine_process = child
 	engine_process_active = true
-	return true, fmt.bprintf(buf, "Playing %s with %s", stem, cmd[0])
+	return true, fmt.bprintf(buf, "Playing: level copied to %s", setup.copied_to)
 }
 
 // Reap the engine process when it exits; never waits.
