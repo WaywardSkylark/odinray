@@ -71,6 +71,50 @@ q3_add_corner :: proc(model: ^levels.Imported_Model, local_of: []u32, draw_index
 	append(&model.corners, levels.Imported_Corner{vertex = li, uv = uv})
 }
 
+// Tessellate an IBSP46 surfaceType 2 patch from its quadratic control grid into triangles.
+// Q3 patches store only control points (numIndexes is 0), so the triangles are generated here.
+@(private)
+q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Imported_Level, drawvert_data: []u8, drawvert_count: int, shader_data: []u8, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height: int) -> bool {
+	if shader_num < 0 || shader_num >= shader_count do return false
+	if !patch_valid_dims(patch_width, patch_height) do return false
+	count := patch_width * patch_height
+	if first_vert < 0 || num_verts < count || first_vert > drawvert_count || count > drawvert_count - first_vert do return false
+	pts := make([]Patch_Point, count, context.temp_allocator)
+	for r in 0 ..< patch_height {
+		for c in 0 ..< patch_width {
+			di := first_vert + r * patch_width + c
+			q := q3_drawvert_pos(drawvert_data, di)
+			if !q3_valid_drawvert_pos(q) do return false
+			pts[r * patch_width + c] = Patch_Point{pos = q, uv = q3_drawvert_uv(drawvert_data, di)}
+		}
+	}
+	grid := Patch_Grid{width = patch_width, height = patch_height, points = pts}
+	tess, tok := tessellate_patch(&grid)
+	if !tok do return false
+	defer destroy_patch_tess(&tess)
+	if len(tess.triangles) == 0 do return false
+	shader_name := q3_shader_name(shader_data, shader_num)
+	if shader_name == "" do shader_name = "noshader"
+	tex_idx := levels.imported_add_texture(out, shader_name)
+	pos_base := len(model.positions)
+	for p in tess.positions do append(&model.positions, quake.from_quake(p))
+	for tri in tess.triangles {
+		first_corner := len(model.corners)
+		for k in 0 ..< 3 {
+			vi := tri[k]
+			if int(vi) >= len(tess.positions) {
+				first_corner = -1
+				break
+			}
+			uv := tess.uvs[vi]
+			append(&model.corners, levels.Imported_Corner{vertex = u32(pos_base) + vi, uv = uv})
+		}
+		if first_corner < 0 do continue
+		append(&model.faces, levels.Imported_Face{first = u32(first_corner), count = 3, texture = tex_idx})
+	}
+	return true
+}
+
 @(private)
 q3_mime_for_ext :: proc(ext: string) -> string {
 	if strings.equal_fold(ext, ".tga") do return "image/tga"
@@ -222,7 +266,14 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				num_verts := int(i32(quake.read_le32(surface_data, sbase + 16)))
 				first_index := int(i32(quake.read_le32(surface_data, sbase + 20)))
 				num_indexes := int(i32(quake.read_le32(surface_data, sbase + 24)))
-				if surface_type < 1 || surface_type > 3 do continue // skip billboards/flares and unknown
+				if surface_type == 2 {
+					// Curved patch: control points live in drawverts; no drawindexes are stored.
+					patch_width := int(i32(quake.read_le32(surface_data, sbase + 96)))
+					patch_height := int(i32(quake.read_le32(surface_data, sbase + 100)))
+					_ = q3_add_patch_surface(&model, &out, drawvert_data, drawvert_count, shader_data, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height)
+					continue
+				}
+				if surface_type != 1 && surface_type != 3 do continue // skip billboards/flares and unknown
 				if shader_num < 0 || shader_num >= shader_count do continue
 				if first_vert < 0 || num_verts < 0 || first_vert > drawvert_count || num_verts > drawvert_count - first_vert do continue
 				if first_index < 0 || num_indexes < 3 || first_index > drawindex_count do continue
