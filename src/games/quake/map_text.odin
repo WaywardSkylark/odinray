@@ -101,49 +101,62 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 	strings.write_string(b, "}\n")
 }
 
+write_player_entity :: proc(b: ^strings.Builder, class: string, p: Map_Player) {
+	strings.write_string(b, "{\n\"classname\" \"")
+	strings.write_string(b, class)
+	strings.write_string(b, "\"\n\"origin\" \"")
+	wvec3(b, p.origin)
+	strings.write_string(b, "\"\n\"angle\" \"")
+	wfloat(b, p.angle)
+	strings.write_string(b, "\"\n}\n")
+}
+
 write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string = "") {
 	strings.write_string(b, "{\n\"classname\" \"")
 	strings.write_string(b, bld.format.worldspawn_class)
 	strings.write_string(b, "\"\n")
 	bld.format.write_worldspawn_keys(b, wad_name)
 	if bld.have_sun {
-		l := bld.sun
-		mx := max(l.color.x, max(l.color.y, l.color.z))
-		dl := maths.length(l.dir)
-		if mx > 0 && dl > 1e-9 {
-			dir := l.dir / dl
-			t := -to_quake_dir(dir)
-			tx, ty := t.x, t.y
-			if abs(tx) < 1e-9 do tx = 0
-			if abs(ty) < 1e-9 do ty = 0
-			yaw := f32(0)
-			if math.hypot(tx, ty) >= 1e-9 do yaw = math.to_degrees(math.atan2(ty, tx))
-			pitch := math.to_degrees(math.asin(clamp(t.z, -1, 1)))
-			if yaw < 0 do yaw += 360
-			if yaw >= 360 do yaw -= 360
-			strings.write_string(b, "\"_sunlight\" \"200\"\n")
-			strings.write_string(b, "\"_sunlight_mangle\" \"")
-			wfloat(b, yaw)
-			strings.write_byte(b, ' ')
-			wfloat(b, pitch)
-			strings.write_string(b, " 0\"\n")
-			strings.write_string(b, "\"_sunlight_color\" \"")
-			fmt.sbprintf(b, "%d %d %d", int(clamp(l.color.x, 0, 1) * 255 + 0.5), int(clamp(l.color.y, 0, 1) * 255 + 0.5), int(clamp(l.color.z, 0, 1) * 255 + 0.5))
-			strings.write_string(b, "\"\n")
+		if bld.format.write_worldspawn_sun != nil {
+			bld.format.write_worldspawn_sun(b, bld.sun)
+		} else {
+			l := bld.sun
+			mx := max(l.color.x, max(l.color.y, l.color.z))
+			dl := maths.length(l.dir)
+			if mx > 0 && dl > 1e-9 {
+				dir := l.dir / dl
+				t := -to_quake_dir(dir)
+				tx, ty := t.x, t.y
+				if abs(tx) < 1e-9 do tx = 0
+				if abs(ty) < 1e-9 do ty = 0
+				yaw := f32(0)
+				if math.hypot(tx, ty) >= 1e-9 do yaw = math.to_degrees(math.atan2(ty, tx))
+				pitch := math.to_degrees(math.asin(clamp(t.z, -1, 1)))
+				if yaw < 0 do yaw += 360
+				if yaw >= 360 do yaw -= 360
+				strings.write_string(b, "\"_sunlight\" \"200\"\n")
+				strings.write_string(b, "\"_sunlight_mangle\" \"")
+				wfloat(b, yaw)
+				strings.write_byte(b, ' ')
+				wfloat(b, pitch)
+				strings.write_string(b, " 0\"\n")
+				strings.write_string(b, "\"_sunlight_color\" \"")
+				fmt.sbprintf(b, "%d %d %d", int(clamp(l.color.x, 0, 1) * 255 + 0.5), int(clamp(l.color.y, 0, 1) * 255 + 0.5), int(clamp(l.color.z, 0, 1) * 255 + 0.5))
+				strings.write_string(b, "\"\n")
+			}
 		}
 	}
 	for brush in bld.brushes do write_brush(b, brush, bld.format)
 	strings.write_string(b, "}\n")
 	for p in bld.players {
-		strings.write_string(b, "{\n\"classname\" \"")
-		strings.write_string(b, bld.format.player_start_class)
-		strings.write_string(b, "\"\n\"origin\" \"")
-		wvec3(b, p.origin)
-		strings.write_string(b, "\"\n\"angle\" \"")
-		wfloat(b, p.angle)
-		strings.write_string(b, "\"\n}\n")
+		write_player_entity(b, bld.format.player_start_class, p)
+		if bld.format.secondary_player_class != "" do write_player_entity(b, bld.format.secondary_player_class, p)
 	}
 	for l in bld.lights {
+		if bld.format.write_light != nil {
+			bld.format.write_light(b, l)
+			continue
+		}
 		mx := max(l.color.x, max(l.color.y, l.color.z))
 		if mx <= 0 do continue
 		strings.write_string(b, "{\n\"classname\" \"")

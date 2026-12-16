@@ -25,10 +25,10 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	ui.text_field(c, PATH_FIELD, X + 28, 241, W - 28, 18, path_buf[:len(path_buf) - 8], &path_len)   // room for ".odinray"
 	if c.focus_id == PATH_FIELD do save_armed = false   // a new name is a new question
 	ui.label(c, X, 268, "Game")
-	export_game = ui.tabs(c, GAME_TABS, X + 28, 261, W - 28, {"Quake", "Quake II"}, export_game)
+	export_game = ui.dropdown(c, GAME_TABS, X + 28, 263, W - 28, 18, {"Quake", "Quake II", "Quake III Arena", "OpenArena"}, export_game)
 	ui.label(c, X, 285, "Game folder")
 	ui.text_field(c, GAME_FIELD, X, 295, W, 18, game_buf[:], &game_len)
-	ui.tooltip(c, X, 295, W, 18, "Quake folder (id1/pak0.pak) or Quake II folder (baseq2/pak0.pak); empty uses a grey ramp")
+	ui.tooltip(c, X, 295, W, 18, "Quake/Quake II palette folders (id1/ or baseq2/pak0.pak); Q3/OpenArena need no palette; empty grey")
 	if ui.button(c, 78, X, 318, (W - 2) / 2, 18, "Replace file" if save_armed else "Save") do want_save = true
 	if ui.button(c, 79, X + (W - 2) / 2 + 2, 318, W - (W - 2) / 2 - 2, 18, "Export level") do want_export = true
 	return selected

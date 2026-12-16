@@ -21,6 +21,7 @@ import "src:scenefile"
 import "src:levels"
 import "src:games/quake"
 import "src:games/quake2"
+import "src:games/quake3"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
@@ -44,8 +45,8 @@ USAGE :: `usage: odinray [SCENE] [--import FILE.obj] [--save SCENE] [--draft|--f
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
-  --level q1|q2 OUT.bsp  write a Quake 1 .map/.wad or Quake II .map/.wal and compiled .bsp to OUT.bsp and exit
-  --quake DIR      Quake folder with id1/ or Quake II folder with baseq2/ pak0.pak for the palette (optional)
+  --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
+  --quake DIR      Quake/Quake II palette folder (id1/ or baseq2/ pak0.pak); may be unused for Q3/OA (optional)
   --game-dir DIR   same as --quake
 `
 
@@ -71,8 +72,10 @@ want_save: bool    // the Save button was pressed
 want_export: bool  // the Export level button was pressed
 GAME_Q1 :: 0
 GAME_Q2 :: 1
-export_game: int   // the Sky tab's game picker: 0 Quake, 1 Quake II
-GAME_TABS :: 84    // the Sky tab's game picker tabs use IDs 84 and 85
+GAME_Q3 :: 2
+GAME_OA :: 3
+export_game: int   // the Sky tab's game picker: 0 Quake, 1 Quake II, 2 Quake III Arena, 3 OpenArena
+GAME_TABS :: 84    // the Sky tab's game picker dropdown
 GAME_FIELD :: 83
 game_buf: [160]u8  // the Sky tab's game folder field
 game_len: int
@@ -171,8 +174,10 @@ export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string) ->
 	switch game {
 	case "q1": return quake.export_level(&lvl, out_path, game_dir)
 	case "q2": return quake2.export_level(&lvl, out_path, game_dir)
+	case "q3": return quake3.export_level(&lvl, out_path, game_dir, .Quake3)
+	case "oa": return quake3.export_level(&lvl, out_path, game_dir, .OpenArena)
 	}
-	return false, fmt.aprintf("unknown level format %s (supported: q1, q2)", game)
+	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa)", game)
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
@@ -610,7 +615,7 @@ main :: proc() {
 			panel_tab = 5
 		case "--level":
 			if i + 1 >= len(args) {
-				fmt.eprintf("odinray: %s needs a game name (q1 or q2)\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			level_game = args[i + 1]
@@ -690,8 +695,8 @@ main :: proc() {
 		if shot == "" && level_game == "" do return
 	}
 	if level_game != "" {
-		if level_game != "q1" && level_game != "q2" {
-			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2)\n", level_game)
+		if level_game != "q1" && level_game != "q2" && level_game != "q3" && level_game != "oa" {
+			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2, q3, oa)\n", level_game)
 			os.exit(2)
 		}
 		if level_out == "" {
@@ -925,7 +930,12 @@ main :: proc() {
 		if want_export {
 			want_export = false
 			out_path := level_output_path()
-			game := "q2" if export_game == GAME_Q2 else "q1"
+			game := "q1"
+			switch export_game {
+			case GAME_Q2: game = "q2"
+			case GAME_Q3: game = "q3"
+			case GAME_OA: game = "oa"
+			}
 			ok, lmsg := export_scene_level(&s, game, out_path, string(game_buf[:game_len]))
 			if ok {
 				if lmsg != "" {

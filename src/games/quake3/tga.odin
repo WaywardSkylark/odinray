@@ -1,0 +1,59 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Palette-free 24-bit TGA generation for Quake III level textures and skybox faces.
+package quake3
+
+import "core:image"
+import "core:image/tga"
+import "src:maths"
+import "src:scene"
+
+TGA_DEFAULT_SIZE :: 64
+
+tga_max_size :: 4096
+
+// Clamp requested dimensions so the allocation always has at least one pixel and stays bounded.
+tga_dim :: proc(value: int) -> int {
+	return clamp(value, 1, tga_max_size)
+}
+
+// Encode RGB rows (top row first) as an uncompressed 24-bit TGA; caller deletes the result.
+@(private)
+encode_tga :: proc(rgb: [dynamic]u8, w, h: int) -> []u8 {
+	img := image.Image{width = w, height = h, channels = 3, depth = 8, pixels = rgb}
+	defer delete(rgb)
+	out: [dynamic]u8
+	if tga.save_to_buffer(&out, &img) != nil {
+		delete(out)
+		return nil
+	}
+	return out[:]
+}
+
+@(private)
+srgb_bytes :: proc(c: scene.Vec3) -> [3]u8 {
+	return {u8(maths.to_srgb8(c.x)), u8(maths.to_srgb8(c.y)), u8(maths.to_srgb8(c.z))}
+}
+
+// Uncompressed 24-bit TGA filled with one linear colour; caller deletes the returned slice.
+build_solid_tga :: proc(color: scene.Vec3, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
+	w := tga_dim(width)
+	h := tga_dim(height)
+	rgb := make([dynamic]u8, 0, w * h * 3)
+	px := srgb_bytes(color)
+	for _ in 0 ..< w * h do append(&rgb, px[0], px[1], px[2])
+	return encode_tga(rgb, w, h)
+}
+
+// Uncompressed 24-bit TGA with a linear vertical gradient from top (row 0) to bottom.
+// Caller deletes the returned slice.
+build_gradient_tga :: proc(top, bottom: scene.Vec3, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
+	w := tga_dim(width)
+	h := tga_dim(height)
+	rgb := make([dynamic]u8, 0, w * h * 3)
+	for y in 0 ..< h {
+		t := f32(y) / f32(h - 1) if h > 1 else 0
+		px := srgb_bytes(top + (bottom - top) * t)
+		for _ in 0 ..< w do append(&rgb, px[0], px[1], px[2])
+	}
+	return encode_tga(rgb, w, h)
+}
