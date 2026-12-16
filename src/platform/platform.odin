@@ -18,7 +18,12 @@ Window :: struct {
 	last_click_valid: bool,
 	last_click_ticks: u64,
 	last_click_x, last_click_y: f32,
+	cursors:    [Pointer]^sdl.Cursor,   // made on first use
+	pointer:    Pointer,
 }
+
+// The pointer's shape says what a click or drag will do here.
+Pointer :: enum { Arrow, Crosshair, Move, Busy }
 
 // What happened since the last frame, already turned into what the program cares about.
 Input :: struct {
@@ -65,7 +70,19 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 	return w, true
 }
 
+// Show this pointer shape; cheap to call every frame (it changes only when asked for another).
+set_pointer :: proc(w: ^Window, p: Pointer) {
+	if p == w.pointer do return
+	w.pointer = p
+	if w.cursors[p] == nil {
+		shapes := [Pointer]sdl.SystemCursor{.Arrow = .DEFAULT, .Crosshair = .CROSSHAIR, .Move = .MOVE, .Busy = .PROGRESS}
+		w.cursors[p] = sdl.CreateSystemCursor(shapes[p])
+	}
+	if w.cursors[p] != nil do _ = sdl.SetCursor(w.cursors[p])
+}
+
 close :: proc(w: ^Window) {
+	for cur in w.cursors do if cur != nil do sdl.DestroyCursor(cur)
 	sdl.DestroyTexture(w.texture)
 	sdl.DestroyRenderer(w.renderer)
 	sdl.DestroyWindow(w.window)

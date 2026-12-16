@@ -93,11 +93,63 @@ color_field :: proc(
 	if r.w <= 0 || r.h <= 0 do return color
 	label(c, r.x, r.y, name, false, &r)
 	swatch(c, r.x + r.w - 40, r.y, 40, 14, linear_rgb_u32(color), &r)
-	out := color
-	out[0] = slider(c, id, r.x, r.y + COLOR_ROW_Y, r.w, COLOR_ROW_H, "R", out[0], 0, 1, &r)
-	out[1] = slider(c, id + 1, r.x, r.y + COLOR_ROW_Y + COLOR_ROW_H, r.w, COLOR_ROW_H, "G", out[1], 0, 1, &r)
-	out[2] = slider(c, id + 2, r.x, r.y + COLOR_ROW_Y + 2 * COLOR_ROW_H, r.w, COLOR_ROW_H, "B", out[2], 0, 1, &r)
-	return out
+	// Hue, how vivid and how bright, on the sRGB values people see; the colour stays linear.
+	hsv := hsv_from_linear(color)
+	if (hsv[1] < 1e-4 || hsv[2] < 1e-4) && c.hue_id == id do hsv[0] = c.hue_value
+	out := hsv
+	out[0] = slider(c, id, r.x, r.y + COLOR_ROW_Y, r.w, COLOR_ROW_H, "Hue", hsv[0], 0, 360, &r)
+	out[1] = slider(c, id + 1, r.x, r.y + COLOR_ROW_Y + COLOR_ROW_H, r.w, COLOR_ROW_H, "Vivid", hsv[1], 0, 1, &r)
+	out[2] = slider(c, id + 2, r.x, r.y + COLOR_ROW_Y + 2 * COLOR_ROW_H, r.w, COLOR_ROW_H, "Light", hsv[2], 0, 1, &r)
+	if out == hsv do return color   // untouched: no round trip, so the colour never drifts
+	c.hue_id, c.hue_value = id, out[0]
+	return linear_from_hsv(out)
+}
+
+// Hue in degrees, saturation and value 0..1, of a linear colour as seen in sRGB.
+hsv_from_linear :: proc(color: [3]f32) -> [3]f32 {
+	s := [3]f32{srgb_from_linear(color[0]), srgb_from_linear(color[1]), srgb_from_linear(color[2])}
+	hi := max(s[0], s[1], s[2])
+	lo := min(s[0], s[1], s[2])
+	d := hi - lo
+	h := f32(0)
+	if d > 1e-6 {
+		switch hi {
+		case s[0]: h = 60 * math.mod((s[1] - s[2]) / d, 6)
+		case s[1]: h = 60 * ((s[2] - s[0]) / d + 2)
+		case:      h = 60 * ((s[0] - s[1]) / d + 4)
+		}
+		if h < 0 do h += 360
+	}
+	return {h, d / hi if hi > 1e-6 else 0, hi}
+}
+
+linear_from_hsv :: proc(hsv: [3]f32) -> [3]f32 {
+	h := math.mod(hsv[0], 360) / 60
+	cc := hsv[2] * hsv[1]
+	xx := cc * (1 - abs(math.mod(h, 2) - 1))
+	m := hsv[2] - cc
+	rgb: [3]f32
+	switch int(h) {
+	case 0: rgb = {cc, xx, 0}
+	case 1: rgb = {xx, cc, 0}
+	case 2: rgb = {0, cc, xx}
+	case 3: rgb = {0, xx, cc}
+	case 4: rgb = {xx, 0, cc}
+	case:   rgb = {cc, 0, xx}
+	}
+	return {linear_from_srgb(rgb[0] + m), linear_from_srgb(rgb[1] + m), linear_from_srgb(rgb[2] + m)}
+}
+
+@(private)
+srgb_from_linear :: proc(v: f32) -> f32 {
+	c := clamp(v, 0, 1)
+	return c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1.0 / 2.4) - 0.055
+}
+
+@(private)
+linear_from_srgb :: proc(v: f32) -> f32 {
+	c := clamp(v, 0, 1)
+	return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
 }
 
 tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> int {

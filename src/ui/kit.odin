@@ -64,6 +64,8 @@ Context :: struct {
 	tooltip_text: string,
 	tooltip_start: f32,
 	tooltip_seen: bool,   // a tooltip call covered the pointer this frame
+	hue_id:      int,    // the colour field last changed, and its hue: a grey has no hue of its own,
+	hue_value:   f32,    // so the slider keeps where it was left
 }
 
 Rect :: struct { x, y, w, h: int }

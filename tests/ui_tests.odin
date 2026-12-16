@@ -343,7 +343,7 @@ slider_long_label_does_not_overlap_track :: proc(t: ^testing.T) {
 }
 
 @(test)
-color_field_changes_one_channel_and_shows_srgb :: proc(t: ^testing.T) {
+color_field_changes_vividness_and_shows_srgb :: proc(t: ^testing.T) {
 	all, c := canvas_make(160, 110)
 	defer delete(all)
 	ctx := ui.Context{framebuffer = c, w = 160, h = 110}
@@ -356,8 +356,11 @@ color_field_changes_one_channel_and_shows_srgb :: proc(t: ^testing.T) {
 	color = ui.color_field(&ctx, 10, 5, 5, 150, "Colour", color)
 	release_at(&ctx, tx + tw / 2, y + 5)
 	color = ui.color_field(&ctx, 10, 5, 5, 150, "Colour", color)
-	testing.expect(t, color[0] == before[0] && color[2] == before[2], "only G changes")
-	testing.expect(t, color[1] != before[1], "G moves")
+	// The middle row is Vivid: the colour changes, its hue and brightness stay.
+	hb, ha := ui.hsv_from_linear(before), ui.hsv_from_linear(color)
+	testing.expect(t, color != before, "the colour moves")
+	testing.expectf(t, abs(ha[0] - hb[0]) < 0.5 && abs(ha[2] - hb[2]) < 0.01, "hue and brightness stay: %v -> %v", hb, ha)
+	testing.expect(t, ha[1] != hb[1], "how vivid it is changes")
 	swatch_x := 5 + 150 - 40
 	want := ui.linear_rgb_u32(color)
 	testing.expect(t, c[(5 + 7) * 160 + swatch_x + 10] == want, "the swatch matches the converted linear colour")
@@ -802,4 +805,12 @@ swatch_button_clicks_and_draws_states_without_a_modal :: proc(t: ^testing.T) {
 	release_at(&modal, 15, 15)
 	testing.expect(t, !ui.swatch_button(&modal, 12, 10, 10, 20, 16, color), "modal blocks the release")
 	testing.expect(t, guards_intact(all, 100, 60), "swatches stay in the buffer")
+}
+
+@(test)
+color_field_hsv_round_trips :: proc(t: ^testing.T) {
+	for c in ([4][3]f32{{0.8, 0.1, 0.05}, {0.05, 0.6, 0.2}, {0.3, 0.3, 0.9}, {0.5, 0.5, 0.5}}) {
+		back := ui.linear_from_hsv(ui.hsv_from_linear(c))
+		for i in 0 ..< 3 do testing.expectf(t, abs(back[i] - c[i]) < 1e-4, "%v comes back as %v", c, back)
+	}
 }

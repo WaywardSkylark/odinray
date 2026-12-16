@@ -1480,6 +1480,17 @@ main :: proc() {
 			last_x, last_y = raw.mouse_x, raw.mouse_y
 			changed = true   // the panel and modal show hover and presses
 		}
+		// The pointer shows the tool: a crosshair for brushes over the view, a move cross while
+		// dragging a shape, the arrow everywhere else.
+		pointer := platform.Pointer.Arrow
+		if !over_panel {
+			if (rig_mode && rig_weights_on) || paint_mode || sculpt_now {
+				pointer = .Crosshair
+			} else if grabbing {
+				pointer = .Move
+			}
+		}
+		platform.set_pointer(&win, pointer)
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
