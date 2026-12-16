@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Fetch and build the Quake map compilers into tools/bin (Linux only for now).
-# Uses the system CMake, C/C++ compilers, make, tar, Embree 4 and oneTBB; never uses root.
+# Uses the system CMake, C/C++ compilers, make, Embree 4 and oneTBB; never uses root.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -14,9 +14,6 @@ ERICW_COMMIT=36eec1da2a194467e6baac2f444c2dd04b57d266
 NETRADIANT_FILE=netradiant-custom-20260114-linux-x86_64.7z
 NETRADIANT_URL=https://github.com/Garux/netradiant-custom/releases/download/20260114/$NETRADIANT_FILE
 NETRADIANT_SHA256=f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d
-BSPC_COMMIT=6c11357e6d79a89e88cda2fe0e67c99a8923e116
-BSPC_URL=https://github.com/bnoordhuis/bspc/archive/$BSPC_COMMIT.tar.gz
-BSPC_SHA256=49f0a2d97a59db55f4351cdadf2f806490e3cf2ceaa22e76552c7bb31be07de2
 
 die() {
     echo "tools/get-tools.sh: $*" >&2
@@ -76,8 +73,6 @@ for candidate in cc gcc clang; do
     fi
 done
 [ "$have_c_compiler" = 1 ] || missing="$missing C-compiler-(cc,-gcc-or-clang)"
-
-if command -v tar >/dev/null 2>&1; then :; else missing="$missing tar"; fi
 
 extractor=
 for candidate in 7z 7za 7zr bsdtar; do
@@ -146,7 +141,7 @@ fi
 
 if [ -n "$missing" ]; then
     echo "tools/get-tools.sh: missing requirements:$missing" >&2
-    echo "Needs CMake >= 3.14, Embree 4, oneTBB, C and C++20 compilers, make, tar," >&2
+    echo "Needs CMake >= 3.14, Embree 4, oneTBB, C and C++20 compilers, make," >&2
     echo "plus git, curl, sha256sum and 7z or bsdtar. This script never uses root." >&2
     echo "Install the system packages with your package manager." >&2
     echo "Examples: Arch: cmake embree onetbb gcc make git curl p7zip." >&2
@@ -288,41 +283,10 @@ while IFS= read -r lib; do
 done < "$work/q3map2.libs"
 [ -e "$stage/libxml2.so.2" ] || die "could not collect q3map2's shared libraries"
 
-echo "tools/get-tools.sh: building bspc $BSPC_COMMIT"
-bspc_archive=$work/bspc-$BSPC_COMMIT.tar.gz
-if ! curl -fsSL --retry 3 -o "$bspc_archive" "$BSPC_URL" > "$work/bspc-curl.log" 2>&1; then
-    echo "tools/get-tools.sh: could not download $BSPC_URL" >&2
-    tail -n 20 "$work/bspc-curl.log" >&2
-    exit 1
-fi
-got_sha=$(sha256sum "$bspc_archive" | awk '{ print $1 }')
-if [ "$got_sha" != "$BSPC_SHA256" ]; then
-    echo "tools/get-tools.sh: checksum mismatch for bspc-$BSPC_COMMIT.tar.gz" >&2
-    echo "  expected $BSPC_SHA256" >&2
-    echo "  got      $got_sha" >&2
-    exit 1
-fi
-if ! tar -xzf "$bspc_archive" -C "$work" > "$work/bspc-extract.log" 2>&1; then
-    echo "tools/get-tools.sh: could not unpack bspc-$BSPC_COMMIT.tar.gz" >&2
-    tail -n 20 "$work/bspc-extract.log" >&2
-    exit 1
-fi
-[ -f "$work/bspc-$BSPC_COMMIT/Makefile" ] || die "the bspc archive did not contain bspc-$BSPC_COMMIT/Makefile"
-# Its MD4 takes `unsigned long` as four bytes; on 64-bit Linux that gives the wrong level checksum
-# and the games call the bot file out of date. Make it a 32-bit word.
-md4=$work/bspc-$BSPC_COMMIT/deps/qcommon/md4.c
-sed -i 's/^typedef unsigned long int UINT4;/typedef unsigned int UINT4;/' "$md4"
-grep -q '^typedef unsigned int UINT4;' "$md4" || die "could not fix bspc's MD4 word size"
-# Old C: newer GCC turns these warnings into errors, so keep them as warnings.
-if ! make -C "$work/bspc-$BSPC_COMMIT" -j"$jobs" CC="$cc_compiler" \
-        CFLAGS='-Dstricmp=strcasecmp -DCom_Memcpy=memcpy -DCom_Memset=memset -DMAC_STATIC= -DQDECL= -DLINUX -DBSPC -D_FORTIFY_SOURCE=2 -I. -Ideps -std=gnu99 -fcommon -O2 -ffast-math -Wno-error=implicit-function-declaration -Wno-error=incompatible-pointer-types -Wno-error=int-conversion' \
-        > "$work/bspc-build.log" 2>&1; then
-    echo "tools/get-tools.sh: building bspc failed" >&2
-    tail -n 20 "$work/bspc-build.log" >&2
-    exit 1
-fi
-[ -f "$work/bspc-$BSPC_COMMIT/bspc" ] || die "the build did not produce bspc"
-cp "$work/bspc-$BSPC_COMMIT/bspc" "$stage/bspc"
+# NetRadiant's maintained mbspc, the same bspc the Windows script uses; it links only libc and libm.
+mbspc=$qroot/usr/bin/mbspc.x86_64
+[ -f "$mbspc" ] || die "the NetRadiant AppImage did not contain mbspc"
+cp "$mbspc" "$stage/bspc"
 chmod +x "$stage/bspc"
 
 rm -rf "$bin_dir"
