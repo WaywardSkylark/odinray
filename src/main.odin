@@ -263,8 +263,8 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> 
 	grey := scene.add_material(s, scene.Material{color = meshio.import_color(m), roughness = 0.7})
 	id := scene.add_mesh(s, m)
 	name := filepath.short_stem(path)
-	// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
-	size: f32 = 1.0 / 32 if meshio.is_quake_model(path) else 1
+	// Models in model units are scaled by the loader; odinray's unit is about a metre.
+	size: f32 = m.import_scale if m.import_scale > 0 else 1
 	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
 	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
 	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
@@ -853,7 +853,7 @@ main :: proc() {
 			}
 		}
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
-		// Quake models play at 10 frames a second, the rate their games use. The Rig tab
+		// Animated models play at 10 frames a second. The Rig tab
 		// stops playback and shows the pose frame.
 		if panel_tab == 5 do playing = false
 		if n := scene.find_node(&s, selected); playing && panel_tab != 5 && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {

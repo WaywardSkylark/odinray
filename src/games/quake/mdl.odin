@@ -6,7 +6,7 @@
 //
 // The Quake palette is not copied. The writer stores a blank 64x64 skin and normal index 0;
 // the reader skips pixels and normals. This keeps the format code free of game data.
-package meshio
+package quake
 
 import "core:fmt"
 import "core:math"
@@ -90,7 +90,7 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 			q := [3]f32{f32(mdl_get_u8(&b, at)) * scale[0] + origin[0],
 			            f32(mdl_get_u8(&b, at + 1)) * scale[1] + origin[1],
 			            f32(mdl_get_u8(&b, at + 2)) * scale[2] + origin[2]}
-			append(pos, from_quake(q))
+			append(pos, md3_from_quake(q))
 			at += 4
 		}
 	}
@@ -145,7 +145,7 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
 	radius := f32(0)
 	for f in frame_pos do for p in f {
-		q := to_quake(p)
+		q := md3_to_quake(p)
 		lo = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}
 		hi = {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
 		radius = max(radius, math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z))
@@ -185,7 +185,7 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		append(&out, 0, 0, 0, 0, 255, 255, 255, 0)
 		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)
 		for k in keys {
-			q := to_quake(frame_pos[f][k.vertex])
+			q := md3_to_quake(frame_pos[f][k.vertex])
 			for i in 0 ..< 3 do append(&out, u8(clamp(math.round((q[i] - origin[i]) / scale[i]), 0, 255)))
 			append(&out, 0)   // normal index: no Quake palette or normal table is copied
 		}
@@ -195,12 +195,14 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 }
 
 load_mdl :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	native := meshio_native_path(path)
+	native := native_path(path)
 	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
 	m, ok, message = read_mdl(data)
 	if ok {
 		m.source = strings.clone(path)
+		resolve_model_images(&m)
+		m.import_scale = 1.0 / 32.0
 		m.saved = m.version
 	}
 	return
@@ -210,7 +212,7 @@ save_mdl :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
 	bytes, wok, wmessage := write_mdl(m, path)
 	if !wok do return false, wmessage
 	defer delete(bytes)
-	native := meshio_native_path(path)
+	native := native_path(path)
 	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }

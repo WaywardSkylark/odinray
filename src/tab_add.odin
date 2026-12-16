@@ -8,7 +8,7 @@ import "src:scene"
 import "src:terrain"
 import "src:ui"
 import "src:panellayout"
-import "src:player"
+import "src:games/quake"
 
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
@@ -53,10 +53,10 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	}
 	ui.tooltip(c, X, 260, W, 18, "Bring in an .obj, .gltf, .glb, .md3, .md2 or .mdl model")
 	if import_len > 0 {
-		if _, is_player := player.player_files(string(import_buf[:import_len])); is_player {
+		if _, is_player := quake.player_files(string(import_buf[:import_len])); is_player {
 			if ui.button(c, 62, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import whole player") {
 				path := string(import_buf[:import_len])
-				node, message := player.import_player(s, history, path)
+				node, message := quake.import_player(s, history, path)
 				if node != 0 {
 					selected = node
 					edit_message = fmt.bprintf(edit_message_buf[:], "imported whole player %s", path)
@@ -75,7 +75,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 	}
 	if ui.button(c, 63, X, 304, W, 18, "Player start") {
-		// Quake's player origin sits 24 units (0.75 odinray units) above the floor.
+		// A player start origin sits 0.75 odinray units above the floor.
 		at := maths.Vec3{s.camera.target.x, 0.75, s.camera.target.z}
 		material := scene.Material_ID(0)
 		if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
