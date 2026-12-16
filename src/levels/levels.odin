@@ -12,7 +12,7 @@ import "src:maths"
 import "src:scene"
 
 DEFAULT_MAX_TERRAIN_CELLS :: 8   // per axis: a 129 x 129 grid becomes 8 x 8 cells (128 prisms)
-MAX_SOLID_FACES :: 20
+MAX_SOLID_FACES :: 64
 TERRAIN_BASE :: f32(-1)          // scene units below the terrain's zero height
 
 Material :: struct {
@@ -57,7 +57,7 @@ Curve :: struct {
 	radius:    f32,
 	height:    f32,               // 0 for a sphere
 	material:  int,               // index into Level.materials
-	solid:     int,               // index in Level.solids for cylinder/cone, -1 for sphere
+	solid:     int,               // index in Level.solids for the curve's brush, or -1 if none
 }
 
 Skipped_Counts :: struct {
@@ -372,7 +372,6 @@ skipped_message :: proc(sk: Skipped_Counts) -> string {
 		if n <= 0 do return
 		append(parts, fmt.tprintf("%d %s", n, name))
 	}
-	add(&parts, sk.spheres, "sphere")
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
 	add(&parts, sk.meshes, "mesh")
@@ -431,8 +430,12 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			case scene.Heightfield:
 				add_terrain(&l, xf, sh, mi, options.max_terrain_cells)
 			case scene.Sphere:
-				l.skipped.spheres += 1
-				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = -1})
+				before := len(l.solids)
+				// A glowing sphere is a lamp: its light entity sits at the centre, and a brush around it
+				// would leave the whole level unlit, so it keeps no brush.
+				glows := int(n.material) >= 0 && int(n.material) < len(s.materials) && s.materials[n.material].emission != {}
+				if !glows do add_sphere(&l, xf, sh.radius, mi)
+				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1})
 			case scene.Torus:
 				l.skipped.tori += 1
 			case scene.Mesh_Ref:

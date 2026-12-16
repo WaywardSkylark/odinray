@@ -39,8 +39,8 @@ plane_include :: proc(lo, hi: ^scene.Vec3, have: ^bool, p: scene.Vec3) {
 	hi^ = {max(hi.x, p.x), max(hi.y, p.y), max(hi.z, p.z)}
 }
 
-// Include a curve's world bounds in the content box that planes will cover. Spheres have no
-// companion solid, so their bounds must come from the curve list.
+// Include a curve's world bounds in the content box that planes will cover. Spheres use exact
+// spherical bounds, a little wider than their faceted brush hull.
 @(private)
 plane_include_curve :: proc(lo, hi: ^scene.Vec3, have: ^bool, curve: Curve) {
 	c_lo, c_hi: scene.Vec3

@@ -22,7 +22,7 @@ Map_Result :: struct {
 }
 
 Map_Brush :: struct {
-	faces:      [20]Map_Face,
+	faces:      [levels.MAX_SOLID_FACES]Map_Face,
 	face_count: int,
 	material:   int,   // material number, or -1 for the seal's sky texture
 }
