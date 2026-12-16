@@ -9,7 +9,6 @@ import "src:terrain"
 import "src:ui"
 import "src:panellayout"
 import "src:games/quake"
-import "core:path/filepath"
 
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
@@ -40,16 +39,18 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
 	}
 	// Import opens a real file dialog; the last chosen path is kept for the player button.
-	label_clip := ui.Rect{X, 226, W, ui.GLYPH_H}
+	label_clip := ui.Rect{X, panellayout.ADD_LABEL_Y, W, ui.GLYPH_H}
 	if import_len > 0 {
-		ui.label(c, X, 226, filepath.base(string(import_buf[:import_len])), true, &label_clip)
+		ui.label(c, X, panellayout.ADD_LABEL_Y, ui.path_end(string(import_buf[:import_len]), W), true, &label_clip)
 	} else {
-		ui.label(c, X, 226, "Model or .bsp level", true, &label_clip)
+		ui.label(c, X, panellayout.ADD_LABEL_Y, "Model or .bsp level", true, &label_clip)
 	}
 	if ui.button(c, 61, X, panellayout.ADD_IMPORT_Y, W, 18, "Import...") {
 		request_file_dialog(.Import_Model, "")
 	}
 	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or level file (.obj, .gltf, .glb, .md3, .md2, .mdl or a compiled .bsp level)")
+	// The rows under Import follow it with no gaps; Import whole player shows only for a player part.
+	y := panellayout.ADD_PLAYER_Y
 	if import_len > 0 {
 		if _, is_player := quake.player_files(string(import_buf[:import_len])); is_player {
 			if ui.button(c, 62, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import whole player") {
@@ -63,6 +64,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				}
 			}
 			ui.tooltip(c, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import lower.md3, upper.md3 and head.md3 as one player")
+			y += panellayout.ADD_ROW_STEP
 		}
 	}
 	if ui.button(c, 58, X, 200, W, 18, "Terrain") {
@@ -72,15 +74,16 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
 		selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 	}
-	if ui.button(c, 63, X, 304, W, 18, "Player start") {
+	if ui.button(c, 63, X, y, W, panellayout.ADD_BUTTON_H, "Player start") {
 		// A player start origin sits 0.75 odinray units above the floor.
 		at := maths.Vec3{s.camera.target.x, 0.75, s.camera.target.z}
 		material := scene.Material_ID(0)
 		if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
 		selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, material)
 	}
-	ui.tooltip(c, X, 304, W, 18, "Where the player starts in an exported Quake level")
-	if ui.button(c, 64, X, 326, W, 18, "Level room") {
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Where the player starts in an exported Quake level")
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, 64, X, y, W, panellayout.ADD_BUTTON_H, "Level room") {
 		// A sealed starter room with its own light and player start, placed under the camera target.
 		at := maths.Vec3{s.camera.target.x, 0, s.camera.target.z}
 		// Its own plain wall material, so the room never picks up a glass or mirror look.
@@ -89,6 +92,6 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
 		want_focus = true
 	}
-	ui.tooltip(c, X, 326, W, 18, "A sealed room with a light and a player start")
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A sealed room with a light and a player start")
 	return selected
 }

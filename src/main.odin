@@ -857,6 +857,7 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
+		import_len = copy(import_buf[:], import_path)   // the last import, as the Add tab shows it
 		if _, message := import_model(&s, nil, import_path, game_dir); message != "" {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
