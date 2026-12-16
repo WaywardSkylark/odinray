@@ -107,7 +107,7 @@ Q1_GOLDEN_MAP :: `{
 }
 {
 "classname" "light"
-"origin" "32 0 48"
+"origin" "32 0 38.4"
 "light" "600"
 "_color" "255 128 0"
 }
