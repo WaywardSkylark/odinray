@@ -19,96 +19,14 @@ BSP_Lump :: struct {
 // Read a BSP29 header (version and the 15 lump table entries).
 read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP_Lump, ok: bool) {
 	if len(data) < 4 + BSP_LUMP_COUNT * 8 do return
-	version = int(le32(data, 0))
+	version = int(read_le32(data, 0))
 	if version < 0 do return
 	for i in 0 ..< BSP_LUMP_COUNT {
 		at := 4 + i * 8
-		lumps[i].offset = int(le32(data, at))
-		lumps[i].length = int(le32(data, at + 4))
+		lumps[i].offset = int(read_le32(data, at))
+		lumps[i].length = int(read_le32(data, at + 4))
 	}
 	return version, lumps, true
-}
-
-@(private)
-find_tools_bin :: proc() -> string {
-	check :: proc(dir: string) -> bool {
-		q, e1 := filepath.join({dir, "qbsp"}, context.temp_allocator)
-		v, e2 := filepath.join({dir, "vis"}, context.temp_allocator)
-		l, e3 := filepath.join({dir, "light"}, context.temp_allocator)
-		if e1 != .None || e2 != .None || e3 != .None do return false
-		return os.exists(q) && os.exists(v) && os.exists(l)
-	}
-	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
-	if cwd_err == nil {
-		if p, err := filepath.join({cwd, "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
-	}
-	exe_dir, exe_err := os.get_executable_directory(context.temp_allocator)
-	if exe_err == nil {
-		if p, err := filepath.join({exe_dir, "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
-		if p, err := filepath.join({exe_dir, "..", "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
-	}
-	return ""
-}
-
-@(private)
-find_error_line :: proc(text: string) -> string {
-	start := 0
-	for i in 0 ..= len(text) {
-		if i == len(text) || text[i] == '\n' {
-			line := strings.trim_space(text[start:i])
-			if len(line) > 0 && (strings.contains(line, "ERROR") || strings.contains(line, "Error") || strings.contains(line, "error")) {
-				if len(line) > 180 do line = line[:180]
-				return line
-			}
-			start = i + 1
-		}
-	}
-	return ""
-}
-
-@(private)
-run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, message: string) {
-	cmd := make([]string, len(args) + 1, context.temp_allocator)
-	cmd[0] = tool
-	copy(cmd[1:], args)
-	state, out, errout, err := os.process_exec(os.Process_Desc{working_dir = dir, command = cmd}, context.allocator)
-	defer {
-		delete(out)
-		delete(errout)
-	}
-	if err != nil do return false, fmt.aprintf("%s could not run", name)
-	combined := strings.concatenate({string(out), "\n", string(errout)}, context.temp_allocator)
-	if strings.contains(combined, "Reached occupant") || strings.contains(combined, "Leak file written") {
-		return false, fmt.aprintf("%s leaked: the level is not sealed", name)
-	}
-	if state.exit_code != 0 || !state.success {
-		line := find_error_line(combined)
-		if line != "" do return false, fmt.aprintf("%s failed: %s", name, line)
-		return false, fmt.aprintf("%s failed", name)
-	}
-	if strings.contains(combined, "*** ERROR") {
-		line := find_error_line(combined)
-		if line == "" do line = "error"
-		return false, fmt.aprintf("%s failed: %s", name, line)
-	}
-	return true, ""
-}
-
-@(private)
-cleanup_tool_files :: proc(dir, stem: string) {
-	suffixes := [11]string{".prt", ".log", "-vis.log", "-light.log", ".pts", ".srf", ".lit", ".content.json", ".texinfo.json", ".leak.prt", ".leak-leaf-volumes.map"}
-	for suffix in suffixes {
-		p, err := filepath.join({dir, strings.concatenate({stem, suffix}, context.temp_allocator)}, context.temp_allocator)
-		if err == .None do os.remove(p)
-	}
-}
-
-@(private)
-has_bsp_suffix :: proc(path: string) -> bool {
-	if len(path) < 4 do return false
-	i := len(path) - 4
-	return (path[i] == '.' && (path[i + 1] == 'b' || path[i + 1] == 'B') &&
-		(path[i + 2] == 's' || path[i + 2] == 'S') && (path[i + 3] == 'p' || path[i + 3] == 'P'))
 }
 
 // Export a plain level description as a Quake 1 level. Writes <stem>.map and <stem>.wad beside
