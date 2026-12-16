@@ -7,6 +7,7 @@ import "core:os"
 import "core:path/filepath"
 import "src:scene"
 import "src:levels"
+import "src:games/quake"
 
 Q2_WAL_WIDTH :: 64
 Q2_WAL_HEADER_SIZE :: 100
@@ -19,32 +20,17 @@ material_name :: proc(index: int) -> string {
 	return fmt.tprintf("odinray/mat%d", index)
 }
 
-@(private)
-wal_le32 :: proc(b: []u8, at: int) -> u32 {
-	if at < 0 || at + 4 > len(b) do return 0
-	return u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24
-}
-
-@(private)
-wal_put_u32 :: proc(b: []u8, at: int, v: u32) {
-	if at < 0 || at + 4 > len(b) do return
-	b[at] = u8(v)
-	b[at + 1] = u8(v >> 8)
-	b[at + 2] = u8(v >> 16)
-	b[at + 3] = u8(v >> 24)
-}
-
 // Build one solid 64x64 WAL with the four mip levels all filled with the nearest palette index.
-build_wal :: proc(texture_name: string, color: scene.Vec3, pal: Palette, flags: u32 = 0) -> []u8 {
+build_wal :: proc(texture_name: string, color: scene.Vec3, pal: quake.Palette, flags: u32 = 0) -> []u8 {
 	out := make([]u8, Q2_WAL_SIZE, context.allocator)
 	n := min(len(texture_name), 31)
 	for i in 0 ..< n do out[i] = texture_name[i]
-	wal_put_u32(out, 32, Q2_WAL_WIDTH)
-	wal_put_u32(out, 36, Q2_WAL_WIDTH)
+	quake.write_le32(out, 32, Q2_WAL_WIDTH)
+	quake.write_le32(out, 36, Q2_WAL_WIDTH)
 	offsets := [4]u32{100, 4196, 5220, 5476}
-	for off, i in offsets do wal_put_u32(out, 40 + i * 4, off)
-	wal_put_u32(out, 88, flags)
-	pixel := palette_index(color, pal)
+	for off, i in offsets do quake.write_le32(out, 40 + i * 4, off)
+	quake.write_le32(out, 88, flags)
+	pixel := quake.palette_index(color, pal)
 	for i in Q2_WAL_HEADER_SIZE ..< Q2_WAL_SIZE do out[i] = pixel
 	return out
 }
@@ -65,13 +51,13 @@ read_wal_header :: proc(data: []u8) -> (header: WAL_Header, ok: bool) {
 	n := 0
 	for n < 32 && data[n] != 0 do n += 1
 	header.name = string(data[:n])
-	header.width = int(wal_le32(data, 32))
-	header.height = int(wal_le32(data, 36))
+	header.width = int(quake.read_le32(data, 32))
+	header.height = int(quake.read_le32(data, 36))
 	if header.width <= 0 || header.height <= 0 do return {}, false
-	for i in 0 ..< 4 do header.offsets[i] = int(wal_le32(data, 40 + i * 4))
-	header.flags = wal_le32(data, 88)
-	header.contents = wal_le32(data, 92)
-	header.value = wal_le32(data, 96)
+	for i in 0 ..< 4 do header.offsets[i] = int(quake.read_le32(data, 40 + i * 4))
+	header.flags = quake.read_le32(data, 88)
+	header.contents = quake.read_le32(data, 92)
+	header.value = quake.read_le32(data, 96)
 	for level in 0 ..< 4 {
 		off := header.offsets[level]
 		if off < Q2_WAL_HEADER_SIZE || off > len(data) do return {}, false
@@ -104,7 +90,7 @@ read_wal_mip :: proc(data: []u8, level: int) -> ([]u8, bool) {
 
 // Write one solid WAL per level material plus a sky WAL under <out_dir>/textures/odinray.
 // On failure message is a plain error owned by the caller; it is "" on success.
-write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: Palette) -> (ok: bool, message: string) {
+write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	tex_dir, join_err := filepath.join({out_dir, "textures", "odinray"}, context.temp_allocator)
 	if join_err != .None do return false, fmt.aprintf("bad output folder %s", out_dir)

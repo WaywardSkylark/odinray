@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "src:games/quake"
 import "src:levels"
 
 BSP_MAGIC :: "IBSP"
@@ -17,31 +18,17 @@ BSP_Lump :: struct {
 	length: int,
 }
 
-@(private)
-q2_le32 :: proc(b: []u8, at: int) -> u32 {
-	if at < 0 || at + 4 > len(b) do return 0
-	return u32(b[at]) | (u32(b[at + 1]) << 8) | (u32(b[at + 2]) << 16) | (u32(b[at + 3]) << 24)
-}
-
 // Read a Quake II BSP38 header (magic, version and the 19 lump table entries).
 read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP_Lump, ok: bool) {
 	if len(data) < 8 + BSP_LUMP_COUNT * 8 do return
 	if data[0] != 'I' || data[1] != 'B' || data[2] != 'S' || data[3] != 'P' do return
-	version = int(q2_le32(data, 4))
+	version = int(quake.read_le32(data, 4))
 	for i in 0 ..< BSP_LUMP_COUNT {
 		at := 8 + i * 8
-		lumps[i].offset = int(q2_le32(data, at))
-		lumps[i].length = int(q2_le32(data, at + 4))
+		lumps[i].offset = int(quake.read_le32(data, at))
+		lumps[i].length = int(quake.read_le32(data, at + 4))
 	}
 	return version, lumps, true
-}
-
-@(private)
-has_bsp_suffix :: proc(path: string) -> bool {
-	if len(path) < 4 do return false
-	i := len(path) - 4
-	return (path[i] == '.' && (path[i + 1] == 'b' || path[i + 1] == 'B') &&
-		(path[i + 2] == 's' || path[i + 2] == 'S') && (path[i + 3] == 'p' || path[i + 3] == 'P'))
 }
 
 // Export a plain level description as a Quake II level. Writes <stem>.map and
@@ -56,7 +43,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 		joined, je := filepath.join({out_arg, "level.bsp"}, context.temp_allocator)
 		if je != .None do return false, fmt.aprintf("bad output folder %s", bsp_path)
 		out_arg = joined
-	} else if !has_bsp_suffix(out_arg) {
+	} else if !quake.has_bsp_suffix(out_arg) {
 		out_arg = strings.concatenate({out_arg, ".bsp"}, context.temp_allocator)
 	}
 	abs := out_arg
@@ -69,7 +56,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	out_dir := filepath.dir(abs)
 	out_name := filepath.base(abs)
-	stem := out_name[:len(out_name) - 4] if has_bsp_suffix(out_name) else out_name
+	stem := out_name[:len(out_name) - 4] if quake.has_bsp_suffix(out_name) else out_name
 	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
 	map_path, _ := filepath.join({out_dir, map_file}, context.temp_allocator)
@@ -98,7 +85,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	if wal_msg != "" do delete(wal_msg)
 
-	tools := find_tools_bin()
+	tools := quake.find_tools_bin()
 	if tools == "" do return false, fmt.aprintf("map tools not found in tools/bin (run tools/get-tools.sh first)")
 	qbsp_path, _ := filepath.join({tools, "qbsp"}, context.temp_allocator)
 	vis_path, _ := filepath.join({tools, "vis"}, context.temp_allocator)
@@ -110,36 +97,36 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 
 	_ = os.remove(bsp_path_final)
-	cleanup_tool_files(out_dir, stem)
+	quake.cleanup_tool_files(out_dir, stem)
 	tool_ok: bool
 	tool_msg: string
-	tool_ok, tool_msg = run_tool(qbsp_path, "qbsp", {"-q2bsp", map_file}, out_dir)
+	tool_ok, tool_msg = quake.run_tool(qbsp_path, "qbsp", {"-q2bsp", map_file}, out_dir)
 	if !tool_ok {
-		cleanup_tool_files(out_dir, stem)
+		quake.cleanup_tool_files(out_dir, stem)
 		return false, tool_msg
 	}
-	tool_ok, tool_msg = run_tool(vis_path, "vis", {bsp_file}, out_dir)
+	tool_ok, tool_msg = quake.run_tool(vis_path, "vis", {bsp_file}, out_dir)
 	if !tool_ok {
-		cleanup_tool_files(out_dir, stem)
+		quake.cleanup_tool_files(out_dir, stem)
 		return false, tool_msg
 	}
-	tool_ok, tool_msg = run_tool(light_path, "light", {bsp_file}, out_dir)
+	tool_ok, tool_msg = quake.run_tool(light_path, "light", {bsp_file}, out_dir)
 	if !tool_ok {
-		cleanup_tool_files(out_dir, stem)
+		quake.cleanup_tool_files(out_dir, stem)
 		return false, tool_msg
 	}
 
 	data, rerr := os.read_entire_file(bsp_path_final, context.temp_allocator)
 	if rerr != nil {
-		cleanup_tool_files(out_dir, stem)
+		quake.cleanup_tool_files(out_dir, stem)
 		return false, fmt.aprintf("qbsp did not write %s", bsp_path_final)
 	}
 	version, _, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION {
-		cleanup_tool_files(out_dir, stem)
+		quake.cleanup_tool_files(out_dir, stem)
 		return false, fmt.aprintf("%s is not a Quake II BSP (IBSP version 38)", bsp_path_final)
 	}
-	cleanup_tool_files(out_dir, stem)
+	quake.cleanup_tool_files(out_dir, stem)
 	msg := ""
 	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
 	return true, msg

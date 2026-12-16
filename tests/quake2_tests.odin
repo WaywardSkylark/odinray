@@ -6,6 +6,7 @@ import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "src:games/quake"
 import "src:games/quake2"
 import "src:levels"
 import "src:maths"
@@ -68,11 +69,11 @@ q2_make_pak :: proc(name: string, contents: []u8) -> []u8 {
 
 @(test)
 quake2_coordinate_conversion :: proc(t: ^testing.T) {
-	q := quake2.to_quake({1, 2, 3})
+	q := quake.to_quake({1, 2, 3})
 	testing.expectf(t, q2_near3(q, {32, -96, 64}), "odinray (1,2,3) is Quake II (32,-96,64), got %v", q)
-	back := quake2.from_quake(q)
+	back := quake.from_quake(q)
 	testing.expectf(t, q2_near3(back, {1, 2, 3}), "conversion round trips, got %v", back)
-	d := quake2.to_quake_dir({1, 2, 3})
+	d := quake.to_quake_dir({1, 2, 3})
 	testing.expectf(t, q2_near3(d, {1, -3, 2}, 1e-5), "direction conversion got %v", d)
 }
 
@@ -115,9 +116,15 @@ quake2_map_entities_and_brushes :: proc(t: ^testing.T) {
 	for line in strings.split_lines(res.text, context.temp_allocator) {
 		trimmed := strings.trim_space(line)
 		if !strings.has_prefix(trimmed, "(") do continue
-		face, ok := quake2.read_map_face(trimmed)
+		face, ok := quake.read_map_face(trimmed)
 		if !ok do continue
 		testing.expect(t, !strings.contains(face.texture, ".wal") && !strings.has_prefix(face.texture, "textures/"), "map texture is a relative path without extension")
+		testing.expectf(t, face.has_extras, "Quake II face line has contents/surface/value fields: %s", trimmed)
+		if face.has_extras {
+			want_surface := 4 if face.texture == "odinray/sky" else 0
+			testing.expectf(t, face.contents == 0 && face.surface == want_surface && face.value == 0,
+				"face extras are 0 %d 0 for %s, got %d %d %d", want_surface, face.texture, face.contents, face.surface, face.value)
+		}
 		if face.texture == "odinray/mat0" do mat_faces += 1
 		if face.texture == "odinray/mat1" do lamp_faces += 1
 		if face.texture == "odinray/sky" do sky_faces += 1
@@ -136,7 +143,7 @@ quake2_wal_layout_and_palette :: proc(t: ^testing.T) {
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
 
-	pal := quake2.fallback_palette()
+	pal := quake.fallback_palette()
 	testing.expect(t, pal[0] == {0, 0, 0} && pal[255] == {255, 255, 255} && pal[85] == {85, 85, 85}, "fallback palette is a greyscale ramp")
 	dir := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-quake2-wal"}, context.temp_allocator)
 	_ = os.remove_all(dir)
@@ -160,7 +167,7 @@ quake2_wal_layout_and_palette :: proc(t: ^testing.T) {
 		testing.expect(t, hdr.offsets == [4]int{100, 4196, 5220, 5476}, "WAL mip offsets")
 		testing.expectf(t, hdr.flags == (quake2.Q2_SURF_SKY if i == 2 else 0), "WAL flags %d", hdr.flags)
 		testing.expect(t, hdr.contents == 0 && hdr.value == 0, "WAL contents and value are zero")
-		expected := quake2.palette_index(lvl.background_color if i == 2 else lvl.materials[i].color, pal)
+		expected := quake.palette_index(lvl.background_color if i == 2 else lvl.materials[i].color, pal)
 		for level in 0 ..< 4 {
 			mip, mok := quake2.read_wal_mip(data, level)
 			size := 64 >> uint(level)
