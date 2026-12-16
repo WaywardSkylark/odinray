@@ -98,8 +98,20 @@ ADD_LABEL_Y :: 222
 ADD_IMPORT_Y :: 232
 ADD_ROW_STEP :: 22
 ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
+ADD_GAME_ITEM_Y :: ADD_PLAYER_Y + ADD_ROW_STEP   // Game item, when Import whole player does not show
 ADD_BUTTON_H :: 18
-ADD_LAST_Y :: ADD_PLAYER_Y + 2 * ADD_ROW_STEP  // Level room, when Import whole player shows
+ADD_LAST_Y :: ADD_PLAYER_Y + 3 * ADD_ROW_STEP  // Level room, when Import whole player and Game item show
+
+// Shape tab rows for a selected game item: position X/Y/Z, then Kind beside its dropdown, then
+// Delete. Items have no Scale, Turn or Tilt.
+ITEM_X_Y :: 158
+ITEM_Y_Y :: 177
+ITEM_Z_Y :: 196
+ITEM_KIND_Y :: 215
+ITEM_DELETE_Y :: 234
+ITEM_ROW_H :: 18
+ITEM_KIND_LABEL_W :: 32
+ITEM_KIND_LABEL :: "Kind"
 
 // Panel tabs: Add first, then Shape, Look, Paint, Rig, Sky and Level in two rows that end just
 // above the tab content at 138 px. Row 0 has four tabs, row 1 has three.

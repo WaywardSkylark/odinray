@@ -13,7 +13,7 @@ Pointer :: struct {
 	wheel:    int,
 }
 
-MAX_DROPDOWN_ROWS :: 16
+MAX_DROPDOWN_ROWS :: 18
 
 Text_Input :: struct {
 	bytes:     []u8,

@@ -56,6 +56,56 @@ draw_line_3d :: proc(t: ^Target, vp: maths.Mat4, a, b: maths.Vec3, color: u32) {
 	}
 }
 
+// The viewport colour of a game item: health green, armor blue, weapons orange and ammo yellow.
+// A selected marker is brighter than the same item unselected.
+item_marker_color :: proc(kind: scene.Item_Kind, selected: bool) -> u32 {
+	base: u32
+	switch kind {
+	case .Health, .Mega_Health:
+		base = 0x0038E070
+	case .Armor, .Heavy_Armor:
+		base = 0x003890FF
+	case .Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher,
+	     .Lightning_Gun, .Railgun, .Plasma_Gun:
+		base = 0x00FF7828
+	case .Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs:
+		base = 0x00E8D038
+	}
+	if !selected do return base
+	brighten :: proc(c: u32) -> u32 { return min(u32(255), c + (255 - c) / 2 + 32) }
+	r := brighten((base >> 16) & 0xff)
+	g := brighten((base >> 8) & 0xff)
+	b := brighten(base & 0xff)
+	return (r << 16) | (g << 8) | b
+}
+
+// A small diamond-shaped box around each game item. Viewport-only, like the player start marker:
+// the raytracer's flattening only accepts Shape nodes, so Item never enters its scene.
+draw_game_items :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
+	aspect := f32(t.w) / f32(t.h)
+	vp := viewport_matrix(s, aspect)
+	for &n in s.nodes {
+		item, is_item := n.kind.(scene.Item)
+		if !is_item do continue
+		if !raster_node_visible(s, &n) do continue
+		origin := scene.node_world_xform(s, &n).position
+		col := item_marker_color(item.kind, n.id == selected)
+		r: f32 = 0.22
+		top := origin + scene.Vec3{0, r, 0}
+		bottom := origin - scene.Vec3{0, r, 0}
+		pts := [4]scene.Vec3{
+			origin + scene.Vec3{r, 0, 0},
+			origin - scene.Vec3{r, 0, 0},
+			origin + scene.Vec3{0, 0, r},
+			origin - scene.Vec3{0, 0, r},
+		}
+		for p in pts {
+			draw_line_3d(t, vp, top, p, col)
+			draw_line_3d(t, vp, bottom, p, col)
+		}
+	}
+}
+
 // A small upright marker for each Player start.  It is viewport-only: the raytracer's flattening
 // only accepts Shape nodes, so Player_Start never enters its scene.
 draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
@@ -177,6 +227,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	}
 	if selected != 0 do outline(t, selected, s)
 	draw_player_starts(t, s, selected)
+	draw_game_items(t, s, selected)
 	if profile != nil {
 		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}

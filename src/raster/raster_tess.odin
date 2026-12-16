@@ -596,6 +596,10 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
 		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
 		if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
+		if item, is_item := n.kind.(scene.Item); is_item {
+			h = hu32(h, 22)
+			h = hu32(h, u32(item.kind))
+		}
 	}
 	for m in s.materials {
 		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
