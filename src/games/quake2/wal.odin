@@ -35,6 +35,34 @@ build_wal :: proc(texture_name: string, color: scene.Vec3, pal: quake.Palette, f
 	return out
 }
 
+// Build one 64x64 WAL for a material, quantizing its pattern tile per mip level. Flat
+// materials take the same solid-index path as build_wal so their bytes stay unchanged.
+build_wal_material :: proc(texture_name: string, material: levels.Material, pal: quake.Palette, flags: u32 = 0) -> []u8 {
+	out := make([]u8, Q2_WAL_SIZE, context.allocator)
+	n := min(len(texture_name), 31)
+	for i in 0 ..< n do out[i] = texture_name[i]
+	quake.write_le32(out, 32, Q2_WAL_WIDTH)
+	quake.write_le32(out, 36, Q2_WAL_WIDTH)
+	offsets := [4]u32{100, 4196, 5220, 5476}
+	for off, i in offsets do quake.write_le32(out, 40 + i * 4, off)
+	quake.write_le32(out, 88, flags)
+	if material.pattern.kind == .None {
+		pixel := quake.palette_index(material.color, pal)
+		for i in Q2_WAL_HEADER_SIZE ..< Q2_WAL_SIZE do out[i] = pixel
+		return out
+	}
+	for level in 0 ..< 4 {
+		size := Q2_WAL_WIDTH >> uint(level)
+		tile := levels.render_material_tile(material, size)
+		base := int(offsets[level])
+		for i in 0 ..< size * size {
+			out[base + i] = quake.palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal)
+		}
+		delete(tile)
+	}
+	return out
+}
+
 WAL_Header :: struct {
 	name:     string,
 	width:    int,
@@ -88,7 +116,7 @@ read_wal_mip :: proc(data: []u8, level: int) -> ([]u8, bool) {
 	return data[off : off + size], true
 }
 
-// Write one solid WAL per level material plus a sky WAL under <out_dir>/textures/odinray.
+// Write one WAL per level material (pattern tile or flat colour) plus a sky WAL under <out_dir>/textures/odinray.
 // On failure message is a plain error owned by the caller; it is "" on success.
 write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
@@ -101,7 +129,7 @@ write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette
 		file_name := fmt.tprintf("mat%d.wal", i)
 		path, path_err := filepath.join({tex_dir, file_name}, context.temp_allocator)
 		if path_err != .None do return false, fmt.aprintf("could not write %s", file_name)
-		wal := build_wal(material_name(i), m.color, pal, 0)
+		wal := build_wal_material(material_name(i), m, pal, 0)
 		write_err := os.write_entire_file(path, wal)
 		delete(wal)
 		if write_err != nil do return false, fmt.aprintf("could not write %s", path)

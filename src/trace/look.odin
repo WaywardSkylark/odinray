@@ -44,68 +44,8 @@ apply_haze :: proc(fs: ^Flat_Scene, color: Vec3, distance: f32) -> Vec3 {
 }
 
 @(private)
-hash01 :: proc(x, y, z: int) -> f32 {
-	h := hash3(u64(x + 4096), u64(y + 4096), u64(z + 4096))
-	return f32(h & 0xffffff) / f32(0xffffff)
-}
-
-@(private)
-value_noise :: proc(p: Vec3) -> f32 {
-	x := math.floor(p.x)
-	y := math.floor(p.y)
-	z := math.floor(p.z)
-	fx := p.x - x
-	fy := p.y - y
-	fz := p.z - z
-	ix, iy, iz := int(x), int(y), int(z)
-	u := fx * fx * (3 - 2 * fx)
-	v := fy * fy * (3 - 2 * fy)
-	w := fz * fz * (3 - 2 * fz)
-	c000 := hash01(ix, iy, iz)
-	c100 := hash01(ix + 1, iy, iz)
-	c010 := hash01(ix, iy + 1, iz)
-	c110 := hash01(ix + 1, iy + 1, iz)
-	c001 := hash01(ix, iy, iz + 1)
-	c101 := hash01(ix + 1, iy, iz + 1)
-	c011 := hash01(ix, iy + 1, iz + 1)
-	c111 := hash01(ix + 1, iy + 1, iz + 1)
-	x00 := c000 + (c100 - c000) * u
-	x10 := c010 + (c110 - c010) * u
-	x01 := c001 + (c101 - c001) * u
-	x11 := c011 + (c111 - c011) * u
-	y0 := x00 + (x10 - x00) * v
-	y1 := x01 + (x11 - x01) * v
-	return y0 + (y1 - y0) * w
-}
-
-@(private)
 pattern_color :: proc(h: Hit) -> Vec3 {
-	p := h.pattern
-	c := h.color
-	if p.kind != .None {
-		scale := p.scale if p.scale > 0 else 1
-		switch p.kind {
-		case .Checker:
-			i := int(math.floor(h.local.x / scale)) + int(math.floor(h.local.y / scale)) + int(math.floor(h.local.z / scale))
-			c = p.color_b if i & 1 != 0 else h.color
-		case .Stripes:
-			c = p.color_b if int(math.floor(h.local.x / scale)) & 1 != 0 else h.color
-		case .Noise:
-			c = h.color + (p.color_b - h.color) * value_noise(h.local / scale)
-		case .Zigzag:
-			x := h.local.x / scale
-			v := h.local.z / scale + abs((x - math.floor(x)) * 2 - 1)
-			c = p.color_b if int(math.floor(v)) & 1 != 0 else h.color
-		case .Terrain:
-			low := p.low
-			high := p.high if p.high > p.low else p.low + 1
-			height := clamp((h.local.y - low) / (high - low), 0, 1)
-			slope := clamp((1 - abs(h.normal.y) - p.slope) * 4, 0, 1)
-			c = h.color + (p.color_b - h.color) * slope
-			c = c + (p.color_c - c) * height
-		case .None:
-		}
-	}
+	c := scene.pattern_color(h.color, h.pattern, h.local, h.normal)
 	if h.picture != nil {
 		s := texture.sample(h.picture, h.uv)
 		c = {c.x * s[0], c.y * s[1], c.z * s[2]}
@@ -115,7 +55,7 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 
 // Test/tool entry points; the renderer uses the same procedures internally.
 pattern_at :: proc(p: Material_Pattern, base: Vec3, local, normal: Vec3) -> Vec3 {
-	return pattern_color(Hit{color = base, local = local, normal = normal, pattern = p})
+	return scene.pattern_color(base, p, local, normal)
 }
 
 sky_at :: proc(s: ^scene.Scene, dir: Vec3, a: scene.Sky) -> Vec3 {

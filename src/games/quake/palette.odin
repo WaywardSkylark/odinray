@@ -54,11 +54,8 @@ palette_from_pak :: proc(data: []u8, entry_name: string, decode: proc(data: []u8
 	return decode(entry)
 }
 
-// Nearest palette entry to a linear odinray colour (palette bytes are sRGB).
-palette_index :: proc(color: scene.Vec3, pal: Palette) -> u8 {
-	r := u8(maths.to_srgb8(color.x))
-	g := u8(maths.to_srgb8(color.y))
-	b := u8(maths.to_srgb8(color.z))
+// Nearest palette entry to an sRGB byte triplet.
+palette_index_rgb :: proc(r, g, b: u8, pal: Palette) -> u8 {
 	best := 0
 	best_d := u32(max(u32))
 	for i in 0 ..< 256 {
@@ -73,4 +70,9 @@ palette_index :: proc(color: scene.Vec3, pal: Palette) -> u8 {
 		}
 	}
 	return u8(best)
+}
+
+// Nearest palette entry to a linear odinray colour (palette bytes are sRGB).
+palette_index :: proc(color: scene.Vec3, pal: Palette) -> u8 {
+	return palette_index_rgb(u8(maths.to_srgb8(color.x)), u8(maths.to_srgb8(color.y)), u8(maths.to_srgb8(color.z)), pal)
 }

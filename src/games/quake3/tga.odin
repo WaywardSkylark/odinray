@@ -6,6 +6,7 @@ import "core:image"
 import "core:image/tga"
 import "src:maths"
 import "src:scene"
+import "src:levels"
 
 TGA_DEFAULT_SIZE :: 64
 
@@ -41,6 +42,19 @@ build_solid_tga :: proc(color: scene.Vec3, width := TGA_DEFAULT_SIZE, height := 
 	rgb := make([dynamic]u8, 0, w * h * 3)
 	px := srgb_bytes(color)
 	for _ in 0 ..< w * h do append(&rgb, px[0], px[1], px[2])
+	return encode_tga(rgb, w, h)
+}
+
+// Uncompressed 24-bit TGA for a material: patterned tiles are rendered square in true colour;
+// flat materials and non-square requests use the solid-colour path unchanged.
+build_material_tga :: proc(m: levels.Material, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
+	w := tga_dim(width)
+	h := tga_dim(height)
+	if m.pattern.kind == .None || w != h do return build_solid_tga(m.color, w, h)
+	tile := levels.render_material_tile(m, w)
+	rgb := make([dynamic]u8, 0, w * h * 3)
+	for i in 0 ..< w * h do append(&rgb, tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2])
+	delete(tile)
 	return encode_tga(rgb, w, h)
 }
 
