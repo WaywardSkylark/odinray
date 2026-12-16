@@ -37,7 +37,10 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	if depth >= MAX_BOUNCES do return {}
 	h, ok := hit_copy(fs, r, 1e-4)
 	if !ok do return sky_color_at(fs, r.dir)
-	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 do return apply_haze(fs, h.emission, h.t)
+	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
+		if fs.bake && depth == 1 do return {}   // the bake's first ray: direct_emitters already counted it
+		return apply_haze(fs, h.emission, h.t)
+	}
 	h.color = pattern_color(h)
 
 	original_n := h.normal

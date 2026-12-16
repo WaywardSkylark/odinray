@@ -78,6 +78,7 @@ sun_sample :: proc(fs: ^Flat_Scene, sample: u64) -> Vec3 {
 // costs no random sample; the stochastic path then only carries object colour.
 @(private)
 sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
+	if fs.bake do return {}   // the unoccluded estimate would light sealed rooms
 	up := Vec3{0, 1, 0} if abs(n.y) < 0.999 else Vec3{1, 0, 0}
 	t := maths.normalize(maths.cross(up, n))
 	b := maths.cross(n, t)

@@ -106,6 +106,7 @@ Flat_Scene :: struct {
 	has_sun:   bool,
 	has_emitters: bool,
 	diffuse_bounce: bool,
+	bake:      bool,   // lightmap bake: the sky arrives only through rays that escape (see bake_prepare)
 	has_glass: bool,
 	lamp_samples: int,
 	patterns: []Material_Pattern,

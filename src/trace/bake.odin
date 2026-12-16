@@ -28,6 +28,7 @@ bake_prepare :: proc(s: ^scene.Scene, samples := BAKE_SAMPLES, seed: u64 = 1) ->
 	b.samples = max(samples, 1)
 	b.seed = seed
 	b.snap = make_snapshot(1, 1, s, s.edit_count, nil, true, true, &b.heights, 4, &b.meshes)
+	b.snap.scene.bake = true
 	return b
 }
 
@@ -40,9 +41,9 @@ bake_free :: proc(b: ^Baker) {
 }
 
 // The light arriving at p from the side n faces, as the colour a white matte surface there
-// would show (linear). It is the renderer's own diffuse shading at its finest quality: the sun
-// with soft shadows, the sky, glowing materials, and one bounce traced the way the renderer
-// traces it, averaged over cosine-weighted rays.
+// would show (linear): the renderer's own diffuse shading at its finest quality (the sun with
+// soft shadows, glowing materials, one bounce), averaged over cosine-weighted rays. The sky
+// counts only where those rays escape, so sealed rooms get none.
 bake_point :: proc(b: ^Baker, p, n: Vec3, index: u64) -> Vec3 {
 	fs := &b.snap.scene
 	rng := maths.rng_seed(b.seed ~ (index * 0x9E3779B97F4A7C15))
@@ -68,7 +69,7 @@ bake_point :: proc(b: ^Baker, p, n: Vec3, index: u64) -> Vec3 {
 		}
 		sum += trace_path(fs, Ray{o, cosine_dir(n, u1, u2)}, &rng, sample, 1, false)
 	}
-	return sky_diffuse(fs, n) + sum / f32(k)
+	return sum / f32(k)
 }
 
 // Bake every point on all cores. progress(done, total) is called now and then from this thread;
