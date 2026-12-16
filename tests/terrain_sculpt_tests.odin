@@ -612,7 +612,7 @@ terrain_sculpt_sculpted_terrain_save_load_round_trip :: proc(t: ^testing.T) {
 	for v, i in seed do if v != cur.samples[i] do different = true
 	testing.expect(t, different, "the terrain really differs from its seed")
 
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-sculpt-roundtrip.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-sculpt-roundtrip-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)
@@ -669,7 +669,7 @@ terrain_sculpt_untouched_terrain_writes_seed_line_and_no_side_file :: proc(t: ^t
 	s, id := tsc_fixture(17, 7, 0.5)
 	defer scene.destroy(&s)
 	_ = id
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-untouched-test.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-untouched-test-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)
@@ -731,7 +731,7 @@ terrain_sculpt_bad_heights_files_fall_back_to_seed_with_message :: proc(t: ^test
 		[]scene.Terrain_Hit{{sample = 40, falloff = 1}}, 1, 0), "terrain is sculpted")
 	testing.expect(t, scene.terrain_sculpt_end(&s, &h, &stroke), "stroke ends")
 
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-bad-test.odinray"}, context.temp_allocator)
 	side_path := strings.concatenate({tmp, "/odinray-terrain-bad-test-terrain1.f32"}, context.temp_allocator)
 	defer os.remove(scene_path)
@@ -807,7 +807,7 @@ terrain_sculpt_multiple_bad_heights_and_skipped_lines_all_reported :: proc(t: ^t
 	scene.add_node(&s, "A", scene.Shape(hf1), {}, mat)
 	scene.add_node(&s, "B", scene.Shape(hf2), {}, mat)
 
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	scene_path := strings.concatenate({tmp, "/odinray-terrain-multi-bad.odinray"}, context.temp_allocator)
 	side1 := strings.concatenate({tmp, "/odinray-terrain-multi-bad-terrain1.f32"}, context.temp_allocator)
 	side2 := strings.concatenate({tmp, "/odinray-terrain-multi-bad-terrain2.f32"}, context.temp_allocator)

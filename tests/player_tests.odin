@@ -29,7 +29,7 @@ write_player_mesh :: proc(path, tag_name: string, tag_origin: scene.Vec3, size: 
 
 @(test)
 players_import_as_a_tagged_hierarchy_and_undo_as_one_action :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	dir, _ := filepath.join({tmp, "odinray-player-test"}, context.temp_allocator)
 	_ = os.make_directory(dir)
 	lower_path, _ := filepath.join({dir, "lower.md3"}, context.temp_allocator)

@@ -147,7 +147,7 @@ quake2_wal_layout_and_palette :: proc(t: ^testing.T) {
 
 	pal := quake.fallback_palette()
 	testing.expect(t, pal[0] == {0, 0, 0} && pal[255] == {255, 255, 255} && pal[85] == {85, 85, 85}, "fallback palette is a greyscale ramp")
-	dir := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-quake2-wal"}, context.temp_allocator)
+	dir := strings.concatenate({test_temp_path(t), "/odinray-quake2-wal"}, context.temp_allocator)
 	_ = os.remove_all(dir)
 	_ = os.make_directory_all(dir)
 	defer os.remove_all(dir)
@@ -183,7 +183,7 @@ quake2_wal_layout_and_palette :: proc(t: ^testing.T) {
 	testing.expect(t, !os.exists(strings.concatenate({dir, "/demo.wad"}, context.temp_allocator)), "no WAD is written for Quake II")
 
 	// A synthetic pak with pics/colormap.pcx uses a custom palette (no game data).
-	pak_dir := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-quake2-pak"}, context.temp_allocator)
+	pak_dir := strings.concatenate({test_temp_path(t), "/odinray-quake2-pak"}, context.temp_allocator)
 	_ = os.remove_all(pak_dir)
 	_ = os.make_directory_all(strings.concatenate({pak_dir, "/baseq2"}, context.temp_allocator))
 	defer os.remove_all(pak_dir)
@@ -223,7 +223,7 @@ quake2_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
 	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 0.97, 0.9}})
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-quake2-compile"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-quake2-compile"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

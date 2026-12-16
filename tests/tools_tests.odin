@@ -219,7 +219,7 @@ tools_compile_quake1_room :: proc(t: ^testing.T) {
 	light := quake.find_tool_bin("light")
 	if qbsp == "" || vis == "" || light == "" do return
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-map-tools-q1"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-map-tools-q1"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)
@@ -251,7 +251,7 @@ tools_compile_quake3_room :: proc(t: ^testing.T) {
 	q3map2 := quake.find_q3map2_bin()
 	if q3map2 == "" do return
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-map-tools-q3"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-map-tools-q3"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

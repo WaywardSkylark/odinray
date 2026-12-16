@@ -153,7 +153,7 @@ level_starter_room_exports_and_compiles :: proc(t: ^testing.T) {
 	light := strings.concatenate({bin_dir, "light"}, context.temp_allocator)
 	if !os.exists(qbsp) || !os.exists(vis) || !os.exists(light) do return
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-level-starter"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-level-starter"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

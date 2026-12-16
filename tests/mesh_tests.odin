@@ -81,7 +81,7 @@ a_broken_obj_is_refused_with_its_line :: proc(t: ^testing.T) {
 
 @(test)
 a_scene_with_a_mesh_saves_and_loads :: proc(t: ^testing.T) {
-	dir := os.temp_directory(context.temp_allocator) or_else ""
+	dir := test_temp_path(t)
 	obj := strings.concatenate({dir, "/odinray  test-cube.obj"}, context.temp_allocator)
 	file := strings.concatenate({dir, "/odinray-test-mesh.odinray"}, context.temp_allocator)
 	defer os.remove(obj)
@@ -179,7 +179,7 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 	scene.redo(&s, &h)
 	testing.expect(t, len(scene.find_mesh(&s, id).faces) == 10, "redo puts it back")
 
-	dir := os.temp_directory(context.temp_allocator) or_else ""
+	dir := test_temp_path(t)
 	file := strings.concatenate({dir, "/odinray-test-edited.odinray"}, context.temp_allocator)
 	obj := strings.concatenate({dir, "/odinray-test-edited-mesh1.obj"}, context.temp_allocator)
 	defer os.remove(file)
@@ -422,7 +422,7 @@ moving_points_moves_every_animation_frame_alike :: proc(t: ^testing.T) {
 
 @(test)
 a_scene_finds_its_models_beside_it_from_any_folder :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	dir := strings.concatenate({tmp, "/odinray-beside-test"}, context.temp_allocator)
 	_ = os.make_directory(dir)
 	obj := strings.concatenate({dir, "/cube.obj"}, context.temp_allocator)
@@ -471,7 +471,7 @@ undo_forgets_the_oldest_mesh_copies_past_its_budget :: proc(t: ^testing.T) {
 
 @(test)
 a_scene_remembers_the_frame_a_model_shows :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	md3 := strings.concatenate({tmp, "/odinray-frame-test.md3"}, context.temp_allocator)
 	file := strings.concatenate({tmp, "/odinray-frame-test.odinray"}, context.temp_allocator)
 	defer os.remove(md3)

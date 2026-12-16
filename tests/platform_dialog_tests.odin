@@ -38,11 +38,12 @@ platform_dialog_fake_open_save_folder_and_readiness :: proc(t: ^testing.T) {
 	drain_dialog_results()
 	defer drain_dialog_results()
 
+	model := test_temp_path(t, "model.odinray")
 	cases := [?]struct {
 		kind: platform.Dialog_Kind,
 		path: string,
 	}{
-		{.Open, "/tmp/model.odinray"},
+		{.Open, model},
 		{.Save, "/home/user/models/scene.odinray"},
 		{.Folder, "/home/user/textures"},
 	}
@@ -69,10 +70,11 @@ platform_dialog_cancel_and_save_path_handling :: proc(t: ^testing.T) {
 	drain_dialog_results()
 	defer drain_dialog_results()
 
-	platform.queue_dialog_result_for_test(.Save, "/tmp/named.odinray", false)
+	named := test_temp_path(t, "named.odinray")
+	platform.queue_dialog_result_for_test(.Save, named, false)
 	kind, path, cancelled, ready := platform.poll_dialog_result()
 	testing.expect(t, ready && !cancelled && kind == .Save, "save with a non-empty path arrives")
-	testing.expect(t, path == "/tmp/named.odinray", "save path is returned")
+	testing.expect(t, path == named, "save path is returned")
 
 	platform.queue_dialog_result_for_test(.Save, "", true)
 	kind, path, cancelled, ready = platform.poll_dialog_result()
@@ -80,7 +82,7 @@ platform_dialog_cancel_and_save_path_handling :: proc(t: ^testing.T) {
 	testing.expect(t, path == "", "cancelled result has an empty path")
 
 	// A cancelled result must not leak a path even if one was supplied.
-	platform.queue_dialog_result_for_test(.Open, "/tmp/ignored", true)
+	platform.queue_dialog_result_for_test(.Open, test_temp_path(t, "ignored"), true)
 	_, path, cancelled, ready = platform.poll_dialog_result()
 	testing.expect(t, ready && cancelled, "cancelled open arrives")
 	testing.expect(t, path == "", "cancelled result drops its path")
@@ -93,7 +95,8 @@ platform_dialog_fake_result_from_thread :: proc(t: ^testing.T) {
 	drain_dialog_results()
 	defer drain_dialog_results()
 
-	job := Dialog_Thread_Job{kind = .Folder, path = "/tmp/from-thread", cancelled = false}
+	from_thread := test_temp_path(t, "from-thread")
+	job := Dialog_Thread_Job{kind = .Folder, path = from_thread, cancelled = false}
 	th := thread.create_and_start_with_data(&job, dialog_thread_worker)
 	testing.expect(t, th != nil, "worker thread starts")
 	if th != nil do thread.destroy(th)
@@ -102,7 +105,7 @@ platform_dialog_fake_result_from_thread :: proc(t: ^testing.T) {
 	testing.expect(t, ready, "cross-thread result is ready")
 	testing.expect(t, kind == .Folder, "cross-thread kind matches")
 	testing.expect(t, !cancelled, "cross-thread result is not cancelled")
-	testing.expect(t, path == "/tmp/from-thread", "cross-thread path matches")
+	testing.expect(t, path == from_thread, "cross-thread path matches")
 }
 
 @(test)
@@ -114,14 +117,15 @@ platform_dialog_refuses_request_while_active :: proc(t: ^testing.T) {
 
 	// A queued, unpolled result represents a dialog that finished but has not been consumed;
 	// the request must be refused before touching SDL.
-	platform.queue_dialog_result_for_test(.Open, "/tmp/pending", false)
+	pending := test_temp_path(t, "pending")
+	platform.queue_dialog_result_for_test(.Open, pending, false)
 	testing.expect(t, !platform.request_open_file("Ignored"), "open refused while a result is pending")
 	testing.expect(t, !platform.request_save_file("Ignored", "scene.odinray"), "save refused while a result is pending")
 	testing.expect(t, !platform.request_folder("Ignored"), "folder refused while a result is pending")
 
 	kind, path, cancelled, ready := platform.poll_dialog_result()
 	testing.expect(t, ready && !cancelled && kind == .Open, "pending result still arrives")
-	testing.expect(t, path == "/tmp/pending", "pending path still intact")
+	testing.expect(t, path == pending, "pending path still intact")
 	_, _, _, still_ready := platform.poll_dialog_result()
 	testing.expect(t, !still_ready, "nothing new after consuming the pending result")
 }

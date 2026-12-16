@@ -137,7 +137,7 @@ gltf_reads_a_hand_written_glb :: proc(t: ^testing.T) {
 
 @(test)
 gltf_reads_and_writes_files_by_extension :: proc(t: ^testing.T) {
-	dir := os.temp_directory(context.temp_allocator) or_else ""
+	dir := test_temp_path(t)
 	glb_path := strings.concatenate({dir, "/odinray-gltf-test.glb"}, context.temp_allocator)
 	gltf_path := strings.concatenate({dir, "/odinray-gltf-embedded.gltf"}, context.temp_allocator)
 	bin_path := strings.concatenate({dir, "/odinray gltf side.bin"}, context.temp_allocator)

@@ -89,7 +89,7 @@ glowing_box_lamp_room_compiles_with_lighting :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	testing.expectf(t, len(lvl.lights) == 1 && lvl.lights[0].position.y < 3.5, "ceiling box lamp light is below the box: %v", lvl.lights[0].position)
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-lamp-solids"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-lamp-solids"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)
@@ -223,7 +223,7 @@ q3_patch_pattern_uvs_survive_q3map2 :: proc(t: ^testing.T) {
 	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {0, 0.75, 3}, floor_mat)
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-q3-patch-uv"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-q3-patch-uv"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

@@ -38,14 +38,6 @@ map_test_brush :: proc(tex: string, extras: string = "") -> string {
 }
 
 @(private="file")
-map_test_temp_dir :: proc(name: string) -> string {
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-", name}, context.temp_allocator)
-	_ = os.remove_all(root)
-	_ = os.make_directory(root)
-	return root
-}
-
-@(private="file")
 map_test_write :: proc(path, text: string) -> bool {
 	return os.write_entire_file(path, transmute([]u8)text) == nil
 }
@@ -86,7 +78,9 @@ map_export_import_roundtrip_gives_same_boxes_and_items :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := map_test_temp_dir("map-roundtrip")
+	root := test_temp_path(t, "odinray-map-roundtrip")
+	_ = os.remove_all(root)
+	_ = os.make_directory(root)
 	defer os.remove_all(root)
 	path := strings.concatenate({root, "/room.map"}, context.temp_allocator)
 
@@ -158,7 +152,9 @@ map_texture_projection_offset_scale_and_read_formats :: proc(t: ^testing.T) {
 	testing.expect(t, vok && valve.valve && valve.u_axis == {1, 0, 0} && valve.v_axis == {0, -1, 0} &&
 		valve.u_offset == 8 && valve.v_offset == 16 && valve.scale_u == 2 && valve.scale_v == 4, "Valve 220 face")
 
-	root := map_test_temp_dir("map-uv")
+	root := test_temp_path(t, "odinray-map-uv")
+	_ = os.remove_all(root)
+	_ = os.make_directory(root)
 	defer os.remove_all(root)
 	path := strings.concatenate({root, "/uv.map"}, context.temp_allocator)
 	text := strings.concatenate({`{"classname" "worldspawn"` + "\n{\n", map_test_brush("wall"), "\n}\n}\n"}, context.temp_allocator)
@@ -211,7 +207,9 @@ map_entities_lights_and_q3_skips :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := map_test_temp_dir("map-entities")
+	root := test_temp_path(t, "odinray-map-entities")
+	_ = os.remove_all(root)
+	_ = os.make_directory(root)
 	defer os.remove_all(root)
 	path := strings.concatenate({root, "/ents.map"}, context.temp_allocator)
 	b := strings.builder_make(context.temp_allocator)
@@ -288,7 +286,9 @@ map_textures_fallback_tga_wal_and_wad :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root := map_test_temp_dir("map-textures")
+	root := test_temp_path(t, "odinray-map-textures")
+	_ = os.remove_all(root)
+	_ = os.make_directory(root)
 	defer os.remove_all(root)
 	map_path := strings.concatenate({root, "/tex.map"}, context.temp_allocator)
 	b := strings.builder_make(context.temp_allocator)

@@ -46,7 +46,7 @@ an_md2_keeps_frames_names_and_skin :: proc(t: ^testing.T) {
 
 @(test)
 quake_models_loaded_through_meshio_set_import_scale :: proc(t: ^testing.T) {
-	tmp := os.temp_directory(context.temp_allocator) or_else ""
+	tmp := test_temp_path(t)
 	root := strings.concatenate({tmp, "/odinray-quake-import-scale"}, context.temp_allocator)
 	_ = os.make_directory(root)
 	defer os.remove(root)

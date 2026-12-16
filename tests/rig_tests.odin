@@ -633,7 +633,7 @@ rig_pose_drag_is_one_merged_undo_step :: proc(t: ^testing.T) {
 
 @(test)
 rig_pose_round_trips_through_scene_file_and_side_glb :: proc(t: ^testing.T) {
-	dir := os.temp_directory(context.temp_allocator) or_else ""
+	dir := test_temp_path(t)
 	base := strings.concatenate({dir, "/odinray-rig-pose-roundtrip"}, context.temp_allocator)
 	scene_path := strings.concatenate({base, ".odinray"}, context.temp_allocator)
 	side_glb := strings.concatenate({base, "-mesh1.glb"}, context.temp_allocator)

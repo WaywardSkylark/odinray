@@ -31,7 +31,7 @@ sky_image_round_trips_in_the_scene_file :: proc(t: ^testing.T) {
 	text := "odinray scene 1\ncamera target 0 0 0 yaw 0 pitch 0 distance 4 fov 45\nsky top 0 0 1 horizon 1 1 1\nsky image \"odinray-sky-rt.tga\" scale 2\n"
 	s: scene.Scene
 	defer scene.destroy(&s)
-	base := os.temp_directory(context.temp_allocator) or_else "/tmp"
+	base := test_temp_path(t)
 	picture := strings.concatenate({base, "/odinray-sky-rt.tga"}, context.temp_allocator)
 	testing.expect(t, sky_image_write_red(picture), "test picture written")
 	defer os.remove(picture)
@@ -67,7 +67,7 @@ sky_image_shows_in_the_raytracer :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	path := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-sky-red.tga"}, context.temp_allocator)
+	path := strings.concatenate({test_temp_path(t), "/odinray-sky-red.tga"}, context.temp_allocator)
 	testing.expect(t, sky_image_write_red(path), "test picture written")
 	defer os.remove(path)
 	s: scene.Scene

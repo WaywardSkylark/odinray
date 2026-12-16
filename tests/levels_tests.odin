@@ -273,7 +273,7 @@ quake_fallback_and_pak_wad :: proc(t: ^testing.T) {
 		}
 	}
 	// A tiny synthetic pak with gfx/palette.lmp uses a custom palette (no game data).
-	dir := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-levels-pak"}, context.temp_allocator)
+	dir := strings.concatenate({test_temp_path(t), "/odinray-levels-pak"}, context.temp_allocator)
 	_ = os.remove_all(dir)
 	_ = os.make_directory_all(strings.concatenate({dir, "/id1"}, context.temp_allocator))
 	defer os.remove_all(dir)
@@ -374,7 +374,7 @@ quake_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
 	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 0.97, 0.9}})
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-levels-compile"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-levels-compile"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)
@@ -416,7 +416,7 @@ quake_compile_terrain_stays_under_limits :: proc(t: ^testing.T) {
 	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
 	append(&s.lights, scene.Light{dir = maths.normalize({0.5, 0.8, 0.3}), color = {1, 0.97, 0.9}})
 
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-levels-terrain"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-levels-terrain"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

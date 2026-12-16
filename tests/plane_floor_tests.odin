@@ -326,7 +326,7 @@ plane_floor_materials_example_compiles_for_openarena :: proc(t: ^testing.T) {
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
 	testing.expectf(t, lvl.skipped.planes == 0 && !strings.contains(lvl.skipped_message, "plane"), "materials ground plane is not skipped: %s", lvl.skipped_message)
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-plane-floor-materials"}, context.temp_allocator)
+	root := strings.concatenate({test_temp_path(t), "/odinray-plane-floor-materials"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)

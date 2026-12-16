@@ -3,6 +3,7 @@
 // cancel with a fake runner, and the seven-tab panel layout. No window, display or game data.
 package tests
 
+import "core:strings"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -11,6 +12,11 @@ import "src:ui"
 @(test)
 file_actions_new_open_save_and_import_plans :: proc(t: ^testing.T) {
 	buf: [200]u8
+	room := test_temp_path(t, "room.odinray")
+	other := test_temp_path(t, "other")
+	other_scene := strings.concatenate({other, ".odinray"}, context.temp_allocator)
+	other_upper := test_temp_path(t, "other.ODINRAY")
+	model := test_temp_path(t, "model.obj")
 	// New and Open ask first when there are unsaved changes, then act after Discard.
 	plan := app.plan_file_action(.New, "", true, buf[:])
 	testing.expect(t, plan.needs_confirm, "New with unsaved changes asks before discarding")
@@ -23,42 +29,42 @@ file_actions_new_open_save_and_import_plans :: proc(t: ^testing.T) {
 	testing.expect(t, plan.needs_confirm, "Open with unsaved changes asks before discarding")
 	plan = app.plan_file_action(.Open, "", false, buf[:])
 	testing.expect(t, plan.dialog == .Open_Scene, "clean Open requests the open dialog")
-	out := app.apply_file_dialog(.Open_Scene, "/tmp/room.odinray", false, buf[:])
-	testing.expect(t, out.kind == .Load_Scene && out.path == "/tmp/room.odinray", "Open result loads the chosen scene")
-	out = app.apply_file_dialog(.Open_Scene, "/tmp/room.odinray", true, buf[:])
+	out := app.apply_file_dialog(.Open_Scene, room, false, buf[:])
+	testing.expect(t, out.kind == .Load_Scene && out.path == room, "Open result loads the chosen scene")
+	out = app.apply_file_dialog(.Open_Scene, room, true, buf[:])
 	testing.expect(t, out.kind == .Cancelled, "a cancelled Open changes nothing")
 
 	// Save uses the known path, or asks with untitled.odinray when never saved.
 	plan = app.plan_file_action(.Save, "", false, buf[:])
 	testing.expect(t, plan.dialog == .Save_Scene, "Save with no path opens a save dialog")
 	testing.expect(t, plan.default_name == "untitled.odinray", "empty scene default is untitled.odinray")
-	plan = app.plan_file_action(.Save, "/tmp/room.odinray", false, buf[:])
-	testing.expect(t, plan.immediate.kind == .Save_To && plan.immediate.path == "/tmp/room.odinray", "Save with a path writes there directly")
+	plan = app.plan_file_action(.Save, room, false, buf[:])
+	testing.expect(t, plan.immediate.kind == .Save_To && plan.immediate.path == room, "Save with a path writes there directly")
 	testing.expect(t, plan.dialog == .None, "known Save opens no dialog")
 
 	// Save as defaults to the current base name and always adds .odinray.
-	plan = app.plan_file_action(.Save_As, "/tmp/room.odinray", false, buf[:])
+	plan = app.plan_file_action(.Save_As, room, false, buf[:])
 	testing.expect(t, plan.dialog == .Save_As_Scene, "Save as opens the save dialog")
 	testing.expect(t, plan.default_name == "room.odinray", "Save as default is the current name")
 	plan = app.plan_file_action(.Save_As, "", false, buf[:])
 	testing.expect(t, plan.default_name == "untitled.odinray", "Save as with no path uses untitled.odinray")
-	out = app.apply_file_dialog(.Save_As_Scene, "/tmp/other", false, buf[:])
-	testing.expect(t, out.kind == .Save_To && out.path == "/tmp/other.odinray", "Save as adds the .odinray suffix")
-	out = app.apply_file_dialog(.Save_Scene, "/tmp/other.ODINRAY", false, buf[:])
-	testing.expect(t, out.path == "/tmp/other.ODINRAY", "an existing suffix in any case is kept")
-	out = app.apply_file_dialog(.Save_As_Scene, "/tmp/other", true, buf[:])
+	out = app.apply_file_dialog(.Save_As_Scene, other, false, buf[:])
+	testing.expect(t, out.kind == .Save_To && out.path == other_scene, "Save as adds the .odinray suffix")
+	out = app.apply_file_dialog(.Save_Scene, other_upper, false, buf[:])
+	testing.expect(t, out.path == other_upper, "an existing suffix in any case is kept")
+	out = app.apply_file_dialog(.Save_As_Scene, other, true, buf[:])
 	testing.expect(t, out.kind == .Cancelled, "a cancelled save changes nothing")
 
 	// Import and folder/engine pickers carry the chosen path.
 	plan = app.plan_file_action(.Import, "", false, buf[:])
 	testing.expect(t, plan.dialog == .Import_Model, "Import requests an open-file dialog")
-	out = app.apply_file_dialog(.Import_Model, "/tmp/model.obj", false, buf[:])
-	testing.expect(t, out.kind == .Import_Model && out.path == "/tmp/model.obj", "Import result names the chosen model")
+	out = app.apply_file_dialog(.Import_Model, model, false, buf[:])
+	testing.expect(t, out.kind == .Import_Model && out.path == model, "Import result names the chosen model")
 	out = app.apply_file_dialog(.Game_Folder, "/games/quake/id1", false, buf[:])
 	testing.expect(t, out.kind == .Set_Game_Folder && out.path == "/games/quake/id1", "folder result sets the game folder")
 	out = app.apply_file_dialog(.Engine_Path, "/usr/bin/quakespasm", false, buf[:])
 	testing.expect(t, out.kind == .Set_Engine_Path && out.path == "/usr/bin/quakespasm", "engine result sets the engine path")
-	out = app.apply_file_dialog(.Import_Model, "/tmp/model.obj", true, buf[:])
+	out = app.apply_file_dialog(.Import_Model, model, true, buf[:])
 	testing.expect(t, out.kind == .Cancelled, "a cancelled Import changes nothing")
 }
 
@@ -92,13 +98,16 @@ fake_export_runner :: proc(job: ^app.Export_Job, data: rawptr) {
 @(test)
 export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 	buf: [256]u8
+	level := test_temp_path(t, "level.bsp")
+	other_level := test_temp_path(t, "other.bsp")
+	fake := test_temp_path(t, "fake.bsp")
 	st := app.export_job_state_idle()
 	testing.expect(t, st.state == .Idle, "a new job starts idle")
 	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Ready to export", "idle status is plain")
 
-	testing.expect(t, app.export_job_state_start(&st, "/tmp/level.bsp"), "idle job can start")
+	testing.expect(t, app.export_job_state_start(&st, level), "idle job can start")
 	testing.expect(t, st.state == .Running, "started job is running")
-	testing.expect(t, !app.export_job_state_start(&st, "/tmp/other.bsp"), "a running job refuses a second start")
+	testing.expect(t, !app.export_job_state_start(&st, other_level), "a running job refuses a second start")
 	app.export_job_state_progress(&st, 1, 3, .Qbsp)
 	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Compiling: qbsp 1 of 3", "first step reads qbsp 1 of 3")
 	app.export_job_state_progress(&st, 2, 3, .Vis)
@@ -107,13 +116,13 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 	testing.expect(t, st.state == .Done, "successful finish is done")
 	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Exported level.bsp", "done status names the output file")
 
-	testing.expect(t, app.export_job_state_start(&st, "/tmp/level.bsp"), "done job can start again")
+	testing.expect(t, app.export_job_state_start(&st, level), "done job can start again")
 	app.export_job_state_progress(&st, 1, 3, .Qbsp)
 	app.export_job_state_finish(&st, false, "qbsp failed")
 	testing.expect(t, st.state == .Failed, "failed finish is failed")
 	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Export failed: qbsp failed", "failed status shows the plain error")
 
-	testing.expect(t, app.export_job_state_start(&st, "/tmp/level.bsp"), "failed job can start again")
+	testing.expect(t, app.export_job_state_start(&st, level), "failed job can start again")
 	app.export_job_state_progress(&st, 2, 3, .Vis)
 	app.export_job_state_request_cancel(&st)
 	testing.expect(t, st.state == .Running && st.cancel_requested, "cancel is requested while still running")
@@ -125,17 +134,17 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 	job: app.Export_Job
 	app.export_job_cleanup(&job)
 	data := Fake_Export_Data{mode = .Done}
-	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, "/tmp/fake.bsp"), "fake runner starts")
+	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, fake), "fake runner starts")
 	testing.expect(t, app.export_job_current_state(&job) == .Done, "fake done transition lands in Done")
 	testing.expect(t, app.export_job_status_text(&job, buf[:]) == "Exported fake.bsp", "fake done status names the file")
 
 	data.mode = .Failed
-	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, "/tmp/fake.bsp"), "fake failed run starts")
+	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, fake), "fake failed run starts")
 	testing.expect(t, app.export_job_current_state(&job) == .Failed, "fake failed transition lands in Failed")
 	testing.expect(t, app.export_job_status_text(&job, buf[:]) == "Export failed: qbsp not found in tools/bin", "fake failed status shows error")
 
 	data = Fake_Export_Data{mode = .Cancel}
-	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, "/tmp/fake.bsp"), "fake cancel run starts")
+	testing.expect(t, app.export_job_start_fake(&job, fake_export_runner, &data, fake), "fake cancel run starts")
 	testing.expect(t, app.export_job_current_state(&job) == .Canceled, "fake cancel transition lands in Canceled")
 	testing.expect(t, !data.late_report_ok, "no further progress is accepted after cancel")
 	testing.expect(t, app.export_job_status_text(&job, buf[:]) == "Export canceled", "fake cancel status is plain")
