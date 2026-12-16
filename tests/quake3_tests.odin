@@ -37,7 +37,7 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	res := quake3.build_map(&lvl)
 	defer delete(res.text)
-	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 2 + 1, "two boxes, one sphere clip and six seal brushes, got %d", res.brushes)
+	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 3 + 1, "two boxes, a plane slab, one sphere clip and six seal brushes, got %d", res.brushes)
 	testing.expectf(t, res.patches == 1 && res.clip_brushes == 1, "one sphere patch and one clip brush, got %d / %d", res.patches, res.clip_brushes)
 	testing.expect(t, strings.contains(res.text, "patchDef2"), "Q3 map writes a patchDef2 block for the sphere")
 	testing.expect(t, strings.contains(res.text, "odinray/clip"), "Q3 map writes the sphere clip brush")
@@ -66,7 +66,7 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 		case "odinray/sky":  sky_faces += 1
 		}
 	}
-	testing.expectf(t, mat0_faces == 6 && mat1_faces == 6, "material faces: %d and %d", mat0_faces, mat1_faces)
+	testing.expectf(t, mat0_faces == 12 && mat1_faces == 6, "material faces: %d and %d", mat0_faces, mat1_faces)
 	testing.expectf(t, sky_faces == 36, "six seal brushes have 36 sky faces, got %d", sky_faces)
 
 	shader := quake3.build_shader(&lvl)

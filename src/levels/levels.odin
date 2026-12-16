@@ -352,7 +352,6 @@ skipped_message :: proc(sk: Skipped_Counts) -> string {
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
 	add(&parts, sk.meshes, "mesh")
-	add(&parts, sk.planes, "plane")
 	if len(parts) == 0 do return ""
 	b := strings.builder_make(context.allocator)
 	strings.write_string(&b, "skipped: ")
@@ -374,6 +373,9 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
 	for m in s.materials do append(&l.materials, Material{color = m.color})
+	planes: [dynamic]Plane_Info
+	planes.allocator = context.allocator
+	defer delete(planes)
 
 	for &n in s.nodes {
 		if node_hidden(s, &n) do continue
@@ -412,7 +414,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			case scene.Mesh_Ref:
 				l.skipped.meshes += 1
 			case scene.Plane:
-				l.skipped.planes += 1
+				append(&planes, Plane_Info{xf = xf, material = mi})
 			}
 		case scene.Player_Start:
 			append(&l.spawns, Spawn{position = xf.position, forward = spawn_facing(xf)})
@@ -420,6 +422,13 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		case scene.CSG_Op:
 		}
 	}
+	// Projected plane slabs cover authored solids, curves, spawns and lights; the synthetic
+	// camera fallback spawn below does not stretch a lone plane away from its own origin.
+	content_lo, content_hi := l.lo, l.hi
+	have_content := l.have_bounds
+	for c in l.curves do plane_include_curve(&content_lo, &content_hi, &have_content, c)
+	for sp in l.spawns do plane_include(&content_lo, &content_hi, &have_content, sp.position)
+	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
 	if len(l.spawns) == 0 {
 		append(&l.spawns, Spawn{
 			position = s.camera.target,
@@ -429,6 +438,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	// Spawns and lights are part of the content bounds even when there is no solid geometry.
 	for sp in l.spawns do include_point(&l, sp.position)
 	for li in l.lights do include_point(&l, li.position)
+	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
 
 	if len(s.lights) > 0 {
 		light := s.lights[0]
