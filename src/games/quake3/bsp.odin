@@ -4,13 +4,11 @@
 // shader name in loose files and PK3 archives under the game folder when one is supplied.
 package quake3
 
-import "core:encoding/base64"
 import "core:fmt"
 import "core:math"
 import "core:os"
 import "core:path/filepath"
 import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
@@ -23,170 +21,9 @@ Q3_IMAGE_EXTS :: [4]string{".tga", ".jpg", ".jpeg", ".png"}
 Q3_MAX_COORD :: f32(1e9)
 
 @(private)
-q3_read_f32 :: proc(b: []u8, at: int) -> f32 {
-	return transmute(f32)quake.read_le32(b, at)
-}
-
-@(private)
-q3_read_i32 :: proc(b: []u8, at: int) -> i32 {
-	return transmute(i32)quake.read_le32(b, at)
-}
-
-@(private)
 q3_has_prefix_fold :: proc(s, prefix: string) -> bool {
 	if len(s) < len(prefix) do return false
 	return strings.equal_fold(s[:len(prefix)], prefix)
-}
-
-@(private)
-Q3_Entity :: struct {
-	classname:    string,
-	targetname:   string,
-	model:        string,
-	origin:       scene.Vec3,
-	have_origin:  bool,
-	angle:        f32,
-	have_angle:   bool,
-	angles_yaw:   f32,
-	have_angles:  bool,
-}
-
-@(private)
-q3_parse_entities :: proc(text: []u8) -> []Q3_Entity {
-	entities: [dynamic]Q3_Entity
-	entities.allocator = context.temp_allocator
-	current: Q3_Entity
-	in_entity := false
-	skip_ws :: proc(text: []u8, start: int) -> int {
-		i := start
-		for i < len(text) {
-			c := text[i]
-			if c == ' ' || c == '\t' || c == '\r' || c == '\n' || c == 0 do i += 1
-			else do break
-		}
-		return i
-	}
-	read_string :: proc(text: []u8, start: int) -> (s: string, next: int, ok: bool) {
-		i := skip_ws(text, start)
-		if i >= len(text) || text[i] != '"' do return "", i, false
-		i += 1
-		begin := i
-		for i < len(text) && text[i] != '"' do i += 1
-		if i >= len(text) do return "", i, false
-		return string(text[begin:i]), i + 1, true
-	}
-	parse_origin :: proc(s: string) -> (v: scene.Vec3, ok: bool) {
-		fields := strings.fields(strings.trim_space(s), context.temp_allocator)
-		if len(fields) < 3 do return
-		x, xok := strconv.parse_f32(fields[0])
-		y, yok := strconv.parse_f32(fields[1])
-		z, zok := strconv.parse_f32(fields[2])
-		if !xok || !yok || !zok do return
-		return scene.Vec3{x, y, z}, true
-	}
-	parse_first_f32 :: proc(s: string) -> (f: f32, ok: bool) {
-		fields := strings.fields(strings.trim_space(s), context.temp_allocator)
-		if len(fields) < 1 do return
-		return strconv.parse_f32(fields[0])
-	}
-	i := 0
-	for i < len(text) {
-		i = skip_ws(text, i)
-		if i >= len(text) do break
-		c := text[i]
-		if c == '{' {
-			current = {}
-			in_entity = true
-			i += 1
-			continue
-		}
-		if c == '}' {
-			if in_entity do append(&entities, current)
-			in_entity = false
-			current = {}
-			i += 1
-			continue
-		}
-		if c == '/' && i + 1 < len(text) && text[i + 1] == '/' {
-			for i < len(text) && text[i] != '\n' do i += 1
-			continue
-		}
-		key, next1, kok := read_string(text, i)
-		if !kok {
-			i += 1
-			continue
-		}
-		val, next2, vok := read_string(text, next1)
-		i = next2 if vok else next1
-		if !vok do continue
-		switch {
-		case strings.equal_fold(key, "classname"):
-			current.classname = val
-		case strings.equal_fold(key, "targetname"):
-			current.targetname = val
-		case strings.equal_fold(key, "model"):
-			current.model = val
-		case strings.equal_fold(key, "origin"):
-			if o, ook := parse_origin(val); ook {
-				current.origin = o
-				current.have_origin = true
-			}
-		case strings.equal_fold(key, "angle"):
-			if a, aok := strconv.parse_f32(strings.trim_space(val)); aok {
-				current.angle = a
-				current.have_angle = true
-			}
-		case strings.equal_fold(key, "angles"):
-			if a, aok := parse_first_f32(val); aok {
-				current.angles_yaw = a
-				current.have_angles = true
-			}
-		}
-	}
-	return entities[:]
-}
-
-@(private)
-q3_parse_model_ref :: proc(s: string) -> (index: int, ok: bool) {
-	v := strings.trim_space(s)
-	if len(v) < 2 || v[0] != '*' do return 0, false
-	index = 0
-	for i in 1 ..< len(v) {
-		c := v[i]
-		if c < '0' || c > '9' do return 0, false
-		if index > (max(int) - 9) / 10 do return 0, false
-		index = index * 10 + int(c - '0')
-	}
-	return index, true
-}
-
-@(private)
-q3_model_owner :: proc(ents: []Q3_Entity, model_index: int) -> int {
-	if model_index == 0 {
-		for e, i in ents {
-			if strings.equal_fold(e.classname, "worldspawn") do return i
-		}
-		return 0 if len(ents) > 0 else -1
-	}
-	for e, i in ents {
-		if ref, ok := q3_parse_model_ref(e.model); ok && ref == model_index do return i
-	}
-	return -1
-}
-
-@(private)
-q3_model_name :: proc(ents: []Q3_Entity, model_index, entity_index: int) -> string {
-	if entity_index >= 0 && entity_index < len(ents) {
-		e := ents[entity_index]
-		if e.targetname != "" do return strings.clone(e.targetname)
-		if e.classname != "" do return strings.clone(e.classname)
-	}
-	return fmt.aprintf("model %d", model_index)
-}
-
-@(private)
-q3_is_player_start :: proc(classname: string) -> bool {
-	return strings.equal_fold(classname, "info_player_deathmatch") || strings.equal_fold(classname, "info_player_start")
 }
 
 @(private)
@@ -202,16 +39,16 @@ q3_shader_name :: proc(shaders: []u8, index: int) -> string {
 q3_drawvert_pos :: proc(drawverts: []u8, index: int) -> scene.Vec3 {
 	base := index * 44
 	return scene.Vec3{
-		q3_read_f32(drawverts, base + 0),
-		q3_read_f32(drawverts, base + 4),
-		q3_read_f32(drawverts, base + 8),
+		quake.read_f32(drawverts, base + 0),
+		quake.read_f32(drawverts, base + 4),
+		quake.read_f32(drawverts, base + 8),
 	}
 }
 
 @(private)
 q3_drawvert_uv :: proc(drawverts: []u8, index: int) -> [2]f32 {
 	base := index * 44
-	return [2]f32{q3_read_f32(drawverts, base + 12), 1 - q3_read_f32(drawverts, base + 16)}
+	return [2]f32{quake.read_f32(drawverts, base + 12), 1 - quake.read_f32(drawverts, base + 16)}
 }
 
 @(private)
@@ -240,18 +77,6 @@ q3_mime_for_ext :: proc(ext: string) -> string {
 	if strings.equal_fold(ext, ".jpg") || strings.equal_fold(ext, ".jpeg") do return "image/jpeg"
 	if strings.equal_fold(ext, ".png") do return "image/png"
 	return "application/octet-stream"
-}
-
-@(private)
-q3_data_uri_from_bytes :: proc(data: []u8, mime: string) -> string {
-	if len(data) == 0 do return ""
-	b64, berr := base64.encode(data, base64.ENC_TABLE, context.allocator)
-	if berr != nil {
-		delete(b64)
-		return ""
-	}
-	defer delete(b64)
-	return strings.concatenate({"data:", mime, ";base64,", b64})
 }
 
 @(private)
@@ -331,7 +156,7 @@ q3_resolve_shader_image :: proc(game_dir, shader_name: string) -> string {
 		for pk3 in pk3_paths {
 			mime, data, found := find_zip_entry(pk3, wanted[:])
 			if !found do continue
-			uri := q3_data_uri_from_bytes(data, mime)
+			uri := quake.bytes_to_data_uri(data, mime)
 			delete(data)
 			if uri != "" do return uri
 		}
@@ -366,31 +191,23 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	drawindex_count := len(drawindex_data) / 4
 	surface_count := len(surface_data) / 104
 
-	ents := q3_parse_entities(ent_data)
+	ents := quake.bsp_parse_entities(ent_data)
 
 	for e in ents {
-		if !q3_is_player_start(e.classname) do continue
-		origin := e.origin if e.have_origin else scene.Vec3{}
-		yaw := f32(0)
-		if e.have_angle do yaw = e.angle
-		else if e.have_angles do yaw = e.angles_yaw
-		if math.is_nan(yaw) || math.is_inf(yaw, 0) do yaw = 0
-		a := math.to_radians_f32(yaw)
-		append(&out.spawns, levels.Imported_Spawn{
-			position = quake.from_quake(origin),
-			forward = {math.cos(a), 0, -math.sin(a)},
-		})
+		classname := quake.bsp_entity_get(e, "classname")
+		if !strings.equal_fold(classname, "info_player_deathmatch") && !strings.equal_fold(classname, "info_player_start") do continue
+		append(&out.spawns, quake.bsp_entity_spawn(e))
 	}
 
 	local_of := make([]u32, drawvert_count, context.temp_allocator)
 	for mi in 0 ..< model_count {
-		owner := q3_model_owner(ents, mi)
+		owner := quake.bsp_model_owner(ents[:], mi)
 		if mi > 0 && owner < 0 do continue
 		base := mi * 40
-		first_surface := int(q3_read_i32(model_data, base + 24))
-		num_surfaces := int(q3_read_i32(model_data, base + 28))
+		first_surface := int(i32(quake.read_le32(model_data, base + 24)))
+		num_surfaces := int(i32(quake.read_le32(model_data, base + 28)))
 		model := levels.Imported_Model{
-			name = q3_model_name(ents, mi, owner),
+			name = quake.bsp_model_name(ents[:], mi, owner),
 			model_index = mi,
 			entity_index = owner,
 		}
@@ -399,12 +216,12 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			if num_surfaces > surface_count - first_surface do num_surfaces = surface_count - first_surface
 			for si in first_surface ..< first_surface + num_surfaces {
 				sbase := si * 104
-				shader_num := int(q3_read_i32(surface_data, sbase + 0))
-				surface_type := int(q3_read_i32(surface_data, sbase + 8))
-				first_vert := int(q3_read_i32(surface_data, sbase + 12))
-				num_verts := int(q3_read_i32(surface_data, sbase + 16))
-				first_index := int(q3_read_i32(surface_data, sbase + 20))
-				num_indexes := int(q3_read_i32(surface_data, sbase + 24))
+				shader_num := int(i32(quake.read_le32(surface_data, sbase + 0)))
+				surface_type := int(i32(quake.read_le32(surface_data, sbase + 8)))
+				first_vert := int(i32(quake.read_le32(surface_data, sbase + 12)))
+				num_verts := int(i32(quake.read_le32(surface_data, sbase + 16)))
+				first_index := int(i32(quake.read_le32(surface_data, sbase + 20)))
+				num_indexes := int(i32(quake.read_le32(surface_data, sbase + 24)))
 				if surface_type < 1 || surface_type > 3 do continue // skip billboards/flares and unknown
 				if shader_num < 0 || shader_num >= shader_count do continue
 				if first_vert < 0 || num_verts < 0 || first_vert > drawvert_count || num_verts > drawvert_count - first_vert do continue
@@ -415,9 +232,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				if shader_name == "" do shader_name = "noshader"
 				tex_idx := -1
 				for k := 0; k + 2 < available; k += 3 {
-					i0 := int(q3_read_i32(drawindex_data, (first_index + k + 0) * 4))
-					i1 := int(q3_read_i32(drawindex_data, (first_index + k + 1) * 4))
-					i2 := int(q3_read_i32(drawindex_data, (first_index + k + 2) * 4))
+					i0 := int(i32(quake.read_le32(drawindex_data, (first_index + k + 0) * 4)))
+					i1 := int(i32(quake.read_le32(drawindex_data, (first_index + k + 1) * 4)))
+					i2 := int(i32(quake.read_le32(drawindex_data, (first_index + k + 2) * 4)))
 					if i0 < 0 || i1 < 0 || i2 < 0 do continue
 					if i0 >= num_verts || i1 >= num_verts || i2 >= num_verts do continue
 					vi0 := first_vert + i0

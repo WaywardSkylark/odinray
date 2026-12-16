@@ -114,13 +114,16 @@ flat_color_for_texture :: proc(name: string) -> scene.Vec3 {
 	}
 }
 
-// Encode RGBA8 pixels as a PNG data URI; caller deletes the returned string.
-rgba_to_data_uri :: proc(width, height: int, rgba: []u8) -> string {
-	if width <= 0 || height <= 0 || len(rgba) < width * height * 4 do return ""
-	pix := make([dynamic]u8, len(rgba), context.allocator)
+// A 1 x 1 solid-colour PNG data URI for a group whose texture image was not found. Decoded
+// game textures use quake.rgba_to_data_uri instead.
+solid_color_data_uri :: proc(color: scene.Vec3) -> string {
+	pix := make([dynamic]u8, 4, context.allocator)
 	defer delete(pix)
-	copy(pix[:], rgba)
-	img := image.Image{width = width, height = height, channels = 4, depth = 8, pixels = pix}
+	pix[0] = u8(maths.to_srgb8(color.x))
+	pix[1] = u8(maths.to_srgb8(color.y))
+	pix[2] = u8(maths.to_srgb8(color.z))
+	pix[3] = 255
+	img := image.Image{width = 1, height = 1, channels = 4, depth = 8, pixels = pix}
 	png_bytes: [dynamic]u8
 	if png.save_to_buffer(&png_bytes, &img, allocator = context.allocator) != nil {
 		delete(png_bytes)
@@ -134,12 +137,6 @@ rgba_to_data_uri :: proc(width, height: int, rgba: []u8) -> string {
 	}
 	defer delete(b64)
 	return strings.concatenate({"data:image/png;base64,", b64})
-}
-
-// A 1 x 1 solid-colour PNG data URI for a group whose texture image was not found.
-solid_color_data_uri :: proc(color: scene.Vec3) -> string {
-	rgba := [4]u8{u8(maths.to_srgb8(color.x)), u8(maths.to_srgb8(color.y)), u8(maths.to_srgb8(color.z)), 255}
-	return rgba_to_data_uri(1, 1, rgba[:])
 }
 
 @(private)
