@@ -7,13 +7,23 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 
+@(private)
+TOOL_EXE_SUFFIX :: ".exe" when ODIN_OS == .Windows else ""
+
+@(private)
+TOOLS_SCRIPT :: "tools\\get-tools.ps1" when ODIN_OS == .Windows else "tools/get-tools.sh"
+
+@(private)
+tool_file :: proc(dir, name: string) -> string {
+	exe := strings.concatenate({name, TOOL_EXE_SUFFIX}, context.temp_allocator)
+	p, err := filepath.join({dir, exe}, context.temp_allocator)
+	if err != .None do return ""
+	return p if os.exists(p) else ""
+}
+
 find_tools_bin :: proc() -> string {
 	check :: proc(dir: string) -> bool {
-		q, e1 := filepath.join({dir, "qbsp"}, context.temp_allocator)
-		v, e2 := filepath.join({dir, "vis"}, context.temp_allocator)
-		l, e3 := filepath.join({dir, "light"}, context.temp_allocator)
-		if e1 != .None || e2 != .None || e3 != .None do return false
-		return os.exists(q) && os.exists(v) && os.exists(l)
+		return tool_file(dir, "qbsp") != "" && tool_file(dir, "vis") != "" && tool_file(dir, "light") != ""
 	}
 	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
 	if cwd_err == nil {
@@ -119,12 +129,12 @@ level_output :: proc(bsp_path: string) -> (out_dir, stem: string, ok: bool, mess
 // On failure message is a short plain error owned by the caller.
 compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8, ok: bool, message: string) {
 	tools := find_tools_bin()
-	if tools == "" do return nil, false, fmt.aprintf("map tools not found in tools/bin (run tools/get-tools.sh first)")
+	if tools == "" do return nil, false, fmt.aprintf("map tools not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	names := [3]string{"qbsp", "vis", "light"}
 	paths: [3]string
 	for name, k in names {
-		paths[k], _ = filepath.join({tools, name}, context.temp_allocator)
-		if !os.exists(paths[k]) do return nil, false, fmt.aprintf("missing %s in tools/bin (run tools/get-tools.sh first)", name)
+		paths[k] = tool_file(tools, name)
+		if paths[k] == "" do return nil, false, fmt.aprintf("missing %s%s in tools/bin (run %s first)", name, TOOL_EXE_SUFFIX, TOOLS_SCRIPT)
 	}
 	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
@@ -146,12 +156,9 @@ compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8,
 
 
 // Locate a tool in the same tools folders as the qbsp tools.
-@(private)
 find_tool_bin :: proc(name: string) -> string {
 	check :: proc(dir, name: string) -> string {
-		p, err := filepath.join({dir, name}, context.temp_allocator)
-		if err != .None do return ""
-		return p if os.exists(p) else ""
+		return tool_file(dir, name)
 	}
 	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
 	if cwd_err == nil {
@@ -184,7 +191,7 @@ find_bspc_bin :: proc() -> string {
 // data is owned by the caller. On failure message is a short plain error, also owned by the caller.
 compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "") -> (bsp: []u8, ok: bool, message: string) {
 	q3map2 := find_q3map2_bin()
-	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run tools/get-tools.sh first)")
+	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
 	if home_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
 	common: [dynamic]string
@@ -217,7 +224,7 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 // the caller. On failure message is a short plain error, also owned by the caller.
 compile_bspc_aas :: proc(root, bsp_rel, aas_rel: string) -> (aas: []u8, ok: bool, message: string) {
 	bspc := find_bspc_bin()
-	if bspc == "" do return nil, false, fmt.aprintf("bspc not found in tools/bin (run tools/get-tools.sh first)")
+	if bspc == "" do return nil, false, fmt.aprintf("bspc not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	aas_path, path_err := filepath.join({root, aas_rel}, context.temp_allocator)
 	if path_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
 	_ = os.remove(aas_path)
