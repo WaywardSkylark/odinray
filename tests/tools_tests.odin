@@ -4,6 +4,7 @@ package tests
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "src:games/quake"
 
 @(private)
 TOOLS_Q1_MAP :: `// hand-written closed box room for q1
@@ -213,10 +214,10 @@ tools_body_lump :: proc(data: []u8, off_pos, len_pos: int) -> (string, bool) {
 
 @(test)
 tools_compile_quake1_room :: proc(t: ^testing.T) {
-	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
-	if cwd_err != nil do return
-	bin_dir := strings.concatenate({cwd, "/tools/bin/"}, context.temp_allocator)
-	if !os.exists(strings.concatenate({bin_dir, "qbsp"}, context.temp_allocator)) do return
+	qbsp := quake.find_tool_bin("qbsp")
+	vis := quake.find_tool_bin("vis")
+	light := quake.find_tool_bin("light")
+	if qbsp == "" || vis == "" || light == "" do return
 
 	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-map-tools-q1"}, context.temp_allocator)
 	_ = os.remove_all(root)
@@ -229,9 +230,6 @@ tools_compile_quake1_room :: proc(t: ^testing.T) {
 	testing.expect(t, os.write_entire_file(map_path, transmute([]u8)string(TOOLS_Q1_MAP)) == nil, "map file written")
 	testing.expect(t, os.write_entire_file(wad_path, tools_make_wad()) == nil, "WAD file written")
 
-	qbsp := strings.concatenate({bin_dir, "qbsp"}, context.temp_allocator)
-	vis := strings.concatenate({bin_dir, "vis"}, context.temp_allocator)
-	light := strings.concatenate({bin_dir, "light"}, context.temp_allocator)
 	if !tools_run(t, {qbsp, "-wadpath", root, "room.map"}, root) do return
 	if !tools_run(t, {vis, "room.bsp"}, root) do return
 	if !tools_run(t, {light, "room.bsp"}, root) do return
@@ -250,11 +248,8 @@ tools_compile_quake1_room :: proc(t: ^testing.T) {
 
 @(test)
 tools_compile_quake3_room :: proc(t: ^testing.T) {
-	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
-	if cwd_err != nil do return
-	bin_dir := strings.concatenate({cwd, "/tools/bin/"}, context.temp_allocator)
-	q3map2 := strings.concatenate({bin_dir, "q3map2"}, context.temp_allocator)
-	if !os.exists(q3map2) do return
+	q3map2 := quake.find_q3map2_bin()
+	if q3map2 == "" do return
 
 	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-map-tools-q3"}, context.temp_allocator)
 	_ = os.remove_all(root)

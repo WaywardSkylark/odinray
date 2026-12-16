@@ -182,10 +182,8 @@ q3_make_room_scene :: proc(s: ^scene.Scene) {
 
 @(test)
 quake3_compile_room_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	q3map2 := strings.concatenate({cwd, "/tools/bin/q3map2"}, context.temp_allocator)
-	if !os.exists(q3map2) do return
+	q3map2 := quake.find_q3map2_bin()
+	if q3map2 == "" do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	q3_make_room_scene(&s)
@@ -243,10 +241,8 @@ quake3_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 
 @(test)
 quake3_compile_openarena_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	q3map2 := strings.concatenate({cwd, "/tools/bin/q3map2"}, context.temp_allocator)
-	if !os.exists(q3map2) do return
+	q3map2 := quake.find_q3map2_bin()
+	if q3map2 == "" do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	q3_make_room_scene(&s)
@@ -296,11 +292,9 @@ quake3_compile_openarena_skips_without_tools :: proc(t: ^testing.T) {
 
 @(test)
 quake3_bspc_aas_is_made_and_packed :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	bspc_path := strings.concatenate({cwd, "/tools/bin/bspc"}, context.temp_allocator)
-	q3map2 := strings.concatenate({cwd, "/tools/bin/q3map2"}, context.temp_allocator)
-	if !os.exists(bspc_path) || !os.exists(q3map2) do return
+	bspc_path := quake.find_bspc_bin()
+	q3map2 := quake.find_q3map2_bin()
+	if bspc_path == "" || q3map2 == "" do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	q3_make_room_scene(&s)

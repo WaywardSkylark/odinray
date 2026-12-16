@@ -355,12 +355,10 @@ scenefile_read_scene :: proc(text: string, s: ^scene.Scene) -> (bool, string) {
 
 @(test)
 quake_compile_room_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	qbsp := strings.concatenate({cwd, "/tools/bin/qbsp"}, context.temp_allocator)
-	vis := strings.concatenate({cwd, "/tools/bin/vis"}, context.temp_allocator)
-	light := strings.concatenate({cwd, "/tools/bin/light"}, context.temp_allocator)
-	if !os.exists(qbsp) || !os.exists(vis) || !os.exists(light) do return
+	qbsp := quake.find_tool_bin("qbsp")
+	vis := quake.find_tool_bin("vis")
+	light := quake.find_tool_bin("light")
+	if qbsp == "" || vis == "" || light == "" do return
 
 	s: scene.Scene
 	defer scene.destroy(&s)
@@ -401,10 +399,10 @@ quake_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 
 @(test)
 quake_compile_terrain_stays_under_limits :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	qbsp := strings.concatenate({cwd, "/tools/bin/qbsp"}, context.temp_allocator)
-	if !os.exists(qbsp) do return
+	qbsp := quake.find_tool_bin("qbsp")
+	vis := quake.find_tool_bin("vis")
+	light := quake.find_tool_bin("light")
+	if qbsp == "" || vis == "" || light == "" do return
 
 	s: scene.Scene
 	defer scene.destroy(&s)
