@@ -62,14 +62,32 @@ curve_patchable :: proc(curve: levels.Curve) -> bool {
 	return abs(s.x) > 1e-6 && abs(s.y) > 1e-6 && abs(s.z) > 1e-6
 }
 
+// World-size texture coordinates for patch surfaces: one texture tile spans 64*material_scale
+// Quake units (2*material_scale odinray units), matching brush faces. The 0.5 offset centers a
+// tile on the pattern origin like the map face's half-tile texture shift.
 @(private)
-make_sphere_grid :: proc(curve: levels.Curve) -> Patch_Grid {
+curve_st_scale :: proc(material_scale: f32) -> f32 {
+	s := material_scale if material_scale > 0 else 1
+	return 1 / (2 * s)
+}
+
+@(private)
+curve_abs_scale :: proc(curve: levels.Curve) -> (kx, ky, kz: f32) {
+	sc := curve.transform.scale
+	return abs(sc.x), abs(sc.y), abs(sc.z)
+}
+
+@(private)
+make_sphere_grid :: proc(curve: levels.Curve, material_scale: f32) -> Patch_Grid {
 	grid := Patch_Grid{width = SPHERE_W, height = SPHERE_H}
 	grid.points = make([]Patch_Point, grid.width * grid.height, context.allocator)
 	n := (SPHERE_W - 1) / 2
 	m := (SPHERE_H - 1) / 2
 	f := patch_handle_scale(n)
 	g := patch_handle_scale(2 * m)
+	k := curve_st_scale(material_scale)
+	kx, ky, kz := curve_abs_scale(curve)
+	kh := (kx + kz) * 0.5
 	for r in 0 ..< SPHERE_H {
 		a := math.PI * f32(r) / f32(2 * m)
 		sg := g if r % 2 == 1 else f32(1)
@@ -91,7 +109,9 @@ make_sphere_grid :: proc(curve: levels.Curve) -> Patch_Grid {
 				-curve.radius * cos_a,
 				-radial * math.sin(theta),
 			}
-			grid.points[r * grid.width + c] = curve_point(curve, local, f32(c) / f32(grid.width - 1), f32(r) / f32(grid.height - 1))
+			u := 0.5 + theta * curve.radius * kh * k
+			v := 0.5 + a * curve.radius * ky * k
+			grid.points[r * grid.width + c] = curve_point(curve, local, u, v)
 		}
 	}
 	if curve_mirrored(curve) do flip_grid_columns(&grid)
@@ -99,11 +119,15 @@ make_sphere_grid :: proc(curve: levels.Curve) -> Patch_Grid {
 }
 
 @(private)
-make_side_grid :: proc(curve: levels.Curve) -> Patch_Grid {
+make_side_grid :: proc(curve: levels.Curve, material_scale: f32) -> Patch_Grid {
 	grid := Patch_Grid{width = SIDE_W, height = SIDE_H}
 	grid.points = make([]Patch_Point, grid.width * grid.height, context.allocator)
 	n := (SIDE_W - 1) / 2
 	f := patch_handle_scale(n)
+	k := curve_st_scale(material_scale)
+	kx, ky, kz := curve_abs_scale(curve)
+	kh := (kx + kz) * 0.5
+	slant := math.sqrt((curve.radius * kh) * (curve.radius * kh) + (curve.height * ky) * (curve.height * ky))
 	for r in 0 ..< SIDE_H {
 		t := f32(r) / f32(SIDE_H - 1)
 		y := -curve.height * 0.5 + curve.height * t
@@ -114,7 +138,14 @@ make_side_grid :: proc(curve: levels.Curve) -> Patch_Grid {
 			sc := f if c % 2 == 1 else f32(1)
 			r_handle := radius * sc
 			local := scene.Vec3{r_handle * math.cos(theta), y, -r_handle * math.sin(theta)}
-			grid.points[r * grid.width + c] = curve_point(curve, local, f32(c) / f32(grid.width - 1), t)
+			u := 0.5 + theta * radius * kh * k
+			v: f32
+			if curve.kind == .Cone {
+				v = 0.5 + t * slant * k
+			} else {
+				v = 0.5 + y * ky * k
+			}
+			grid.points[r * grid.width + c] = curve_point(curve, local, u, v)
 		}
 	}
 	if curve_mirrored(curve) do flip_grid_columns(&grid)
@@ -124,20 +155,16 @@ make_side_grid :: proc(curve: levels.Curve) -> Patch_Grid {
 // 5x5 cap grid matching the 8-arc ring of the side patch: boundary controls copy the ring's
 // quarter controls and interior controls come from a bilinear Coons blend of those boundaries.
 @(private)
-make_cap_grid :: proc(curve: levels.Curve, top: bool) -> Patch_Grid {
+make_cap_grid :: proc(curve: levels.Curve, top: bool, material_scale: f32) -> Patch_Grid {
 	N :: CAP_SIZE
 	grid := Patch_Grid{width = N, height = N}
 	grid.points = make([]Patch_Point, N * N, context.allocator)
 	f := patch_handle_scale((SIDE_W - 1) / 2)
 	y := curve.height * 0.5 if top else -curve.height * 0.5
 	locals: [N * N]scene.Vec3
-	uvs: [N * N][2]f32
 	for r in 0 ..< N {
 		for c in 0 ..< N {
 			idx := r * N + c
-			u := f32(c) / f32(N - 1)
-			v := f32(r) / f32(N - 1)
-			uvs[idx] = {u, v}
 			boundary := r == 0 || r == N - 1 || c == 0 || c == N - 1
 			if boundary {
 				angle := f32(0)
@@ -177,10 +204,14 @@ make_cap_grid :: proc(curve: levels.Curve, top: bool) -> Patch_Grid {
 			locals[r * N + c] = p
 		}
 	}
+	k := curve_st_scale(material_scale)
+	kx, _, kz := curve_abs_scale(curve)
 	for r in 0 ..< N {
 		for c in 0 ..< N {
 			idx := r * N + c
-			grid.points[idx] = curve_point(curve, locals[idx], uvs[idx].x, uvs[idx].y)
+			u := 0.5 + locals[idx].x * kx * k
+			v := 0.5 + locals[idx].z * kz * k
+			grid.points[idx] = curve_point(curve, locals[idx], u, v)
 		}
 	}
 	if top == curve_mirrored(curve) do flip_grid_columns(&grid)
@@ -189,21 +220,21 @@ make_cap_grid :: proc(curve: levels.Curve, top: bool) -> Patch_Grid {
 
 // All patchDef2 grids for one curve: sphere 17x9, cylinder side 17x3 + two caps, cone side
 // 17x3 + base cap. Caller destroys the list and its grids.
-build_curve_grids :: proc(curve: levels.Curve) -> (grids: [dynamic]Patch_Grid, ok: bool) {
+build_curve_grids :: proc(curve: levels.Curve, material_scale := f32(1)) -> (grids: [dynamic]Patch_Grid, ok: bool) {
 	grids.allocator = context.allocator
 	switch curve.kind {
 	case .Sphere:
 		if curve.radius <= 0 do return grids, false
-		append(&grids, make_sphere_grid(curve))
+		append(&grids, make_sphere_grid(curve, material_scale))
 	case .Cylinder:
 		if curve.radius <= 0 || curve.height <= 0 do return grids, false
-		append(&grids, make_side_grid(curve))
-		append(&grids, make_cap_grid(curve, false))
-		append(&grids, make_cap_grid(curve, true))
+		append(&grids, make_side_grid(curve, material_scale))
+		append(&grids, make_cap_grid(curve, false, material_scale))
+		append(&grids, make_cap_grid(curve, true, material_scale))
 	case .Cone:
 		if curve.radius <= 0 || curve.height <= 0 do return grids, false
-		append(&grids, make_side_grid(curve))
-		append(&grids, make_cap_grid(curve, false))
+		append(&grids, make_side_grid(curve, material_scale))
+		append(&grids, make_cap_grid(curve, false, material_scale))
 	}
 	return grids, len(grids) > 0
 }

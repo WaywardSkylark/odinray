@@ -95,7 +95,11 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 	if ctx == nil || ctx.lvl == nil do return
 	for curve in ctx.lvl.curves {
 		if !curve_patchable(curve) do continue
-		grids, ok := build_curve_grids(curve)
+		material_scale := f32(1)
+		if curve.material >= 0 && curve.material < len(ctx.lvl.materials) {
+			material_scale = levels.material_texture_scale(ctx.lvl.materials[curve.material])
+		}
+		grids, ok := build_curve_grids(curve, material_scale)
 		if ok {
 			for &grid in grids {
 				write_patch_def2(b, &grid, curve.material)

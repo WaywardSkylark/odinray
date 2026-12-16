@@ -400,6 +400,9 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	planes: [dynamic]Plane_Info
 	planes.allocator = context.allocator
 	defer delete(planes)
+	pending_lights: [dynamic]Pending_Light
+	pending_lights.allocator = context.allocator
+	defer delete(pending_lights)
 
 	for &n in s.nodes {
 		if node_hidden(s, &n) do continue
@@ -412,37 +415,51 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		kind := n.kind
 		switch k in kind {
 		case scene.Shape:
-			mi := int(n.material)
-			if mi >= 0 && mi < len(s.materials) {
-				collect_light(&l, xf.position, s.materials[mi].emission)
+			orig_mi := int(n.material)
+			emission: scene.Vec3
+			emits := false
+			if orig_mi >= 0 && orig_mi < len(s.materials) {
+				emission = s.materials[orig_mi].emission
+				emits = max(emission.x, max(emission.y, emission.z)) > 1e-5
 			}
+			mi := orig_mi
 			if mi < 0 || mi >= len(l.materials) do mi = 0
 			switch sh in k {
 			case scene.Box:
+				before := len(l.solids)
 				add_box(&l, xf, sh.size, mi)
+				if emits do append(&pending_lights, Pending_Light{kind = .Box, xf = xf, emission = emission, size = sh.size, solid = before if len(l.solids) > before else -1})
 			case scene.Cylinder:
 				before := len(l.solids)
 				add_cylinder(&l, xf, sh.radius, sh.height, mi)
-				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = before if len(l.solids) > before else -1})
+				solid := before if len(l.solids) > before else -1
+				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid})
+				if emits do append(&pending_lights, Pending_Light{kind = .Cylinder, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Cone:
 				before := len(l.solids)
 				add_cone(&l, xf, sh.radius, sh.height, mi)
-				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = before if len(l.solids) > before else -1})
+				solid := before if len(l.solids) > before else -1
+				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid})
+				if emits do append(&pending_lights, Pending_Light{kind = .Cone, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Heightfield:
 				add_terrain(&l, xf, sh, mi, options.max_terrain_cells)
+				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Sphere:
 				before := len(l.solids)
 				// A glowing sphere is a lamp: its light entity sits at the centre, and a brush around it
 				// would leave the whole level unlit, so it keeps no brush.
-				glows := int(n.material) >= 0 && int(n.material) < len(s.materials) && s.materials[n.material].emission != {}
-				if !glows do add_sphere(&l, xf, sh.radius, mi)
+				if !emits do add_sphere(&l, xf, sh.radius, mi)
 				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1})
+				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Torus:
 				l.skipped.tori += 1
+				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Mesh_Ref:
 				l.skipped.meshes += 1
+				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Plane:
 				append(&planes, Plane_Info{xf = xf, material = mi})
+				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			}
 		case scene.Player_Start:
 			append(&l.spawns, Spawn{position = xf.position, forward = spawn_facing(xf)})
@@ -451,12 +468,14 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		}
 	}
 	// Projected plane slabs cover authored solids, curves, spawns and lights; the synthetic
-	// camera fallback spawn below does not stretch a lone plane away from its own origin.
+	// camera fallback spawn below does not stretch a lone plane away from its own origin. Pending
+	// lights use their shape centres here; their resolved positions stay within the slab margin.
 	content_lo, content_hi := l.lo, l.hi
 	have_content := l.have_bounds
 	for c in l.curves do plane_include_curve(&content_lo, &content_hi, &have_content, c)
 	for sp in l.spawns do plane_include(&content_lo, &content_hi, &have_content, sp.position)
 	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
+	for pl in pending_lights do plane_include(&content_lo, &content_hi, &have_content, pl.xf.position)
 	if len(l.spawns) == 0 {
 		at := s.camera.target
 		// A spawn inside a solid or sphere leaves the bot compiler no open space to flood from:
@@ -467,10 +486,12 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			forward = camera_facing(s),
 		})
 	}
-	// Spawns and lights are part of the content bounds even when there is no solid geometry.
+	// Spawns are part of the content bounds even when there is no solid geometry. Add floor
+	// slabs first so a glowing solid resting on a plane sees the slab as blocked ground.
 	for sp in l.spawns do include_point(&l, sp.position)
-	for li in l.lights do include_point(&l, li.position)
 	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
+	resolve_pending_lights(&l, pending_lights[:])
+	for li in l.lights do include_point(&l, li.position)
 
 	if len(s.lights) > 0 {
 		light := s.lights[0]
