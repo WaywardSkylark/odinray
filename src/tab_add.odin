@@ -82,5 +82,22 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, material)
 	}
 	ui.tooltip(c, X, 304, W, 18, "Where the player starts in an exported Quake level")
+	if ui.button(c, 64, X, 326, W, 18, "Level room") {
+		// A sealed starter room with its own light and player start, placed under the camera target.
+		at := maths.Vec3{s.camera.target.x, 0, s.camera.target.z}
+		material := scene.Material_ID(0)
+		have_material := false
+		for m, i in s.materials {
+			if m.emission == {} {
+				material = scene.Material_ID(i)
+				have_material = true
+				break
+			}
+		}
+		if !have_material do material = scene.add_material(s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
+		selected = scene.add_room_node(s, history, at, material)
+		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
+	}
+	ui.tooltip(c, X, 326, W, 18, "A sealed room with a light and a player start")
 	return selected
 }
