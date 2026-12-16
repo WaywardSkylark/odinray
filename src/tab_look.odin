@@ -11,13 +11,22 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	W :: PANEL_W - 2 * X
 	// Shapes can share a material: changing it changes all of them.
 	m := s.materials[n.material]
+	// A ready-made material in one pick, on the colour field's top row beside its swatch; the
+	// controls below fine-tune it.
+	if pick := ui.dropdown(c, 87, X, 138, W - 44, 14, MATERIAL_PRESET_NAMES[:], 0); pick > 0 {
+		m = MATERIAL_PRESETS[pick - 1]
+	}
+	ui.tooltip(c, X, 138, W - 44, 14, "Start from a ready-made material")
 	glow := max(m.emission.x, m.emission.y, m.emission.z) / max(m.color.x, m.color.y, m.color.z, 0.001)
-	m.color = ui.color_field(c, 60, X, 138, W, "Colour", m.color)
+	m.color = ui.color_field(c, 60, X, 138, W, "", m.color)
 	y := 138 + ui.COLOR_FIELD_H + 4
-	m.roughness = ui.slider(c, 64, X, y, W, 18, "Rough", m.roughness, 0, 1)
+	m.roughness = ui.slider(c, 64, X, y, W, 18, "Matte", m.roughness, 0, 1)
+	ui.tooltip(c, X, y, W, 18, "0 is polished and shiny, 1 is dull")
 	m.metal = ui.slider(c, 65, X, y + 20, W, 18, "Metal", m.metal, 0, 1)
-	m.transmission = ui.slider(c, 66, X, y + 40, W, 18, "Glass", m.transmission, 0, 1)
+	m.transmission = ui.slider(c, 66, X, y + 40, W, 18, "Clear", m.transmission, 0, 1)
+	ui.tooltip(c, X, y + 40, W, 18, "How see-through it is, like glass")
 	glow = ui.slider(c, 67, X, y + 60, W, 18, "Glow", glow, 0, 10)
+	ui.tooltip(c, X, y + 60, W, 18, "Makes it give off light")
 	m.emission = m.color * glow
 	if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
 	if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 80, W, 18, "Size", m.pattern.scale, 0.05, 4)
@@ -39,3 +48,21 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	}
 	return selected
 }
+
+// The Look tab's ready-made materials. The first name is the dropdown's resting label.
+MATERIAL_PRESET_NAMES := [?]string{"Preset...", "Plastic", "Rubber", "Ceramic", "Chrome", "Steel", "Gold", "Bronze", "Copper", "Glass", "Obsidian", "Car paint", "Lamp"}
+MATERIAL_PRESETS := [?]scene.Material{
+	{color = {0.8, 0.15, 0.12}, roughness = 0.35, ior = 1.5},             // Plastic: a glossy coat over colour
+	{color = {0.08, 0.08, 0.08}, roughness = 0.9},                        // Rubber
+	{color = {0.92, 0.91, 0.88}, roughness = 0.15, ior = 1.5},            // Ceramic
+	{color = {0.95, 0.95, 0.96}, roughness = 0.02, metal = 1},            // Chrome
+	{color = {0.6, 0.61, 0.63}, roughness = 0.3, metal = 1},              // Steel
+	{color = {1, 0.77, 0.34}, roughness = 0.15, metal = 1},               // Gold
+	{color = {0.8, 0.5, 0.25}, roughness = 0.28, metal = 1},              // Bronze
+	{color = {0.95, 0.6, 0.45}, roughness = 0.2, metal = 1},              // Copper
+	{color = {0.97, 0.99, 1}, roughness = 0, ior = 1.5, transmission = 1},  // Glass
+	{color = {0.015, 0.012, 0.02}, roughness = 0.03, ior = 1.55},         // Obsidian: black under a mirror coat
+	{color = {0.1, 0.2, 0.6}, roughness = 0.05, ior = 1.5},               // Car paint
+	{color = {1, 0.95, 0.85}, roughness = 1, emission = {6, 5.7, 5.1}},   // Lamp
+}
+#assert(len(MATERIAL_PRESET_NAMES) == len(MATERIAL_PRESETS) + 1)

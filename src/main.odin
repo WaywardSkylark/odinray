@@ -759,7 +759,6 @@ main :: proc() {
 	rendering := false
 	shots := 0
 	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
-	draw_ms: f64                 // how long the last viewport draw took
 	status_at: time.Time         // zero, so the first frame writes the status
 	status: string
 	status_buf: [256]u8
@@ -1389,7 +1388,6 @@ main :: proc() {
 				}
 				edit.changed = false
 				drawn_selected = selected
-				draw_ms = time.duration_milliseconds(time.since(start))
 				drawn_edit = s.edit_count
 				rig_overlay_drawn = rig_now
 				rig_bone_drawn = rig_selected_bone
@@ -1407,9 +1405,9 @@ main :: proc() {
 			status_at = time.now()
 			mode: string
 			switch {
-			case !rendering:           mode = fmt.tprintf("viewport  %.1f ms", draw_ms)
-			case trace.done(&render):  mode = "render finished"
-			case:                      mode = fmt.tprintf("rendering %d%%", int(trace.progress(&render) * 100))
+			case !rendering:           mode = ""   // the frame time is for developers, not the status line
+			case trace.done(&render):  mode = "Render finished."
+			case:                      mode = fmt.tprintf("Rendering %d%%.", int(trace.progress(&render) * 100))
 			}
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
@@ -1452,9 +1450,9 @@ main :: proc() {
 						status = fmt.bprintf(status_buf[:], "%s   Rig weights: drag on the model to paint; Add/Subtract/Smooth; X-ray %s; Ctrl+Z undoes one stroke", mode, "on" if rig_xray else "off")
 					}
 				} else if rig_add_armed {
-					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model to place the joint; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
+					status = fmt.bprintf(status_buf[:], "%s   Rig: click the model where the new joint goes", mode)
 				} else {
-					status = fmt.bprintf(status_buf[:], "%s   Rig: Add bone click model; drag to turn; Shift+drag root to move; click joint/bone list to select; Reset buttons reset", mode)
+					status = fmt.bprintf(status_buf[:], "%s   Rig: drag a joint to bend it; Shift+drag the first joint to move the whole model", mode)
 				}
 			} else if n := scene.find_node(&s, selected); n != nil && edit.on {
 				alongs := [4]string{"", "   along X", "   along Y", "   along Z"}
@@ -1467,9 +1465,12 @@ main :: proc() {
 				}
 			} else if n != nil {
 				status = fmt.bprintf(status_buf[:], "%s   %s selected: drag to move, Tab edits its shape, F: look at it" if can_edit_shape(n) else "%s   %s selected: drag to move, F: look at it", mode, n.name)
+			} else if len(s.nodes) == 0 {
+				status = fmt.bprintf(status_buf[:], "%s   Empty scene: add a shape from the Add tab", mode)
 			} else {
-				status = fmt.bprintf(status_buf[:], "%s", mode)
+				status = fmt.bprintf(status_buf[:], "%s   Click a shape to select it; drag empty space to turn the view; F1 shows all keys", mode)
 			}
+			status = strings.trim_left_space(status)
 			changed = true
 		}
 		// A hint appears after the pointer has rested on a control: that needs one more frame.

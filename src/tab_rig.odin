@@ -25,7 +25,7 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		}
 	}
 	if !is_mesh {
-		ui.label(c, X, 140, "Select a model", true)
+		ui.label(c, X, 140, "Click a model to rig it", true)
 	} else {
 		weight_modes := [3]string{"Add", "Subtract", "Smooth"}
 		rows := make([dynamic]string, context.temp_allocator)

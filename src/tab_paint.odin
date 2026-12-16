@@ -35,6 +35,6 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	if n != nil {
 		if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(s, ref.mesh) != nil do paint_target = true
 	}
-	ui.label(c, X, panellayout.PAINT_HINT_Y, "Drag to paint" if paint_target else "Select a model", true)
+	ui.label(c, X, panellayout.PAINT_HINT_Y, "Drag on the model to paint" if paint_target else "Click a model to paint it", true)
 	return selected
 }
