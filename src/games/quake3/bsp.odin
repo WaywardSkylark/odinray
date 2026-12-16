@@ -161,17 +161,7 @@ q3_resolve_shader_image :: proc(game_dir, shader_name: string) -> string {
 	}
 
 	// Loose files first.
-	for root in roots {
-		if !os.is_dir(root) do continue
-		for rel_base in variants {
-			for ext in Q3_IMAGE_EXTS {
-				rel := strings.concatenate({rel_base, ext}, context.temp_allocator)
-				full, jerr := filepath.join({root, rel}, context.temp_allocator)
-				if jerr != .None do continue
-				if os.exists(full) && !os.is_dir(full) do return strings.clone(full)
-			}
-		}
-	}
+	if found := quake.find_image_file(roots[:], variants[:]); found != "" do return found
 
 	// Then entries inside PK3 archives under the same roots.
 	wanted: [dynamic]Zip_Name

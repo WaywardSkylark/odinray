@@ -43,12 +43,12 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	if import_len > 0 {
 		ui.label(c, X, panellayout.ADD_LABEL_Y, ui.path_end(string(import_buf[:import_len]), W), true, &label_clip)
 	} else {
-		ui.label(c, X, panellayout.ADD_LABEL_Y, "Model or .bsp level", true, &label_clip)
+		ui.label(c, X, panellayout.ADD_LABEL_Y, "Model or level file", true, &label_clip)
 	}
 	if ui.button(c, 61, X, panellayout.ADD_IMPORT_Y, W, 18, "Import...") {
 		request_file_dialog(.Import_Model, "")
 	}
-	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or level file (.obj, .gltf, .glb, .md3, .md2, .mdl or a compiled .bsp level)")
+	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or level file (.obj, .gltf, .glb, .md3, .md2, .mdl, a compiled .bsp level or a .map file)")
 	// The rows under Import follow it with no gaps; Import whole player shows only for a player part.
 	y := panellayout.ADD_PLAYER_Y
 	if import_len > 0 {

@@ -16,9 +16,12 @@ Map_Face_Read :: struct {
 	contents:   int,
 	surface:    int,
 	value:      int,
+	u_offset, v_offset, rotation, scale_u, scale_v: f32,
+	valve:          bool,
+	u_axis, v_axis: scene.Vec3,   // raw Quake-space bracket axes for Valve 220; zero otherwise
 }
 
-// Read one .map brush face line (three points, texture name and optional Q2 trailing ints).
+// Read one .map brush face line (three points, texture name, projection and optional trailing ints).
 read_map_face :: proc(line: string) -> (face: Map_Face_Read, ok: bool) {
 	fields := strings.fields(line, context.temp_allocator)
 	if len(fields) < 21 do return
@@ -35,6 +38,35 @@ read_map_face :: proc(line: string) -> (face: Map_Face_Read, ok: bool) {
 		p3 = {x3, y3, z3},
 		texture = fields[15],
 	}
+	if fields[16] == "[" {
+		// Valve 220: tex [ u_axis u_offset ] [ v_axis v_offset ] rotation scale_u scale_v
+		if len(fields) < 31 || fields[21] != "]" || fields[27] != "]" do return
+		ux, ux_ok := num(fields, 17); uy, uy_ok := num(fields, 18); uz, uz_ok := num(fields, 19)
+		uoff, uoff_ok := num(fields, 20)
+		vx, vx_ok := num(fields, 23); vy, vy_ok := num(fields, 24); vz, vz_ok := num(fields, 25)
+		voff, voff_ok := num(fields, 26)
+		rot, rot_ok := num(fields, 28); sx, sx_ok := num(fields, 29); sy, sy_ok := num(fields, 30)
+		if !(ux_ok && uy_ok && uz_ok && uoff_ok && vx_ok && vy_ok && vz_ok && voff_ok && rot_ok && sx_ok && sy_ok) do return
+		result.valve = true
+		result.u_axis = {ux, uy, uz}
+		result.v_axis = {vx, vy, vz}
+		result.u_offset, result.v_offset = uoff, voff
+		result.rotation, result.scale_u, result.scale_v = rot, sx, sy
+		if len(fields) >= 34 {
+			contents, ok_contents := strconv.parse_int(fields[31])
+			surface, ok_surface := strconv.parse_int(fields[32])
+			value, ok_value := strconv.parse_int(fields[33])
+			if !(ok_contents && ok_surface && ok_value) do return
+			result.has_extras = true
+			result.contents, result.surface, result.value = contents, surface, value
+		}
+		return result, true
+	}
+	uoff, uoff_ok := num(fields, 16); voff, voff_ok := num(fields, 17)
+	rot, rot_ok := num(fields, 18); sx, sx_ok := num(fields, 19); sy, sy_ok := num(fields, 20)
+	if !(uoff_ok && voff_ok && rot_ok && sx_ok && sy_ok) do return
+	result.u_offset, result.v_offset = uoff, voff
+	result.rotation, result.scale_u, result.scale_v = rot, sx, sy
 	if len(fields) >= 24 {
 		contents, ok_contents := strconv.parse_int(fields[21])
 		surface, ok_surface := strconv.parse_int(fields[22])
