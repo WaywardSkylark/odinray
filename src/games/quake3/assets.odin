@@ -30,9 +30,17 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 	for i in 0 ..< material_count {
 		path, pe := filepath.join({tex_dir, fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
 		if pe != .None do return false, fmt.aprintf("could not write texture %d", i)
-		color := scene.Vec3{0.5, 0.5, 0.5}
-		if i < len(lvl.materials) do color = lvl.materials[i].color
-		data := build_solid_tga(color)
+		data: []u8
+		if i < len(lvl.materials) {
+			m := lvl.materials[i]
+			if m.pattern.kind != .None {
+				data = build_material_tga(m)
+			} else {
+				data = build_solid_tga(m.color)
+			}
+		} else {
+			data = build_solid_tga(scene.Vec3{0.5, 0.5, 0.5})
+		}
 		written := write_asset_file(path, data)
 		delete(data)
 		if !written do return false, fmt.aprintf("could not write %s", path)
