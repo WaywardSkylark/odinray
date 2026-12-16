@@ -1379,6 +1379,7 @@ main :: proc() {
 			   (rig_now && rig_selected_bone != rig_bone_drawn) {
 				start := time.now()
 				raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
+				raster.draw_ground_grid(&view, &s)
 				if edit.on do edit_overlay(&view, &s)
 				if rig_now {
 					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
@@ -1483,6 +1484,7 @@ main :: proc() {
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
+			if !rendering do draw_axes_marker(screen, w, h, s.camera)
 			if !over_panel {
 				if rig_mode && rig_weights_on {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
