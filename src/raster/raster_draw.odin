@@ -1,0 +1,286 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package raster
+
+import "core:math"
+import "core:math/linalg"
+import "src:maths"
+import "src:scene"
+
+viewport_matrix :: proc(s: ^scene.Scene, aspect: f32) -> maths.Mat4 {
+	return linalg.matrix_mul(scene.camera_proj(s.camera, aspect), scene.camera_view(s.camera))
+}
+
+// A world point to screen and view depth. The camera ray and this use the same matrices.
+project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
+	clip := linalg.matrix_mul_vector(vp, [4]f32{p.x, p.y, p.z, 1})
+	if clip.w <= 1e-6 do return {}, 0, false
+	ndc := Vec2{clip.x / clip.w, clip.y / clip.w}
+	// clip.w is the distance along the view, which is what the depth buffer holds.
+	return { (ndc.x * 0.5 + 0.5) * f32(w), (0.5 - ndc.y * 0.5) * f32(h) }, clip.w, true
+}
+
+// Sutherland-Hodgman against the view-space near plane, then project the resulting fan.
+draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4, lights: Point_Lights) {
+	tri := tri_arg
+	eye := scene.camera_eye(s.camera)
+	// Closed plain shapes are culled before touching the clipper or any pixel. Meshes are
+	// two-sided: their back faces are drawn darker so an open or flipped face does not vanish.
+	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, eye - tri.a) <= 0 do return
+	if tri.back_dark && maths.dot(tri.normal, eye - tri.a) < 0 {
+		tri.c0 *= 0.42
+		tri.c1 *= 0.42
+		tri.c2 *= 0.42
+	}
+	t.triangles_drawn += 1
+	node := &s.nodes[0]
+	placed_node: scene.Node
+	if tri.pattern.kind != .None {
+		for &n in s.nodes {
+			if n.id == scene.Node_ID(tri.node) {
+				if n.parent != 0 {
+					placed_node = n
+					placed_node.xform = scene.node_world_xform(s, &n)
+					node = &placed_node
+				} else {
+					node = &n
+				}
+				break
+			}
+		}
+	}
+	poly: [MAX_POLY]Tri_Vertex
+	n := 0
+	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
+	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
+	locals: [3]maths.Vec3
+	uvs: [3][2]f32 = {tri.uv0, tri.uv1, tri.uv2}
+	if tri.pattern_pixel {
+		locals = {world_to_local(node, tri.a), world_to_local(node, tri.b), world_to_local(node, tri.c)}
+	}
+	for i in 0 ..< 3 {
+		a := pts[i]
+		b := pts[(i + 1) % 3]
+		ca := cols[i]
+		cb := cols[(i + 1) % 3]
+		la := locals[i]
+		lb := locals[(i + 1) % 3]
+		ua := uvs[i]
+		ub := uvs[(i + 1) % 3]
+		va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
+		vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
+		ain := va.z <= -scene.NEAR
+		bin := vb.z <= -scene.NEAR
+		if ain {
+			poly[n] = Tri_Vertex{a, -va.z, ca, la, ua}
+			n += 1
+			if n >= MAX_POLY do return
+		}
+		if ain != bin {
+			k := (-scene.NEAR - va.z) / (vb.z - va.z)
+			p := a + (b - a) * k
+			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k, ua + (ub - ua) * k}
+			n += 1
+			if n >= MAX_POLY do return
+		}
+	}
+	if n < 3 do return
+	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
+	for i in 1 ..< n - 1 {
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights)
+	}
+}
+
+draw_projected :: proc(
+	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
+	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
+	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights,
+) #no_bounds_check {
+	pa, wa, oka := project(vp, a.p, t.w, t.h)
+	pb, wb, okb := project(vp, b.p, t.w, t.h)
+	pc, wc, okc := project(vp, c.p, t.w, t.h)
+	if !oka || !okb || !okc || wa <= 0 || wb <= 0 || wc <= 0 do return
+	area := (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x)
+	if math.abs(area) < 1e-5 do return
+	ca, cb, cc := a.color, b.color, c.color
+	la, lb, lc := a.local, b.local, c.local
+	ua, ub, uc := a.uv, b.uv, c.uv
+	if area < 0 {
+		pb, pc = pc, pb
+		wb, wc = wc, wb
+		cb, cc = cc, cb
+		lb, lc = lc, lb
+		ub, uc = uc, ub
+	}
+	has_tex := tex != nil && tex.w > 0 && tex.h > 0 && len(tex.linear) >= tex.pw * tex.ph
+	col0 := maths.pack_rgb(ca)
+	col1 := maths.pack_rgb(cb)
+	col2 := maths.pack_rgb(cc)
+	den := (pb.y - pc.y) * (pa.x - pc.x) + (pc.x - pb.x) * (pa.y - pc.y)
+	ps := [3]Vec2{pa, pb, pc}
+	ws := [3]f32{wa, wb, wc}
+	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
+	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
+	if miny > maxy do return
+	need_weights := pattern_pixel || has_tex
+	inv_wa, inv_wb, inv_wc := 1 / wa, 1 / wb, 1 / wc
+	db0_dx := (pb.y - pc.y) / den
+	db1_dx := (pc.y - pa.y) / den
+	dp0_dx := db0_dx * inv_wa
+	dp1_dx := db1_dx * inv_wb
+	flat_col := col0 == col1 && col1 == col2
+	uax, ubx, ucx := ua.x, ub.x, uc.x
+	uay, uby, ucy := ua.y, ub.y, uc.y
+	du0x, du1x := uax - ucx, ubx - ucx
+	du0y, du1y := uay - ucy, uby - ucy
+	for y in miny ..= maxy {
+		py := f32(y) + 0.5
+		xs: [3]f32
+		zs: [3]f32
+		n := 0
+		for e in 0 ..< 3 {
+			p0 := ps[e]
+			p1 := ps[(e + 1) % 3]
+			w0 := ws[e]
+			w1 := ws[(e + 1) % 3]
+			lo := min(p0.y, p1.y)
+			hi := max(p0.y, p1.y)
+			if py < lo || py >= hi do continue
+			k := (py - p0.y) / (p1.y - p0.y)
+			xs[n] = p0.x + (p1.x - p0.x) * k
+			zs[n] = 1 / w0 + (1 / w1 - 1 / w0) * k
+			n += 1
+		}
+		if n < 2 do continue
+		if xs[0] > xs[1] {
+			xs[0], xs[1] = xs[1], xs[0]
+			zs[0], zs[1] = zs[1], zs[0]
+		}
+		xa := max(int(math.ceil(xs[0] - 0.5)), 0)
+		xb := min(int(math.floor(xs[1] - 0.5)), t.w - 1)
+		if xa > xb do continue
+		diw := (zs[1] - zs[0]) / max(xs[1] - xs[0], 1e-6)
+		iw := zs[0] + (f32(xa) + 0.5 - xs[0]) * diw
+		p0, p1: f32
+		if need_weights {
+			px0 := f32(xa) + 0.5
+			b0r := ((pb.y - pc.y) * (px0 - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
+			b1r := ((pc.y - pa.y) * (px0 - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
+			p0 = b0r * inv_wa
+			p1 = b1r * inv_wb
+		}
+		for x in xa ..= xb {
+			if (ghost || transmissive) && (x + y) % 2 != 0 {
+				iw += diw
+				if need_weights {
+					p0 += dp0_dx; p1 += dp1_dx
+				}
+				continue
+			}
+			i := y * t.w + x
+			if ghost || iw > t.depth[i] {
+				if !ghost do t.depth[i] = iw
+				if has_tex && !pattern_pixel {
+					inv_sum := 1 / iw
+					u := ucx + (du0x * p0 + du1x * p1) * inv_sum
+					v := ucy + (du0y * p0 + du1y * p1) * inv_sum
+					tex_col := fast_texture_sample(tex, {u, v})
+					if flat_col {
+						t.color[i] = pack_rgb_fast(ca * tex_col)
+					} else {
+						sb0 := p0 * wa
+						sb1 := p1 * wb
+						c := (ca * sb0 + cb * sb1 + cc * (1 - sb0 - sb1)) * tex_col
+						t.color[i] = pack_rgb_fast(c)
+					}
+				} else if pattern_pixel {
+					p2 := iw - p0 - p1
+					inv_sum := 1 / iw
+					tex_col := maths.Vec3{1, 1, 1}
+					if has_tex {
+						u := (uax * p0 + ubx * p1 + ucx * p2) * inv_sum
+						v := (uay * p0 + uby * p1 + ucy * p2) * inv_sum
+						tex_col = fast_texture_sample(tex, {u, v})
+					}
+					n0 := p0 * inv_sum
+					n1 := p1 * inv_sum
+					n2 := p2 * inv_sum
+					local := la * n0 + lb * n1 + lc * n2
+					point := a.p * n0 + b.p * n1 + c.p * n2
+					if shape, ok := node_ptr.kind.(scene.Shape); ok {
+						if _, is_plane := shape.(scene.Plane); is_plane {
+							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
+							n := local_normal(node_ptr, {0, 1, 0})
+							d2 := maths.dot(ray.dir, n)
+							if math.abs(d2) > 1e-8 {
+								tt := maths.dot(node_ptr.xform.position - ray.origin, n) / d2
+								local = world_to_local(node_ptr, ray.origin + ray.dir * tt)
+								local.y = 0   // exactly on the plane, or the checker flickers between two layers
+							}
+						}
+					}
+					pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
+					t.color[i] = maths.pack_rgb(shade_point_lit(s, lights, pcol, normal, point))
+				} else if flat_col {
+					t.color[i] = col0
+				} else {
+					px := f32(x) + 0.5
+					w0 := ((pb.y - pc.y) * (px - pc.x) + (pc.x - pb.x) * (py - pc.y)) / den
+					w1 := ((pc.y - pa.y) * (px - pc.x) + (pa.x - pc.x) * (py - pc.y)) / den
+					w2 := 1 - w0 - w1
+					r := int(f32((col0 >> 16) & 0xff) * w0 + f32((col1 >> 16) & 0xff) * w1 + f32((col2 >> 16) & 0xff) * w2)
+					g := int(f32((col0 >> 8) & 0xff) * w0 + f32((col1 >> 8) & 0xff) * w1 + f32((col2 >> 8) & 0xff) * w2)
+					b := int(f32(col0 & 0xff) * w0 + f32(col1 & 0xff) * w1 + f32(col2 & 0xff) * w2)
+					t.color[i] = u32(clamp(r, 0, 255)) << 16 | u32(clamp(g, 0, 255)) << 8 | u32(clamp(b, 0, 255))
+				}
+				if ghost {
+					c := t.color[i]
+					t.color[i] = u32(f32((c >> 16) & 0xff) * 0.55) << 16 |
+						u32(f32((c >> 8) & 0xff) * 0.55) << 8 |
+						u32(f32(c & 0xff) * 0.55)
+				}
+				t.ids[i] = node
+			}
+			iw += diw
+			if need_weights {
+				p0 += dp0_dx; p1 += dp1_dx
+			}
+		}
+	}
+}
+
+under_selected :: proc(s: ^scene.Scene, id: u32, selected: scene.Node_ID) -> bool {
+	if selected == 0 do return false
+	if id == u32(selected) do return true
+	cur := scene.Node_ID(id)
+	for _ in 0 ..< len(s.nodes) {
+		found := false
+		for n in s.nodes do if n.id == cur {
+			if n.parent == selected do return true
+			if n.parent == 0 do return false
+			cur = n.parent
+			found = true
+			break
+		}
+		if !found do return false
+	}
+	return false
+}
+
+outline :: proc(t: ^Target, selected: scene.Node_ID, s: ^scene.Scene) {
+	bright := u32(0x00FFE040)
+	same :: proc(s: ^scene.Scene, a, b: u32, selected: scene.Node_ID) -> bool {
+		return under_selected(s, a, selected) && under_selected(s, b, selected)
+	}
+	for y in 0 ..< t.h {
+		for x in 0 ..< t.w {
+			i := y * t.w + x
+			if !under_selected(s, t.ids[i], selected) do continue
+			left := x > 0 && same(s, t.ids[i], t.ids[i - 1], selected)
+			right := x < t.w - 1 && same(s, t.ids[i], t.ids[i + 1], selected)
+			up := y > 0 && same(s, t.ids[i], t.ids[i - t.w], selected)
+			down := y < t.h - 1 && same(s, t.ids[i], t.ids[i + t.w], selected)
+			edge := !left || !right || !up || !down
+			if edge do t.color[i] = bright
+		}
+	}
+}
