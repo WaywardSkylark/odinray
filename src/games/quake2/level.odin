@@ -35,7 +35,7 @@ read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP
 // textures/odinray/*.wal beside bsp_path, runs qbsp, vis and light from tools/bin, and leaves
 // <stem>.bsp there. On success message may list skipped objects ("skipped: ...", owned by the
 // caller when not ""). On failure message is a short plain error, owned by the caller.
-export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "") -> (ok: bool, message: string) {
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
@@ -60,7 +60,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	if wal_msg != "" do delete(wal_msg)
 
-	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"})
+	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"}, progress)
 	if !built do return false, build_msg
 	version, _, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION {

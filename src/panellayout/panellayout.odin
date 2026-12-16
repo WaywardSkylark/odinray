@@ -3,6 +3,8 @@
 // layout test can agree they clear the title and each other.
 package panellayout
 
+import "src:ui"
+
 PANEL_W :: 150
 TITLE_TEXT_W :: 30
 UNDO_X :: 78
@@ -90,9 +92,53 @@ TERRAIN_DETAIL_CHOICES :: [4]int{33, 65, 129, 257}
 TERRAIN_DETAIL_NAMES :: [4]string{"33x33", "65x65", "129x129", "257x257"}
 TERRAIN_SEED_MAX :: 1_000_000
 
-// Add tab rows below the Model file field.
+// Add tab rows. The Import... button sits where the typed Model file field used to be, and
+// Import whole player appears below it when the last chosen model is a player part.
+ADD_IMPORT_Y :: 260
 ADD_PLAYER_Y :: 282
 ADD_BUTTON_H :: 18
+
+// Panel tabs: Add first, then Shape, Look, Paint, Rig, Sky and Level in two rows that end just
+// above the tab content at 138 px. Row 0 has four tabs, row 1 has three.
+TAB_ADD :: 0
+TAB_SHAPE :: 1
+TAB_LOOK :: 2
+TAB_PAINT :: 3
+TAB_RIG :: 4
+TAB_SKY :: 5
+TAB_LEVEL :: 6
+PANEL_TAB_NAMES := [7]string{"Add", "Shape", "Look", "Paint", "Rig", "Sky", "Level"}
+PANEL_TAB_Y :: 108
+PANEL_TAB_ROW_H :: 14
+PANEL_TAB_ROW_GAP :: 1
+PANEL_TAB_ROW0_COUNT :: 4
+PANEL_TAB_ROW1_COUNT :: 3
+PANEL_TAB_CONTENT_Y :: 138
+
+// The compact File menu row lives at the top of the panel, below the title bar. The scene list
+// starts below it.
+FILE_MENU_Y :: 18
+FILE_MENU_H :: 16
+SCENE_LIST_Y :: 36
+SCENE_LIST_H :: 68
+
+// Level tab rows. Everything fits between the 138 px content row and PANEL_BOTTOM.
+LEVEL_GAME_LABEL_Y :: 138
+LEVEL_GAME_Y :: 150
+LEVEL_FOLDER_LABEL_Y :: 172
+LEVEL_FOLDER_Y :: 184
+LEVEL_FOLDER_BTN_W :: 62
+LEVEL_FOLDER_PATH_Y :: 204
+LEVEL_EXPORT_Y :: 222
+LEVEL_EXPORT_H :: 18
+LEVEL_STATUS_Y :: 246
+LEVEL_DETAIL_Y :: 258
+LEVEL_PLAY_Y :: 276
+LEVEL_PLAY_H :: 18
+LEVEL_ENGINE_BTN_W :: 62
+LEVEL_ENGINE_PATH_Y :: 298
+LEVEL_PLAY_MESSAGE_Y :: 314
+LEVEL_FOOT_Y :: 330
 
 // Paint tab rows. The colour field is reused at 138; the palette sits below it and
 // the brush rows run down to the hint line, all above PANEL_BOTTOM.
@@ -136,3 +182,54 @@ RIG_RESET_POSE_Y :: 288
 RIG_KEEP_Y :: 306
 RIG_HINT_Y :: 326
 RIG_STATUS_Y :: 336
+
+
+// The rectangle of tab `index` for the seven-tab two-row panel bar, within x..x+w.
+panel_tab_rect :: proc(index, x, y, w: int) -> ui.Rect {
+	if index < 0 || index >= len(PANEL_TAB_NAMES) do return {}
+	row := 0
+	col := index
+	if index >= PANEL_TAB_ROW0_COUNT {
+		row = 1
+		col = index - PANEL_TAB_ROW0_COUNT
+	}
+	count := PANEL_TAB_ROW0_COUNT if row == 0 else PANEL_TAB_ROW1_COUNT
+	bw := w / count
+	bx := x + col * bw
+	if col == count - 1 do bw = x + w - bx
+	return ui.Rect{bx, y + row * (PANEL_TAB_ROW_H + PANEL_TAB_ROW_GAP), bw, PANEL_TAB_ROW_H}
+}
+
+// Draw and click the seven panel tabs in two rows (four then three) using the same look and
+// hit rules as ui.tabs_fit_2rows. Returns the current or newly clicked index.
+panel_tabs :: proc(c: ^ui.Context, id, x, y, w: int, names: []string, current: int) -> int {
+	if len(names) == 0 do return current
+	result := current
+	clip := ui.viewport(c)
+	for name, i in names {
+		r := panel_tab_rect(i, x, y, w)
+		if r.w <= 0 || r.h <= 0 do continue
+		hit := !c.modal && ui.inside(r, c.pointer.x, c.pointer.y)
+		if hit do c.over = true
+		if !c.modal && c.pointer.pressed && hit {
+			c.active = id + i
+			c.changed = true
+		}
+		if !c.modal && c.pointer.released && c.active == id + i {
+			c.active = 0
+			if hit {
+				result = i
+				c.changed = true
+			}
+		}
+		fill := ui.COLORS.button
+		pressed := c.active == id + i && c.pointer.down
+		if pressed do fill = ui.COLORS.pressed
+		else if i == result do fill = ui.COLORS.accent
+		else if hit do fill = ui.COLORS.hover
+		ui.draw_bevel(c, clip, r, fill, !pressed && i != result)
+		tw := ui.text_width(name)
+		ui.text_at(c, clip, r.x + (r.w - tw) / 2, r.y + (r.h - ui.GLYPH_H) / 2, name, ui.COLORS.text)
+	}
+	return result
+}

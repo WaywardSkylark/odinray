@@ -1,0 +1,188 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// File-menu and dialog decisions, kept apart from the window so they can be tested with fake
+// dialog results. The main loop owns the actual buffers, scene and history.
+package main
+
+import "core:strings"
+
+File_Action :: enum { None, New, Open, Save, Save_As, Import }
+
+// Which platform dialog a queued result belongs to. The platform reports only the broad kind,
+// so the main loop remembers what it asked for.
+Dialog_Request :: enum {
+	None,
+	Open_Scene,
+	Save_Scene,
+	Save_As_Scene,
+	Import_Model,
+	Game_Folder,
+	Engine_Path,
+}
+
+// What to do after a save succeeds, when the save started from an unsaved-changes prompt.
+After_Save :: enum { None, Quit, New, Open }
+
+File_Outcome_Kind :: enum {
+	None,
+	Cancelled,
+	New_Scene,
+	Load_Scene,
+	Save_To,
+	Import_Model,
+	Set_Game_Folder,
+	Set_Engine_Path,
+}
+
+File_Outcome :: struct {
+	kind: File_Outcome_Kind,
+	path: string,
+}
+
+// What a File action wants right now: either a confirmation prompt, an immediate action, or a
+// native dialog to open.
+File_Plan :: struct {
+	immediate:    File_Outcome,
+	dialog:       Dialog_Request,
+	default_name: string,
+	needs_confirm: bool,
+}
+
+FILE_IMPORT_PATTERNS :: [7]string{"obj", "gltf", "glb", "md3", "md2", "mdl", "bsp"}
+
+// True when path ends with suffix, ignoring ASCII case.
+path_has_suffix_ci :: proc(path, suffix: string) -> bool {
+	if len(suffix) > len(path) do return false
+	start := len(path) - len(suffix)
+	for i in 0 ..< len(suffix) {
+		a, b := path[start + i], suffix[i]
+		if a >= 'A' && a <= 'Z' do a += 32
+		if b >= 'A' && b <= 'Z' do b += 32
+		if a != b do return false
+	}
+	return true
+}
+
+// Copy path into buf, adding ".odinray" when it has no scene suffix. Returns the copied slice
+// and its length; buf is left with a NUL terminator when there is room.
+ensure_scene_suffix :: proc(path: string, buf: []u8) -> (string, int) {
+	if len(buf) == 0 do return "", 0
+	need_suffix := !path_has_suffix_ci(path, ".odinray")
+	room := len(buf) - 1 if need_suffix else len(buf) - 1
+	n := min(len(path), room - 8 if need_suffix else room)
+	if n < 0 do n = 0
+	for i in 0 ..< n do buf[i] = path[i]
+	if need_suffix {
+		suffix := ".odinray"
+		for i in 0 ..< len(suffix) {
+			if n >= len(buf) - 1 do break
+			buf[n] = suffix[i]
+			n += 1
+		}
+	}
+	if n < len(buf) do buf[n] = 0
+	return string(buf[:n]), n
+}
+
+// The name a Save as dialog starts with: the current file's base name, or "untitled.odinray"
+// for a scene that has never been saved. Always ends in .odinray.
+save_dialog_default :: proc(current_path: string, buf: []u8) -> string {
+	if len(buf) == 0 do return ""
+	name := current_path
+	if name != "" {
+		// Keep only the base name, after the last slash of either kind.
+		start := 0
+		for i in 0 ..< len(name) {
+			if name[i] == '/' || name[i] == '\\' do start = i + 1
+		}
+		name = name[start:]
+		if name == "" do name = "untitled.odinray"
+	} else {
+		name = "untitled.odinray"
+	}
+	out, _ := ensure_scene_suffix(name, buf)
+	return out
+}
+
+// Decide what a File action does given the current save path and whether there are unsaved
+// changes. A dirty New/Open returns needs_confirm; the caller asks, then calls again with dirty
+// false if the user chooses to discard.
+plan_file_action :: proc(action: File_Action, current_path: string, dirty: bool, buf: []u8) -> File_Plan {
+	plan: File_Plan
+	switch action {
+	case .None:
+	case .New:
+		if dirty {
+			plan.needs_confirm = true
+		} else {
+			plan.immediate = File_Outcome{kind = .New_Scene}
+		}
+	case .Open:
+		if dirty {
+			plan.needs_confirm = true
+		} else {
+			plan.dialog = .Open_Scene
+		}
+	case .Save:
+		if current_path != "" {
+			plan.immediate = File_Outcome{kind = .Save_To, path = current_path}
+		} else {
+			plan.dialog = .Save_Scene
+			plan.default_name = "untitled.odinray"
+		}
+	case .Save_As:
+		plan.dialog = .Save_As_Scene
+		plan.default_name = save_dialog_default(current_path, buf)
+	case .Import:
+		plan.dialog = .Import_Model
+	}
+	return plan
+}
+
+// Turn a finished platform dialog (or a cancel) into what the editor should do. Save paths are
+// normalized by adding .odinray when missing into buf.
+apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool, buf: []u8) -> File_Outcome {
+	if cancelled || path == "" do return File_Outcome{kind = .Cancelled}
+	switch request {
+	case .None:
+		return File_Outcome{kind = .Cancelled}
+	case .Open_Scene:
+		return File_Outcome{kind = .Load_Scene, path = path}
+	case .Save_Scene, .Save_As_Scene:
+		out, _ := ensure_scene_suffix(path, buf)
+		return File_Outcome{kind = .Save_To, path = out}
+	case .Import_Model:
+		return File_Outcome{kind = .Import_Model, path = path}
+	case .Game_Folder:
+		return File_Outcome{kind = .Set_Game_Folder, path = path}
+	case .Engine_Path:
+		return File_Outcome{kind = .Set_Engine_Path, path = path}
+	}
+	return File_Outcome{kind = .Cancelled}
+}
+
+// The game code used by level export from the picker index.
+GAME_Q1 :: 0
+GAME_Q2 :: 1
+GAME_Q3 :: 2
+GAME_OA :: 3
+GAME_NAMES := [4]string{"Quake", "Quake II", "Quake III Arena", "OpenArena"}
+
+game_code_for_index :: proc(index: int) -> string {
+	switch index {
+	case GAME_Q2: return "q2"
+	case GAME_Q3: return "q3"
+	case GAME_OA: return "oa"
+	}
+	return "q1"
+}
+
+game_display_name :: proc(game: string) -> string {
+	switch game {
+	case "q2": return "Quake II"
+	case "q3": return "Quake III Arena"
+	case "oa": return "OpenArena"
+	}
+	return "Quake"
+}
+
+_ :: strings
