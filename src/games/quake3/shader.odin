@@ -13,6 +13,7 @@ TEXTURE_DIR :: "odinray"
 SKY_MAP_NAME :: "odinray/sky"
 SKY_SHADER_NAME :: "textures/odinray/sky"
 SKY_SHADER_FILE :: "scripts/odinray.shader"
+CLIP_SHADER_NAME :: "textures/odinray/clip"
 SKYBOX_PREFIX :: "env/odinray"
 SKYBOX_SUFFIXES :: [6]string{"bk", "dn", "ft", "lf", "rt", "up"}
 
@@ -81,6 +82,8 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 			}
 		}
 	}
-	strings.write_string(&b, "}\n")
+	strings.write_string(&b, "}\n\n")
+	strings.write_string(&b, CLIP_SHADER_NAME)
+	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm noimpact\n\tsurfaceparm playerclip\n}\n")
 	return strings.to_string(b)
 }
