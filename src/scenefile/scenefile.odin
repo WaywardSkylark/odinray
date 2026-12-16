@@ -281,6 +281,9 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		}
 	} else if _, is_player := node.kind.(scene.Player_Start); is_player {
 		wstr(w, "player_start")
+	} else if item, is_item := node.kind.(scene.Item); is_item {
+		wstr(w, "item ")
+		wstr(w, ITEM_NAMES[item.kind])
 	} else {
 		wstr(w, "group")
 	}
@@ -494,6 +497,15 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		if !need(r, 1) do return false
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Node_Kind(scene.Player_Start{}), xform = scene.IDENTITY})
+	case "item":
+		if !need(r, 2) do return false
+		item_kind, known := item_kind_from_name(r.fields[1])
+		if !known {
+			fail(r, fmt.tprintf("unknown item \"%s\"", r.fields[1]))
+			return false
+		}
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
+			kind = scene.Node_Kind(scene.Item{kind = item_kind}), xform = scene.IDENTITY})
 	case "mesh":
 		path, _, path_ok := read_name(r.rest, len("mesh"))   // unescapes, so Windows backslashes come back single
 		if !path_ok {
@@ -597,6 +609,33 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 }
 
 PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag"}
+
+ITEM_NAMES := [scene.Item_Kind]string{
+	.Health           = "health",
+	.Mega_Health      = "mega_health",
+	.Armor            = "armor",
+	.Heavy_Armor      = "heavy_armor",
+	.Shotgun          = "shotgun",
+	.Machine_Gun      = "machine_gun",
+	.Grenade_Launcher = "grenade_launcher",
+	.Rocket_Launcher  = "rocket_launcher",
+	.Lightning_Gun    = "lightning_gun",
+	.Railgun          = "railgun",
+	.Plasma_Gun       = "plasma_gun",
+	.Shells           = "shells",
+	.Bullets          = "bullets",
+	.Grenades         = "grenades",
+	.Rockets          = "rockets",
+	.Cells            = "cells",
+	.Slugs            = "slugs",
+}
+
+item_kind_from_name :: proc(name: string) -> (kind: scene.Item_Kind, ok: bool) {
+	for n, k in ITEM_NAMES {
+		if n == name do return k, true
+	}
+	return {}, false
+}
 
 read_atmosphere :: proc(r: ^Reader, s: ^scene.Scene) {
 	if !need(r, 9) || !words(r, 1, "sun") || !words(r, 3, "glow") || !words(r, 5, "horizon") || !words(r, 7, "haze") do return

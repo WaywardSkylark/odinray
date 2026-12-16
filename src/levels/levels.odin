@@ -36,6 +36,11 @@ Spawn :: struct {
 	forward:  scene.Vec3,   // horizontal unit vector
 }
 
+Level_Item :: struct {
+	kind:     scene.Item_Kind,
+	position: scene.Vec3,
+}
+
 Point_Light :: struct {
 	position:   scene.Vec3,
 	color:      scene.Vec3,   // hue with the largest component at 1
@@ -73,6 +78,7 @@ Level :: struct {
 	solids:          [dynamic]Solid,
 	curves:          [dynamic]Curve,
 	spawns:          [dynamic]Spawn,
+	items:           [dynamic]Level_Item,
 	lights:          [dynamic]Point_Light,
 	sun:             Sun,
 	have_sun:        bool,
@@ -90,6 +96,7 @@ destroy_level :: proc(l: ^Level) {
 	delete(l.solids)
 	delete(l.curves)
 	delete(l.spawns)
+	delete(l.items)
 	delete(l.lights)
 	delete(l.skipped_message)
 }
@@ -394,6 +401,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.solids.allocator = context.allocator
 	l.curves.allocator = context.allocator
 	l.spawns.allocator = context.allocator
+	l.items.allocator = context.allocator
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
 	for m in s.materials do append(&l.materials, Material{color = m.color})
@@ -442,16 +450,19 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			}
 		case scene.Player_Start:
 			append(&l.spawns, Spawn{position = xf.position, forward = spawn_facing(xf)})
+		case scene.Item:
+			append(&l.items, Level_Item{kind = k.kind, position = xf.position})
 		case scene.Group:
 		case scene.CSG_Op:
 		}
 	}
-	// Projected plane slabs cover authored solids, curves, spawns and lights; the synthetic
+	// Projected plane slabs cover authored solids, curves, spawns, items and lights; the synthetic
 	// camera fallback spawn below does not stretch a lone plane away from its own origin.
 	content_lo, content_hi := l.lo, l.hi
 	have_content := l.have_bounds
 	for c in l.curves do plane_include_curve(&content_lo, &content_hi, &have_content, c)
 	for sp in l.spawns do plane_include(&content_lo, &content_hi, &have_content, sp.position)
+	for it in l.items do plane_include(&content_lo, &content_hi, &have_content, it.position)
 	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
 	if len(l.spawns) == 0 {
 		at := s.camera.target
@@ -463,8 +474,9 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			forward = camera_facing(s),
 		})
 	}
-	// Spawns and lights are part of the content bounds even when there is no solid geometry.
+	// Spawns, items and lights are part of the content bounds even when there is no solid geometry.
 	for sp in l.spawns do include_point(&l, sp.position)
+	for it in l.items do include_point(&l, it.position)
 	for li in l.lights do include_point(&l, li.position)
 	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
 
