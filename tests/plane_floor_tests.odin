@@ -299,10 +299,12 @@ plane_floor_default_slab_and_content_projection :: proc(t: ^testing.T) {
 	scene.add_node(&c, "Start", scene.Node_Kind(scene.Player_Start{}), {0, 0.75, -4}, cam)
 	lvl2 := levels.describe_scene(&c)
 	defer levels.destroy_level(&lvl2)
-	testing.expectf(t, len(lvl2.solids) == 1 && lvl2.solids[0].face_count == 6, "sphere, spawn and light project into one slab")
-	if len(lvl2.solids) == 1 {
+	slab_index := -1
+	for sol, si in lvl2.solids do if sol.material == 0 do slab_index = si
+	testing.expectf(t, len(lvl2.solids) == 2 && slab_index >= 0 && lvl2.solids[slab_index].face_count == 6, "sphere solid plus one six-face plane slab")
+	if slab_index >= 0 {
 		lo_x, hi_x, lo_z, hi_z: f32 = 1e9, -1e9, 1e9, -1e9
-		for f in lvl2.solids[0].faces {
+		for f in lvl2.solids[slab_index].faces {
 			d := maths.dot(f.normal, f.point)
 			if f.normal.x > 0.9999 do hi_x = d
 			if f.normal.x < -0.9999 do lo_x = -d

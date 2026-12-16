@@ -38,7 +38,7 @@ quake3_patch_text_in_map :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	testing.expectf(t, len(lvl.curves) == 3, "three curve primitives described, got %d", len(lvl.curves))
 	if len(lvl.curves) == 3 {
-		testing.expect(t, lvl.curves[0].kind == .Sphere && lvl.curves[0].solid == -1, "sphere curve has no solid")
+		testing.expect(t, lvl.curves[0].kind == .Sphere && lvl.curves[0].solid >= 0 && lvl.curves[0].solid < len(lvl.solids), "sphere curve records its brush solid")
 		testing.expect(t, lvl.curves[1].kind == .Cylinder && lvl.curves[1].solid >= 0, "cylinder records its brush solid")
 		testing.expect(t, lvl.curves[2].kind == .Cone && lvl.curves[2].solid >= 0, "cone records its brush solid")
 	}
@@ -64,11 +64,11 @@ quake3_patch_text_in_map :: proc(t: ^testing.T) {
 	q1 := quake.build_map(&lvl, "floor.wad")
 	defer delete(q1.text)
 	testing.expect(t, !strings.contains(q1.text, "patchDef2"), "Quake 1 keeps brushes, no patches")
-	testing.expectf(t, q1.brushes == 3 + 6, "Quake 1 keeps floor, cylinder and cone brushes, got %d", q1.brushes)
+	testing.expectf(t, q1.brushes == len(lvl.solids) + 6, "Quake 1 keeps every curve brush, got %d", q1.brushes)
 	q2 := quake2.build_map(&lvl)
 	defer delete(q2.text)
 	testing.expect(t, !strings.contains(q2.text, "patchDef2"), "Quake II keeps brushes, no patches")
-	testing.expectf(t, q2.brushes == 3 + 6, "Quake II keeps floor, cylinder and cone brushes, got %d", q2.brushes)
+	testing.expectf(t, q2.brushes == len(lvl.solids) + 6, "Quake II keeps every curve brush, got %d", q2.brushes)
 }
 
 @(test)

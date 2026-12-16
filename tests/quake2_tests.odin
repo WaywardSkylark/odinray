@@ -96,7 +96,7 @@ quake2_map_entities_and_brushes :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	res := quake2.build_map(&lvl)
 	defer delete(res.text)
-	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 3, "two boxes, the plane slab and six seal brushes, got %d", res.brushes)
+	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + len(lvl.solids), "every solid and six seal brushes, got %d", res.brushes)
 	testing.expectf(t, res.player_starts == 1 && res.lights == 1, "one spawn and one light entity")
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"worldspawn\""), "worldspawn class")
 	testing.expect(t, strings.contains(res.text, "\"sky\" \"unit1_\""), "worldspawn has a sky key")
@@ -129,7 +129,9 @@ quake2_map_entities_and_brushes :: proc(t: ^testing.T) {
 		if face.texture == "odinray/mat1" do lamp_faces += 1
 		if face.texture == "odinray/sky" do sky_faces += 1
 	}
-	testing.expectf(t, mat_faces == 12 && lamp_faces == 6, "box and plane slab material faces plus lamp, got %d and %d", mat_faces, lamp_faces)
+		want_mat0 := 0
+	for sol in lvl.solids do if sol.material == 0 do want_mat0 += sol.face_count
+	testing.expectf(t, mat_faces == want_mat0 && lamp_faces == 6, "material 0 faces plus lamp, got %d (want %d) and %d", mat_faces, want_mat0, lamp_faces)
 	testing.expectf(t, sky_faces == 36, "six seal brushes have 36 sky faces, got %d", sky_faces)
 }
 

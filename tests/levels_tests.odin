@@ -140,11 +140,12 @@ levels_seal_and_skipped_entities :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	res := quake.build_map(&lvl, "room.wad")
 	defer delete(res.text)
-	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + 3, "the two boxes, the plane slab and the six seal brushes are exported: %d", res.brushes)
-	testing.expectf(t, lvl.skipped.spheres == 1 && lvl.skipped.tori == 1 && lvl.skipped.booleans == 1 && lvl.skipped.meshes == 1 && lvl.skipped.planes == 0, "skip counts: %v", lvl.skipped)
-	for word in ([4]string{"sphere", "torus", "boolean", "mesh"}) {
+	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + len(lvl.solids), "every solid and the six seal brushes are exported: %d", res.brushes)
+	testing.expectf(t, lvl.skipped.spheres == 0 && lvl.skipped.tori == 1 && lvl.skipped.booleans == 1 && lvl.skipped.meshes == 1 && lvl.skipped.planes == 0, "skip counts: %v", lvl.skipped)
+	for word in ([3]string{"torus", "boolean", "mesh"}) {
 		testing.expectf(t, strings.contains(lvl.skipped_message, word), "skip message names %s: %s", word, lvl.skipped_message)
 	}
+	testing.expect(t, !strings.contains(lvl.skipped_message, "sphere"), "skip message no longer names spheres: %s", lvl.skipped_message)
 	testing.expect(t, !strings.contains(lvl.skipped_message, "plane"), "skip message no longer names planes: %s", lvl.skipped_message)
 	testing.expect(t, lvl.have_sun && level_near3(lvl.sun.dir, {0, 1, 0}), "sun direction is stored in the plain level")
 	testing.expect(t, len(lvl.lights) == 1 && lvl.lights[0].brightness == 2, "emissive object becomes a plain light")

@@ -125,7 +125,7 @@ level_starter_room_exports_and_compiles :: proc(t: ^testing.T) {
 	scene.add_room_node(&s, &h, {0, 0, 0}, mat)
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	testing.expectf(t, len(lvl.solids) == 6, "room exports six solids, got %d", len(lvl.solids))
+	testing.expectf(t, len(lvl.solids) == 7, "room exports six boxes and the lamp sphere brush, got %d solids", len(lvl.solids))
 	testing.expectf(t, len(lvl.lights) == 1, "room exports one point light, got %d", len(lvl.lights))
 	testing.expectf(t, len(lvl.spawns) == 1, "room exports one player start, got %d", len(lvl.spawns))
 	if len(lvl.lights) > 0 {
