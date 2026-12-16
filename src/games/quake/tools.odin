@@ -198,7 +198,7 @@ find_bspc_bin :: proc() -> string {
 // Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
 // under root/<baseq3 or baseoa>/; map_rel and bsp_rel are relative to root. The returned BSP
 // data is owned by the caller. On failure message is a short plain error, also owned by the caller.
-compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil) -> (bsp: []u8, ok: bool, message: string) {
+compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil, extra_steps := 0) -> (bsp: []u8, ok: bool, message: string) {
 	q3map2 := find_q3map2_bin()
 	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
@@ -216,7 +216,7 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 	for step, k in steps {
 		if progress != nil {
 			labels := [3]string{"qbsp", "vis", "light"}
-			if !progress(k + 1, len(steps), labels[k]) do return nil, false, fmt.aprintf("export canceled")
+			if !progress(k + 1, len(steps) + extra_steps, labels[k]) do return nil, false, fmt.aprintf("export canceled")
 		}
 		args := make([dynamic]string, context.temp_allocator)
 		append(&args, ..common[:])

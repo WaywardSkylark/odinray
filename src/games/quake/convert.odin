@@ -15,6 +15,10 @@ to_quake_dir :: proc(d: scene.Vec3) -> scene.Vec3 {
 	return {d.x, -d.z, d.y}
 }
 
+from_quake_dir :: proc(d: scene.Vec3) -> scene.Vec3 {
+	return {d.x, d.z, -d.y}
+}
+
 from_quake :: proc(p: scene.Vec3) -> scene.Vec3 {
 	return {p.x / Q1_SCALE, p.z / Q1_SCALE, -p.y / Q1_SCALE}
 }

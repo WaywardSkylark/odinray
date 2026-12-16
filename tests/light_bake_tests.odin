@@ -1,0 +1,134 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Lightmaps baked by odinray's raytracer for Quake III Arena and OpenArena levels.
+package tests
+
+import "core:math"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "src:games/quake"
+import "src:games/quake3"
+import "src:levels"
+import "src:scene"
+import "src:trace"
+
+@(private = "file")
+SIZE :: quake3.LIGHTMAP_SIZE
+
+// A triangle with corners at texels (10,10), (42,10), (10,42): 528 texel centres lie inside it,
+// and the pad adds only texels within half a texel of its edges.
+@(test)
+lightmap_texels_cover_a_triangle_exactly :: proc(t: ^testing.T) {
+	set := make([]u8, SIZE * SIZE)
+	defer delete(set)
+	texels := make([]quake3.Lightmap_Texel, SIZE * SIZE)
+	defer delete(texels)
+	v :: proc(x, y: f32) -> quake3.Lm_Vert {
+		return {pos = {x, y, 0}, normal = {0, 0, 1}, st = {x / SIZE, y / SIZE}}
+	}
+	quake3.rasterize_lightmap_triangle(0, set, texels, v(10, 10), v(42, 10), v(10, 42))
+	inside, pad := 0, 0
+	for y in 0 ..< SIZE do for x in 0 ..< SIZE {
+		cx, cy := f32(x) + 0.5, f32(y) + 0.5
+		in_tri := cx >= 10 && cy >= 10 && cx + cy <= 52
+		i := y * SIZE + x
+		switch set[i] {
+		case 2:
+			inside += 1
+			testing.expectf(t, in_tri, "texel %d,%d marked inside but its centre is outside", x, y)
+		case 1:
+			pad += 1
+			testing.expectf(t, !in_tri, "texel %d,%d is inside but marked as pad", x, y)
+			// Within half a texel of the triangle.
+			dx := max(10 - cx, 0)
+			dy := max(10 - cy, 0)
+			dh := max((cx + cy - 52) / math.SQRT_TWO, 0)
+			testing.expectf(t, max(dx, dy, dh) <= 0.5 + 1e-4, "pad texel %d,%d is too far from the triangle", x, y)
+		case 0:
+			testing.expectf(t, !in_tri, "texel %d,%d is inside but not marked", x, y)
+		}
+		if set[i] != 0 {
+			// Its point is on the triangle (pad texels are clamped onto it), mapped to odinray space.
+			q := quake.to_quake(texels[i].point)
+			testing.expectf(t, q.x >= 10 - 1e-3 && q.y >= 10 - 1e-3 && q.x + q.y <= 52 + 1e-3, "texel %d,%d point %v is off the triangle", x, y, q)
+			testing.expectf(t, abs(texels[i].normal.y - 1) < 1e-5, "Quake +Z is odinray +Y, got %v", texels[i].normal)
+		}
+	}
+	testing.expect_value(t, inside, 528)
+	testing.expect(t, pad > 0)
+}
+
+@(test)
+lightmap_coordinates_round_trip :: proc(t: ^testing.T) {
+	for p in ([?]scene.Vec3{{0, 0, 0}, {1.5, -2, 3.25}, {-7, 0.125, -0.5}}) {
+		back := quake.from_quake(quake.to_quake(p))
+		testing.expectf(t, abs(back.x - p.x) + abs(back.y - p.y) + abs(back.z - p.z) < 1e-5, "%v came back as %v", p, back)
+		d := quake.from_quake_dir(quake.to_quake_dir(p))
+		testing.expectf(t, d == p, "direction %v came back as %v", p, d)
+	}
+	// 32 Quake units are one odinray unit; Quake's up (+Z) is odinray's up (+Y).
+	testing.expect_value(t, quake.from_quake({0, 0, 32}), scene.Vec3{0, 1, 0})
+	testing.expect_value(t, quake.from_quake({0, 32, 0}), scene.Vec3{0, 0, -1})
+}
+
+@(private = "file")
+Bake_Test :: struct { baker: ^trace.Baker, calls: int }
+
+@(private = "file")
+bake_with_tracer :: proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool {
+	b := (^Bake_Test)(user)
+	b.calls += 1
+	return trace.bake_points(b.baker, points, normals, out)
+}
+
+@(private = "file")
+lightmap_lump :: proc(path: string) -> []u8 {
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return nil
+	_, lumps, ok := quake3.read_bsp_header(data)
+	if !ok do return nil
+	l := lumps[quake3.LIGHTMAP_LUMP]
+	return data[l.offset:l.offset + l.length]
+}
+
+// The Level room, exported with its lightmaps baked by the raytracer (few rays, so it is quick):
+// the lump changes from q3map2's, two bakes agree byte for byte, and q3map2 still reads the BSP.
+@(test)
+light_bake_level_room_bakes_and_reads_back :: proc(t: ^testing.T) {
+	q3map2 := quake.find_q3map2_bin()
+	if q3map2 == "" do return
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	for &n in s.nodes do n.hidden = true
+	h: scene.History
+	defer scene.history_destroy(&h)
+	wall := scene.add_material(&s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
+	_ = scene.add_room_node(&s, &h, {0, 0, 0}, wall)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-light-bake"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	plain := strings.concatenate({root, "/plain/room.bsp"}, context.temp_allocator)
+	ok, msg := quake3.export_level(&lvl, plain, "", .Quake3)
+	testing.expectf(t, ok, "q3map2 export: %s", msg)
+	delete(msg)
+	b := Bake_Test{baker = trace.bake_prepare(&s, 4)}
+	defer trace.bake_free(b.baker)
+	baked := [2]string{strings.concatenate({root, "/baked-a/room.bsp"}, context.temp_allocator), strings.concatenate({root, "/baked-b/room.bsp"}, context.temp_allocator)}
+	for k in 0 ..< 2 {
+		ok, msg = quake3.export_level(&lvl, baked[k], "", .Quake3, nil, {bake = bake_with_tracer, user = &b})
+		testing.expectf(t, ok, "baked export: %s", msg)
+		delete(msg)
+	}
+	testing.expect_value(t, b.calls, 2)
+	a, one, two := lightmap_lump(plain), lightmap_lump(baked[0]), lightmap_lump(baked[1])
+	testing.expect(t, len(a) > 0 && len(a) == len(one) && len(one) == len(two), "same lightmap pages in all three")
+	testing.expect(t, string(one) != string(a), "the baked lightmaps differ from q3map2's")
+	testing.expect(t, string(one) == string(two), "a fixed seed bakes the same bytes twice")
+	// q3map2 reads the baked BSP back and writes its lightmaps out.
+	state, _, errout, err := os.process_exec({working_dir = root, command = {q3map2, "-game", "quake3", "-export", baked[0]}}, context.temp_allocator)
+	testing.expectf(t, err == nil && state.exit_code == 0, "q3map2 -export: %v, exit %d: %s", err, state.exit_code, string(errout))
+	testing.expect(t, os.exists(strings.concatenate({root, "/baked-a/room/lightmap_0000.tga"}, context.temp_allocator)), "q3map2 wrote lightmap_0000.tga from the baked BSP")
+}
