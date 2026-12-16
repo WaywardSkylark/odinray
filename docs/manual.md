@@ -46,7 +46,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things |
 | Sky tab: File and Save | type a file name and press Save to save under a new name; Ctrl+S saves to the same file. If that file already exists you are asked to press again before it is replaced |
 | Sky tab: Render quality | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
-| Sky tab: Game, Game folder and Export level | choose Quake or Quake II; type the game folder (Quake holds id1/pak0.pak, Quake II holds baseq2/pak0.pak) so texture colours use its palette, or leave it empty for a grey ramp; Export level writes the map and compiled BSP beside the scene file (and a WAD for Quake, or textures/odinray/*.wal for Quake II) |
+| Sky tab: Game, Game folder and Export level | choose Quake, Quake II, Quake III Arena or OpenArena; for Quake/Quake II type the game folder (id1/pak0.pak or baseq2/pak0.pak) so texture colours use its palette, or leave it empty for a grey ramp; Q3/OpenArena need no palette. Export level writes the map and compiled BSP beside the scene file (a WAD for Quake, textures/odinray/*.wal for Quake II, or a drop-in .pk3 with textures and shader for Q3/OpenArena) |
 | F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Tab | with a shape selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done. A sphere, box, cylinder, cone or torus first becomes a mesh of the same form (one undo step) |
@@ -86,10 +86,10 @@ three seconds, and starts again whenever you move the camera. There is no editin
 ## Quake levels
 
 - Add a Player start from the Add tab; without one, the camera target is used. Its Turn is the facing in the level.
-- The Sky tab's Game picker chooses Quake or Quake II; Export level, or `./odinray scene.odinray --level q1 out.bsp` (Quake) or `--level q2 out.bsp` (Quake II) from a terminal, writes `<name>.map` and runs qbsp, vis and light to put `<name>.bsp` in the chosen folder. Quake also writes `<name>.wad`; Quake II writes no WAD and puts one solid 64 x 64 `.wal` per material under `textures/odinray/` beside the map, plus the seal's sky texture.
+- The Sky tab's Game picker chooses Quake, Quake II, Quake III Arena or OpenArena; Export level, or `./odinray scene.odinray --level q1|q2|q3|oa out.bsp` from a terminal, writes `<name>.map` and runs the compilers to put `<name>.bsp` in the chosen folder. Quake also writes `<name>.wad`; Quake II writes one solid 64 x 64 `.wal` per material under `textures/odinray/` beside the map. Quake III Arena and OpenArena write true-colour `.tga` images under `textures/odinray/`, a `scripts/odinray.shader` with the sky shader, skybox images under `env/`, and pack the map and all assets as a drop-in `<name>.pk3` (with `maps/`, `textures/`, `scripts/` and `env/`) for `baseq3` or `baseoa`. OpenArena uses q3map2's `baseoa` game folder.
 - One odinray unit is 32 Quake units, and odinray (x, y, z) becomes Quake (x, -z, y). Boxes become one six-plane brush; cylinders and cones become 16-sided convex brushes; terrain becomes two triangular prisms per cell, sampled down to at most 8 x 8 cells per terrain so a 129 x 129 grid stays under the Quake BSP limits.
-- Spheres, tori, booleans, meshes and planes are left out, with one message listing them. A hollow seal of sky brushes surrounds the level so qbsp does not leak. The first sun becomes `_sunlight`, `_sunlight_mangle` and `_sunlight_color`; each emissive material makes a light entity. Quake II's worldspawn also names its sky, and has no `wad` key.
-- Palette data is read from the game folder when given (`gfx/palette.lmp` for Quake, `pics/colormap.pcx` for Quake II); it is never part of odinray or its repository.
+- Spheres, tori, booleans, meshes and planes are left out, with one message listing them. A hollow seal of sky brushes surrounds the level so qbsp/q3map2 does not leak. For Quake/Quake II the first sun becomes `_sunlight`, `_sunlight_mangle` and `_sunlight_color`; for Quake III/OpenArena it becomes the sky shader's `q3map_sun`. Each emissive material makes a light entity. Quake II's worldspawn also names its sky and has no `wad` key; Quake III/OpenArena spawn both `info_player_deathmatch` and `info_player_start`.
+- Palette data is read from the game folder when given (`gfx/palette.lmp` for Quake, `pics/colormap.pcx` for Quake II); Quake III/OpenArena textures need no palette. Game data is never part of odinray or its repository.
 
 ## Rigging a model
 
@@ -123,4 +123,4 @@ or how the render is getting on. It is not part of a saved picture.
 - `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
 - Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).
 - Add `--draft` to raytrace at half size (fast, blocky, for slow computers) or `--fine` for a longer, cleaner render. Both work with or without `--shot`, and match the Render quality switch on the Sky tab.
-- Add `--level q1 out.bsp` or `--level q2 out.bsp` to export a Quake or Quake II level and exit; `--quake DIR` (or `--game-dir DIR`) points at the game folder for the palette.
+- Add `--level q1 out.bsp`, `--level q2 out.bsp`, `--level q3 out.bsp` or `--level oa out.bsp` to export a level and exit; `--quake DIR` (or `--game-dir DIR`) points at the game folder for the Quake/Quake II palette.
