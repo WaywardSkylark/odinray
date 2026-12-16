@@ -186,6 +186,16 @@ panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
 	if title != "" do draw_title_bar(c, r, r, title, r.y + PAD)
 }
 
+// A path cut to w pixels by keeping its end, so the file's own name shows: "...levels/room.bsp".
+// Temp-allocated when cut.
+path_end :: proc(path: string, w: int) -> string {
+	if text_width(path) <= w do return path
+	keep := max(w / GLYPH_W - 3, 0)
+	start := max(len(path) - keep, 0)
+	for start < len(path) && path[start] & 0xC0 == 0x80 do start += 1   // not inside a UTF-8 letter
+	return fmt.tprintf("...%s", path[start:])
+}
+
 label :: proc(c: ^Context, x, y: int, text: string, dim := false, clip: ^Rect = nil) {
 	cr := clip_rect(c, clip)
 	color := COLORS.text

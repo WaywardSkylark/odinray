@@ -19,7 +19,7 @@ shape_attach_and_look_row_fits_the_panel :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.LOOK_W >= ui.text_width("Look at it"), "Look at it label fits its button")
 	testing.expectf(t, panellayout.ATTACH_W >= ui.text_width("None") + 2 * ui.PAD + ui.GLYPH_W,
 		"the Attach at choice fits its label and arrow")
-	testing.expectf(t, panellayout.ADD_PLAYER_Y >= 260 + 18, "Import whole player sits below Import")
+	testing.expectf(t, panellayout.ADD_PLAYER_Y >= panellayout.ADD_IMPORT_Y + panellayout.ADD_BUTTON_H, "Import whole player sits below Import")
 	testing.expectf(t, panellayout.ADD_PLAYER_Y + panellayout.ADD_BUTTON_H <= panellayout.PANEL_BOTTOM,
 		"Import whole player stays inside the panel")
 }

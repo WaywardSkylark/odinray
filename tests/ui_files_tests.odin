@@ -177,6 +177,6 @@ panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
 	}
 	// Every tab's own content returns to 138 px where layout tests expect it.
 	testing.expectf(t, panellayout.LEVEL_FOOT_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM, "Level tab content fits above the panel bottom")
-	testing.expectf(t, panellayout.ADD_PLAYER_Y + panellayout.ADD_BUTTON_H <= panellayout.PANEL_BOTTOM, "Add tab player button stays in the panel")
+	testing.expectf(t, panellayout.ADD_LAST_Y + panellayout.ADD_BUTTON_H <= panellayout.PANEL_BOTTOM, "Add tab rows stay in the panel, Import whole player shown too")
 	testing.expectf(t, panellayout.FILE_MENU_Y + panellayout.FILE_MENU_H <= panellayout.SCENE_LIST_Y, "File menu clears the scene list")
 }

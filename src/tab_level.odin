@@ -30,7 +30,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		folder_path = "(no folder)"
 	}
 	path_clip := ui.Rect{X, panellayout.LEVEL_FOLDER_PATH_Y, W, ui.GLYPH_H}
-	ui.label(c, X, panellayout.LEVEL_FOLDER_PATH_Y, folder_path, game_len == 0, &path_clip)
+	ui.label(c, X, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, W), game_len == 0, &path_clip)
 
 	// Export or Cancel: one button in the same row so the window never freezes.
 	if export_job_running(&export_job) {
@@ -54,7 +54,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	detail_buf: [256]u8
 	if job_state == .Done {
 		detail = export_job_message_copy(&export_job, detail_buf[:])
-		if detail == "" do detail = filepath.dir(export_job_out_path_copy(&export_job, detail_buf[:]))
+		if detail == "" do detail = ui.path_end(filepath.dir(export_job_out_path_copy(&export_job, detail_buf[:])), W)
 	} else if job_state == .Failed {
 		detail = "Check the game folder and tools/bin"
 	}
@@ -77,7 +77,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	engine_label := "(found automatically)"
 	if engine_len > 0 do engine_label = string(engine_buf[:engine_len])
 	engine_clip := ui.Rect{X, panellayout.LEVEL_ENGINE_PATH_Y, W, ui.GLYPH_H}
-	ui.label(c, X, panellayout.LEVEL_ENGINE_PATH_Y, engine_label, engine_len == 0, &engine_clip)
+	ui.label(c, X, panellayout.LEVEL_ENGINE_PATH_Y, ui.path_end(engine_label, W), engine_len == 0, &engine_clip)
 
 	play_clip := ui.Rect{X, panellayout.LEVEL_PLAY_MESSAGE_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_PLAY_MESSAGE_Y, level_play_status, true, &play_clip)

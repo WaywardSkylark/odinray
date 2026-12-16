@@ -94,9 +94,12 @@ TERRAIN_SEED_MAX :: 1_000_000
 
 // Add tab rows. The Import... button sits where the typed Model file field used to be, and
 // Import whole player appears below it when the last chosen model is a player part.
-ADD_IMPORT_Y :: 260
-ADD_PLAYER_Y :: 282
+ADD_LABEL_Y :: 222
+ADD_IMPORT_Y :: 232
+ADD_ROW_STEP :: 22
+ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
 ADD_BUTTON_H :: 18
+ADD_LAST_Y :: ADD_PLAYER_Y + 2 * ADD_ROW_STEP  // Level room, when Import whole player shows
 
 // Panel tabs: Add first, then Shape, Look, Paint, Rig, Sky and Level in two rows that end just
 // above the tab content at 138 px. Row 0 has four tabs, row 1 has three.
