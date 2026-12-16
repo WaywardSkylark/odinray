@@ -335,3 +335,36 @@ quake3_bspc_aas_is_made_and_packed :: proc(t: ^testing.T) {
 		}
 	}
 }
+
+// A sphere becomes curved patches; bspc must still build bot navigation from them. The camera
+// target is inside the sphere and there is no Player start, so the fallback spawn is moved too.
+@(test)
+quake3_sphere_level_gets_aas :: proc(t: ^testing.T) {
+	bspc_path := quake.find_bspc_bin()
+	q3map2 := quake.find_q3map2_bin()
+	if bspc_path == "" || q3map2 == "" do return
+	s: scene.Scene
+	defer scene.destroy(&s)
+	ground := scene.add_material(&s, scene.Material{color = {0.5, 0.52, 0.5}, roughness = 1})
+	brass := scene.add_material(&s, scene.Material{color = {0.95, 0.7, 0.3}, roughness = 0.35, metal = 1})
+	scene.add_node(&s, "Ground", scene.Shape(scene.Plane{}), {0, 0, 0}, ground)
+	scene.add_node(&s, "Brass", scene.Shape(scene.Sphere{radius = 1}), {1.1, 1, 0}, brass)
+	s.camera = scene.Camera{target = {0.6, 0.9, 0}, yaw = 0.35, pitch = 0.3, distance = 9.5, fov_y = math.to_radians_f32(45)}
+	append(&s.lights, scene.Light{dir = maths.normalize({0.45, 0.7, 0.5}), color = {1, 0.96, 0.88}})
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-quake3-sphere-aas"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
+	ok, msg := quake3.export_level(&lvl, out_bsp, "", .OpenArena)
+	testing.expectf(t, ok, "sphere level export succeeds: %s", msg)
+	if msg != "" {
+		testing.expectf(t, !strings.contains(msg, "bspc"), "bspc did not report a problem: %s", msg)
+		delete(msg)
+	}
+	if !ok do return
+	aas_data, aerr := os.read_entire_file(strings.concatenate({root, "/level.aas"}, context.temp_allocator), context.temp_allocator)
+	testing.expect(t, aerr == nil && len(aas_data) >= 4 && string(aas_data[:4]) == "EAAS", "sphere level has an AAS file")
+}
