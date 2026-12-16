@@ -143,3 +143,62 @@ compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8,
 	if rerr != nil do return nil, false, fmt.aprintf("qbsp did not write %s", bsp_path)
 	return data, true, ""
 }
+
+
+// Locate q3map2 in the same tools folders as the qbsp tools.
+find_q3map2_bin :: proc() -> string {
+	check :: proc(dir: string) -> string {
+		p, err := filepath.join({dir, "q3map2"}, context.temp_allocator)
+		if err != .None do return ""
+		return p if os.exists(p) else ""
+	}
+	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
+	if cwd_err == nil {
+		if dir, err := filepath.join({cwd, "tools", "bin"}, context.temp_allocator); err == .None {
+			if p := check(dir); p != "" do return p
+		}
+	}
+	exe_dir, exe_err := os.get_executable_directory(context.temp_allocator)
+	if exe_err == nil {
+		if dir, err := filepath.join({exe_dir, "tools", "bin"}, context.temp_allocator); err == .None {
+			if p := check(dir); p != "" do return p
+		}
+		if dir, err := filepath.join({exe_dir, "..", "tools", "bin"}, context.temp_allocator); err == .None {
+			if p := check(dir); p != "" do return p
+		}
+	}
+	return ""
+}
+
+// Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
+// under root/<baseq3 or baseoa>/; map_rel and bsp_rel are relative to root. The returned BSP
+// data is owned by the caller. On failure message is a short plain error, also owned by the caller.
+compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "") -> (bsp: []u8, ok: bool, message: string) {
+	q3map2 := find_q3map2_bin()
+	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run tools/get-tools.sh first)")
+	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
+	if home_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
+	common: [dynamic]string
+	common.allocator = context.temp_allocator
+	append(&common, "-game", "quake3")
+	if basegame != "" do append(&common, "-fs_basegame", basegame)
+	append(&common, "-fs_basepath", root, "-fs_home", home)
+	steps := [3]struct{flag, target: string}{
+		{"-bsp", map_rel},
+		{"-vis", bsp_rel},
+		{"-light", bsp_rel},
+	}
+	for step, k in steps {
+		args := make([dynamic]string, context.temp_allocator)
+		append(&args, ..common[:])
+		append(&args, step.flag)
+		if k == 0 do append(&args, "-keeplights")
+		append(&args, step.target)
+		if tool_ok, tool_msg := run_tool(q3map2, "q3map2", args[:], root); !tool_ok do return nil, false, tool_msg
+	}
+	bsp_path, path_err := filepath.join({root, bsp_rel}, context.temp_allocator)
+	if path_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
+	data, rerr := os.read_entire_file(bsp_path, context.allocator)
+	if rerr != nil do return nil, false, fmt.aprintf("q3map2 did not write %s", bsp_path)
+	return data, true, ""
+}

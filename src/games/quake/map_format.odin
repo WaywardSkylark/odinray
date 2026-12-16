@@ -50,7 +50,12 @@ Map_Format :: struct {
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
 	worldspawn_class:      string,
 	player_start_class:    string,
+	secondary_player_class: string,   // optional second player class (e.g. Q3 info_player_start)
 	light_class:           string,
+	// Optional light entity writer; when nil the shared Quake 1/2 light entity is written.
+	write_light:           proc(b: ^strings.Builder, l: Map_Light),
+	// Optional worldspawn sun writer; when nil the shared Quake 1/2 _sunlight keys are written.
+	write_worldspawn_sun:  proc(b: ^strings.Builder, sun: levels.Sun),
 }
 
 Map_Builder :: struct {
