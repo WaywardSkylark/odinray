@@ -43,7 +43,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 8 | Textures on meshes in both renderers | Done |
 | 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
 | 10 | Rigging: bones, weights, posing | Done: bones, automatic weights, weight brush, posing, glTF skins and animations |
-| 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | Mostly done: terrain sculpting and settings; playable level export for all four games and opening compiled .bsp levels; still to come: bots for Quake III and OpenArena, opening .map files, the map compilers on Windows |
+| 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | Mostly done: terrain sculpting and settings; playable level export for all four games, with curved patches and bot navigation for Quake III and OpenArena; the map compilers on Windows; opening compiled .bsp levels; still to come: opening .map files |
 
 ## Still to settle
 

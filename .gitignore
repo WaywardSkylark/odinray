@@ -8,3 +8,6 @@ odinray-tests
 /tools/bin/
 /tools/lib
 /tools/.build.*
+*.exe
+*.pdb
+SDL3.dll
