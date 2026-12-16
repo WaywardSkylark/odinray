@@ -24,7 +24,7 @@ q3_write_texture_name :: proc(material: int, b: ^strings.Builder) {
 @(private)
 q3_write_face_tail :: proc(material: int, b: ^strings.Builder) {
 	_ = material
-	strings.write_byte(b, '\n')
+	strings.write_string(b, " 0 0 0\n")
 }
 
 @(private)

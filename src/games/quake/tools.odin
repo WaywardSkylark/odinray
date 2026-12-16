@@ -53,7 +53,7 @@ run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, 
 	}
 	if err != nil do return false, fmt.aprintf("%s could not run", name)
 	combined := strings.concatenate({string(out), "\n", string(errout)}, context.temp_allocator)
-	if strings.contains(combined, "Reached occupant") || strings.contains(combined, "Leak file written") {
+	if strings.contains(combined, "Reached occupant") || strings.contains(combined, "Leak file written") || strings.contains(combined, "leaked") {
 		return false, fmt.aprintf("%s leaked: the level is not sealed", name)
 	}
 	if state.exit_code != 0 || !state.success {

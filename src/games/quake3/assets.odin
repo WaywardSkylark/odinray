@@ -26,10 +26,13 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 			return false, fmt.aprintf("cannot create output folder %s", dir)
 		}
 	}
-	for m, i in lvl.materials {
+	material_count := max(len(lvl.materials), 1)
+	for i in 0 ..< material_count {
 		path, pe := filepath.join({tex_dir, fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
 		if pe != .None do return false, fmt.aprintf("could not write texture %d", i)
-		data := build_solid_tga(m.color)
+		color := scene.Vec3{0.5, 0.5, 0.5}
+		if i < len(lvl.materials) do color = lvl.materials[i].color
+		data := build_solid_tga(color)
 		written := write_asset_file(path, data)
 		delete(data)
 		if !written do return false, fmt.aprintf("could not write %s", path)

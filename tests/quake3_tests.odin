@@ -54,7 +54,8 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 		if !strings.has_prefix(trimmed, "(") do continue
 		face, ok := quake.read_map_face(trimmed)
 		if !ok do continue
-		testing.expect(t, !face.has_extras && !strings.contains(face.texture, ".tga") && !strings.has_prefix(face.texture, "textures/"), "Q3 map face uses a relative texture token")
+		testing.expect(t, face.has_extras && face.contents == 0 && face.surface == 0 && face.value == 0, "Q3 face has standard trailing content/surface/value fields")
+		testing.expect(t, !strings.contains(face.texture, ".tga") && !strings.has_prefix(face.texture, "textures/"), "Q3 map face uses a relative texture token")
 		switch face.texture {
 		case "odinray/mat0": mat0_faces += 1
 		case "odinray/mat1": mat1_faces += 1
@@ -95,7 +96,7 @@ quake3_texture_assets_and_shader :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expectf(t, err == nil && len(data) == 18 + 64 * 64 * 3, "TGA is 18 + 64x64x3 bytes, got %d", len(data))
 	if err == nil && len(data) >= 18 + 3 {
-		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0, "TGA is uncompressed true-colour with no palette")
+		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0 && data[17] == 0x20, "TGA is uncompressed true-colour with no palette and top-left origin")
 		testing.expect(t, data[12] == 64 && data[13] == 0 && data[14] == 64 && data[15] == 0, "TGA is 64x64")
 		r := u8(maths.to_srgb8(lvl.materials[0].color.x))
 		g := u8(maths.to_srgb8(lvl.materials[0].color.y))
@@ -206,7 +207,7 @@ quake3_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 	testing.expect(t, os.exists(strings.concatenate({root, "/scripts/odinray.shader"}, context.temp_allocator)), "shader written")
 	testing.expect(t, os.exists(strings.concatenate({root, "/env/odinray_rt.tga"}, context.temp_allocator)), "skybox TGA written")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/level.wad"}, context.temp_allocator)), "no WAD for Q3")
-	testing.expect(t, !os.exists(strings.concatenate({root, "/.odinray-q3-stage"}, context.temp_allocator)), "build staging removed")
+	testing.expect(t, !os.exists(strings.concatenate({root, "/.odinray-q3-stage-level"}, context.temp_allocator)), "build staging removed")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/maps/level.prt"}, context.temp_allocator)), "no portal file left")
 	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
 	testing.expect(t, rerr == nil && len(data) > 144, "BSP has content")
@@ -264,9 +265,31 @@ quake3_compile_openarena_skips_without_tools :: proc(t: ^testing.T) {
 	testing.expect(t, os.exists(strings.concatenate({root, "/level.pk3"}, context.temp_allocator)), "OpenArena PK3 written")
 	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
 	if rerr == nil && len(data) >= 144 {
-		version, _, vok := quake3.read_bsp_header(data)
+		version, lumps, vok := quake3.read_bsp_header(data)
 		testing.expectf(t, vok && version == quake3.BSP_VERSION, "OpenArena BSP is IBSP version %d, got %d", quake3.BSP_VERSION, version)
+		if vok {
+			eo, el := lumps[0].offset, lumps[0].length
+			if eo >= 0 && el > 0 && eo + el <= len(data) {
+				ents := string(data[eo : eo + el])
+				testing.expect(t, strings.contains(ents, "\"classname\" \"info_player_deathmatch\""), "OpenArena BSP has a deathmatch spawn")
+				testing.expect(t, strings.contains(ents, "\"classname\" \"light\""), "OpenArena BSP has a light")
+			}
+		}
 	} else {
 		testing.expect(t, false, "OpenArena BSP has content")
+	}
+	pk3_data, perr := os.read_entire_file(strings.concatenate({root, "/level.pk3"}, context.temp_allocator), context.temp_allocator)
+	if perr == nil {
+		names, nok := q3_pk3_names(pk3_data)
+		testing.expect(t, nok, "OpenArena PK3 has stored entries")
+		if nok {
+			for need in ([3]string{"maps/level.bsp", "scripts/odinray.shader", "textures/odinray/mat0.tga"}) {
+				found := false
+				for n in names do if n == need do found = true
+				testing.expectf(t, found, "OpenArena PK3 contains %s", need)
+			}
+		}
+	} else {
+		testing.expect(t, false, "OpenArena PK3 has content")
 	}
 }

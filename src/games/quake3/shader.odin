@@ -36,8 +36,8 @@ skybox_name :: proc(suffix: string) -> string {
 // seal's sky shader carries the sky surfaceparm, skyParms and q3map_sun sun. Caller deletes it.
 build_shader :: proc(lvl: ^levels.Level) -> string {
 	b := strings.builder_make(context.allocator)
-	for m, i in lvl.materials {
-		_ = m
+	material_count := max(len(lvl.materials), 1)
+	for i in 0 ..< material_count {
 		strings.write_string(&b, material_shader_name(i))
 		strings.write_string(&b, "\n{\n\tqer_editorimage ")
 		strings.write_string(&b, material_image_name(i))

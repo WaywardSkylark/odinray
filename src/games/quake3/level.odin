@@ -74,7 +74,8 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if !asset_ok do return false, asset_msg
 	if asset_msg != "" do delete(asset_msg)
 
-	stage, stage_err := filepath.join({out_dir, ".odinray-q3-stage"}, context.temp_allocator)
+	stage_dir := fmt.tprintf(".odinray-q3-stage-%s", stem)
+	stage, stage_err := filepath.join({out_dir, stage_dir}, context.temp_allocator)
 	if stage_err != .None do return false, fmt.aprintf("bad output folder %s", out_dir)
 	_ = os.remove_all(stage)
 	_ = os.make_directory_all(stage)
@@ -122,8 +123,8 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	shader_data, shader_read := read_file_temp(shader_path)
 	if !shader_read do return false, fmt.aprintf("could not read %s", shader_path)
 	append(&entries, Zip_Entry{name = SKY_SHADER_FILE, data = shader_data})
-	for m, i in lvl.materials {
-		_ = m
+	material_count := max(len(lvl.materials), 1)
+	for i in 0 ..< material_count {
 		name := material_image_name(i)
 		path, _ := filepath.join({out_dir, "textures", "odinray", fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
 		data, rerr := read_file_temp(path)
