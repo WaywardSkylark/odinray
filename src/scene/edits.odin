@@ -80,9 +80,10 @@ Edit :: struct {
 	is_terrain_shape: bool,
 	terrain_shape_node: Node_ID,
 	terrain_shape_before, terrain_shape_after: Terrain_State,
-	// shortcut: a step that changes a mesh's faces keeps the whole mesh before and after; upgrade
-	// to keeping only the faces and points touched when meshes get big enough for that to hurt.
+	// A mesh-shape step keeps only the changed slices of each Mesh array (see mesh_delta.odin).
+	// mesh_before/mesh_after stay empty for older readers and weight/terrain checks.
 	is_mesh_shape: bool,
+	mesh_shape: Mesh_Shape_Delta,
 	mesh_before, mesh_after: Mesh,
 	is_name:       bool,
 	name_before, name_after: string,
@@ -108,6 +109,7 @@ edit_free :: proc(e: Edit) {
 	delete(e.points_before)
 	delete(e.points_after)
 	e := e
+	mesh_shape_delta_destroy(&e.mesh_shape)
 	mesh_destroy(&e.mesh_before)
 	mesh_destroy(&e.mesh_after)
 	delete(e.name_before)
@@ -160,8 +162,8 @@ set_tag :: proc(s: ^Scene, h: ^History, id: Node_ID, tag: string) {
 	apply_tag(s, id, tag)
 }
 
-// Tools that add or remove faces work like this: take a copy with mesh_edit_begin, change the
-// mesh in place, then mesh_edit_commit makes that one undo step.
+// Tools that add or remove faces work like this: take a snapshot with mesh_edit_begin, change
+// the mesh in place, then mesh_edit_commit stores only the slices changed as one undo step.
 mesh_edit_begin :: proc(s: ^Scene, id: Mesh_ID) -> Mesh {
 	m := find_mesh(s, id)
 	return mesh_clone(m^) if m != nil else Mesh{}
@@ -170,42 +172,34 @@ mesh_edit_begin :: proc(s: ^Scene, id: Mesh_ID) -> Mesh {
 mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh, dragging := false) {
 	m := find_mesh(s, id)
 	if m == nil {
-		before := before
-		mesh_destroy(&before)
+		b := before
+		mesh_destroy(&b)
 		return
 	}
-	// While dragging a pose, the first move pushes the step and later moves replace its
-	// `after` copy, so the whole drag undoes as one step.
+	// While dragging, the first move pushes the step and later moves fold into its after side,
+	// so the whole drag undoes as one sparse step.
+	snapshot := before
 	if dragging && h.at > 0 {
 		last := &h.edits[h.at - 1]
 		if last.is_mesh_shape && last.mesh == id {
-			b := before
-			mesh_destroy(&b)
-			mesh_destroy(&last.mesh_after)
-			last.mesh_after = mesh_clone(m^)
+			mesh_shape_merge_dragging(&last.mesh_shape, &snapshot, m)
+			mesh_destroy(&snapshot)
 			history_trim(h, UNDO_MESH_BUDGET)
 			touch(s)
 			return
 		}
 	}
+	delta := mesh_shape_delta_make(&snapshot, m)
+	mesh_destroy(&snapshot)
 	drop_undone(h)
-	append(&h.edits, Edit{is_mesh_shape = true, mesh = id, mesh_before = before, mesh_after = mesh_clone(m^)})
+	append(&h.edits, Edit{is_mesh_shape = true, mesh = id, mesh_shape = delta})
 	h.at += 1
 	history_trim(h, UNDO_MESH_BUDGET)
 	touch(s)
 }
 
-// Whole-mesh undo copies may use this much memory; past it the oldest steps are forgotten.
+// Mesh-shape undo deltas may use this much memory; past it the oldest steps are forgotten.
 UNDO_MESH_BUDGET :: 256 * 1024 * 1024
-
-@(private)
-mesh_bytes :: proc(m: Mesh) -> int {
-	n := len(m.positions) * size_of(Vec3) + len(m.corners) * size_of(Mesh_Corner) + len(m.faces) * size_of(Mesh_Face)
-	for f in m.frames do n += len(f) * size_of(Vec3)
-	n += len(m.bones) * size_of(Mesh_Bone) + len(m.skin) * size_of(Mesh_Skin) + len(m.posed) * size_of(Vec3)
-	for b in m.bones do n += len(b.name)
-	return n
-}
 
 @(private)
 weight_edit_bytes :: proc(e: Edit) -> int {
@@ -227,12 +221,12 @@ terrain_shape_edit_bytes :: proc(e: Edit) -> int {
 	return (len(e.terrain_shape_before.samples) + len(e.terrain_shape_after.samples)) * size_of(f32)
 }
 
-// Forget the oldest steps (a whole action at a time) while the mesh copies held for undo are over
-// `budget` bytes. The newest action is always kept.
+// Forget the oldest steps (a whole action at a time) while the mesh-shape deltas held for undo
+// are over `budget` bytes. The newest action is always kept.
 history_trim :: proc(h: ^History, budget: int) {
 	total := 0
 	for e in h.edits {
-		if e.is_mesh_shape do total += mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+		if e.is_mesh_shape do total += mesh_shape_edit_bytes(e)
 		if e.is_weights do total += weight_edit_bytes(e)
 		if e.is_pose do total += pose_edit_bytes(e)
 		if e.is_terrain do total += terrain_edit_bytes(e)
@@ -243,7 +237,7 @@ history_trim :: proc(h: ^History, budget: int) {
 		for n < len(h.edits) && h.edits[n].with_prev do n += 1
 		if n >= h.at do break
 		for e in h.edits[:n] {
-			if e.is_mesh_shape do total -= mesh_bytes(e.mesh_before) + mesh_bytes(e.mesh_after)
+			if e.is_mesh_shape do total -= mesh_shape_edit_bytes(e)
 			if e.is_weights do total -= weight_edit_bytes(e)
 			if e.is_pose do total -= pose_edit_bytes(e)
 			if e.is_terrain do total -= terrain_edit_bytes(e)
@@ -253,22 +247,6 @@ history_trim :: proc(h: ^History, budget: int) {
 		remove_range(&h.edits, 0, n)
 		h.at -= n
 	}
-}
-
-@(private)
-apply_mesh_shape :: proc(s: ^Scene, id: Mesh_ID, to: Mesh) {
-	m := find_mesh(s, id)
-	if m == nil do return
-	version, shown := m.version, m.shown
-	mesh_destroy(m)
-	m^ = mesh_clone(to)
-	m.version = version + 1   // never a version a renderer has already seen with other contents
-	// The frame on show (or -1, editing the rest shape) is how the model is being looked at, not
-	// part of the step; the pose is redrawn from the restored bones.
-	m.shown = shown
-	if shown < 0 do clear(&m.posed)
-	else do mesh_pose_update(m)
-	touch(s)
 }
 
 // Throw away the steps that had been undone: a new edit replaces them.
@@ -590,7 +568,7 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_paint {
 		apply_paint(s, e, false)
 	} else if e.is_mesh_shape {
-		apply_mesh_shape(s, e.mesh, e.mesh_before)
+		apply_mesh_shape_delta(s, e.mesh, &e.mesh_shape, false)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_before)
 	} else if e.is_weights {
@@ -624,7 +602,7 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_paint {
 		apply_paint(s, e, true)
 	} else if e.is_mesh_shape {
-		apply_mesh_shape(s, e.mesh, e.mesh_after)
+		apply_mesh_shape_delta(s, e.mesh, &e.mesh_shape, true)
 	} else if e.is_mesh {
 		apply_mesh_points(s, e, e.points_after)
 	} else if e.is_weights {
