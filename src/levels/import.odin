@@ -44,10 +44,17 @@ Imported_Spawn :: struct {
 	forward:  scene.Vec3,   // horizontal unit facing, odinray space
 }
 
+Imported_Light :: struct {
+	position:   scene.Vec3,
+	color:      scene.Vec3,   // hue with the largest component at 1
+	brightness: f32,          // relative emission strength
+}
+
 Imported_Level :: struct {
 	models:   [dynamic]Imported_Model,
 	textures: [dynamic]Imported_Texture,
 	spawns:   [dynamic]Imported_Spawn,
+	lights:   [dynamic]Imported_Light,
 }
 
 destroy_imported_level :: proc(l: ^Imported_Level) {
@@ -64,6 +71,7 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 	}
 	delete(l.textures)
 	delete(l.spawns)
+	delete(l.lights)
 	l^ = {}
 }
 
@@ -271,6 +279,14 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 			scene.find_node(s, node).xform.rotation = rotation
 			append(&result.spawns, node)
 		}
+	}
+	for li in imp.lights {
+		em := li.color * max(li.brightness, 0.05)
+		mat := scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 1, emission = em})
+		append(&result.materials, mat)
+		kind := scene.Node_Kind(scene.Shape(scene.Sphere{radius = 0.12}))
+		node := scene.add_node_step(s, history, "Light", kind, options.at + li.position, mat) if history != nil else scene.add_node(s, "Light", kind, options.at + li.position, mat)
+		append(&result.nodes, node)
 	}
 	if history != nil do scene.one_action(history, from)
 	return result, true, ""

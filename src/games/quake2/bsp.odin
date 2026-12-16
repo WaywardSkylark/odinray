@@ -5,7 +5,6 @@ package quake2
 
 import "core:fmt"
 import "core:os"
-import "core:path/filepath"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
@@ -25,123 +24,6 @@ Q2_LUMP_EDGES :: 11
 Q2_LUMP_SURFEDGES :: 12
 @(private)
 Q2_LUMP_MODELS :: 13
-
-@(private)
-Q2_Texture_Finder :: struct {
-	dir:         string,
-	palette:     quake.Palette,
-	paks:        quake.Pak_Files,
-	paks_loaded: bool,
-}
-
-@(private)
-q2_bsp_finder_destroy :: proc(f: ^Q2_Texture_Finder) {
-	quake.pak_files_destroy(&f.paks)
-	f^ = {}
-}
-
-@(private)
-q2_bsp_finder_load_paks :: proc(f: ^Q2_Texture_Finder) {
-	if f.paks_loaded do return
-	f.paks_loaded = true
-	if f.dir == "" do return
-	roots: [dynamic]string
-	roots.allocator = context.temp_allocator
-	base2, berr := filepath.join({f.dir, "baseq2"}, context.temp_allocator)
-	if berr == .None && base2 != "" do append(&roots, base2)
-	append(&roots, f.dir)
-	for root in roots {
-		quake.pak_files_add_dir(&f.paks, root)
-	}
-}
-
-@(private)
-q2_bsp_decode_wal :: proc(data: []u8, pal: quake.Palette) -> (width, height: int, uri: string) {
-	if len(data) < Q2_WAL_HEADER_SIZE do return 0, 0, ""
-	w0 := int(quake.read_le32(data, 32))
-	h0 := int(quake.read_le32(data, 36))
-	if w0 <= 0 || h0 <= 0 || w0 > 16384 || h0 > 16384 do return 0, 0, ""
-	header, hok := read_wal_header(data)
-	if !hok do return 0, 0, ""
-	width, height = header.width, header.height
-	if width <= 0 || height <= 0 || width > 16384 || height > 16384 do return 0, 0, ""
-	if width * height > len(data) do return 0, 0, ""
-	mip, mok := read_wal_mip(data, 0)
-	if !mok || len(mip) < width * height do return width, height, ""
-	rgba := make([]u8, width * height * 4, context.temp_allocator)
-	for i in 0 ..< width * height {
-		p := pal[mip[i]]
-		rgba[i * 4 + 0] = p[0]
-		rgba[i * 4 + 1] = p[1]
-		rgba[i * 4 + 2] = p[2]
-		rgba[i * 4 + 3] = 255
-	}
-	return width, height, quake.rgba_to_data_uri(width, height, rgba)
-}
-
-@(private)
-q2_bsp_add_texture_rels :: proc(rels: ^[dynamic]string, raw: string) {
-	if raw == "" do return
-	stem := raw
-	stem_low := strings.to_lower(raw, context.temp_allocator)
-	if strings.has_suffix(stem_low, ".wal") {
-		cut := len(stem_low) - 4
-		stem = stem[:cut]
-		stem_low = stem_low[:cut]
-	}
-	if strings.has_prefix(stem_low, "textures/") {
-		cut := len("textures/")
-		stem = stem[cut:]
-	} else if strings.has_prefix(stem_low, "baseq2/textures/") {
-		cut := len("baseq2/textures/")
-		stem = stem[cut:]
-	}
-	if stem == "" do return
-	append(rels, strings.concatenate({"textures/", stem, ".wal"}, context.temp_allocator))
-	append(rels, strings.concatenate({stem, ".wal"}, context.temp_allocator))
-}
-
-@(private)
-q2_bsp_find_wal :: proc(f: ^Q2_Texture_Finder, name: string) -> (width, height: int, image_path: string) {
-	if f.dir == "" do return 0, 0, ""
-	clean := strings.trim_space(name)
-	clean, _ = strings.replace_all(clean, "\\", "/", context.temp_allocator)
-	for len(clean) > 0 && clean[0] == '/' do clean = clean[1:]
-	if clean == "" do return 0, 0, ""
-	rels: [dynamic]string
-	rels.allocator = context.temp_allocator
-	q2_bsp_add_texture_rels(&rels, clean)
-	lower_clean := strings.to_lower(clean, context.temp_allocator)
-	if lower_clean != clean do q2_bsp_add_texture_rels(&rels, lower_clean)
-
-	roots: [2]string
-	roots[0] = f.dir
-	base2, berr := filepath.join({f.dir, "baseq2"}, context.temp_allocator)
-	if berr == .None && base2 != "" do roots[1] = base2
-	for root in roots {
-		if root == "" do continue
-		for rel in rels {
-			path, perr := filepath.join({root, rel}, context.temp_allocator)
-			if perr != .None do continue
-			if !os.exists(path) || os.is_dir(path) do continue
-			data, rerr := os.read_entire_file(path, context.temp_allocator)
-			if rerr != nil do continue
-			w, h, uri := q2_bsp_decode_wal(data, f.palette)
-			if w > 0 && h > 0 do return w, h, uri
-		}
-	}
-
-	if len(rels) > 0 {
-		q2_bsp_finder_load_paks(f)
-		for rel in rels {
-			entry, eok := quake.pak_files_find(&f.paks, rel)
-			if !eok do continue
-			w, h, uri := q2_bsp_decode_wal(entry, f.palette)
-			if w > 0 && h > 0 do return w, h, uri
-		}
-	}
-	return 0, 0, ""
-}
 
 @(private)
 q2_bsp_lump_in_bounds :: proc(data: []u8, l: BSP_Lump) -> bool {
@@ -209,9 +91,8 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 		append(&out.spawns, quake.bsp_entity_spawn(e))
 	}
 
-	finder: Q2_Texture_Finder
-	finder.paks.files.allocator = context.allocator
-	defer q2_bsp_finder_destroy(&finder)
+	finder: quake.Wal_Texture_Finder
+	defer quake.wal_finder_destroy(&finder)
 	finder.dir = strings.trim_space(game_dir)
 	if finder.dir != "" do finder.palette = palette_for_dir(finder.dir)
 
@@ -325,7 +206,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			if !tex_resolved[tex_idx] {
 				tex_resolved[tex_idx] = true
 				if finder.dir != "" && out.textures[tex_idx].name != "" {
-					w, h, uri := q2_bsp_find_wal(&finder, out.textures[tex_idx].name)
+					w, h, uri := quake.wal_finder_find(&finder, out.textures[tex_idx].name)
 					if w > 0 && h > 0 {
 						tex_widths[tex_idx] = w
 						tex_heights[tex_idx] = h
