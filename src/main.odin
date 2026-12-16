@@ -1311,8 +1311,10 @@ main :: proc() {
 					if found.source == .None {
 						level_play_status = engine_missing_message(game, level_play_status_buf[:])
 					} else {
-						ok, msg := launch_engine(&found, bsp_path, level_play_status_buf[:])
+						ok, msg := launch_engine(&found, game, bsp_path, string(game_buf[:game_len]), level_play_status_buf[:])
 						level_play_status = msg
+						notice = msg   // the status line is wide enough for the whole folder
+						notice_until = time.time_add(time.now(), 8 * time.Second)
 						if ok do changed = true
 					}
 				}

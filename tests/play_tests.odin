@@ -1,0 +1,149 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Play puts the exported level where the engine reads it. Only temp folders are written.
+package tests
+
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "core:testing"
+import "src:games/quake"
+
+@(private = "file")
+play_temp :: proc(t: ^testing.T, name: string) -> string {
+	root, _ := filepath.join({os.temp_directory(context.temp_allocator) or_else "/tmp", strings.concatenate({"odinray-play-", name}, context.temp_allocator)}, context.temp_allocator)
+	_ = os.remove_all(root)
+	testing.expect(t, os.make_directory_all(root) == nil)
+	return root
+}
+
+@(private = "file")
+put :: proc(dir, name: string) -> string {
+	_ = os.make_directory_all(dir)
+	p, _ := filepath.join({dir, name}, context.temp_allocator)
+	_ = os.write_entire_file(p, transmute([]u8)string("level"))
+	return p
+}
+
+@(private = "file")
+has :: proc(parts: ..string) -> bool {
+	p, _ := filepath.join(parts, context.temp_allocator)
+	return os.exists(p)
+}
+
+@(test)
+play_q1_copies_bsp_into_maps_and_sets_basedir :: proc(t: ^testing.T) {
+	root := play_temp(t, "q1")
+	defer os.remove_all(root)
+	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
+	bsp := put(out, "room.bsp")
+	game, _ := filepath.join({root, "Quake", "id1"}, context.temp_allocator)
+	_ = os.make_directory_all(game)
+	setup, ok, msg := quake.play_setup("q1", bsp, {game_dir = game})
+	testing.expectf(t, ok, "play_setup failed: %s", msg)
+	testing.expect(t, has(game, "maps", "room.bsp"))
+	parent, _ := filepath.join({root, "Quake"}, context.temp_allocator)
+	want := []string{"-basedir", parent, "+map", "room"}
+	testing.expectf(t, slices_equal(setup.args, want), "args %v, want %v", setup.args, want)
+	// The game's own folder, chosen instead of id1, finds id1 inside it.
+	setup2, ok2, _ := quake.play_setup("q1", bsp, {game_dir = parent})
+	testing.expect(t, ok2 && setup2.copied_to == setup.copied_to)
+}
+
+@(test)
+play_q2_copies_bsp_and_wal_textures :: proc(t: ^testing.T) {
+	root := play_temp(t, "q2")
+	defer os.remove_all(root)
+	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
+	bsp := put(out, "room.bsp")
+	tex, _ := filepath.join({out, "textures", "odinray"}, context.temp_allocator)
+	put(tex, "mat0.wal")
+	game, _ := filepath.join({root, "q2", "baseq2"}, context.temp_allocator)
+	_ = os.make_directory_all(game)
+	setup, ok, msg := quake.play_setup("q2", bsp, {game_dir = game})
+	testing.expectf(t, ok, "play_setup failed: %s", msg)
+	testing.expect(t, has(game, "maps", "room.bsp"))
+	testing.expect(t, has(game, "textures", "odinray", "mat0.wal"))
+	parent, _ := filepath.join({root, "q2"}, context.temp_allocator)
+	want := []string{"+set", "basedir", parent, "+map", "room"}
+	testing.expectf(t, slices_equal(setup.args, want), "args %v, want %v", setup.args, want)
+}
+
+@(test)
+play_q3_and_oa_copy_pk3_into_the_engine_home :: proc(t: ^testing.T) {
+	root := play_temp(t, "q3")
+	defer os.remove_all(root)
+	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
+	bsp, _ := filepath.join({out, "room.bsp"}, context.temp_allocator)
+	put(out, "room.pk3")
+	home, _ := filepath.join({root, "home"}, context.temp_allocator)
+	appdata, _ := filepath.join({root, "appdata"}, context.temp_allocator)
+
+	setup, ok, msg := quake.play_setup("q3", bsp, {home = home})
+	testing.expectf(t, ok, "q3: %s", msg)
+	testing.expect(t, has(home, ".q3a", "baseq3", "room.pk3"))
+	q3home, _ := filepath.join({home, ".q3a"}, context.temp_allocator)
+	want := []string{"+set", "fs_homepath", q3home, "+set", "sv_pure", "0", "+devmap", "room"}
+	testing.expectf(t, slices_equal(setup.args, want), "args %v, want %v", setup.args, want)
+
+	_, ok, msg = quake.play_setup("oa", bsp, {home = home})
+	testing.expectf(t, ok, "oa: %s", msg)
+	testing.expect(t, has(home, ".openarena", "baseoa", "room.pk3"))
+
+	_, ok, msg = quake.play_setup("oa", bsp, {home = home, flatpak = "ws.openarena.OpenArena"})
+	testing.expectf(t, ok, "oa flatpak: %s", msg)
+	testing.expect(t, has(home, ".var", "app", "ws.openarena.OpenArena", ".openarena", "baseoa", "room.pk3"))
+
+	_, ok, msg = quake.play_setup("q3", bsp, {appdata = appdata, windows = true})
+	testing.expectf(t, ok, "q3 windows: %s", msg)
+	testing.expect(t, has(appdata, "Quake3", "baseq3", "room.pk3"))
+	_, ok, msg = quake.play_setup("oa", bsp, {appdata = appdata, windows = true})
+	testing.expect(t, ok && has(appdata, "OpenArena", "baseoa", "room.pk3"))
+}
+
+@(test)
+play_says_what_is_missing :: proc(t: ^testing.T) {
+	root := play_temp(t, "missing")
+	defer os.remove_all(root)
+	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
+	bsp := put(out, "room.bsp")
+	_, ok, msg := quake.play_setup("q1", bsp, {})
+	testing.expect(t, !ok && strings.contains(msg, "game folder"))
+	_, ok, msg = quake.play_setup("q3", bsp, {})   // no .pk3 exported
+	testing.expect(t, !ok && strings.contains(msg, "Export the level first"))
+	put(out, "room.pk3")
+	_, ok, msg = quake.play_setup("q3", bsp, {})   // no HOME
+	testing.expect(t, !ok && strings.contains(msg, "HOME"))
+	_, ok, msg = quake.play_setup("q3", bsp, {windows = true})
+	testing.expect(t, !ok && strings.contains(msg, "APPDATA"))
+}
+
+// A fake engine gets the arguments Play builds, and finds the level where they point.
+@(test)
+play_fake_engine_reads_the_copied_level :: proc(t: ^testing.T) {
+	when ODIN_OS == .Windows do return
+	root := play_temp(t, "engine")
+	defer os.remove_all(root)
+	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
+	bsp := put(out, "room.bsp")
+	game, _ := filepath.join({root, "Quake", "id1"}, context.temp_allocator)
+	_ = os.make_directory_all(game)
+	setup, ok, _ := quake.play_setup("q1", bsp, {game_dir = game})
+	testing.expect(t, ok)
+	// Like Quakespasm: read <basedir>/id1/maps/<map>.bsp.
+	engine := put(root, "fake-engine")
+	_ = os.write_entire_file(engine, transmute([]u8)string("#!/bin/sh\n[ \"$1\" = -basedir ] && [ \"$3\" = +map ] && cat \"$2/id1/maps/$4.bsp\"\n"))
+	_ = os.chmod(engine, {.Read_User, .Write_User, .Execute_User})
+	cmd := make([dynamic]string, context.temp_allocator)
+	append(&cmd, engine)
+	append(&cmd, ..setup.args)
+	state, stdout, _, err := os.process_exec({command = cmd[:]}, context.temp_allocator)
+	testing.expectf(t, err == nil && state.exit_code == 0, "fake engine: %v, exit %d", err, state.exit_code)
+	testing.expectf(t, string(stdout) == "level", "fake engine read %q", string(stdout))
+}
+
+@(private = "file")
+slices_equal :: proc(a, b: []string) -> bool {
+	if len(a) != len(b) do return false
+	for x, i in a do if x != b[i] do return false
+	return true
+}
