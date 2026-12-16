@@ -30,6 +30,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Delete | remove the selected shape (Ctrl+Z brings it back) |
 | Sphere, Box, Cylinder, Torus, Cone on the Add tab | add that shape where the camera is looking |
 | Terrain | add a landscape |
+| Player start | place a Quake level player start on the ground where the camera is looking; Turn on the Shape tab is its facing |
 | Drag left or right on Scale | make the selected shape smaller or larger |
 | Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
 | Ctrl+S | save the scene to the file you opened, or to `untitled.odinray` in the current folder |
@@ -45,6 +46,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things |
 | Sky tab: File and Save | type a file name and press Save to save under a new name; Ctrl+S saves to the same file. If that file already exists you are asked to press again before it is replaced |
 | Sky tab: Render quality | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
+| Sky tab: Quake folder and Export level | type the Quake folder (the one holding id1/pak0.pak) so texture colours use its gfx/palette.lmp, or leave it empty for a grey ramp; Export level writes the map, WAD and compiled BSP beside the scene file |
 | F1 | show or hide a list of the keys over the picture |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | Tab | with a shape selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done. A sphere, box, cylinder, cone or torus first becomes a mesh of the same form (one undo step) |
@@ -80,6 +82,14 @@ three seconds, and starts again whenever you move the camera. There is no editin
 - Drag on the terrain to sculpt; drag on empty space to turn the camera, and use the mouse wheel to zoom. Click Sculpt again when you are done to go back to the normal Shape controls.
 - Each drag is one stroke and one undo step: Ctrl+Z undoes the whole stroke. Terrain settings changes can also be undone with Ctrl+Z.
 - Saving the scene keeps the sculpted heights beside the scene, so they are there when you open it again.
+
+## Quake 1 levels
+
+- Add a Player start from the Add tab; without one, the camera target is used. Its Turn is the facing in the level.
+- The Sky tab's Export level button, or `./odinray scene.odinray --level q1 out.bsp [--quake DIR]` from a terminal, writes `<name>.map` and `<name>.wad` and runs qbsp, vis and light to put `<name>.bsp` in the chosen folder.
+- One odinray unit is 32 Quake units, and odinray (x, y, z) becomes Quake (x, -z, y). Boxes become one six-plane brush; cylinders and cones become 16-sided convex brushes; terrain becomes two triangular prisms per cell, sampled down to at most 8 x 8 cells per terrain so a 129 x 129 grid stays under the Quake BSP limits.
+- Spheres, tori, booleans, meshes and planes are left out, with one message listing them. A hollow seal of sky brushes surrounds the level so qbsp does not leak. The first sun becomes `_sunlight`, `_sunlight_mangle` and `_sunlight_color`; each emissive material makes a light entity; each material gets a solid 64 x 64 texture in the WAD.
+- Quake palette data is read from the user's Quake folder when given and is never part of odinray or its repository.
 
 ## Rigging a model
 
