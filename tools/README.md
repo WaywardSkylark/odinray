@@ -66,7 +66,7 @@ The pinned archives above are checked by sha256 when downloaded.
   submodules fmt `0470bba08d31fc470a247d03a2c278000adce19502741fdc28b39c9cad2bda57`,
   jsoncpp `02f0804596c1e18c064d890ac9497fa17d585e822fcacf07ff8a8aa0b344a7bd`,
   nanobench `6a0b66b2acf4917523fbf62657ebd164b9b3c53a8a7c32c46c98d4110d7c3ac9`,
-  pareto `4e733c58a91ba8555da16a1c1ef12ed532c887a27d289fa20716ec068a48fb2b`;
+  pareto `4e733c58a91ba8555da16a2c1ef12ed532c887a27d289fa20716ec068a48fb2b`;
   googletest `b976cf4fd57b318afdb1bdb27fc708904b3e4bed482859eb94ba2b4bdd077fe2`
   (source only, to avoid a configure-time download); Embree 4.5.0
   `06771c1463008e2fac2c9ae165902de302946f70b1b0fd21f91c55a4c88683f6`
