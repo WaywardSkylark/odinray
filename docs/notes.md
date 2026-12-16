@@ -45,6 +45,5 @@ language in the scene file.
 
 - The viewport keeps a linear copy of each texture at 16 bytes per texel.
 - A painted texture keeps a raw pointer into the scene.
-- Quake shader scripts are read again on each geometry rebuild.
 - glTF blend-mode transparency draws solid; an imported model has one colour.
 - Painting a model whose texture layout reuses one area on several faces paints all of them.

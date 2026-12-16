@@ -17,6 +17,21 @@ cosine_dir :: proc(n: Vec3, u1, u2: f32) -> Vec3 {
 	return maths.normalize(t * (r * math.cos(phi)) + b * (r * math.sin(phi)) + n * math.sqrt(max(0, 1 - u1)))
 }
 
+// A clear coat on an opaque non-metal with an index of refraction (obsidian, varnish, paint):
+// the Fresnel share F mirrors off the surface (blurred by roughness) and the rest shades as the
+// body below. Materials with ior 0 have no coat (ok is false).
+@(private)
+coat_reflection :: proc(h: Hit, d, n: Vec3, rng: ^maths.Rng) -> (dir: Vec3, F: f32, ok: bool) {
+	if h.ior <= 0 || h.metal > 0 || h.transmission > 0 do return
+	f0 := ((1 - h.ior) / (1 + h.ior)) * ((1 - h.ior) / (1 + h.ior))
+	dir = reflected(d, n)
+	if h.roughness > 0 {
+		dir = maths.normalize(dir + random_unit(rng) * (h.roughness * h.roughness))
+		if dot(dir, n) <= 0 do dir = reflected(d, n)
+	}
+	return dir, fresnel_schlick(-dot(d, n), f0), true
+}
+
 @(private)
 trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
 	if depth >= MAX_BOUNCES do return {}
@@ -56,6 +71,10 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		return apply_haze(fs, h.color * trace_path(fs, Ray{h.point + n * eps, d}, rng, sample, depth + 1, can_diffuse), h.t)
 	}
 
+	coat_dir, coat_f, coated := coat_reflection(h, r.dir, n, rng)
+	coat := Vec3{}
+	if coated do coat = trace_path(fs, Ray{h.point + n * eps, coat_dir}, rng, sample, depth + 1, can_diffuse)
+
 	// Diffuse: direct sun, sky and lamps at this hit. The sky estimate is the old
 	// four-way cosine version; the one object bounce is taken only if still allowed.
 	lit := Vec3{}
@@ -81,6 +100,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		bounce := cosine_dir(n, u1, u2)
 		out += h.color * trace_path(fs, Ray{h.point + n * eps, bounce}, rng, sample, depth + 1, false)
 	}
+	if coated do out = out * (1 - coat_f) + coat * coat_f
 	return apply_haze(fs, out, h.t)
 }
 
@@ -108,6 +128,10 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		eps := max(surface_offset(h.point), h.shadow_eps)
 		sn := h.shadow_normal
 		if dot(sn, sn) < 1e-12 do sn = n
+		// A coated surface: the body's share is lit here, the coat's share follows the reflection.
+		body := throughput
+		coat_dir, coat_f, coated := coat_reflection(h, ray.dir, n, rng)
+		if coated do throughput *= 1 - coat_f
 		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
 			sun := sun_sample(fs, sample)
 			nl := dot(n, sun)
@@ -119,6 +143,11 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		if h.transmission <= 0 && h.metal <= 0 {
 			out += throughput * h.color * sky_diffuse(fs, n)
 			if fs.has_emitters do out += throughput * h.color * direct_emitters(fs, h.point, n, rng, sample)
+			if coated {
+				throughput = body * coat_f
+				ray = Ray{h.point + n * eps, coat_dir}
+				continue
+			}
 			out = apply_haze(fs, out, h.t)
 			break
 		} else if h.metal > 0 {
