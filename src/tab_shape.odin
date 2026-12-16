@@ -1,0 +1,375 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The Shape tab: name, place, size, terrain settings and sculpting, booleans, and model frames.
+package main
+
+import "core:fmt"
+import "core:math/linalg"
+import "core:math"
+import "src:scene"
+import "src:terrain"
+import "src:ui"
+import "src:panellayout"
+
+shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
+	selected := selected
+	X :: PANEL_X
+	W :: PANEL_W - 2 * X
+	_, is_hf := scene.as_heightfield(n^)
+	// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
+	if !name_editing {
+		name_len = copy(name_buf[:], n.name)
+		name_for = selected
+	}
+	ui.text_field(c, NAME_FIELD, X, panellayout.TERRAIN_NAME_Y, W, panellayout.TERRAIN_NAME_H, name_buf[:], &name_len)
+	if name_editing && c.focus_id != NAME_FIELD {
+		if was := scene.find_node(s, name_for); was != nil && string(name_buf[:name_len]) != was.name {
+			scene.rename_step(s, history, name_for, string(name_buf[:name_len]))
+		}
+	}
+	name_editing = c.focus_id == NAME_FIELD
+	if sculpt_mode && is_hf {
+		// Sculpt controls replace the transform, scale, turn, tilt and delete rows for terrain.
+		gap := panellayout.SCULPT_BRUSH_GAP
+		half := (W - gap) / 2
+		for label, i in panellayout.SCULPT_BRUSH_LABELS {
+			bx := X + (i % 2) * (half + gap)
+			by := panellayout.SCULPT_BRUSH_Y if i < 2 else panellayout.SCULPT_BRUSH_ROW2_Y
+			brush := scene.Terrain_Brush(i)
+			if ui.toggle(c, 206 + i, bx, by, half, panellayout.SCULPT_BRUSH_H, label, sculpt_brush == brush) {
+				sculpt_brush = brush
+			}
+		}
+		sculpt_size = ui.slider(c, 211, X, panellayout.SCULPT_SIZE_Y, W,
+			panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_SIZE_LABEL, sculpt_size, 4, 256)
+		ui.tooltip(c, X, panellayout.SCULPT_SIZE_Y, W, panellayout.SCULPT_SLIDER_H,
+			"Brush width in screen pixels")
+		sculpt_strength = ui.slider(c, 212, X, panellayout.SCULPT_STRENGTH_Y, W,
+			panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_STRENGTH_LABEL, sculpt_strength, 0.05, 1)
+		ui.tooltip(c, X, panellayout.SCULPT_STRENGTH_Y, W, panellayout.SCULPT_SLIDER_H,
+			"How much each stamp changes the height")
+		sculpt_softness = ui.slider(c, 213, X, panellayout.SCULPT_SOFT_Y, W,
+			panellayout.SCULPT_SLIDER_H, panellayout.SCULPT_SOFT_LABEL, sculpt_softness, 0, 1)
+		ui.tooltip(c, X, panellayout.SCULPT_SOFT_Y, W, panellayout.SCULPT_SLIDER_H,
+			"Softness of the brush edge")
+		hint_clip := ui.Rect{X, panellayout.SCULPT_HINT_Y, W, ui.GLYPH_H}
+		ui.label(c, X, panellayout.SCULPT_HINT_Y, panellayout.SCULPT_HINT, true, &hint_clip)
+		now := ui.toggle(c, 210, X, panellayout.SCULPT_TOGGLE_Y, W,
+			panellayout.SCULPT_TOGGLE_H, panellayout.SCULPT_LABEL, sculpt_mode)
+		if now != sculpt_mode do sculpt_mode = now
+		ui.tooltip(c, X, panellayout.SCULPT_TOGGLE_Y, W, panellayout.SCULPT_TOGGLE_H,
+			"Leave terrain sculpting")
+	} else if is_hf {
+		// A selected terrain outside sculpt mode: position, size, grid detail and generator
+		// settings. Each row reads the current node before editing so changes in one frame
+		// build on each other, and drags pass dragging so they fold into one undo step.
+		dragging := c.pointer.down && !c.pointer.pressed
+		if cur, ok := visible_heightfield(s, selected); ok {
+			v := scene.node_values(cur)
+			if now := ui.drag_number(c, 230, X, panellayout.TERRAIN_X_Y, W,
+				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_X_LABEL,
+				v.xform.position.x, -1000, 1000, 0.02); now != v.xform.position.x {
+				v.xform.position.x = now
+				scene.set_node(s, history, selected, v, dragging = dragging)
+			}
+		}
+		if cur, ok := visible_heightfield(s, selected); ok {
+			v := scene.node_values(cur)
+			if now := ui.drag_number(c, 231, X, panellayout.TERRAIN_Y_Y, W,
+				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_Y_LABEL,
+				v.xform.position.y, -1000, 1000, 0.02); now != v.xform.position.y {
+				v.xform.position.y = now
+				scene.set_node(s, history, selected, v, dragging = dragging)
+			}
+		}
+		if cur, ok := visible_heightfield(s, selected); ok {
+			v := scene.node_values(cur)
+			if now := ui.drag_number(c, 232, X, panellayout.TERRAIN_Z_Y, W,
+				panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_Z_LABEL,
+				v.xform.position.z, -1000, 1000, 0.02); now != v.xform.position.z {
+				v.xform.position.z = now
+				scene.set_node(s, history, selected, v, dragging = dragging)
+			}
+		}
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				size := hf.size
+				if now := ui.drag_number(c, 220, X, panellayout.TERRAIN_WIDTH_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_WIDTH_LABEL,
+					size.x, 0.5, 500, 0.1); now != size.x {
+					size.x = now
+					scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_WIDTH_Y, W, panellayout.TERRAIN_ROW_H,
+			"Terrain width across X")
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				size := hf.size
+				if now := ui.drag_number(c, 221, X, panellayout.TERRAIN_DEPTH_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_DEPTH_LABEL,
+					size.z, 0.5, 500, 0.1); now != size.z {
+					size.z = now
+					scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_DEPTH_Y, W, panellayout.TERRAIN_ROW_H,
+			"Terrain depth across Z")
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				size := hf.size
+				if now := ui.drag_number(c, 222, X, panellayout.TERRAIN_HEIGHT_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_HEIGHT_LABEL,
+					size.y, 0.1, 100, 0.02); now != size.y {
+					size.y = now
+					scene.terrain_set_size(s, history, selected, size, dragging = dragging)
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_HEIGHT_Y, W, panellayout.TERRAIN_ROW_H,
+			"Terrain height of the highest peaks")
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				names := make([dynamic]string, context.temp_allocator)
+				for name in panellayout.TERRAIN_DETAIL_NAMES do append(&names, name)
+				current := -1
+				for choice, i in panellayout.TERRAIN_DETAIL_CHOICES {
+					if hf.res[0] == choice && hf.res[1] == choice do current = i
+				}
+				if current < 0 {
+					append(&names, fmt.tprintf("%dx%d", hf.res[0], hf.res[1]))
+					current = len(names) - 1
+				}
+				ui.label(c, X, panellayout.TERRAIN_DETAIL_Y + (panellayout.TERRAIN_ROW_H - ui.GLYPH_H) / 2,
+					panellayout.TERRAIN_DETAIL_LABEL)
+				detail_w := W - panellayout.TERRAIN_DETAIL_LABEL_W
+				choice := ui.dropdown(c, 223, X + panellayout.TERRAIN_DETAIL_LABEL_W,
+					panellayout.TERRAIN_DETAIL_Y, detail_w, panellayout.TERRAIN_ROW_H,
+					names[:], current)
+				if choice != current && choice >= 0 && choice < len(panellayout.TERRAIN_DETAIL_CHOICES) {
+					choices := panellayout.TERRAIN_DETAIL_CHOICES
+					res := choices[choice]
+					if now, still_ok := visible_heightfield(s, selected); still_ok {
+						if now_hf, now_hf_ok := scene.as_heightfield(now^); now_hf_ok &&
+							(now_hf.res[0] != res || now_hf.res[1] != res) {
+							scene.terrain_set_detail(s, history, selected, res)
+						}
+					}
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_DETAIL_Y, W, panellayout.TERRAIN_ROW_H,
+			"Grid samples per side: finer looks better and renders slower")
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				was := f32(hf.seed)
+				now := ui.drag_number(c, 224, X, panellayout.TERRAIN_SEED_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_SEED_LABEL,
+					was, 0, panellayout.TERRAIN_SEED_MAX, 1)
+				if now != was {
+					seed := u64(math.round(clamp(now, 0, f32(panellayout.TERRAIN_SEED_MAX))))
+					if seed != hf.seed {
+						scene.terrain_set_generator(s, history, selected, seed, hf.roughness,
+							dragging = dragging)
+					}
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_SEED_Y, W, panellayout.TERRAIN_ROW_H,
+			"Seed for Hills; takes effect with Start over: Hills")
+		if cur, ok := visible_heightfield(s, selected); ok {
+			if hf, still_hf := scene.as_heightfield(cur^); still_hf {
+				was := hf.roughness
+				now := ui.drag_number(c, 225, X, panellayout.TERRAIN_ROUGHNESS_Y, W,
+					panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_ROUGHNESS_LABEL,
+					was, 0.05, 0.95, 0.005)
+				if now != was {
+					roughness := clamp(now, 0.05, 0.95)
+					if roughness != hf.roughness {
+						scene.terrain_set_generator(s, history, selected, hf.seed, roughness,
+							dragging = dragging)
+					}
+				}
+			}
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_ROUGHNESS_Y, W, panellayout.TERRAIN_ROW_H,
+			"Roughness for Hills; takes effect with Start over: Hills")
+		gap := panellayout.TERRAIN_HALF_GAP
+		// Start over label and its two buttons share one row; the buttons split what
+		// remains after the label and still fit Flat/Hills with padding.
+		ui.label(c, X,
+			panellayout.TERRAIN_START_Y + (panellayout.TERRAIN_ROW_H - ui.GLYPH_H) / 2,
+			panellayout.TERRAIN_START_LABEL)
+		start_x := X + panellayout.TERRAIN_START_LABEL_W
+		start_w := W - panellayout.TERRAIN_START_LABEL_W
+		flat_w := (start_w - gap) / 2
+		hills_w := start_w - flat_w - gap
+		if ui.button(c, 226, start_x, panellayout.TERRAIN_START_Y, flat_w,
+			panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_FLAT_LABEL) {
+			scene.terrain_start_flat(s, history, selected)
+		}
+		ui.tooltip(c, start_x, panellayout.TERRAIN_START_Y, flat_w, panellayout.TERRAIN_ROW_H,
+			"Start over: Flat clears all heights")
+		if ui.button(c, 227, start_x + flat_w + gap, panellayout.TERRAIN_START_Y, hills_w,
+			panellayout.TERRAIN_ROW_H, panellayout.TERRAIN_HILLS_LABEL) {
+			scene.terrain_start_hills(s, history, selected)
+		}
+		ui.tooltip(c, start_x + flat_w + gap, panellayout.TERRAIN_START_Y, hills_w,
+			panellayout.TERRAIN_ROW_H, "Start over: Hills regenerates from Seed and Roughness")
+		half := (W - gap) / 2
+		other_half := W - half - gap
+		if ui.button(c, 228, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
+			panellayout.TERRAIN_DELETE_LABEL) {
+			scene.remove_node(s, history, selected)
+			selected = 0
+		}
+		ui.tooltip(c, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
+			"Remove this terrain")
+		if ui.button(c, 229, X + half + gap, panellayout.TERRAIN_DELETE_Y, other_half,
+			panellayout.TERRAIN_ROW_H, panellayout.SCULPT_LABEL) {
+			sculpt_mode = true
+		}
+		ui.tooltip(c, X + half + gap, panellayout.TERRAIN_DELETE_Y, other_half, panellayout.TERRAIN_ROW_H,
+			"Sculpt this terrain's heights")
+		hint_clip := ui.Rect{X, panellayout.TERRAIN_HINT_Y, W, ui.GLYPH_H}
+		ui.label(c, X, panellayout.TERRAIN_HINT_Y, panellayout.TERRAIN_HINT, true, &hint_clip)
+	} else {
+		v := scene.node_values(n)
+		p := &v.xform.position
+		p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		shape, is_shape := n.kind.(scene.Shape)
+		is_plane := false
+		if is_shape {
+			_, is_plane = shape.(scene.Plane)
+		}
+		_, is_player := n.kind.(scene.Player_Start)
+		if !is_plane {
+			if !is_player {
+				// One number for all three axes; a shape stretched in a file keeps its proportions.
+				was := v.xform.scale.y
+				now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
+				if now != was do v.xform.scale *= now / was
+			}
+			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
+			// change on top of the rotation, so the angles shown may jump but the shape never does.
+			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
+			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
+			if now := ui.drag_number(c, 36, X, 234 if !is_player else 215, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+			}
+			if !is_player {
+				if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+					v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+				}
+			}
+			v.xform.rotation = linalg.normalize(v.xform.rotation)
+		}
+		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
+		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
+		_, plain_shape := n.kind.(scene.Shape)
+		_, is_pstart := n.kind.(scene.Player_Start)
+		can_split := !plain_shape && !is_pstart && n.parent == 0   // a boolean or group shares the row with Take apart
+		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
+		if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
+			scene.remove_node(s, history, selected)
+			selected = 0
+		}
+		if can_split {
+			if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
+				scene.take_apart(s, history, selected)
+				selected = 0
+			}
+			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
+		}
+		if can_edit {
+			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
+				make_editable(s, history, selected)
+				edit_enter(s, selected)
+			}
+			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
+		}
+		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
+		// or keep only where they overlap.
+		// A mesh with animation frames: look through them. (Meshes take no part in booleans.)
+		if ref, is_mesh := mesh_ref_of(n); is_mesh {
+			if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
+				last := len(m.frames)
+				f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
+				if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
+				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
+				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
+				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+			} else if n.parent == 0 {
+				// Another free-standing model to join into this one.
+				others := make([dynamic]string, context.temp_allocator)
+				other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+				for &o in s.nodes {
+					if o.hidden || o.parent != 0 || o.id == selected do continue
+					if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh {
+						append(&others, o.name)
+						append(&other_ids, o.id)
+					}
+				}
+				if len(others) > 0 {
+					ui.label(c, X, 301, "With")
+					combine_with = clamp(combine_with, 0, len(others) - 1)
+					if ui.button(c, 44, X, 316, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
+					ui.tooltip(c, X, 316, W, 18, "Make the two one model (animated ones need the same frames)")
+					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
+				}
+			}
+		} else if n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
+			others := make([dynamic]string, context.temp_allocator)
+			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) && !is_player_start(o) {
+				if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
+				append(&others, o.name)
+				append(&other_ids, o.id)
+			}
+			if len(others) > 0 {
+				ui.label(c, X, 301, "With")   // the whole tab has to fit a 360-pixel-high window
+				combine_with = clamp(combine_with, 0, len(others) - 1)
+				third := W / 3
+				Op :: struct { label, name: string, op: scene.CSG_Op }
+				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
+					if ui.button(c, 44 + i, X + i * third, 316, third, 18, o.label) {
+						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
+					}
+				}
+				ui.tooltip(c, X, 316, third, 18, "Make the two one object")
+				ui.tooltip(c, X + third, 316, third, 18, "Remove the other from this one")
+				ui.tooltip(c, X + 2 * third, 316, third, 18, "Keep only where they overlap")
+				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
+			}
+		}
+	}
+	// A child of a tagged mesh can ride one of the parent's tags. The bottom row splits
+	// between that choice and Look at it so every Shape tab widget still fits.
+	if attach_mesh, can_attach := parent_mesh_tags(s, n); can_attach {
+		names := make([dynamic]string, context.temp_allocator)
+		append(&names, "None")
+		current := 0
+		for t in attach_mesh.tags {
+			append(&names, t.name)
+			if n.tag != "" && n.tag == t.name do current = len(names) - 1
+		}
+		look_x := X + panellayout.ATTACH_W + panellayout.SHAPE_ROW_GAP
+		look_w := W - panellayout.ATTACH_W - panellayout.SHAPE_ROW_GAP
+		if ui.button(c, 146, look_x, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Look at it") {
+			request_focus(s, selected, c.w, c.h)
+		}
+		ui.tooltip(c, look_x, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Point the camera at it (F)")
+		choice := ui.dropdown(c, 93, X, panellayout.LOOK_Y, panellayout.ATTACH_W, panellayout.LOOK_H, names[:], current)
+		if choice != current do scene.set_tag(s, history, selected, names[choice] if choice > 0 else "")
+		ui.tooltip(c, X, panellayout.LOOK_Y, panellayout.ATTACH_W, panellayout.LOOK_H, "Attach at a tag on the parent mesh")
+	} else {
+		if ui.button(c, 146, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Look at it") {
+			request_focus(s, selected, c.w, c.h)
+		}
+		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
+	}
+	return selected
+}
