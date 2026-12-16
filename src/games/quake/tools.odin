@@ -145,29 +145,38 @@ compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8,
 }
 
 
-// Locate q3map2 in the same tools folders as the qbsp tools.
-find_q3map2_bin :: proc() -> string {
-	check :: proc(dir: string) -> string {
-		p, err := filepath.join({dir, "q3map2"}, context.temp_allocator)
+// Locate a tool in the same tools folders as the qbsp tools.
+@(private)
+find_tool_bin :: proc(name: string) -> string {
+	check :: proc(dir, name: string) -> string {
+		p, err := filepath.join({dir, name}, context.temp_allocator)
 		if err != .None do return ""
 		return p if os.exists(p) else ""
 	}
 	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
 	if cwd_err == nil {
 		if dir, err := filepath.join({cwd, "tools", "bin"}, context.temp_allocator); err == .None {
-			if p := check(dir); p != "" do return p
+			if p := check(dir, name); p != "" do return p
 		}
 	}
 	exe_dir, exe_err := os.get_executable_directory(context.temp_allocator)
 	if exe_err == nil {
 		if dir, err := filepath.join({exe_dir, "tools", "bin"}, context.temp_allocator); err == .None {
-			if p := check(dir); p != "" do return p
+			if p := check(dir, name); p != "" do return p
 		}
 		if dir, err := filepath.join({exe_dir, "..", "tools", "bin"}, context.temp_allocator); err == .None {
-			if p := check(dir); p != "" do return p
+			if p := check(dir, name); p != "" do return p
 		}
 	}
 	return ""
+}
+
+find_q3map2_bin :: proc() -> string {
+	return find_tool_bin("q3map2")
+}
+
+find_bspc_bin :: proc() -> string {
+	return find_tool_bin("bspc")
 }
 
 // Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
@@ -200,5 +209,25 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 	if path_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
 	data, rerr := os.read_entire_file(bsp_path, context.allocator)
 	if rerr != nil do return nil, false, fmt.aprintf("q3map2 did not write %s", bsp_path)
+	return data, true, ""
+}
+
+
+// Run bspc -bsp2aas on bsp_rel below root, writing aas_rel. The returned AAS data is owned by
+// the caller. On failure message is a short plain error, also owned by the caller.
+compile_bspc_aas :: proc(root, bsp_rel, aas_rel: string) -> (aas: []u8, ok: bool, message: string) {
+	bspc := find_bspc_bin()
+	if bspc == "" do return nil, false, fmt.aprintf("bspc not found in tools/bin (run tools/get-tools.sh first)")
+	aas_path, path_err := filepath.join({root, aas_rel}, context.temp_allocator)
+	if path_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
+	_ = os.remove(aas_path)
+	args := [2]string{"-bsp2aas", bsp_rel}
+	if tool_ok, tool_msg := run_tool(bspc, "bspc", args[:], root); !tool_ok do return nil, false, tool_msg
+	data, rerr := os.read_entire_file(aas_path, context.allocator)
+	if rerr != nil do return nil, false, fmt.aprintf("bspc did not write %s", aas_rel)
+	if len(data) < 4 || string(data[:4]) != "EAAS" {
+		delete(data)
+		return nil, false, fmt.aprintf("bspc did not write a valid %s", aas_rel)
+	}
 	return data, true, ""
 }
