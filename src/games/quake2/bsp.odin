@@ -4,11 +4,8 @@
 package quake2
 
 import "core:fmt"
-import "core:math"
 import "core:os"
 import "core:path/filepath"
-import "core:slice"
-import "core:strconv"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
@@ -30,185 +27,16 @@ Q2_LUMP_SURFEDGES :: 12
 Q2_LUMP_MODELS :: 13
 
 @(private)
-q2_bsp_read_u16 :: proc(b: []u8, at: int) -> u16 {
-	return u16(b[at]) | u16(b[at + 1]) << 8
-}
-
-@(private)
-q2_bsp_read_i16 :: proc(b: []u8, at: int) -> i16 {
-	return i16(q2_bsp_read_u16(b, at))
-}
-
-@(private)
-q2_bsp_read_i32 :: proc(b: []u8, at: int) -> i32 {
-	return i32(quake.read_le32(b, at))
-}
-
-@(private)
-q2_bsp_read_f32 :: proc(b: []u8, at: int) -> f32 {
-	return transmute(f32)quake.read_le32(b, at)
-}
-
-@(private)
-q2_bsp_skip_ws :: proc(text: []u8, start: int) -> int {
-	i := start
-	for i < len(text) {
-		c := text[i]
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
-			i += 1
-		} else {
-			break
-		}
-	}
-	return i
-}
-
-@(private)
-q2_bsp_read_quoted :: proc(text: []u8, start: int) -> (s: string, next: int, ok: bool) {
-	i := q2_bsp_skip_ws(text, start)
-	if i >= len(text) || text[i] != '"' do return "", i, false
-	i += 1
-	begin := i
-	has_escape := false
-	for i < len(text) {
-		c := text[i]
-		if c == '\\' && i + 1 < len(text) {
-			has_escape = true
-			i += 2
-			continue
-		}
-		if c == '"' {
-			if !has_escape do return string(text[begin:i]), i + 1, true
-			out: [dynamic]u8
-			out.allocator = context.temp_allocator
-			j := begin
-			for j < i {
-				if text[j] == '\\' && j + 2 <= i {
-					nc := text[j + 1]
-					if nc == '"' || nc == '\\' {
-						append(&out, nc)
-						j += 2
-						continue
-					}
-				}
-				append(&out, text[j])
-				j += 1
-			}
-			return string(out[:]), i + 1, true
-		}
-		i += 1
-	}
-	return "", i, false
-}
-
-@(private)
-q2_bsp_parse_entities :: proc(text: []u8) -> [dynamic]map[string]string {
-	entities: [dynamic]map[string]string
-	entities.allocator = context.temp_allocator
-	current: map[string]string
-	in_entity := false
-	i := 0
-	for i < len(text) {
-		i = q2_bsp_skip_ws(text, i)
-		if i >= len(text) do break
-		c := text[i]
-		if c == 0 do break
-		if c == '/' && i + 1 < len(text) && text[i + 1] == '/' {
-			for i < len(text) && text[i] != '\n' && text[i] != 0 do i += 1
-			continue
-		}
-		if c == '/' && i + 1 < len(text) && text[i + 1] == '*' {
-			i += 2
-			for i + 1 < len(text) && !(text[i] == '*' && text[i + 1] == '/') do i += 1
-			if i + 1 < len(text) {
-				i += 2
-			} else {
-				i = len(text)
-			}
-			continue
-		}
-		if c == '{' {
-			if in_entity && len(current) > 0 do append(&entities, current)
-			current = make(map[string]string, context.temp_allocator)
-			in_entity = true
-			i += 1
-			continue
-		}
-		if c == '}' {
-			if in_entity && len(current) > 0 do append(&entities, current)
-			in_entity = false
-			i += 1
-			continue
-		}
-		key, next1, kok := q2_bsp_read_quoted(text, i)
-		if !kok {
-			i += 1
-			continue
-		}
-		val, next2, vok := q2_bsp_read_quoted(text, next1)
-		if !vok {
-			i = next1
-			continue
-		}
-		i = next2
-		if !in_entity {
-			current = make(map[string]string, context.temp_allocator)
-			in_entity = true
-		}
-		lkey := strings.to_lower(key, context.temp_allocator)
-		current[lkey] = val
-	}
-	if in_entity && len(current) > 0 do append(&entities, current)
-	return entities
-}
-
-@(private)
-q2_bsp_entity_get :: proc(e: map[string]string, key: string) -> string {
-	if v, ok := e[key]; ok do return v
-	return ""
-}
-
-@(private)
-q2_bsp_parse_vec3 :: proc(s: string) -> (v: scene.Vec3, ok: bool) {
-	fields := strings.fields(s, context.temp_allocator)
-	if len(fields) < 3 do return scene.Vec3{}, false
-	x, xok := strconv.parse_f32(fields[0])
-	y, yok := strconv.parse_f32(fields[1])
-	z, zok := strconv.parse_f32(fields[2])
-	if !xok || !yok || !zok do return scene.Vec3{}, false
-	return scene.Vec3{x, y, z}, true
-}
-
-@(private)
-Q2_Model_Ref :: struct {
-	model_index:  int,
-	entity_index: int,
-}
-
-@(private)
-q2_bsp_entity_model_name :: proc(e: map[string]string, model_index: int) -> string {
-	if t := q2_bsp_entity_get(e, "targetname"); t != "" do return strings.clone(t)
-	if c := q2_bsp_entity_get(e, "classname"); c != "" do return strings.clone(c)
-	return fmt.aprintf("model %d", model_index)
-}
-
-@(private)
-Q2_Pak :: struct {
-	data: []u8,
-}
-
-@(private)
 Q2_Texture_Finder :: struct {
 	dir:         string,
 	palette:     quake.Palette,
-	paks:        [dynamic]Q2_Pak,
+	paks:        quake.Pak_Files,
 	paks_loaded: bool,
 }
 
 @(private)
 q2_bsp_finder_destroy :: proc(f: ^Q2_Texture_Finder) {
-	for p in f.paks do delete(p.data)
-	delete(f.paks)
+	quake.pak_files_destroy(&f.paks)
 	f^ = {}
 }
 
@@ -222,42 +50,8 @@ q2_bsp_finder_load_paks :: proc(f: ^Q2_Texture_Finder) {
 	base2, berr := filepath.join({f.dir, "baseq2"}, context.temp_allocator)
 	if berr == .None && base2 != "" do append(&roots, base2)
 	append(&roots, f.dir)
-	seen := make(map[string]bool, context.temp_allocator)
 	for root in roots {
-		paths: [dynamic]string
-		paths.allocator = context.temp_allocator
-		entries, derr := os.read_all_directory_by_path(root, context.temp_allocator)
-		if derr == nil {
-			for entry in entries {
-				if entry.type == .Directory do continue
-				lower := strings.to_lower(entry.name, context.temp_allocator)
-				if strings.has_prefix(lower, "pak") && strings.has_suffix(lower, ".pak") {
-					append(&paths, entry.fullpath)
-				}
-			}
-			os.file_info_slice_delete(entries, context.temp_allocator)
-			slice.sort(paths[:])
-		} else {
-			for name in ([2]string{"pak0.pak", "PAK0.PAK"}) {
-				joined, jerr := filepath.join({root, name}, context.temp_allocator)
-				if jerr == .None && os.exists(joined) && !os.is_dir(joined) do append(&paths, joined)
-			}
-		}
-		for path in paths {
-			if _, exists := seen[path]; exists do continue
-			seen[path] = true
-			if !os.exists(path) || os.is_dir(path) do continue
-			data, rerr := os.read_entire_file(path, context.allocator)
-			if rerr != nil {
-				if data != nil do delete(data)
-				continue
-			}
-			if len(data) < 12 || string(data[:4]) != "PACK" {
-				delete(data)
-				continue
-			}
-			append(&f.paks, Q2_Pak{data = data})
-		}
+		quake.pak_files_add_dir(&f.paks, root)
 	}
 }
 
@@ -282,7 +76,7 @@ q2_bsp_decode_wal :: proc(data: []u8, pal: quake.Palette) -> (width, height: int
 		rgba[i * 4 + 2] = p[2]
 		rgba[i * 4 + 3] = 255
 	}
-	return width, height, levels.rgba_to_data_uri(width, height, rgba)
+	return width, height, quake.rgba_to_data_uri(width, height, rgba)
 }
 
 @(private)
@@ -340,12 +134,10 @@ q2_bsp_find_wal :: proc(f: ^Q2_Texture_Finder, name: string) -> (width, height: 
 	if len(rels) > 0 {
 		q2_bsp_finder_load_paks(f)
 		for rel in rels {
-			for pak in f.paks {
-				entry, eok := quake.read_pak_entry(pak.data, rel)
-				if !eok do continue
-				w, h, uri := q2_bsp_decode_wal(entry, f.palette)
-				if w > 0 && h > 0 do return w, h, uri
-			}
+			entry, eok := quake.pak_files_find(&f.paks, rel)
+			if !eok do continue
+			w, h, uri := q2_bsp_decode_wal(entry, f.palette)
+			if w > 0 && h > 0 do return w, h, uri
 		}
 	}
 	return 0, 0, ""
@@ -408,41 +200,17 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	surfedge_data := q2_bsp_lump_slice(data, lumps[Q2_LUMP_SURFEDGES])
 	models_data := q2_bsp_lump_slice(data, lumps[Q2_LUMP_MODELS])
 
-	entities := q2_bsp_parse_entities(entity_data)
+	entities := quake.bsp_parse_entities(entity_data)
 
 	// Spawns are collected before geometry so an entity-only export still reports starts.
 	for e in entities {
-		class := q2_bsp_entity_get(e, "classname")
+		class := quake.bsp_entity_get(e, "classname")
 		if !(strings.equal_fold(class, "info_player_start") || strings.equal_fold(class, "info_player_deathmatch") || strings.equal_fold(class, "info_player_coop")) do continue
-		origin := scene.Vec3{}
-		if s := q2_bsp_entity_get(e, "origin"); s != "" {
-			if v, vok := q2_bsp_parse_vec3(s); vok do origin = v
-		}
-		angle := f32(0)
-		have_angle := false
-		if s := q2_bsp_entity_get(e, "angle"); s != "" {
-			if a, aok := strconv.parse_f32(strings.trim_space(s)); aok {
-				angle = a
-				have_angle = true
-			}
-		}
-		if !have_angle {
-			if s := q2_bsp_entity_get(e, "angles"); s != "" {
-				fields := strings.fields(s, context.temp_allocator)
-				if len(fields) > 0 {
-					if a, aok := strconv.parse_f32(fields[0]); aok do angle = a
-				}
-			}
-		}
-		a := math.to_radians_f32(angle)
-		append(&out.spawns, levels.Imported_Spawn{
-			position = quake.from_quake(origin),
-			forward = scene.Vec3{math.cos(a), 0, -math.sin(a)},
-		})
+		append(&out.spawns, quake.bsp_entity_spawn(e))
 	}
 
 	finder: Q2_Texture_Finder
-	finder.paks.allocator = context.allocator
+	finder.paks.files.allocator = context.allocator
 	defer q2_bsp_finder_destroy(&finder)
 	finder.dir = strings.trim_space(game_dir)
 	if finder.dir != "" do finder.palette = palette_for_dir(finder.dir)
@@ -454,29 +222,6 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	edge_count := len(edge_data) / 4
 	surfedge_count := len(surfedge_data) / 4
 
-	refs: [dynamic]Q2_Model_Ref
-	refs.allocator = context.temp_allocator
-	if model_count > 0 {
-		world_owner := -1
-		for e, ei in entities {
-			if strings.equal_fold(q2_bsp_entity_get(e, "classname"), "worldspawn") {
-				world_owner = ei
-				break
-			}
-		}
-		if world_owner < 0 && len(entities) > 0 do world_owner = 0
-		append(&refs, Q2_Model_Ref{model_index = 0, entity_index = world_owner})
-		for e, ei in entities {
-			m := strings.trim_space(q2_bsp_entity_get(e, "model"))
-			if len(m) < 2 || m[0] != '*' do continue
-			n, nok := strconv.parse_int(m[1:])
-			if !nok || n <= 0 || n >= model_count do continue
-			already := false
-			for ref in refs do if ref.model_index == n do already = true
-			if !already do append(&refs, Q2_Model_Ref{model_index = n, entity_index = ei})
-		}
-	}
-
 	tex_widths: [dynamic]int
 	tex_widths.allocator = context.temp_allocator
 	tex_heights: [dynamic]int
@@ -484,19 +229,17 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	tex_resolved: [dynamic]bool
 	tex_resolved.allocator = context.temp_allocator
 
-	for ref in refs {
+	for mi in 0 ..< model_count {
+		owner := quake.bsp_model_owner(entities[:], mi)
+		if mi > 0 && owner < 0 do continue
 		model := levels.Imported_Model{
-			model_index = ref.model_index,
-			entity_index = ref.entity_index,
+			name = quake.bsp_model_name(entities[:], mi, owner),
+			model_index = mi,
+			entity_index = owner,
 		}
-		if ref.entity_index >= 0 {
-			model.name = q2_bsp_entity_model_name(entities[ref.entity_index], ref.model_index)
-		} else {
-			model.name = fmt.aprintf("model %d", ref.model_index)
-		}
-		mbase := ref.model_index * 48
-		first_face := int(q2_bsp_read_i32(models_data, mbase + 40))
-		num_faces := int(q2_bsp_read_i32(models_data, mbase + 44))
+		mbase := mi * 48
+		first_face := int(i32(quake.read_le32(models_data, mbase + 40)))
+		num_faces := int(i32(quake.read_le32(models_data, mbase + 44)))
 		if first_face < 0 || num_faces < 0 || first_face > face_count {
 			first_face = 0
 			num_faces = 0
@@ -508,9 +251,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 
 		for fi in first_face ..< first_face + num_faces {
 			fbase := fi * 20
-			first_edge := int(q2_bsp_read_i32(face_data, fbase + 4))
-			num_edge := int(q2_bsp_read_i16(face_data, fbase + 8))
-			ti := int(q2_bsp_read_i16(face_data, fbase + 10))
+			first_edge := int(i32(quake.read_le32(face_data, fbase + 4)))
+			num_edge := int(quake.read_i16(face_data, fbase + 8))
+			ti := int(quake.read_i16(face_data, fbase + 10))
 			if num_edge < 3 || ti < 0 || ti >= texinfo_count do continue
 			if first_edge < 0 || first_edge > surfedge_count do continue
 			if num_edge > surfedge_count - first_edge do continue
@@ -523,7 +266,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			qidx.allocator = context.temp_allocator
 			ok_face := true
 			for k in 0 ..< num_edge {
-				se := q2_bsp_read_i32(surfedge_data, (first_edge + k) * 4)
+				se := i32(quake.read_le32(surfedge_data, (first_edge + k) * 4))
 				eidx64 := i64(se)
 				if eidx64 < 0 do eidx64 = -eidx64
 				eidx := int(eidx64)
@@ -532,7 +275,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 					break
 				}
 				ebase := eidx * 4
-				vi := int(q2_bsp_read_u16(edge_data, ebase + (0 if se >= 0 else 2)))
+				vi := int(quake.read_le16(edge_data, ebase + (0 if se >= 0 else 2)))
 				if vi < 0 || vi >= vertex_count {
 					ok_face = false
 					break
@@ -543,9 +286,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 					break
 				}
 				q := scene.Vec3{
-					q2_bsp_read_f32(vertex_data, vbase),
-					q2_bsp_read_f32(vertex_data, vbase + 4),
-					q2_bsp_read_f32(vertex_data, vbase + 8),
+					quake.read_f32(vertex_data, vbase),
+					quake.read_f32(vertex_data, vbase + 4),
+					quake.read_f32(vertex_data, vbase + 8),
 				}
 				if len(qpos) > 0 && qpos[len(qpos) - 1] == q {
 					continue
@@ -560,14 +303,14 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			}
 			if len(qpos) < 3 do continue
 
-			s0 := q2_bsp_read_f32(texinfo_data, tbase + 0)
-			s1 := q2_bsp_read_f32(texinfo_data, tbase + 4)
-			s2 := q2_bsp_read_f32(texinfo_data, tbase + 8)
-			s3 := q2_bsp_read_f32(texinfo_data, tbase + 12)
-			t0 := q2_bsp_read_f32(texinfo_data, tbase + 16)
-			t1 := q2_bsp_read_f32(texinfo_data, tbase + 20)
-			t2 := q2_bsp_read_f32(texinfo_data, tbase + 24)
-			t3 := q2_bsp_read_f32(texinfo_data, tbase + 28)
+			s0 := quake.read_f32(texinfo_data, tbase + 0)
+			s1 := quake.read_f32(texinfo_data, tbase + 4)
+			s2 := quake.read_f32(texinfo_data, tbase + 8)
+			s3 := quake.read_f32(texinfo_data, tbase + 12)
+			t0 := quake.read_f32(texinfo_data, tbase + 16)
+			t1 := quake.read_f32(texinfo_data, tbase + 20)
+			t2 := quake.read_f32(texinfo_data, tbase + 24)
+			t3 := quake.read_f32(texinfo_data, tbase + 28)
 
 			raw_name := texinfo_data[tbase + 40 : tbase + 72]
 			n := 0
