@@ -319,7 +319,6 @@ q3_skipped_message :: proc(lvl: ^levels.Level) -> string {
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
 	add(&parts, sk.meshes, "mesh")
-	add(&parts, sk.planes, "plane")
 	if len(parts) == 0 do return ""
 	b := strings.builder_make(context.allocator)
 	strings.write_string(&b, "skipped: ")
