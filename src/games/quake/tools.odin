@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Find the map tools, run them, and clean up the temporary files they leave behind.
+package quake
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+
+find_tools_bin :: proc() -> string {
+	check :: proc(dir: string) -> bool {
+		q, e1 := filepath.join({dir, "qbsp"}, context.temp_allocator)
+		v, e2 := filepath.join({dir, "vis"}, context.temp_allocator)
+		l, e3 := filepath.join({dir, "light"}, context.temp_allocator)
+		if e1 != .None || e2 != .None || e3 != .None do return false
+		return os.exists(q) && os.exists(v) && os.exists(l)
+	}
+	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
+	if cwd_err == nil {
+		if p, err := filepath.join({cwd, "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
+	}
+	exe_dir, exe_err := os.get_executable_directory(context.temp_allocator)
+	if exe_err == nil {
+		if p, err := filepath.join({exe_dir, "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
+		if p, err := filepath.join({exe_dir, "..", "tools", "bin"}, context.temp_allocator); err == .None && check(p) do return p
+	}
+	return ""
+}
+
+find_error_line :: proc(text: string) -> string {
+	start := 0
+	for i in 0 ..= len(text) {
+		if i == len(text) || text[i] == '\n' {
+			line := strings.trim_space(text[start:i])
+			if len(line) > 0 && (strings.contains(line, "ERROR") || strings.contains(line, "Error") || strings.contains(line, "error")) {
+				if len(line) > 180 do line = line[:180]
+				return line
+			}
+			start = i + 1
+		}
+	}
+	return ""
+}
+
+run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, message: string) {
+	cmd := make([]string, len(args) + 1, context.temp_allocator)
+	cmd[0] = tool
+	copy(cmd[1:], args)
+	state, out, errout, err := os.process_exec(os.Process_Desc{working_dir = dir, command = cmd}, context.allocator)
+	defer {
+		delete(out)
+		delete(errout)
+	}
+	if err != nil do return false, fmt.aprintf("%s could not run", name)
+	combined := strings.concatenate({string(out), "\n", string(errout)}, context.temp_allocator)
+	if strings.contains(combined, "Reached occupant") || strings.contains(combined, "Leak file written") {
+		return false, fmt.aprintf("%s leaked: the level is not sealed", name)
+	}
+	if state.exit_code != 0 || !state.success {
+		line := find_error_line(combined)
+		if line != "" do return false, fmt.aprintf("%s failed: %s", name, line)
+		return false, fmt.aprintf("%s failed", name)
+	}
+	if strings.contains(combined, "*** ERROR") {
+		line := find_error_line(combined)
+		if line == "" do line = "error"
+		return false, fmt.aprintf("%s failed: %s", name, line)
+	}
+	return true, ""
+}
+
+cleanup_tool_files :: proc(dir, stem: string) {
+	suffixes := [11]string{".prt", ".log", "-vis.log", "-light.log", ".pts", ".srf", ".lit", ".content.json", ".texinfo.json", ".leak.prt", ".leak-leaf-volumes.map"}
+	for suffix in suffixes {
+		p, err := filepath.join({dir, strings.concatenate({stem, suffix}, context.temp_allocator)}, context.temp_allocator)
+		if err == .None do os.remove(p)
+	}
+}
+
+has_bsp_suffix :: proc(path: string) -> bool {
+	if len(path) < 4 do return false
+	i := len(path) - 4
+	return (path[i] == '.' && (path[i + 1] == 'b' || path[i + 1] == 'B') &&
+		(path[i + 2] == 's' || path[i + 2] == 'S') && (path[i + 3] == 'p' || path[i + 3] == 'P'))
+}
+
+// Where a level goes: a folder gets level.bsp, a name without .bsp gets it added, and a relative
+// path starts at the working folder. The folder is made when missing. On failure message is a
+// short plain error owned by the caller; out_dir and stem are temp memory.
+level_output :: proc(bsp_path: string) -> (out_dir, stem: string, ok: bool, message: string) {
+	if bsp_path == "" do return "", "", false, fmt.aprintf("level export needs an output .bsp path")
+	out_arg := bsp_path
+	if os.is_dir(out_arg) || strings.has_suffix(out_arg, "/") || strings.has_suffix(out_arg, "\\") {
+		joined, je := filepath.join({out_arg, "level.bsp"}, context.temp_allocator)
+		if je != .None do return "", "", false, fmt.aprintf("bad output folder %s", bsp_path)
+		out_arg = joined
+	} else if !has_bsp_suffix(out_arg) {
+		out_arg = strings.concatenate({out_arg, ".bsp"}, context.temp_allocator)
+	}
+	abs := out_arg
+	if !filepath.is_abs(abs) {
+		cwd, cwderr := os.get_working_directory(context.temp_allocator)
+		if cwderr != nil do return "", "", false, fmt.aprintf("bad output path %s", bsp_path)
+		joined, je := filepath.join({cwd, out_arg}, context.temp_allocator)
+		if je != .None do return "", "", false, fmt.aprintf("bad output path %s", bsp_path)
+		abs = joined
+	}
+	out_dir = filepath.dir(abs)
+	out_name := filepath.base(abs)
+	stem = out_name[:len(out_name) - 4] if has_bsp_suffix(out_name) else out_name
+	if derr := os.make_directory_all(out_dir); derr != nil && !os.is_dir(out_dir) {
+		return "", "", false, fmt.aprintf("cannot create output folder %s", out_dir)
+	}
+	return out_dir, stem, true, ""
+}
+
+// Run qbsp (qbsp_args go before the map name), vis and light from tools/bin on <stem>.map in
+// out_dir. Returns the compiled .bsp in temp memory; the tools' side files are always removed.
+// On failure message is a short plain error owned by the caller.
+compile_level :: proc(out_dir, stem: string, qbsp_args: []string) -> (bsp: []u8, ok: bool, message: string) {
+	tools := find_tools_bin()
+	if tools == "" do return nil, false, fmt.aprintf("map tools not found in tools/bin (run tools/get-tools.sh first)")
+	names := [3]string{"qbsp", "vis", "light"}
+	paths: [3]string
+	for name, k in names {
+		paths[k], _ = filepath.join({tools, name}, context.temp_allocator)
+		if !os.exists(paths[k]) do return nil, false, fmt.aprintf("missing %s in tools/bin (run tools/get-tools.sh first)", name)
+	}
+	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
+	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
+	bsp_path, _ := filepath.join({out_dir, bsp_file}, context.temp_allocator)
+	_ = os.remove(bsp_path)
+	cleanup_tool_files(out_dir, stem)
+	defer cleanup_tool_files(out_dir, stem)
+	qbsp_cmd := make([dynamic]string, context.temp_allocator)
+	append(&qbsp_cmd, ..qbsp_args)
+	append(&qbsp_cmd, map_file)
+	steps := [3][]string{qbsp_cmd[:], {bsp_file}, {bsp_file}}
+	for args, k in steps {
+		if tool_ok, tool_msg := run_tool(paths[k], names[k], args, out_dir); !tool_ok do return nil, false, tool_msg
+	}
+	data, rerr := os.read_entire_file(bsp_path, context.temp_allocator)
+	if rerr != nil do return nil, false, fmt.aprintf("qbsp did not write %s", bsp_path)
+	return data, true, ""
+}

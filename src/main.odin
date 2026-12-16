@@ -20,6 +20,7 @@ import "src:scene"
 import "src:scenefile"
 import "src:levels"
 import "src:games/quake"
+import "src:games/quake2"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
@@ -43,8 +44,9 @@ USAGE :: `usage: odinray [SCENE] [--import FILE.obj] [--save SCENE] [--draft|--f
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
-  --level q1 OUT.bsp  write a Quake 1 .map, .wad and compiled .bsp to OUT.bsp and exit
-  --quake DIR      Quake folder with id1/pak0.pak for the palette (optional)
+  --level q1|q2 OUT.bsp  write a Quake 1 .map/.wad or Quake II .map/.wal and compiled .bsp to OUT.bsp and exit
+  --quake DIR      Quake folder with id1/ or Quake II folder with baseq2/ pak0.pak for the palette (optional)
+  --game-dir DIR   same as --quake
 `
 
 PANEL_W :: 150
@@ -67,9 +69,13 @@ safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_save: bool    // the Save button was pressed
 want_export: bool  // the Export level button was pressed
-QUAKE_FIELD :: 83
-quake_buf: [160]u8  // the Sky tab's Quake folder field
-quake_len: int
+GAME_Q1 :: 0
+GAME_Q2 :: 1
+export_game: int   // the Sky tab's game picker: 0 Quake, 1 Quake II
+GAME_TABS :: 84    // the Sky tab's game picker tabs use IDs 84 and 85
+GAME_FIELD :: 83
+game_buf: [160]u8  // the Sky tab's game folder field
+game_len: int
 PATH_FIELD :: 77
 playing: bool        // the selected mesh's animation is playing
 play_at: time.Time   // when the last frame was shown
@@ -156,6 +162,17 @@ level_output_path :: proc() -> string {
 	if strings.has_suffix(lower, ".odinray") do path = path[:len(path) - len(".odinray")]
 	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") do return path
 	return strings.concatenate({path, ".bsp"}, context.temp_allocator)
+}
+
+// Export the scene as a level of the named game. The caller owns message when not "".
+export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string) -> (ok: bool, message: string) {
+	lvl := levels.describe_scene(s)
+	defer levels.destroy_level(&lvl)
+	switch game {
+	case "q1": return quake.export_level(&lvl, out_path, game_dir)
+	case "q2": return quake2.export_level(&lvl, out_path, game_dir)
+	}
+	return false, fmt.aprintf("unknown level format %s (supported: q1, q2)", game)
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
@@ -522,7 +539,9 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		if c.focus_id == NAME_FIELD do c.focus_id = 0
 		name_editing = false
 	}
-	if panel_tab != 3 && c.focus_id == PATH_FIELD do c.focus_id = 0
+	if panel_tab != 3 {
+		if c.focus_id == PATH_FIELD || c.focus_id == GAME_FIELD do c.focus_id = 0
+	}
 	if panel_tab != 5 {
 		if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
 		rig_name_editing = false
@@ -562,7 +581,7 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot, scene_path, save_path, import_path, level_game, level_out, quake_dir: string
+	shot, scene_path, save_path, import_path, level_game, level_out, game_dir: string
 	use_trace := false
 	with_panel := false
 	w, h := FB_W, FB_H
@@ -591,17 +610,17 @@ main :: proc() {
 			panel_tab = 5
 		case "--level":
 			if i + 1 >= len(args) {
-				fmt.eprintf("odinray: %s needs a game name (q1)\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a game name (q1 or q2)\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			level_game = args[i + 1]
 			i += 1
-		case "--quake":
+		case "--quake", "--game-dir":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a folder\n%s", args[i], USAGE)
 				os.exit(2)
 			}
-			quake_dir = args[i + 1]
+			game_dir = args[i + 1]
 			i += 1
 		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
@@ -671,17 +690,15 @@ main :: proc() {
 		if shot == "" && level_game == "" do return
 	}
 	if level_game != "" {
-		if level_game != "q1" {
-			fmt.eprintf("odinray: unknown level format %s (supported: q1)\n", level_game)
+		if level_game != "q1" && level_game != "q2" {
+			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2)\n", level_game)
 			os.exit(2)
 		}
 		if level_out == "" {
-			fmt.eprintf("odinray: --level q1 needs an output .bsp path\n%s", USAGE)
+			fmt.eprintf("odinray: --level %s needs an output .bsp path\n%s", level_game, USAGE)
 			os.exit(2)
 		}
-		lvl := levels.describe_scene(&s)
-		ok, lmsg := quake.export_level(&lvl, level_out, quake_dir)
-		levels.destroy_level(&lvl)
+		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir)
 		if !ok {
 			fmt.eprintf("odinray: level export: %s\n", lmsg)
 			os.exit(1)
@@ -908,9 +925,8 @@ main :: proc() {
 		if want_export {
 			want_export = false
 			out_path := level_output_path()
-			lvl := levels.describe_scene(&s)
-			ok, lmsg := quake.export_level(&lvl, out_path, string(quake_buf[:quake_len]))
-			levels.destroy_level(&lvl)
+			game := "q2" if export_game == GAME_Q2 else "q1"
+			ok, lmsg := export_scene_level(&s, game, out_path, string(game_buf[:game_len]))
 			if ok {
 				if lmsg != "" {
 					n := copy(notice_buf[:], lmsg)
