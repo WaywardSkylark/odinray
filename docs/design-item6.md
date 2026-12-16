@@ -47,8 +47,6 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 
 ## Still to settle
 
-- **Undo for mesh edits.** A step should hold only the points and faces it changed, not a copy of
-  the mesh, or large meshes will make undo slow and heavy.
 - **Formats.** glTF 2.0 covers Godot, Unity, Unreal and Blender. FBX is a closed format and is
   not planned.
 - **Levels (step 11).** Read and write each game's `.map` and `.bsp`. A `.map` is brushes (convex
