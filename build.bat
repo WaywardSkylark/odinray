@@ -29,15 +29,8 @@ if errorlevel 1 (
     exit /b 1
 )
 
-if /i "%~1"=="test" (
-    odin test tests -collection:src=src -o:speed -out:odinray-tests.exe
-    if errorlevel 1 exit /b 1
-) else (
-    odin build src -collection:src=src -o:speed -out:odinray.exe
-    if errorlevel 1 exit /b 1
-)
-
-if exist "SDL3.dll" goto :done
+rem SDL3.dll first: the self-tests link SDL, and without it Windows stops them at a "not found" box.
+if exist "SDL3.dll" goto :sdl_ready
 for %%I in ("%ODIN_EXE%") do set "ODIN_DIR=%%~dpI"
 set "SDL_SRC="
 for /f "delims=" %%F in ('dir /b /s "%ODIN_DIR%vendor\sdl3\SDL3.dll" 2^>nul') do if not defined SDL_SRC set "SDL_SRC=%%F"
@@ -51,5 +44,14 @@ if errorlevel 1 (
     exit /b 1
 )
 
-:done
+:sdl_ready
+
+if /i "%~1"=="test" (
+    odin test tests -collection:src=src -o:speed -out:odinray-tests.exe
+    if errorlevel 1 exit /b 1
+) else (
+    odin build src -collection:src=src -o:speed -out:odinray.exe
+    if errorlevel 1 exit /b 1
+)
+
 exit /b 0
