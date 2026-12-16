@@ -135,6 +135,13 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
 		brush: Map_Brush
 		brush.material = s.material
+		if s.material >= 0 && s.material < len(lvl.materials) {
+			m := lvl.materials[s.material]
+			if m.pattern.kind != .None {
+				brush.texture_shift = levels.material_texture_shift(m)
+				brush.texture_scale = levels.material_texture_scale(m)
+			}
+		}
 		for fi in 0 ..< s.face_count {
 			f := s.faces[fi]
 			n := maths.normalize(to_quake_dir(f.normal))

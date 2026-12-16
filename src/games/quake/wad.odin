@@ -89,7 +89,35 @@ append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: str
 	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = size})
 }
 
-// One solid 64x64 miptex per level material, plus the seal's "sky" texture, in a WAD2 file.
+@(private)
+append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: string, material: levels.Material, pal: Palette) {
+	start := len(out)
+	name_buf: [Q1_WAD_MIPTEX_NAME]u8
+	copy_lump_name(name_buf[:], name)
+	append(out, ..name_buf[:])
+	append_le32(out, Q1_MIPTEX_SIZE)
+	append_le32(out, Q1_MIPTEX_SIZE)
+	offs: [4]u32
+	off := u32(40)
+	for level in 0 ..< 4 {
+		offs[level] = off
+		size := Q1_MIPTEX_SIZE >> uint(level)
+		off += u32(size * size)
+	}
+	for o in offs do append_le32(out, o)
+	for level in 0 ..< 4 {
+		size := Q1_MIPTEX_SIZE >> uint(level)
+		tile := levels.render_material_tile(material, size)
+		for i in 0 ..< size * size {
+			append(out, palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal))
+		}
+		delete(tile)
+	}
+	size := u32(len(out) - start)
+	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = size})
+}
+
+// One 64x64 miptex per level material (pattern tile or flat colour), plus the seal's "sky", in a WAD2 file.
 build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	out: [dynamic]u8
 	entries: [dynamic]Wad_Entry
@@ -101,7 +129,11 @@ build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	append_le32(&out, 0)
 	for m, i in lvl.materials {
 		name := fmt.tprintf("mat%d", i)
-		append_miptex(&out, &entries, name, m.color, pal)
+		if m.pattern.kind == .None {
+			append_miptex(&out, &entries, name, m.color, pal)
+		} else {
+			append_miptex_tile(&out, &entries, name, m, pal)
+		}
 	}
 	// The hollow sky seal needs its special "sky" texture present, not just named.
 	sky_color := lvl.background_color

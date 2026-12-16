@@ -22,9 +22,11 @@ Map_Result :: struct {
 }
 
 Map_Brush :: struct {
-	faces:      [levels.MAX_SOLID_FACES]Map_Face,
-	face_count: int,
-	material:   int,   // material number, or -1 for the seal's sky texture
+	faces:         [levels.MAX_SOLID_FACES]Map_Face,
+	face_count:    int,
+	material:      int,   // material number, or -1 for the seal's sky texture
+	texture_shift: f32,   // face texel offset for a patterned material; 0 is plain
+	texture_scale: f32,   // face texel scale; 0 means the default 1
 }
 
 Map_Face :: struct {
@@ -46,7 +48,7 @@ Map_Player :: struct {
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
 	write_texture_name: proc(material: int, b: ^strings.Builder),
-	// Write everything after the standard " 0 0 0 1 1" face-line numbers, including newline.
+	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
 	write_face_tail: proc(material: int, b: ^strings.Builder),
 	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
