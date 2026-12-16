@@ -32,6 +32,7 @@ tidy1_quad_scene :: proc(source, image: string) -> (s: scene.Scene, out: []u32) 
 	append(&m.groups, strings.clone("surface"))
 	append(&m.group_images, strings.clone(image))
 	quake.mesh_shader_cutouts(&m)   // as loading the model does
+	quake.resolve_model_images(&m)
 	mid := scene.add_mesh(&s, m)
 	scene.add_node(&s, "Quad", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
 	out = make([]u32, 64 * 64)

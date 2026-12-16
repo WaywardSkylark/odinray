@@ -6,6 +6,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "src:games/quake"
 import "src:meshio"
 import "src:paint"
 import "src:scene"
@@ -132,8 +133,14 @@ backslash_paths_work_in_texture_meshio_and_paint :: proc(t: ^testing.T) {
 	defer os.remove(qmodel); defer os.remove(qtex); defer os.remove(pl); defer os.remove(players); defer os.remove(models); defer os.remove(game)
 	_ = os.write_entire_file(qmodel, transmute([]u8)string(""))
 	testing.expect(t, gltf3_write_png(qtex), "quake picture written")
-	qfound := texture.resolve_mesh_image(gltf3_backslash(qmodel), "surface", "models\\players\\x\\default")
-	testing.expectf(t, qfound != "" && os.exists(qfound), "Quake shader resolves with backslash paths: %s", qfound)
+	qm: scene.Mesh
+	append(&qm.groups, strings.clone("surface"))
+	append(&qm.group_images, strings.clone("models\\players\\x\\default"))
+	qm.source = strings.clone(gltf3_backslash(qmodel))
+	defer scene.mesh_destroy(&qm)
+	quake.resolve_model_images(&qm)
+	testing.expectf(t, len(qm.group_texture_paths) == 1 && qm.group_texture_paths[0] != "" && os.exists(qm.group_texture_paths[0]) && strings.has_suffix(qm.group_texture_paths[0], "default.png"),
+		"Quake shader resolves with backslash paths: %v", qm.group_texture_paths)
 
 	// OBJ and glTF side-buffer paths with backslashes.
 	obj_path := strings.concatenate({root, "/room.obj"}, context.temp_allocator)
@@ -180,8 +187,8 @@ backslash_paths_work_in_texture_meshio_and_paint :: proc(t: ^testing.T) {
 
 	md2_path := strings.concatenate({root, "/box.md2"}, context.temp_allocator)
 	defer os.remove(md2_path)
-	md2ok, _ := meshio.save_md2(gltf3_backslash(md2_path), box)
-	md2m, md2load, _ := meshio.load_md2(gltf3_backslash(md2_path))
+	md2ok, _ := quake.save_md2(gltf3_backslash(md2_path), box)
+	md2m, md2load, _ := quake.load_md2(gltf3_backslash(md2_path))
 	scene.mesh_destroy(&md2m)
 	testing.expect(t, md2ok && md2load && os.exists(md2_path), "MD2 saves and loads through backslash path")
 

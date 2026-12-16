@@ -9,6 +9,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "src:games/quake"
 import "src:maths"
 import "src:meshio"
 import "src:raster"
@@ -239,22 +240,31 @@ textures_load_sample_and_resolve :: proc(t: ^testing.T) {
 	append(&qm.group_images, strings.clone("models/players/sarge/default"))
 	qm.source = strings.clone(model)
 	defer scene.mesh_destroy(&qm)
+	quake.resolve_model_images(&qm)
+	testing.expectf(t, len(qm.group_texture_paths) == 1 && strings.has_suffix(qm.group_texture_paths[0], "default.tga"), "Quake shader tries game root + .tga: %v", qm.group_texture_paths)
 	paths_q := texture.resolve_mesh_images(&qm)
-	testing.expectf(t, len(paths_q) == 1 && strings.has_suffix(paths_q[0], "default.tga"), "Quake shader tries game root + .tga: %v", paths_q)
+	testing.expectf(t, len(paths_q) == 1 && strings.has_suffix(paths_q[0], "default.tga"), "resolved Quake group path is used: %v", paths_q)
 	qt, qtok, qtmsg := texture.load_mesh_group(&qm, 0)
 	testing.expectf(t, qtok && tex_close(texture.sample(qt, {0.25, 0.25}), red), "Quake texture loads: %s", qtmsg)
 
 	// No .tga/.jpg for 'only': falls back to .png; then .skin remaps to alt.png.
 	delete(qm.group_images[0])
 	qm.group_images[0] = strings.clone("models/players/sarge/only")
+	quake.resolve_model_images(&qm)
+	testing.expectf(t, len(qm.group_texture_paths) == 1 && strings.has_suffix(qm.group_texture_paths[0], "only.png"), "Quake shader falls back to .png: %v", qm.group_texture_paths)
 	paths_png := texture.resolve_mesh_images(&qm)
-	testing.expectf(t, len(paths_png) == 1 && strings.has_suffix(paths_png[0], "only.png"), "Quake shader falls back to .png: %v", paths_png)
+	testing.expectf(t, len(paths_png) == 1 && strings.has_suffix(paths_png[0], "only.png"), "resolved fallback path is used: %v", paths_png)
 	// Skin remap for group 'surface' from upper_default.skin, as Quake 3 names it.
 	_ = os.write_entire_file(skin, transmute([]u8)string("surface,models/players/sarge/alt\n"))
 	delete(qm.group_images[0])
 	qm.group_images[0] = strings.clone("models/players/sarge/default")
+	quake.resolve_model_images(&qm)
+	testing.expectf(t, len(qm.group_texture_paths) == 1 && strings.has_suffix(qm.group_texture_paths[0], "alt.png"), "MD3 .skin overrides the shader: %v", qm.group_texture_paths)
 	alt_paths := texture.resolve_mesh_images(&qm)
-	testing.expectf(t, len(alt_paths) == 1 && strings.has_suffix(alt_paths[0], "alt.png"), "MD3 .skin overrides the shader: %v", alt_paths)
+	testing.expectf(t, len(alt_paths) == 1 && strings.has_suffix(alt_paths[0], "alt.png"), "resolved .skin path is used: %v", alt_paths)
+	testing.expectf(t, qm.group_images[0] == "models/players/sarge/default", "resolution keeps the original shader name: %v", qm.group_images[0])
+	at, atok, atmsg := texture.load_mesh_group(&qm, 0)
+	testing.expectf(t, atok && tex_close(texture.sample(at, {0.25, 0.25}), red), "Quake .skin texture loads: %s", atmsg)
 }
 
 

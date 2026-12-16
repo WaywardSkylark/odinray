@@ -6,8 +6,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:testing"
-import "src:meshio"
-import "src:player"
+import "src:games/quake"
 import "src:scene"
 
 @(private="file")
@@ -22,7 +21,7 @@ write_player_mesh :: proc(path, tag_name: string, tag_origin: scene.Vec3, size: 
 		append(&tag.frames, scene.Mesh_Tag_Frame{origin = tag_origin, axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}})
 		append(&m.tags, tag)
 	}
-	bytes, ok, _ := meshio.write_md3(m, filepath.base(path))
+	bytes, ok, _ := quake.write_md3(m, filepath.base(path))
 	if !ok do return false
 	defer delete(bytes)
 	return os.write_entire_file(path, bytes) == nil
@@ -45,13 +44,13 @@ players_import_as_a_tagged_hierarchy_and_undo_as_one_action :: proc(t: ^testing.
 	testing.expect(t, write_player_mesh(upper_path, "tag_head", {0, 20, 0}, {3, 4, 2}), "upper.md3 writes")
 	testing.expect(t, write_player_mesh(head_path, "", {}, {2, 2, 2}), "head.md3 writes")
 
-	files, ok := player.player_files(lower_path)
+	files, ok := quake.player_files(lower_path)
 	testing.expect(t, ok, "a player's lower path finds the three files")
 	testing.expectf(t, files.lower == lower_path && files.upper == upper_path && files.head == head_path,
 		"paths point at the three files: %v", files)
-	_, upper_ok := player.player_files(upper_path)
+	_, upper_ok := quake.player_files(upper_path)
 	testing.expect(t, upper_ok, "any of the three names finds the player")
-	_, other_ok := player.player_files(other_path)
+	_, other_ok := quake.player_files(other_path)
 	testing.expect(t, !other_ok, "another file name is not a player")
 
 	s: scene.Scene
@@ -59,7 +58,7 @@ players_import_as_a_tagged_hierarchy_and_undo_as_one_action :: proc(t: ^testing.
 	s.camera = scene.Camera{target = {3, 0, 5}, yaw = 0.5, pitch = 0.25, distance = 6, fov_y = 0.8}
 	h: scene.History
 	defer scene.history_destroy(&h)
-	legs, message := player.import_player(&s, &h, lower_path)
+	legs, message := quake.import_player(&s, &h, lower_path)
 	testing.expectf(t, legs != 0 && message == "", "the whole player imports: %s", message)
 	if legs == 0 do return
 	testing.expectf(t, len(s.nodes) == 3, "three nodes, got %d", len(s.nodes))
@@ -99,7 +98,7 @@ players_import_as_a_tagged_hierarchy_and_undo_as_one_action :: proc(t: ^testing.
 	plain: scene.Scene
 	defer scene.destroy(&plain)
 	plain.camera = scene.Camera{target = {3, 0, 5}, yaw = 0.5, pitch = 0.25, distance = 6, fov_y = 0.8}
-	plain_legs, plain_message := player.import_player(&plain, nil, lower_path)
+	plain_legs, plain_message := quake.import_player(&plain, nil, lower_path)
 	testing.expectf(t, plain_legs != 0 && plain_message == "", "imports without a history: %s", plain_message)
 	if plain_legs == 0 do return
 	testing.expect(t, len(plain.nodes) == 3, "three nodes without a history")
