@@ -233,6 +233,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			snap.scene.sun_color = s.lights[0].color
 		}
 		snap.scene.sky = s.sky
+		snapshot_sky_image(&snap.scene, s.sky)
 		snap.scene.camera = s.camera
 		for n in snap.scene.nodes {
 			if n.op != .Leaf do continue
@@ -275,6 +276,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		snap.scene.sun_color = s.lights[0].color
 	}
 	snap.scene.sky = s.sky
+	snapshot_sky_image(&snap.scene, s.sky)
 	snap.scene.camera = s.camera
 	for sh in snap.scene.shapes {
 		if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
@@ -295,6 +297,7 @@ free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
 	free_meshes(&s.scene, s.mesh_cache)
 	delete(s.scene.patterns)
+	delete(s.scene.sky_tex.pixels)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
 	delete(s.scene.bvh)

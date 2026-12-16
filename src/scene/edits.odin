@@ -729,6 +729,7 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 // free it with destroy.
 without_removed :: proc(s: ^Scene) -> Scene {
 	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
+	out.sky.image = strings.clone(s.sky.image)   // each scene owns its own path
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])
 	for m in s.meshes do append(&out.meshes, mesh_clone(m))

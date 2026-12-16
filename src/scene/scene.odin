@@ -108,6 +108,8 @@ Sky :: struct {
 	top, horizon: Vec3,
 	sun_disc:     bool,
 	sun_glow, horizon_glow, haze: f32,
+	image:        string,   // a picture tiled over the sky dome instead of the gradient; "" for none; the scene owns it
+	image_scale:  f32,      // how large one tile of the picture looks; 0 means 1
 }
 
 // An orbit camera: it looks at `target` from `distance` away. Angles in radians.
@@ -201,6 +203,7 @@ destroy :: proc(s: ^Scene) {
 	delete(s.meshes)
 	delete(s.materials)
 	delete(s.lights)
+	delete(s.sky.image)
 }
 
 // A node's terrain, when it is one. (Chaining .(Shape).(Heightfield) would crash on a group.)
@@ -246,6 +249,15 @@ camera_ray :: proc(c: Camera, u, v, aspect: f32) -> Ray {
 	h := math.tan(c.fov_y * 0.5)
 	d := f + r * ((u * 2 - 1) * h * aspect) + up * ((1 - v * 2) * h)
 	return Ray{eye, maths.normalize(d)}
+}
+
+// Where a direction meets a sky picture tiled over a flattened dome, as old games drew their
+// skies: tiles stay large overhead and crowd toward the horizon. Below the horizon mirrors above.
+sky_image_uv :: proc(k: Sky, dir: Vec3) -> [2]f32 {
+	flat := Vec3{dir.x, 3 * abs(dir.y), dir.z}
+	l := max(linalg.length(flat), 1e-6)
+	s := (k.image_scale if k.image_scale > 0 else 1) * l
+	return {dir.x * 2.95 / s, dir.z * 2.95 / s}   // 378/128: one tile spans the old games' dome
 }
 
 sky_color :: proc(k: Sky, dir: Vec3) -> Vec3 {

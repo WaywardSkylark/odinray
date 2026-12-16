@@ -115,6 +115,13 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 	wstr(w, " horizon ")
 	wvec3(w, s.sky.horizon)
 	wline(w)
+	if s.sky.image != "" {
+		wstr(w, "sky image \"")
+		write_escaped(w, path_from(w.base, s.sky.image))
+		wstr(w, "\" scale ")
+		wfloat(w, s.sky.image_scale if s.sky.image_scale > 0 else 1)
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -548,12 +555,45 @@ read_camera :: proc(r: ^Reader, s: ^scene.Scene) {
 	}
 }
 
+// sky top R G B horizon R G B, or sky image "file" scale S (a picture tiled over the sky dome).
 read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
+	if len(r.fields) > 1 && r.fields[1] == "image" {
+		path, next, path_ok := read_name(r.rest, len("sky image"))
+		if !path_ok {
+			fail(r, "sky image needs a quoted file name")
+			return
+		}
+		rest := strings.fields(r.rest[next:], context.temp_allocator)
+		scale := f32(1)
+		if len(rest) == 2 && rest[0] == "scale" {
+			v, vok := strconv.parse_f32(rest[1])
+			if !vok || !(v > 0) || v > 1000 {
+				delete(path)
+				fail(r, "sky image scale must be a number above 0")
+				return
+			}
+			scale = v
+		} else if len(rest) != 0 {
+			delete(path)
+			fail(r, "sky image takes a quoted file name and an optional scale S")
+			return
+		}
+		if r.base != "" && !filepath.is_abs(path) {
+			beside, _ := filepath.join({r.base, path}, context.temp_allocator)
+			delete(path)
+			path = strings.clone(beside)
+		}
+		delete(s.sky.image)
+		s.sky.image = path
+		s.sky.image_scale = scale
+		return
+	}
 	ok := need(r, 9)
 	ok = ok && words(r, 1, "top")
 	ok = ok && words(r, 5, "horizon")
 	if !ok do return
-	s.sky = scene.Sky{top = vec3(r, 2), horizon = vec3(r, 6)}
+	s.sky.top = vec3(r, 2)
+	s.sky.horizon = vec3(r, 6)
 }
 
 PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag"}
@@ -711,6 +751,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 		case "camera":
 			read_camera(&r, &tmp)
 		case "sky":
+			r.rest = line
 			read_sky(&r, &tmp)
 		case "light":
 			read_light(&r, &tmp)

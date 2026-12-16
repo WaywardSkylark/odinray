@@ -4,6 +4,7 @@ package trace
 
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "src:maths"
 import "src:scene"
 import "src:texture"
@@ -11,6 +12,10 @@ import "src:texture"
 @(private)
 sky_color_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
 	base := scene.sky_color(fs.sky, dir)
+	if len(fs.sky_tex.pixels) > 0 {
+		c := texture.sample(&fs.sky_tex, scene.sky_image_uv(fs.sky, dir))
+		base = {c[0], c[1], c[2]}
+	}
 	a := fs.sky
 	if !a.sun_disc || !fs.has_sun do return base
 	radius := SUN_RADIUS
@@ -126,4 +131,16 @@ sky_at :: proc(s: ^scene.Scene, dir: Vec3, a: scene.Sky) -> Vec3 {
 haze_at :: proc(color, horizon: Vec3, density, distance: f32) -> Vec3 {
 	fs := Flat_Scene{sky = scene.Sky{horizon = horizon, haze = density}}
 	return apply_haze(&fs, color, distance)
+}
+
+// Give the snapshot its own copy of the sky picture, so it never depends on the texture cache or
+// the scene's path string while it renders. A picture that will not load leaves the gradient.
+@(private)
+snapshot_sky_image :: proc(fs: ^Flat_Scene, k: scene.Sky) {
+	delete(fs.sky_tex.pixels)
+	fs.sky_tex = {}
+	if k.image == "" do return
+	tex, ok, _ := texture.texture_load(k.image)
+	if !ok || tex == nil do return
+	fs.sky_tex = texture.Texture{width = tex.width, height = tex.height, pixels = slice.clone(tex.pixels)}
 }

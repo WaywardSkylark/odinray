@@ -112,6 +112,7 @@ Flat_Scene :: struct {
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
+	sky_tex:   texture.Texture,   // the snapshot's own copy of the sky picture; no pixels when none
 	camera:    scene.Camera,
 }
 

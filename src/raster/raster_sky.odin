@@ -5,6 +5,7 @@ import "core:math"
 import "core:thread"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 sky_table_build :: proc(t: ^Target, s: ^scene.Scene) {
 	if !t.sky_lut_ready || t.sky_lut_top != s.sky.top || t.sky_lut_horizon != s.sky.horizon {
@@ -32,7 +33,11 @@ sky_dir :: proc(cf: Camera_Frame, u, v: f32) -> maths.Vec3 {
 	return maths.normalize(cf.f + cf.r * ((u * 2 - 1) * cf.h * cf.aspect) + cf.up * ((1 - v * 2) * cf.h))
 }
 
-sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: int) {
+sky_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: int, image: ^texture.Texture = nil) {
+	if image != nil {
+		sky_image_tile(t, s, cf, x0, y0, x1, y1, image)
+		return
+	}
 	for y in y0 ..< y1 {
 		v := (f32(y) + 0.5) / f32(t.h)
 		vy := (1 - v * 2) * cf.h
@@ -68,7 +73,7 @@ haze_factor :: proc(x: f32) -> f32 {
 }
 
 THREADS :: 3
-Sky_Job :: struct { t: ^Target, s: ^scene.Scene, cf: Camera_Frame, y0, y1: int }
+Sky_Job :: struct { t: ^Target, s: ^scene.Scene, cf: Camera_Frame, y0, y1: int, image: ^texture.Texture }
 Haze_Job :: struct { t: ^Target, haze: f32, horizon: maths.Vec3, y0, y1: int }
 
 sky_worker :: proc(data: rawptr) {
@@ -77,7 +82,7 @@ sky_worker :: proc(data: rawptr) {
 		for tx := 0; tx < job.t.w; tx += TILE {
 			x1 := min(tx + TILE, job.t.w)
 			y1 := min(ty + TILE, job.y1)
-			sky_tile(job.t, job.s, job.cf, tx, ty, x1, y1)
+			sky_tile(job.t, job.s, job.cf, tx, ty, x1, y1, job.image)
 		}
 	}
 }
@@ -103,13 +108,17 @@ haze_worker :: proc(data: rawptr) {
 }
 
 parallel_sky :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame) {
-	if t.h < 128 { sky_tile(t, s, cf, 0, 0, t.w, t.h); return }
+	image: ^texture.Texture
+	if s.sky.image != "" {
+		if tex, ok, _ := texture.texture_load(s.sky.image); ok do image = tex
+	}
+	if t.h < 128 { sky_tile(t, s, cf, 0, 0, t.w, t.h, image); return }
 	jobs: [THREADS]Sky_Job
 	threads: [THREADS]^thread.Thread
 	for i in 0 ..< THREADS {
 		y0 := t.h * i / THREADS
 		y1 := t.h * (i + 1) / THREADS
-		jobs[i] = {t, s, cf, y0, y1}
+		jobs[i] = {t, s, cf, y0, y1, image}
 		threads[i] = thread.create_and_start_with_data(&jobs[i], sky_worker)
 	}
 	for i in 0 ..< THREADS do if threads[i] != nil do thread.destroy(threads[i])
@@ -183,9 +192,27 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 	h = hash_u64(h, u64(transmute(u32)s.sky.sun_glow))
 	h = hash_u64(h, u64(transmute(u32)s.sky.horizon_glow))
 	h = hash_u64(h, u64(transmute(u32)s.sky.haze))
+	for c in transmute([]u8)s.sky.image do h = hash_u64(h, u64(c))
+	h = hash_u64(h, u64(transmute(u32)s.sky.image_scale))
 	if len(s.lights) > 0 {
 		for v in s.lights[0].dir do h = hash_u64(h, u64(transmute(u32)v))
 		for v in s.lights[0].color do h = hash_u64(h, u64(transmute(u32)v))
 	}
 	return h
+}
+
+// A sky picture: every pixel looks up its own direction (no run fill; the picture has detail).
+@(private)
+sky_image_tile :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame, x0, y0, x1, y1: int, image: ^texture.Texture) {
+	for y in y0 ..< y1 {
+		v := (f32(y) + 0.5) / f32(t.h)
+		for x in x0 ..< x1 {
+			u := (f32(x) + 0.5) / f32(t.w)
+			c := texture.sample(image, scene.sky_image_uv(s.sky, sky_dir(cf, u, v)))
+			i := y * t.w + x
+			t.color[i] = maths.pack_rgb({c[0], c[1], c[2]})
+			t.depth[i] = 1 / scene.FAR
+			t.ids[i] = 0
+		}
+	}
 }
