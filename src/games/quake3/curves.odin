@@ -12,6 +12,7 @@ import "src:scene"
 
 CLIP_MATERIAL :: -2
 CLIP_MAP_NAME :: "odinray/clip"
+CLIP_MIN_HALF :: f32(0.25)   // odinray units (8 Quake units)
 
 SPHERE_W :: 17
 SPHERE_H :: 9
@@ -257,6 +258,10 @@ make_curve_clip_brush :: proc(curve: levels.Curve) -> (brush: quake.Map_Brush, o
 	}
 	if half.x <= 0 || half.y <= 0 || half.z <= 0 do return brush, false
 	xf := curve.transform
+	// bspc fails ("Tried parent") on very thin clip brushes, and nobody needs to stand on a
+	// shape that small, so small curves keep only their patches.
+	world_half := half * scene.Vec3{abs(xf.scale.x), abs(xf.scale.y), abs(xf.scale.z)}
+	if min(world_half.x, world_half.y, world_half.z) < CLIP_MIN_HALF do return brush, false
 	points: [8]scene.Vec3
 	for mask in 0 ..< 8 {
 		local := center + scene.Vec3{

@@ -80,6 +80,7 @@ export_job: Export_Job
 want_export: bool         // the Export level button was pressed
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
+want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
 level_play_status: string
 playing: bool        // the selected mesh's animation is playing
@@ -1324,7 +1325,8 @@ main :: proc() {
 			scene.redo(&s, &history)
 			ui.clear_number_focus(&panel)
 		}
-		if input.focus do request_focus(&s, selected, w, h)
+		if input.focus || want_focus do request_focus(&s, selected, w, h)
+		want_focus = false
 		if input.xray && edit.on {
 			edit.xray = !edit.xray
 			edit.changed = true

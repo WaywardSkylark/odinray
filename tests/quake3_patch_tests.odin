@@ -209,3 +209,12 @@ quake3_patch_round_trip_import :: proc(t: ^testing.T) {
 	// The imported mesh includes more than the planar floor/seal: the curve patches tessellated.
 	testing.expectf(t, len(model.faces) > 60, "patches add many triangles to the import, got %d faces", len(model.faces))
 }
+
+@(test)
+quake3_small_curves_get_no_clip_brush :: proc(t: ^testing.T) {
+	xf := scene.Transform{rotation = 1, scale = {1, 1, 1}}
+	_, small := quake3.make_curve_clip_brush(levels.Curve{kind = .Sphere, transform = xf, radius = 0.12, solid = -1})
+	testing.expect(t, !small, "a lamp-sized sphere keeps only its patch")
+	brush, big := quake3.make_curve_clip_brush(levels.Curve{kind = .Sphere, transform = xf, radius = 1, solid = -1})
+	testing.expect(t, big && brush.face_count == 6, "a sphere you can stand on gets a six-sided clip brush")
+}

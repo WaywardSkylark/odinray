@@ -31,6 +31,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Sphere, Box, Cylinder, Torus, Cone on the Add tab | add that shape where the camera is looking |
 | Terrain | add a landscape |
 | Player start | place a player start for a Quake, Quake II, Quake III Arena or OpenArena level on the ground where the camera is looking; Turn on the Shape tab is its facing |
+| Level room | add a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp and a player start, grouped so it moves as one; a quick start for a level. One undo step |
 | Drag left or right on Scale | make the selected shape smaller or larger |
 | Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
 | File menu at the top of the panel | New (Ctrl+N), Open... (Ctrl+O), Save (Ctrl+S), Save as... (Ctrl+Shift+S) and Import... use your system's file windows. Save writes to the file you opened, or asks for a name the first time. New and Open ask first when there are unsaved changes |
