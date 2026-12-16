@@ -59,10 +59,12 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for g in m.groups do append(&part.groups, strings.clone(g))
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
+	for g in m.group_texture_paths do append(&part.group_texture_paths, strings.clone(g))
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&part.group_alpha_invert, ..m.group_alpha_invert[:])
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
+	part.import_scale = m.import_scale
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -89,8 +91,9 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 
 @(private)
 mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
-	// Keep group_images and the cut-out settings parallel to groups on dst first.
+	// Keep the per-group image data and the cut-out settings parallel to groups on dst first.
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+	for len(dst.group_texture_paths) < len(dst.groups) do append(&dst.group_texture_paths, strings.clone(""))
 	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
 	for len(dst.group_alpha_invert) < len(dst.groups) do append(&dst.group_alpha_invert, false)
 	for g, gi in src.groups {
@@ -108,7 +111,10 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 			append(&dst.groups, strings.clone(g))
 			img := ""
 			if gi < len(src.group_images) do img = src.group_images[gi]
+			texture_path := ""
+			if gi < len(src.group_texture_paths) do texture_path = src.group_texture_paths[gi]
 			append(&dst.group_images, strings.clone(img))
+			append(&dst.group_texture_paths, strings.clone(texture_path))
 			append(&dst.group_alpha_cutoff, src_cutoff)
 			append(&dst.group_alpha_invert, src_invert)
 		} else {
@@ -116,6 +122,11 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 				img := ""
 				if gi < len(src.group_images) do img = src.group_images[gi]
 				if img != "" do dst.group_images[idx] = strings.clone(img)
+			}
+			if idx < len(dst.group_texture_paths) && dst.group_texture_paths[idx] == "" {
+				texture_path := ""
+				if gi < len(src.group_texture_paths) do texture_path = src.group_texture_paths[gi]
+				if texture_path != "" do dst.group_texture_paths[idx] = strings.clone(texture_path)
 			}
 			if idx < len(dst.group_alpha_cutoff) && dst.group_alpha_cutoff[idx] == 0 && src_cutoff > 0 {
 				dst.group_alpha_cutoff[idx] = src_cutoff
@@ -125,6 +136,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 		src_groups[gi] = idx
 	}
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
+	for len(dst.group_texture_paths) < len(dst.groups) do append(&dst.group_texture_paths, strings.clone(""))
 	for len(dst.group_alpha_cutoff) < len(dst.groups) do append(&dst.group_alpha_cutoff, 0)
 	for len(dst.group_alpha_invert) < len(dst.groups) do append(&dst.group_alpha_invert, false)
 }
