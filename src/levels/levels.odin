@@ -47,6 +47,19 @@ Sun :: struct {
 	color: scene.Vec3,
 }
 
+// A curved primitive recorded alongside its brush solid so patch-capable targets (Quake III
+// and OpenArena) can emit rounded patch meshes while Quake and Quake II keep brushes.
+Curve_Kind :: enum { Sphere, Cylinder, Cone }
+
+Curve :: struct {
+	kind:      Curve_Kind,
+	transform: scene.Transform,   // world transform of the scene node
+	radius:    f32,
+	height:    f32,               // 0 for a sphere
+	material:  int,               // index into Level.materials
+	solid:     int,               // index in Level.solids for cylinder/cone, -1 for sphere
+}
+
 Skipped_Counts :: struct {
 	spheres, tori, booleans, meshes, planes: int,
 }
@@ -58,6 +71,7 @@ Describe_Options :: struct {
 Level :: struct {
 	materials:       [dynamic]Material,
 	solids:          [dynamic]Solid,
+	curves:          [dynamic]Curve,
 	spawns:          [dynamic]Spawn,
 	lights:          [dynamic]Point_Light,
 	sun:             Sun,
@@ -74,6 +88,7 @@ Level :: struct {
 destroy_level :: proc(l: ^Level) {
 	delete(l.materials)
 	delete(l.solids)
+	delete(l.curves)
 	delete(l.spawns)
 	delete(l.lights)
 	delete(l.skipped_message)
@@ -354,6 +369,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l: Level
 	l.materials.allocator = context.allocator
 	l.solids.allocator = context.allocator
+	l.curves.allocator = context.allocator
 	l.spawns.allocator = context.allocator
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
@@ -379,13 +395,18 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			case scene.Box:
 				add_box(&l, xf, sh.size, mi)
 			case scene.Cylinder:
+				before := len(l.solids)
 				add_cylinder(&l, xf, sh.radius, sh.height, mi)
+				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = before if len(l.solids) > before else -1})
 			case scene.Cone:
+				before := len(l.solids)
 				add_cone(&l, xf, sh.radius, sh.height, mi)
+				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = before if len(l.solids) > before else -1})
 			case scene.Heightfield:
 				add_terrain(&l, xf, sh, mi, options.max_terrain_cells)
 			case scene.Sphere:
 				l.skipped.spheres += 1
+				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = -1})
 			case scene.Torus:
 				l.skipped.tori += 1
 			case scene.Mesh_Ref:
