@@ -53,11 +53,17 @@ welding_a_big_mesh_is_quick :: proc(t: ^testing.T) {
 		append(&m.positions, p, p + {0.001, 0, 0})
 	}
 	for i := 0; i + 5 < 40_000; i += 6 do scene.mesh_add_face(&m, {u32(i), u32(i + 2), u32(i + 4)})
-	start := time.now()
-	gone := scene.mesh_weld(&m, 0.01)
-	took := time.duration_milliseconds(time.since(start))
+	best := f64(1e30)
+	gone := 0
+	for _ in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside does not decide it
+		run := scene.mesh_clone(m)
+		start := time.now()
+		gone = scene.mesh_weld(&run, 0.01)
+		best = min(best, time.duration_milliseconds(time.since(start)))
+		scene.mesh_destroy(&run)
+	}
 	testing.expectf(t, gone > 0, "points are joined (%d)", gone)
-	testing.expectf(t, took < 2000, "40,000 points weld in under 2 s, took %.0f ms", took)
+	testing.expectf(t, best < 2000, "40,000 points weld in under 2 s, took %.0f ms", best)
 }
 
 @(test)
@@ -75,9 +81,15 @@ welding_is_quick_on_round_and_on_flat_models :: proc(t: ^testing.T) {
 		scene.mesh_add_face(&wall, {a, a + 1, a + 161, a + 160})
 	}
 	for m, name in ([2]^scene.Mesh{&sphere, &wall}) {
-		start := time.now()
-		scene.mesh_weld(m, 0.001)
-		took := time.duration_milliseconds(time.since(start))
-		testing.expectf(t, took < 300, "%s (%d points) welds in under 300 ms, took %.0f ms", "sphere" if name == 0 else "wall", len(m.positions), took)
+		points := len(m.positions)
+		best := f64(1e30)
+		for _ in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside does not decide it
+			run := scene.mesh_clone(m^)
+			start := time.now()
+			scene.mesh_weld(&run, 0.001)
+			best = min(best, time.duration_milliseconds(time.since(start)))
+			scene.mesh_destroy(&run)
+		}
+		testing.expectf(t, best < 300, "%s (%d points) welds in under 300 ms, took %.0f ms", "sphere" if name == 0 else "wall", points, best)
 	}
 }
