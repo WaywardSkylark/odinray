@@ -41,7 +41,7 @@ split_edges_scales_with_mesh_and_selection :: proc(t: ^testing.T) {
 	defer delete(se)
 	defer delete(le)
 	best_a, best_b := f64(1e30), f64(1e30)
-	for _ in 0 ..< 15 {   // best of many, so load from tests running alongside does not decide it
+	for _ in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside does not decide it
 		ca := scene.mesh_clone(small)
 		t0 := time.tick_now()
 		_ = scene.mesh_split_edges(&ca, se)

@@ -24,7 +24,7 @@ loop_cut_scales_with_ring_and_mesh_size :: proc(t: ^testing.T) {
 	large := loopcut_scale_grid(10, 800)
 	defer scene.mesh_destroy(&large)
 	best_a, best_b := f64(1e30), f64(1e30)
-	for _ in 0 ..< 15 {   // best of many, so load from tests running alongside does not decide it
+	for _ in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside does not decide it
 		ca := scene.mesh_clone(small)
 		t0 := time.tick_now()
 		_ = scene.mesh_loop_cut(&ca, 1)

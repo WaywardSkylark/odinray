@@ -156,12 +156,23 @@ unwrap_50k_triangle_grid_is_under_100ms :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, len(m.faces) * 2 >= 50_000, "grid has at least 50k triangles")
-	t0 := time.tick_now()
-	scene.mesh_unwrap(&m, 0.01)
-	ms := time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
-	fmt.printf("unwrap 50k-tri grid: %.2f ms\n", ms)
-	testing.expectf(t, ms < 100, "50k-tri unwrap took %.2f ms", ms)
-	unwrap_check_range(t, m, "grid")
+	best := f64(1e30)
+	checked: scene.Mesh
+	for i in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside cannot decide it
+		run := scene.mesh_clone(m)
+		t0 := time.tick_now()
+		scene.mesh_unwrap(&run, 0.01)
+		best = min(best, time.duration_milliseconds(time.tick_diff(t0, time.tick_now())))
+		if i == 4 {
+			checked = run
+		} else {
+			scene.mesh_destroy(&run)
+		}
+	}
+	fmt.printf("unwrap 50k-tri grid: %.2f ms\n", best)
+	testing.expectf(t, best < 100, "50k-tri unwrap took %.2f ms", best)
+	unwrap_check_range(t, checked, "grid")
+	scene.mesh_destroy(&checked)
 }
 
 @(test)

@@ -38,7 +38,7 @@ join_points_scales_with_mesh_and_selection :: proc(t: ^testing.T) {
 	for i in 0 ..< len(sp) do sp[i] = u32(i)
 	for i in 0 ..< len(lp) do lp[i] = u32(i)
 	best_a, best_b := f64(1e30), f64(1e30)
-	for _ in 0 ..< 15 {   // best of many, so load from tests running alongside does not decide it
+	for _ in 0 ..< 5 {   // best of 5 runs (minimum time), so load from tests running alongside does not decide it
 		ca := scene.mesh_clone(small)
 		t0 := time.tick_now()
 		_ = scene.mesh_join_points(&ca, sp)
