@@ -162,8 +162,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if !pk3_ok do return false, pk3_msg
 	if pk3_msg != "" do delete(pk3_msg)
 
-	msg := ""
-	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
+	msg := q3_skipped_message(lvl)
 	if bspc_msg != "" {
 		if msg == "" {
 			msg = bspc_msg

@@ -33,6 +33,8 @@ find_error_line :: proc(text: string) -> string {
 		if i == len(text) || text[i] == '\n' {
 			line := strings.trim_space(text[start:i])
 			if len(line) > 0 && (strings.contains(line, "ERROR") || strings.contains(line, "Error") || strings.contains(line, "error")) {
+				// bspc prints its error after progress counters on the same line; start at the error word.
+				if e := strings.index(line, "ERROR"); e > 0 do line = line[e:]
 				if len(line) > 180 do line = line[:180]
 				return line
 			}

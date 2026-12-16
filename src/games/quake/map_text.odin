@@ -147,6 +147,7 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 		}
 	}
 	for brush in bld.brushes do write_brush(b, brush, bld.format)
+	if bld.format.write_worldspawn_extra != nil do bld.format.write_worldspawn_extra(b, bld, bld.format.user_data)
 	strings.write_string(b, "}\n")
 	for p in bld.players {
 		write_player_entity(b, bld.format.player_start_class, p)

@@ -445,3 +445,9 @@ quake_compile_terrain_stays_under_limits :: proc(t: ^testing.T) {
 	testing.expectf(t, lumps[10].length / 28 <= 8192, "leafs %d", lumps[10].length / 28)
 	testing.expect(t, !os.exists(strings.concatenate({root, "/terrain.lit"}, context.temp_allocator)), "terrain lit side file cleaned up")
 }
+
+@(test)
+tool_error_line_skips_progress_counters :: proc(t: ^testing.T) {
+	text := "depth first bsp building\n     0 splits     0     1     2  8658ERROR: Tried parent\nClosed log\n"
+	testing.expect_value(t, quake.find_error_line(text), "ERROR: Tried parent")
+}

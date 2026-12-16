@@ -131,7 +131,8 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	b.lights.allocator = context.allocator
 	b.players.allocator = context.allocator
 
-	for s in lvl.solids {
+	for s, si in lvl.solids {
+		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
 		brush: Map_Brush
 		brush.material = s.material
 		for fi in 0 ..< s.face_count {
@@ -171,6 +172,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	}
 	for p in b.players do include_point(&b, p.origin)
 	for l in b.lights do include_point(&b, l.origin)
+	if format.before_seal != nil do format.before_seal(&b, format.user_data)
 	add_seal(&b)
 
 	text := write_map(&b, wad_name)
@@ -181,6 +183,8 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		seal_brushes = b.seal_brushes,
 		player_starts = len(b.players),
 		lights = len(b.lights),
+		patches = b.patches,
+		clip_brushes = b.clip_brushes,
 	}
 	delete(b.brushes)
 	delete(b.lights)

@@ -14,7 +14,9 @@ ENTITY_LIGHT :: "light"
 
 @(private)
 q3_write_texture_name :: proc(material: int, b: ^strings.Builder) {
-	if material < 0 {
+	if material == CLIP_MATERIAL {
+		strings.write_string(b, CLIP_MAP_NAME)
+	} else if material < 0 {
 		strings.write_string(b, SKY_MAP_NAME)
 	} else {
 		strings.write_string(b, material_map_name(material))
@@ -58,7 +60,53 @@ q3_write_light :: proc(b: ^strings.Builder, l: quake.Map_Light) {
 	strings.write_string(b, "\"\n}\n")
 }
 
-q3_map_format :: proc() -> quake.Map_Format {
+@(private)
+Q3_Map_Context :: struct {
+	lvl: ^levels.Level,
+}
+
+@(private)
+q3_keep_solid :: proc(solid_index: int, user_data: rawptr) -> bool {
+	ctx := cast(^Q3_Map_Context)user_data
+	if ctx == nil || ctx.lvl == nil do return true
+	for curve in ctx.lvl.curves {
+		if curve.solid == solid_index do return !curve_patchable(curve)
+	}
+	return true
+}
+
+@(private)
+q3_before_seal :: proc(b: ^quake.Map_Builder, user_data: rawptr) {
+	ctx := cast(^Q3_Map_Context)user_data
+	if ctx == nil || ctx.lvl == nil do return
+	for curve in ctx.lvl.curves {
+		if !curve_patchable(curve) do continue
+		include_curve_bounds(b, curve)
+		if clip, ok := make_curve_clip_brush(curve); ok {
+			append(&b.brushes, clip)
+			b.clip_brushes += 1
+		}
+	}
+}
+
+@(private)
+q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, user_data: rawptr) {
+	ctx := cast(^Q3_Map_Context)user_data
+	if ctx == nil || ctx.lvl == nil do return
+	for curve in ctx.lvl.curves {
+		if !curve_patchable(curve) do continue
+		grids, ok := build_curve_grids(curve)
+		if ok {
+			for &grid in grids {
+				write_patch_def2(b, &grid, curve.material)
+				bld.patches += 1
+			}
+		}
+		destroy_curve_grids(&grids)
+	}
+}
+
+q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
 	return quake.Map_Format{
 		write_texture_name = q3_write_texture_name,
 		write_face_tail = q3_write_face_tail,
@@ -69,10 +117,15 @@ q3_map_format :: proc() -> quake.Map_Format {
 		light_class = ENTITY_LIGHT,
 		write_light = q3_write_light,
 		write_worldspawn_sun = q3_write_worldspawn_sun,
+		keep_solid = q3_keep_solid,
+		before_seal = q3_before_seal,
+		write_worldspawn_extra = q3_write_worldspawn_extra,
+		user_data = rawptr(ctx),
 	}
 }
 
 // Build the Quake III map text from a plain level description. Caller owns the returned text.
 build_map :: proc(lvl: ^levels.Level) -> quake.Map_Result {
-	return quake.build_map_with_format(lvl, q3_map_format(), "")
+	ctx := Q3_Map_Context{lvl = lvl}
+	return quake.build_map_with_format(lvl, q3_map_format(&ctx), "")
 }
