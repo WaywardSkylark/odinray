@@ -400,6 +400,12 @@ find_node :: proc(s: ^Scene, id: Node_ID) -> ^Node {
 	return &s.nodes[i]
 }
 
+// The selection, or 0 when undo or redo has removed (hidden) that node.
+live_selection :: proc(s: ^Scene, id: Node_ID) -> Node_ID {
+	n := find_node(s, id)
+	return id if n != nil && !n.hidden else 0
+}
+
 node_values :: proc(n: ^Node) -> Node_Values {
 	return {n.parent, n.xform, n.kind, n.material, n.hidden}
 }
