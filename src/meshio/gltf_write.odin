@@ -164,26 +164,27 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 	}
 	if len(parts) == 0 do return nil, false, "no triangle faces to write"
 	// Resolve each group's picture into bytes to embed as a bufferView image.
+	m_copy := m
 	for &p in parts {
 		img := m.group_images[p.group] if p.group >= 0 && p.group < len(m.group_images) else ""
-		if img == "" do continue
+		resolved := texture.resolve_mesh_group_image(&m_copy, p.group)
+		if img == "" && resolved == "" do continue
+		src := resolved if resolved != "" else img
 		data: []u8
 		mime := "image/png"
-		if strings.has_prefix(img, "data:") {
-			comma := strings.index_byte(img, ',')
+		if strings.has_prefix(src, "data:") {
+			comma := strings.index_byte(src, ',')
 			if comma < 0 do continue
-			head := img[:comma]
+			head := src[:comma]
 			if !strings.has_suffix(head, ";base64") do continue
 			semi := strings.index_byte(head, ';')
 			if semi > 5 do mime = head[5:semi]
-			decoded, derr := base64.decode(img[comma + 1:], base64.DEC_TABLE, context.temp_allocator)
+			decoded, derr := base64.decode(src[comma + 1:], base64.DEC_TABLE, context.temp_allocator)
 			if derr != nil || len(decoded) == 0 do continue
 			data = decoded
 		} else {
-			gname := m.groups[p.group] if p.group >= 0 && p.group < len(m.groups) else p.name
-			resolved := texture.resolve_mesh_image(m.source, gname, img)
-			if resolved == "" do continue
 			resolved = meshio_native_path(resolved)
+			if resolved == "" do continue
 			file_data, ferr := os.read_entire_file(resolved, context.temp_allocator)
 			if ferr != nil || len(file_data) == 0 do continue
 			data = file_data
@@ -193,8 +194,8 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			else if strings.has_suffix(lower, ".bmp") do mime = "image/bmp"
 		}
 		if mime != "image/png" && mime != "image/jpeg" {
-			// glTF images must be PNG or JPEG; Quake skins are TGA.
-			tex, tok, _ := texture.texture_load(img if strings.has_prefix(img, "data:") else texture.resolve_mesh_image(m.source, m.groups[p.group] if p.group < len(m.groups) else p.name, img))
+			// glTF images must be PNG or JPEG; other picture files are converted.
+			tex, tok, _ := texture.texture_load(src)
 			if !tok do continue
 			png_data, pok := texture.texture_png(tex)
 			if !pok do continue

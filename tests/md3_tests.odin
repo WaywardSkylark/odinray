@@ -4,7 +4,7 @@ package tests
 import "core:math/linalg"
 import "core:strings"
 import "core:testing"
-import "src:meshio"
+import "src:games/quake"
 import "src:scene"
 
 @(private="file")
@@ -34,10 +34,10 @@ an_md3_keeps_its_frames_tags_parts_and_outward_faces :: proc(t: ^testing.T) {
 	append(&tag.frames, scene.Mesh_Tag_Frame{{1, 2, 3}, {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}, scene.Mesh_Tag_Frame{{4, 5, 6}, {{0, 1, 0}, {-1, 0, 0}, {0, 0, 1}}})
 	append(&m.tags, tag)
 
-	bytes, ok, message := meshio.write_md3(m, "models/test/box.md3")
+	bytes, ok, message := quake.write_md3(m, "models/test/box.md3")
 	defer delete(bytes)
 	testing.expectf(t, ok, "writes: %s", message)
-	back, rok, rmessage := meshio.read_md3(bytes)
+	back, rok, rmessage := quake.read_md3(bytes)
 	defer scene.mesh_destroy(&back)
 	testing.expectf(t, rok, "reads back: %s", rmessage)
 	if !rok do return
@@ -57,7 +57,7 @@ an_md3_keeps_its_frames_tags_parts_and_outward_faces :: proc(t: ^testing.T) {
 	lo, hi := scene.mesh_bounds(back)
 	testing.expectf(t, lo == {-10, -20, -5} && hi == {10, 20, 5}, "points come back exactly (they are whole 64ths), got %v %v", lo, hi)
 	// Same file again from what was read: the format round-trips.
-	again, aok, _ := meshio.write_md3(back, "models/test/box.md3")
+	again, aok, _ := quake.write_md3(back, "models/test/box.md3")
 	defer delete(again)
 	testing.expect(t, aok && len(again) == len(bytes), "writing what was read gives a file of the same size")
 }
@@ -66,11 +66,11 @@ an_md3_keeps_its_frames_tags_parts_and_outward_faces :: proc(t: ^testing.T) {
 damaged_md3_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	m := scene.mesh_box({8, 8, 8})
 	defer scene.mesh_destroy(&m)
-	bytes, ok, _ := meshio.write_md3(m, "box")
+	bytes, ok, _ := quake.write_md3(m, "box")
 	defer delete(bytes)
 	testing.expect(t, ok, "writes")
 	for cut in ([?]int{0, 3, 50, 107, 108, 200, len(bytes) / 2, len(bytes) - 1}) {
-		back, rok, message := meshio.read_md3(bytes[:cut])
+		back, rok, message := quake.read_md3(bytes[:cut])
 		testing.expectf(t, !rok && message != "", "a file cut at %d bytes is refused", cut)
 		scene.mesh_destroy(&back)
 	}
@@ -78,11 +78,11 @@ damaged_md3_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	defer delete(bad)
 	copy(bad, bytes)
 	bad[84] = 99   // surface count past the limit
-	back, rok, _ := meshio.read_md3(bad)
+	back, rok, _ := quake.read_md3(bad)
 	testing.expect(t, !rok, "counts past the engine's limits are refused")
 	scene.mesh_destroy(&back)
 	far := scene.mesh_box({2000, 2, 2})
 	defer scene.mesh_destroy(&far)
-	_, fok, fmessage := meshio.write_md3(far, "far")
+	_, fok, fmessage := quake.write_md3(far, "far")
 	testing.expect(t, !fok && strings.contains(fmessage, "511"), "a model too big for 16-bit points is not written")
 }

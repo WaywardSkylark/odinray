@@ -4,7 +4,7 @@ package tests
 import "core:math/linalg"
 import "core:strings"
 import "core:testing"
-import "src:meshio"
+import "src:games/quake"
 import "src:scene"
 
 @(test)
@@ -16,10 +16,10 @@ an_mdl_keeps_frames_names_and_faces :: proc(t: ^testing.T) {
 	append(&m.frames, moved)
 	append(&m.frame_names, strings.clone("still"), strings.clone("grown"))
 
-	bytes, ok, message := meshio.write_mdl(m, "box.mdl")
+	bytes, ok, message := quake.write_mdl(m, "box.mdl")
 	defer delete(bytes)
 	testing.expectf(t, ok, "writes: %s", message)
-	back, rok, rmessage := meshio.read_mdl(bytes)
+	back, rok, rmessage := quake.read_mdl(bytes)
 	defer scene.mesh_destroy(&back)
 	testing.expectf(t, rok, "reads back: %s", rmessage)
 	if !rok do return
@@ -40,11 +40,11 @@ an_mdl_keeps_frames_names_and_faces :: proc(t: ^testing.T) {
 damaged_mdl_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	m := scene.mesh_box({8, 8, 8})
 	defer scene.mesh_destroy(&m)
-	bytes, ok, _ := meshio.write_mdl(m, "box")
+	bytes, ok, _ := quake.write_mdl(m, "box")
 	defer delete(bytes)
 	testing.expect(t, ok, "writes")
 	for cut in ([?]int{0, 3, 50, 83, 84, 100, len(bytes) / 2, len(bytes) - 1}) {
-		back, rok, message := meshio.read_mdl(bytes[:cut])
+		back, rok, message := quake.read_mdl(bytes[:cut])
 		testing.expectf(t, !rok && message != "", "a file cut at %d bytes is refused", cut)
 		scene.mesh_destroy(&back)
 	}
@@ -52,7 +52,7 @@ damaged_mdl_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	defer delete(bad)
 	copy(bad, bytes)
 	bad[68] = 99   // frame count
-	back, rok, _ := meshio.read_mdl(bad)
+	back, rok, _ := quake.read_mdl(bad)
 	testing.expect(t, !rok, "counts past the limits are refused")
 	scene.mesh_destroy(&back)
 }
@@ -61,7 +61,7 @@ damaged_mdl_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 mdl_seam_points_shift_on_back_faces_and_frame_groups_are_refused :: proc(t: ^testing.T) {
 	m := scene.mesh_box({8, 8, 8})
 	defer scene.mesh_destroy(&m)
-	bytes, ok, _ := meshio.write_mdl(m, "box.mdl")
+	bytes, ok, _ := quake.write_mdl(m, "box.mdl")
 	defer delete(bytes)
 	testing.expect(t, ok, "writes")
 	i32_at :: proc(b: []u8, at: int) -> int { return int(i32(u32(b[at]) | u32(b[at + 1]) << 8 | u32(b[at + 2]) << 16 | u32(b[at + 3]) << 24)) }
@@ -76,9 +76,9 @@ mdl_seam_points_shift_on_back_faces_and_frame_groups_are_refused :: proc(t: ^tes
 	copy(seam, bytes)
 	put(seam, st, 1)
 	for k in 0 ..< tris do put(seam, tri + k * 16, 0)
-	plain, pok, _ := meshio.read_mdl(bytes)
+	plain, pok, _ := quake.read_mdl(bytes)
 	defer scene.mesh_destroy(&plain)
-	shifted, sok, _ := meshio.read_mdl(seam)
+	shifted, sok, _ := quake.read_mdl(seam)
 	defer scene.mesh_destroy(&shifted)
 	testing.expect(t, pok && sok, "both read")
 	moved := 0
@@ -94,7 +94,7 @@ mdl_seam_points_shift_on_back_faces_and_frame_groups_are_refused :: proc(t: ^tes
 	defer delete(group)
 	copy(group, bytes)
 	put(group, frames, 1)
-	back, gok, message := meshio.read_mdl(group)
+	back, gok, message := quake.read_mdl(group)
 	scene.mesh_destroy(&back)
 	testing.expectf(t, !gok && strings.contains(message, "group"), "a frame group is refused: %s", message)
 }

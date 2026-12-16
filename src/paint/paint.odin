@@ -81,6 +81,7 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	if m == nil do return nil, false, "mesh does not exist"
 	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
 	for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
+	for len(m.group_texture_paths) < len(m.groups) do append(&m.group_texture_paths, strings.clone(""))
 	img := m.group_images[group]
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
@@ -119,6 +120,8 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	new_tex.owner_mesh = mesh_id
 	delete(m.group_images[group])
 	m.group_images[group] = strings.clone(name)
+	delete(m.group_texture_paths[group])
+	m.group_texture_paths[group] = strings.clone("")
 	delete(name)
 	m.version += 1
 	scene.touch(s)
@@ -362,6 +365,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 	base := strings.trim_suffix(sp, ".odinray")
 	all_ok := true
 	for &m, mi in s.meshes {
+		for len(m.group_texture_paths) < len(m.group_images) do append(&m.group_texture_paths, strings.clone(""))
 		for g in 0 ..< len(m.group_images) {
 			img := m.group_images[g]
 			if img == "" || !texture.texture_is_painted(img) do continue
@@ -397,6 +401,8 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			texture.texture_alias(saved_path, tex)
 			delete(m.group_images[g])
 			m.group_images[g] = strings.clone(saved_path)
+			delete(m.group_texture_paths[g])
+			m.group_texture_paths[g] = strings.clone("")
 			m.version += 1
 			scene.touch(s)
 		}

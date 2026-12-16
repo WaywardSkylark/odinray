@@ -164,6 +164,7 @@ alpha_cutout_hides_transparent_texels_in_trace :: proc(t: ^testing.T) {
 	append(&qm.groups, strings.clone("surface"))
 	append(&qm.group_images, strings.clone("models/players/test/default"))
 	quake.mesh_shader_cutouts(&qm)   // as loading the model does
+	quake.resolve_model_images(&qm)
 	qs, qout := pbr_render_mesh(qm, {1, 1, 1})
 	defer scene.destroy(&qs)
 	defer delete(qout)

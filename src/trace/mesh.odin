@@ -135,7 +135,9 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	for gi in 0 ..< len(m.groups) {
 		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
 		if gi < len(m.group_alpha_invert) do g.cutoff_above[gi] = m.group_alpha_invert[gi]
-		if gi >= len(m.group_images) || m.group_images[gi] == "" do continue
+		has_img := gi < len(m.group_images) && m.group_images[gi] != ""
+		has_path := gi < len(m.group_texture_paths) && m.group_texture_paths[gi] != ""
+		if !has_img && !has_path do continue
 		tex, tok, _ := texture.load_mesh_group(m, gi)
 		if tok do g.textures[gi] = tex
 	}

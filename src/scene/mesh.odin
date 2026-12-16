@@ -15,12 +15,12 @@ Mesh_Corner :: struct { vertex: u32, uv: [2]f32 }
 // A face is `count` corners starting at `first` in Mesh.corners, counter-clockwise seen from outside.
 Mesh_Face :: struct {
 	first, count: u32,
-	group:        u16,    // place in Mesh.groups: a named part (an OBJ group, a Quake model surface)
+	group:        u16,    // place in Mesh.groups: a named part (an OBJ group, a model surface)
 	smooth:       bool,   // shade as part of a curved surface, not as a flat facet
 }
 
-// A named attachment point of an animated model (a Quake 3 "tag_weapon"): where it is and which
-// way it faces, in every frame.
+// A named attachment point of an animated model (for example "tag_weapon"): where it is and
+// which way it faces, in every frame.
 Mesh_Tag :: struct {
 	name:   string,
 	frames: [dynamic]Mesh_Tag_Frame,
@@ -40,11 +40,13 @@ Mesh :: struct {
 	// shown and edited; `frames` holds frames 1 and on, each as long as `positions`.
 	frames:       [dynamic][dynamic]Vec3,
 	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
-	group_images: [dynamic]string,   // per group: its texture or shader path, "" for none
+	group_images: [dynamic]string,   // per group: the image name the file stores, "" for none
+	group_texture_paths: [dynamic]string,   // per group: load-time resolved plain image path, "" when unknown
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
 	group_alpha_invert: [dynamic]bool,  // per group: cut alpha at or above the cutoff instead
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
+	import_scale:   f32,    // uniform scale applied when imported; 0 means 1
 	tags:         [dynamic]Mesh_Tag,
 	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
 	bones:        [dynamic]Mesh_Bone,  // see rig.odin
@@ -83,6 +85,8 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.frame_names)
 	for g in m.group_images do delete(g)
 	delete(m.group_images)
+	for g in m.group_texture_paths do delete(g)
+	delete(m.group_texture_paths)
 	delete(m.group_alpha_cutoff)
 	delete(m.group_alpha_invert)
 	for t in m.tags {
@@ -107,7 +111,7 @@ mesh_all_frames :: proc(m: ^Mesh) -> []^[dynamic]Vec3 {
 }
 
 mesh_clone :: proc(m: Mesh) -> Mesh {
-	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color, shown = m.shown}
+	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color, import_scale = m.import_scale, shown = m.shown}
 	append(&out.positions, ..m.positions[:])
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])
@@ -119,6 +123,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	}
 	for n in m.frame_names do append(&out.frame_names, strings.clone(n))
 	for g in m.group_images do append(&out.group_images, strings.clone(g))
+	for g in m.group_texture_paths do append(&out.group_texture_paths, strings.clone(g))
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
 	for t in m.tags {

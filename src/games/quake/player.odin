@@ -1,13 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Import a Quake III player model as one small hierarchy: Legs > Body > Head, with the body
 // riding lower.md3's tag_torso and the head riding upper.md3's tag_head.
-package player
+package quake
 
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "src:meshio"
 import "src:scene"
+
+@(private)
+player_import_color :: proc(m: scene.Mesh) -> scene.Vec3 {
+	if m.has_import_color do return m.import_color
+	for p in m.group_texture_paths {
+		if p != "" do return {1, 1, 1}
+	}
+	for img in m.group_images {
+		if strings.has_prefix(img, "data:") || strings.has_prefix(img, "DATA:") do return {1, 1, 1}
+	}
+	return {0.7, 0.7, 0.7}
+}
 
 // The three files of a player. The strings live in the context's temporary allocator.
 Player_Files :: struct {
@@ -35,14 +46,14 @@ import_player :: proc(s: ^scene.Scene, history: ^scene.History, path: string) ->
 	files, ok := player_files(path)
 	if !ok do return 0, "a player needs lower.md3, upper.md3 and head.md3 in one folder"
 
-	lower, lok, lmsg := meshio.load_mesh(files.lower)
+	lower, lok, lmsg := load_md3(files.lower)
 	if !lok do return 0, lmsg
-	upper, uok, umsg := meshio.load_mesh(files.upper)
+	upper, uok, umsg := load_md3(files.upper)
 	if !uok {
 		scene.mesh_destroy(&lower)
 		return 0, umsg
 	}
-	head_mesh, hok, hmsg := meshio.load_mesh(files.head)
+	head_mesh, hok, hmsg := load_md3(files.head)
 	if !hok {
 		scene.mesh_destroy(&lower)
 		scene.mesh_destroy(&upper)
@@ -50,13 +61,12 @@ import_player :: proc(s: ^scene.Scene, history: ^scene.History, path: string) ->
 	}
 
 	lo, _ := scene.mesh_bounds(lower)
-	size: f32 = 1.0 / 32
-	// Quake models are in Quake units, about 32 to the metre; odinray's unit is about a metre.
+	size := lower.import_scale if lower.import_scale > 0 else f32(1.0 / 32.0)
 	at := scene.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else scene.Vec3{0, -lo.y * size, 0}
 	root_scale := scene.Vec3{size, size, size}
 	own_scale := scene.Vec3{1, 1, 1}
 
-	grey := scene.add_material(s, scene.Material{color = meshio.import_color(lower), roughness = 0.7})
+	grey := scene.add_material(s, scene.Material{color = player_import_color(lower), roughness = 0.7})
 	lower_id := scene.add_mesh(s, lower)
 	upper_id := scene.add_mesh(s, upper)
 	head_id := scene.add_mesh(s, head_mesh)

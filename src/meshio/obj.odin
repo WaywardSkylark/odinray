@@ -9,6 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import "src:games/quake"
 import "src:paint"
 import "src:scene"
 import "src:texture"
@@ -239,6 +240,7 @@ obj_path_stem :: proc(path: string) -> string {
 }
 
 save_obj :: proc(path: string, m: scene.Mesh) -> bool {
+	m := m
 	native := meshio_native_path(path)
 	stem := obj_path_stem(native)
 	mtl_basename := fmt.aprintf("%s.odinray.mtl", stem, allocator = context.temp_allocator)
@@ -252,13 +254,12 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 	for g in 0 ..< len(m.groups) {
 		if !used_group[g] do continue
 		img := m.group_images[g] if g < len(m.group_images) else ""
-		if img == "" || strings.has_prefix(img, "data:") do continue
-		resolved := texture.resolve_mesh_image(m.source, m.groups[g], img)
-		if resolved == "" {
+		resolved := texture.resolve_mesh_group_image(&m, g)
+		if resolved == "" && img != "" {
 			candidate := meshio_native_path(strings.concatenate({obj_dir, img}, context.temp_allocator))
 			if os.exists(candidate) do resolved = candidate
 		}
-		if resolved == "" do continue
+		if resolved == "" || strings.has_prefix(resolved, "data:") || strings.has_prefix(resolved, "DATA:") do continue
 		out_path := resolved
 		base := obj_dir if obj_dir != "" else "."
 		if rel, rerr := filepath.rel(base, resolved, context.temp_allocator); rerr == .None && rel != "" do out_path = rel
@@ -327,12 +328,19 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		}
 		if needs_side_glb {
 			// Pictures beside the original are found from its folder: pin them before the move.
+			for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
+			for len(m.group_texture_paths) < len(m.groups) do append(&m.group_texture_paths, strings.clone(""))
 			for &img, g in m.group_images {
 				if img == "" || strings.has_prefix(img, "data:") do continue
-				if found := texture.resolve_mesh_image(m.source, m.groups[g] if g < len(m.groups) else "", img); found != "" {
+				if found := texture.resolve_mesh_group_image(&m, g); found != "" {
 					abs, aerr := filepath.abs(found, context.temp_allocator)
+					pinned := strings.clone(abs if aerr == nil else found)
 					delete(img)
-					img = strings.clone(abs if aerr == nil else found)
+					img = pinned
+					if g < len(m.group_texture_paths) {
+						delete(m.group_texture_paths[g])
+						m.group_texture_paths[g] = strings.clone(pinned)
+					}
 				}
 			}
 			m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
@@ -351,19 +359,20 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 // The colour an imported model's material starts with: white when it has pictures, since the
 // picture is multiplied by it and grey would darken it; light grey otherwise.
 import_color :: proc(m: scene.Mesh) -> scene.Vec3 {
+	m := m
 	if m.has_import_color do return m.import_color
-	for img, g in m.group_images {
-		if img != "" && texture.resolve_mesh_image(m.source, m.groups[g] if g < len(m.groups) else "", img) != "" do return {1, 1, 1}
+	for g in 0 ..< len(m.groups) {
+		if texture.resolve_mesh_group_image(&m, g) != "" do return {1, 1, 1}
 	}
 	return {0.7, 0.7, 0.7}
 }
 
-// Read a model by its file name's ending: Quake formats, otherwise OBJ.
+// Read a model by its file name's ending: known formats, otherwise OBJ.
 load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	lower := strings.to_lower(path, context.temp_allocator)
-	if strings.has_suffix(lower, ".md2") do return load_md2(path)
-	if strings.has_suffix(lower, ".mdl") do return load_mdl(path)
-	if strings.has_suffix(lower, ".md3") do return load_md3(path)
+	if strings.has_suffix(lower, ".md2") do return quake.load_md2(path)
+	if strings.has_suffix(lower, ".mdl") do return quake.load_mdl(path)
+	if strings.has_suffix(lower, ".md3") do return quake.load_md3(path)
 	if strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb") do return load_gltf(path)
 	return load_obj(path)
 }
@@ -372,15 +381,15 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> bool {
 	lower := strings.to_lower(path, context.temp_allocator)
 	if strings.has_suffix(lower, ".md2") {
-		ok, _ := save_md2(path, m)
+		ok, _ := quake.save_md2(path, m)
 		return ok
 	}
 	if strings.has_suffix(lower, ".mdl") {
-		ok, _ := save_mdl(path, m)
+		ok, _ := quake.save_mdl(path, m)
 		return ok
 	}
 	if strings.has_suffix(lower, ".md3") {
-		ok, _ := save_md3(path, m)
+		ok, _ := quake.save_md3(path, m)
 		return ok
 	}
 	if strings.has_suffix(lower, ".glb") {
@@ -392,9 +401,4 @@ save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3)
 		return ok
 	}
 	return save_obj(path, m)
-}
-
-is_quake_model :: proc(path: string) -> bool {
-	lower := strings.to_lower(path, context.temp_allocator)
-	return strings.has_suffix(lower, ".md2") || strings.has_suffix(lower, ".mdl") || strings.has_suffix(lower, ".md3")
 }

@@ -197,7 +197,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 			wstr(w, "\"")
 			wline(w)
 		}
-		// An animated model keeps the frame it shows, so a posed Quake model opens posed.
+		// An animated model keeps the frame it shows, so a posed animated model opens posed.
 		if ref, ok := shape.(scene.Mesh_Ref); ok {
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
 				if m.shown > 0 {

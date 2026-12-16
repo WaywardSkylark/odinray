@@ -7,7 +7,7 @@
 //
 // The engine's normal table and palette are Quake II data, not part of this project. The reader
 // ignores normals; the writer stores normal index 0 and a blank skin. This is deliberate.
-package meshio
+package quake
 
 import "core:fmt"
 import "core:math"
@@ -69,7 +69,7 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		for v in 0 ..< num_verts {
 			p := at + MD2_FRAME_BASE + v * 4
 			q := [3]f32{f32(get_u8(&b, p)) * sx + tx, f32(get_u8(&b, p + 1)) * sy + ty, f32(get_u8(&b, p + 2)) * sz + tz}
-			append(pos, from_quake(q))
+			append(pos, md3_from_quake(q))
 		}
 	}
 	// Texture positions are shared by all frames in MD2.
@@ -171,7 +171,7 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		// Pick a per-frame scale that fits the unsigned bytes.
 		lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
 		for p in frame_pos[f] {
-			q := to_quake(p)
+			q := md3_to_quake(p)
 			lo = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}
 			hi = {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
 		}
@@ -186,7 +186,7 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		put_f32(&out, translate[0]); put_f32(&out, translate[1]); put_f32(&out, translate[2])
 		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)
 		for p in frame_pos[f] {
-			q := to_quake(p)
+			q := md3_to_quake(p)
 			for i in 0 ..< 3 {
 				v := u8(clamp(math.round((q[i] - translate[i]) / scale[i]), 0, 255))
 				append(&out, v)
@@ -199,12 +199,14 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 }
 
 load_md2 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	native := meshio_native_path(path)
+	native := native_path(path)
 	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
 	m, ok, message = read_md2(data)
 	if ok {
 		m.source = strings.clone(path)
+		resolve_model_images(&m)
+		m.import_scale = 1.0 / 32.0
 		m.saved = m.version
 	}
 	return
@@ -215,7 +217,7 @@ save_md2 :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
 	bytes, ok, message = write_md2(m, path)
 	if !ok do return
 	defer delete(bytes)
-	native := meshio_native_path(path)
+	native := native_path(path)
 	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }

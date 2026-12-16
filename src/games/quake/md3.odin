@@ -9,14 +9,13 @@
 // Quake is Z-up and odinray Y-up: a Quake point (x, y, z) is odinray's (x, z, -y). Quake faces
 // turn clockwise seen from the front, odinray's counter-clockwise, so triangles are reversed both
 // ways. Sizes stay in Quake units (a player is about 56 tall); the window scales models on import.
-package meshio
+package quake
 
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
-import "src:games/quake"
 import "src:scene"
 
 MD3_HEADER :: 108
@@ -32,9 +31,9 @@ MD3_MAX_VERTS :: 4096
 MD3_MAX_TRIANGLES :: 8192
 
 @(private)
-from_quake :: proc(v: [3]f32) -> scene.Vec3 { return {v.x, v.z, -v.y} }
+md3_from_quake :: proc(v: [3]f32) -> scene.Vec3 { return {v.x, v.z, -v.y} }
 @(private)
-to_quake :: proc(v: scene.Vec3) -> [3]f32 { return {v.x, -v.z, v.y} }
+md3_to_quake :: proc(v: scene.Vec3) -> [3]f32 { return {v.x, -v.z, v.y} }
 
 // A bounds-checked little-endian reader: a damaged file gives an error, never a crash.
 @(private)
@@ -95,11 +94,11 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 			at := ofs_tags + (f * num_tags + t) * MD3_TAG
 			// Quake stores the local x/y/z images as rows in Z-up space.  Odin's local coordinates
 			// swap y and z, so the clean basis columns are [P a0, P a2, -P a1].
-			a0 := from_quake(get_vec(&b, at + 76))
-			a1 := from_quake(get_vec(&b, at + 88))
-			a2 := from_quake(get_vec(&b, at + 100))
+			a0 := md3_from_quake(get_vec(&b, at + 76))
+			a1 := md3_from_quake(get_vec(&b, at + 88))
+			a2 := md3_from_quake(get_vec(&b, at + 100))
 			append(&tag.frames, scene.Mesh_Tag_Frame{
-				origin = from_quake(get_vec(&b, at + 64)),
+				origin = md3_from_quake(get_vec(&b, at + 64)),
 				axis = {a0, a2, {-a1.x, -a1.y, -a1.z}},
 			})
 		}
@@ -129,7 +128,7 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 			for v in 0 ..< num_verts {
 				p := ofs_xyz + (f * num_verts + v) * 8
 				q := [3]f32{f32(get_i16(&b, p)), f32(get_i16(&b, p + 2)), f32(get_i16(&b, p + 4))} / 64
-				append(pos, from_quake(q))
+				append(pos, md3_from_quake(q))
 			}
 		}
 		for tri in 0 ..< num_tris {
@@ -197,7 +196,7 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	surfaces := 0
 	for u in used do if u do surfaces += 1
 	if surfaces > MD3_MAX_SURFACES do return nil, false, "more than 32 parts"
-	for p in frame_pos do for v in p do for x in to_quake(v) do if abs(x) * 64 > 32767 do return nil, false, "a point is more than 511 units from the middle"
+	for p in frame_pos do for v in p do for x in md3_to_quake(v) do if abs(x) * 64 > 32767 do return nil, false, "a point is more than 511 units from the middle"
 
 	max_tris := 0
 	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
@@ -224,7 +223,7 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
 		radius: f32
 		for v in frame_pos[f] {
-			q := to_quake(v)
+			q := md3_to_quake(v)
 			lo, hi = linalg.min(lo, q), linalg.max(hi, q)
 			radius = max(radius, linalg.length(q))
 		}
@@ -239,11 +238,11 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		for t in m.tags {
 			tf := t.frames[f] if f < len(t.frames) else scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
 			put_name(&out, t.name, 64)
-			put_vec(&out, to_quake(tf.origin))
+			put_vec(&out, md3_to_quake(tf.origin))
 			// Inverse of the reader's basis conversion: [P^T c0, P^T (-c2), P^T c1].
-			put_vec(&out, to_quake(tf.axis[0]))
-			put_vec(&out, to_quake({-tf.axis[2].x, -tf.axis[2].y, -tf.axis[2].z}))
-			put_vec(&out, to_quake(tf.axis[1]))
+			put_vec(&out, md3_to_quake(tf.axis[0]))
+			put_vec(&out, md3_to_quake({-tf.axis[2].x, -tf.axis[2].y, -tf.axis[2].z}))
+			put_vec(&out, md3_to_quake(tf.axis[1]))
 		}
 	}
 
@@ -309,14 +308,14 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		for f in 0 ..< frames {
 			for &n in normals do n = {}
 			for t in surf_tris {
-				a := to_quake(frame_pos[f][keys[t[0]].vertex])
-				b := to_quake(frame_pos[f][keys[t[1]].vertex])
-				c := to_quake(frame_pos[f][keys[t[2]].vertex])
+				a := md3_to_quake(frame_pos[f][keys[t[0]].vertex])
+				b := md3_to_quake(frame_pos[f][keys[t[1]].vertex])
+				c := md3_to_quake(frame_pos[f][keys[t[2]].vertex])
 				n := linalg.cross(c - a, b - a)   // the triangle is clockwise, so this looks out
 				for i in t do normals[i] += n
 			}
 			for k, i in keys {
-				q := to_quake(frame_pos[f][k.vertex])
+				q := md3_to_quake(frame_pos[f][k.vertex])
 				for x in q do put_i16(&out, i16(math.round(x * 64)))
 				l := linalg.length(normals[i])
 				put_i16(&out, pack_normal(normals[i] / l if l > 1e-12 else {0, 0, 1}))
@@ -329,14 +328,16 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 }
 
 load_md3 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
-	native := meshio_native_path(path)
+	native := native_path(path)
 	data, err := os.read_entire_file(native, context.temp_allocator)
 	if err != nil do return {}, false, "could not read the file"
 	m, ok, message = read_md3(data)
 	if ok {
 		m.source = strings.clone(path)
 		m.saved = m.version
-		quake.mesh_shader_cutouts(&m)
+		mesh_shader_cutouts(&m)
+		resolve_model_images(&m)
+		m.import_scale = 1.0 / 32.0
 	}
 	return
 }
@@ -346,7 +347,7 @@ save_md3 :: proc(path: string, m: scene.Mesh) -> (ok: bool, message: string) {
 	bytes, ok, message = write_md3(m, path)
 	if !ok do return
 	defer delete(bytes)
-	native := meshio_native_path(path)
+	native := native_path(path)
 	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }

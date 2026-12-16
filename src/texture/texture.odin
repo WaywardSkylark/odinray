@@ -39,7 +39,7 @@ texture_lock: sync.Mutex
 @(private)
 texture_generation: u64
 
-// True when any pixel has alpha below opaque; used to alpha-test Quake model skins.
+// True when any pixel has alpha below opaque; used to alpha-test model skins.
 has_transparency :: proc(tex: ^Texture) -> bool {
 	if tex == nil || len(tex.pixels) < tex.width * tex.height * 4 do return false
 	for i := 3; i < len(tex.pixels); i += 4 do if tex.pixels[i] != 255 do return true
@@ -331,53 +331,14 @@ texture_has_ext :: proc(path: string) -> bool {
 	return false
 }
 
-@(private)
-texture_game_root :: proc(model_path: string) -> string {
-	lower := strings.to_lower(model_path, context.temp_allocator)
-	idx := strings.index(lower, "models/")
-	bs := strings.index(lower, "models\\")
-	if idx < 0 || (bs >= 0 && bs < idx) do idx = bs
-	if idx < 0 do return ""
-	return model_path[:idx]
-}
-
-@(private)
-texture_skin_override :: proc(model_path, group_name, image_name: string) -> string {
-	lower := strings.to_lower(model_path, context.temp_allocator)
-	if !strings.has_suffix(lower, ".md3") do return image_name
-	// Quake 3 names the usual skin lower_default.skin; a plain lower.skin is tried first.
-	skin_path := strings.concatenate({model_path[:len(model_path) - 4], ".skin"}, context.temp_allocator)
-	if !os.exists(skin_path) do skin_path = strings.concatenate({model_path[:len(model_path) - 4], "_default.skin"}, context.temp_allocator)
-	if !os.exists(skin_path) do return image_name
-	data, err := os.read_entire_file(skin_path, context.temp_allocator)
-	if err != nil do return image_name
-	text := string(data)
-	rest := text
-	for line in strings.split_lines_iterator(&rest) {
-		s := strings.trim_space(line)
-		if s == "" || strings.has_prefix(s, "//") do continue
-		comma := strings.index_byte(s, ',')
-		if comma < 0 do continue
-		surface := strings.trim_space(s[:comma])
-		shader := strings.trim_space(s[comma + 1:])
-		if surface == group_name && shader != "" do return shader
-	}
-	return image_name
-}
-
-// Resolve one group image name to an existing file path (temp memory), or "".
-// Side files are relative to the model; Quake shader names try .tga/.jpg/.png under
-// the model's game root; a matching .skin beside an MD3 overrides the shader.
-resolve_mesh_image :: proc(model_path, group_name, image_name: string) -> string {
+// Resolve one group image name as a plain image path relative to the model (temp memory), or "".
+resolve_mesh_image :: proc(model_path, image_name: string) -> string {
+	if image_name == "" do return ""
+	if strings.has_prefix(image_name, "data:") || strings.has_prefix(image_name, "DATA:") do return image_name
 	mp := texture_native_path(model_path)
-	name := texture_skin_override(mp, group_name, image_name)
-	if name == "" do return ""
-	if strings.has_prefix(name, "data:") || strings.has_prefix(name, "DATA:") do return name
-	name = texture_native_path(texture_percent_decode(name))
-	// Absolute path already on disk.
+	name := texture_native_path(texture_percent_decode(image_name))
 	if os.exists(name) do return name
 	model_dir := texture_dir_of(mp)
-	// Relative to the model file first.
 	direct := strings.concatenate({model_dir, name}, context.temp_allocator)
 	if os.exists(direct) do return direct
 	if !texture_has_ext(name) {
@@ -386,29 +347,22 @@ resolve_mesh_image :: proc(model_path, group_name, image_name: string) -> string
 			if os.exists(p) do return p
 		}
 	}
-	// Quake shader names: under the folder holding models/.
-	root := texture_game_root(mp)
-	if root != "" || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models/") || strings.has_prefix(strings.to_lower(name, context.temp_allocator), "models\\") {
-		under := strings.concatenate({root, name}, context.temp_allocator)
-		if os.exists(under) do return under
-		if !texture_has_ext(name) {
-			for ext in ([3]string{".tga", ".jpg", ".png"}) {
-				p := strings.concatenate({under, ext}, context.temp_allocator)
-				if os.exists(p) do return p
-			}
-		}
-	}
 	return ""
+}
+
+// The plain image path for one mesh group (temp memory), or "". Uses the load-time resolved path
+// when the loader provided one, otherwise resolves the stored image name relative to the model.
+resolve_mesh_group_image :: proc(m: ^scene.Mesh, group: int) -> string {
+	if m == nil || group < 0 || group >= len(m.groups) do return ""
+	if group < len(m.group_texture_paths) && m.group_texture_paths[group] != "" do return m.group_texture_paths[group]
+	img := m.group_images[group] if group < len(m.group_images) else ""
+	return resolve_mesh_image(m.source, img)
 }
 
 // Resolve every mesh group image (temp slice, one per group). Unresolved entries are "".
 resolve_mesh_images :: proc(m: ^scene.Mesh) -> []string {
 	out := make([]string, len(m.groups), context.temp_allocator)
-	for g in 0 ..< len(m.groups) {
-		group := m.groups[g]
-		img := m.group_images[g] if g < len(m.group_images) else ""
-		out[g] = resolve_mesh_image(m.source, group, img)
-	}
+	for g in 0 ..< len(m.groups) do out[g] = resolve_mesh_group_image(m, g)
 	return out
 }
 
@@ -416,7 +370,7 @@ resolve_mesh_images :: proc(m: ^scene.Mesh) -> []string {
 load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool, message: string) {
 	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
 	img := m.group_images[group] if group < len(m.group_images) else ""
-	path := resolve_mesh_image(m.source, m.groups[group], img)
+	path := resolve_mesh_group_image(m, group)
 	if path == "" {
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 		return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
