@@ -1273,6 +1273,8 @@ main :: proc() {
 		if input.undo && !stroking {
 			scene.undo(&s, &history)
 			ui.clear_number_focus(&panel)
+			selected = scene.live_selection(&s, selected)
+			status_at = {}
 		}
 		if want_export {
 			want_export = false
@@ -1326,6 +1328,8 @@ main :: proc() {
 		if input.redo && !stroking {
 			scene.redo(&s, &history)
 			ui.clear_number_focus(&panel)
+			selected = scene.live_selection(&s, selected)
+			status_at = {}
 		}
 		if input.focus || want_focus do request_focus(&s, selected, w, h)
 		want_focus = false
@@ -1896,6 +1900,7 @@ main :: proc() {
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
+			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message
 				edit_message = ""
