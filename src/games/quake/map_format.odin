@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Shared id Tech .map types and format hooks used by the Quake and Quake II exporters.
+package quake
+
+import "core:strings"
+import "src:scene"
+import "src:levels"
+
+// Quake units between the level and the seal's inner faces, and thickness of the sky brush.
+SEAL_MARGIN :: f32(32)
+SEAL_THICKNESS :: f32(32)
+
+Map_Result :: struct {
+	text:           string,
+	brushes:        int,
+	terrain_prisms: int,
+	seal_brushes:   int,
+	player_starts:  int,
+	lights:         int,
+}
+
+Map_Brush :: struct {
+	faces:      [20]Map_Face,
+	face_count: int,
+	material:   int,   // material number, or -1 for the seal's sky texture
+}
+
+Map_Face :: struct {
+	normal: scene.Vec3,
+	point:  scene.Vec3,
+}
+
+Map_Light :: struct {
+	origin:     scene.Vec3,
+	color:      scene.Vec3,
+	brightness: f32,
+}
+
+Map_Player :: struct {
+	origin: scene.Vec3,
+	angle:  f32,
+}
+
+Map_Format :: struct {
+	// Write the texture token for material index (material < 0 means the seal's sky texture).
+	write_texture_name: proc(material: int, b: ^strings.Builder),
+	// Write everything after the standard " 0 0 0 1 1" face-line numbers, including newline.
+	write_face_tail: proc(material: int, b: ^strings.Builder),
+	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
+	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
+	worldspawn_class:      string,
+	player_start_class:    string,
+	light_class:           string,
+}
+
+Map_Builder :: struct {
+	format:         Map_Format,
+	brushes:        [dynamic]Map_Brush,
+	lights:         [dynamic]Map_Light,
+	players:        [dynamic]Map_Player,
+	terrain_prisms: int,
+	seal_brushes:   int,
+	sun:            levels.Sun,
+	have_sun:       bool,
+	have_bounds:    bool,
+	have_geometry:  bool,
+	lo, hi:         scene.Vec3,   // Quake units of the exported content
+}
