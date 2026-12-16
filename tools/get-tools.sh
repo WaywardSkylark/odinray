@@ -29,7 +29,8 @@ case "$(uname -s)" in
     *) die "this script currently supports Linux only" ;;
 esac
 
-work=$(mktemp -d "${TMPDIR:-/tmp}/odinray-tools.XXXXXX")
+# On disk inside tools/: a C++ build can outgrow a RAM-backed /tmp.
+work=$(mktemp -d "$tools_dir/.build.XXXXXX")
 trap 'rm -rf "$work"' EXIT HUP INT TERM
 
 missing=
@@ -186,8 +187,16 @@ for tool in qbsp vis light; do
         cp -L "$lib" "$stage/${lib##*/}"
     done
 done
+# Embree and TBB from system packages are not copied by the build: take them from where the
+# binaries load them, so tools/bin works on its own.
 for lib in libembree4.so.4 libtbb.so.12 libtbbmalloc.so.2; do
-    [ -e "$stage/$lib" ] || die "the build did not put $lib beside the ericw-tools binaries"
+    [ -e "$stage/$lib" ] && continue
+    found=$(LC_ALL=C ldd "$stage/light" "$stage/qbsp" 2>/dev/null | awk -v want="$lib" '$1 == want && $3 ~ /^\// { print $3; exit }')
+    if [ -z "$found" ] && [ "$lib" = libtbbmalloc.so.2 ]; then
+        found=$(ldconfig -p 2>/dev/null | awk -v want="$lib" '$1 == want { print $NF; exit }')
+    fi
+    [ -n "$found" ] || die "could not find $lib for the ericw-tools binaries"
+    cp -L "$found" "$stage/$lib"
 done
 
 echo "tools/get-tools.sh: downloading NetRadiant-custom $NETRADIANT_FILE"

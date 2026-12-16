@@ -7,3 +7,4 @@ odinray-tests
 !tests/ref/*.png
 /tools/bin/
 /tools/lib
+/tools/.build.*
