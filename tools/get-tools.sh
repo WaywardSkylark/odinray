@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Fetch and build the Quake map compilers into tools/bin (Linux only for now).
-# Uses the system CMake, C++20 compiler, Embree 4 and oneTBB; never uses root.
+# Uses the system CMake, C/C++ compilers, make, tar, Embree 4 and oneTBB; never uses root.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -14,6 +14,9 @@ ERICW_COMMIT=36eec1da2a194467e6baac2f444c2dd04b57d266
 NETRADIANT_FILE=netradiant-custom-20260114-linux-x86_64.7z
 NETRADIANT_URL=https://github.com/Garux/netradiant-custom/releases/download/20260114/$NETRADIANT_FILE
 NETRADIANT_SHA256=f48f6f1d0db2b910ef9cb5dc5d8a722852510f3c5c278dc17615c0466b8a7a3d
+BSPC_COMMIT=6c11357e6d79a89e88cda2fe0e67c99a8923e116
+BSPC_URL=https://github.com/bnoordhuis/bspc/archive/$BSPC_COMMIT.tar.gz
+BSPC_SHA256=49f0a2d97a59db55f4351cdadf2f806490e3cf2ceaa22e76552c7bb31be07de2
 
 die() {
     echo "tools/get-tools.sh: $*" >&2
@@ -36,7 +39,10 @@ trap 'rm -rf "$work"' EXIT HUP INT TERM
 missing=
 have_cmake=0
 have_compiler=0
+have_c_compiler=0
 have_builder=0
+have_make=0
+cc_compiler=
 cmake_gen=
 
 if command -v git >/dev/null 2>&1; then :; else missing="$missing git"; fi
@@ -51,12 +57,27 @@ fi
 
 if command -v make >/dev/null 2>&1; then
     have_builder=1
+    have_make=1
 elif command -v ninja >/dev/null 2>&1; then
     have_builder=1
     cmake_gen=-G\ Ninja
 else
     missing="$missing make-or-ninja"
 fi
+if [ "$have_make" = 0 ] && [ "$have_builder" = 1 ]; then
+    missing="$missing make"
+fi
+
+for candidate in cc gcc clang; do
+    if command -v "$candidate" >/dev/null 2>&1; then
+        cc_compiler=$candidate
+        have_c_compiler=1
+        break
+    fi
+done
+[ "$have_c_compiler" = 1 ] || missing="$missing C-compiler-(cc,-gcc-or-clang)"
+
+if command -v tar >/dev/null 2>&1; then :; else missing="$missing tar"; fi
 
 extractor=
 for candidate in 7z 7za 7zr bsdtar; do
@@ -125,7 +146,7 @@ fi
 
 if [ -n "$missing" ]; then
     echo "tools/get-tools.sh: missing requirements:$missing" >&2
-    echo "Needs CMake >= 3.14, Embree 4, oneTBB, a C++20 compiler with make or ninja," >&2
+    echo "Needs CMake >= 3.14, Embree 4, oneTBB, C and C++20 compilers, make, tar," >&2
     echo "plus git, curl, sha256sum and 7z or bsdtar. This script never uses root." >&2
     echo "Install the system packages with your package manager." >&2
     echo "Examples: Arch: cmake embree onetbb gcc make git curl p7zip." >&2
@@ -267,10 +288,41 @@ while IFS= read -r lib; do
 done < "$work/q3map2.libs"
 [ -e "$stage/libxml2.so.2" ] || die "could not collect q3map2's shared libraries"
 
+echo "tools/get-tools.sh: building bspc $BSPC_COMMIT"
+bspc_archive=$work/bspc-$BSPC_COMMIT.tar.gz
+if ! curl -fsSL --retry 3 -o "$bspc_archive" "$BSPC_URL" > "$work/bspc-curl.log" 2>&1; then
+    echo "tools/get-tools.sh: could not download $BSPC_URL" >&2
+    tail -n 20 "$work/bspc-curl.log" >&2
+    exit 1
+fi
+got_sha=$(sha256sum "$bspc_archive" | awk '{ print $1 }')
+if [ "$got_sha" != "$BSPC_SHA256" ]; then
+    echo "tools/get-tools.sh: checksum mismatch for bspc-$BSPC_COMMIT.tar.gz" >&2
+    echo "  expected $BSPC_SHA256" >&2
+    echo "  got      $got_sha" >&2
+    exit 1
+fi
+if ! tar -xzf "$bspc_archive" -C "$work" > "$work/bspc-extract.log" 2>&1; then
+    echo "tools/get-tools.sh: could not unpack bspc-$BSPC_COMMIT.tar.gz" >&2
+    tail -n 20 "$work/bspc-extract.log" >&2
+    exit 1
+fi
+[ -f "$work/bspc-$BSPC_COMMIT/Makefile" ] || die "the bspc archive did not contain bspc-$BSPC_COMMIT/Makefile"
+if ! make -C "$work/bspc-$BSPC_COMMIT" -j"$jobs" CC="$cc_compiler" \
+        CFLAGS='-Dstricmp=strcasecmp -DCom_Memcpy=memcpy -DCom_Memset=memset -DMAC_STATIC= -DQDECL= -DLINUX -DBSPC -D_FORTIFY_SOURCE=2 -I. -Ideps -std=gnu99 -fcommon -O2 -ffast-math' \
+        > "$work/bspc-build.log" 2>&1; then
+    echo "tools/get-tools.sh: building bspc failed" >&2
+    tail -n 20 "$work/bspc-build.log" >&2
+    exit 1
+fi
+[ -f "$work/bspc-$BSPC_COMMIT/bspc" ] || die "the build did not produce bspc"
+cp "$work/bspc-$BSPC_COMMIT/bspc" "$stage/bspc"
+chmod +x "$stage/bspc"
+
 rm -rf "$bin_dir"
 mkdir -p "$bin_dir"
 cp -a "$stage/." "$bin_dir/"
-chmod +x "$bin_dir/qbsp" "$bin_dir/vis" "$bin_dir/light" "$bin_dir/q3map2"
+chmod +x "$bin_dir/qbsp" "$bin_dir/vis" "$bin_dir/light" "$bin_dir/q3map2" "$bin_dir/bspc"
 # q3map2 has RUNPATH $ORIGIN/../lib; point tools/lib at the flat tools/bin folder.
 ln -sfn bin "$tools_dir/lib"
-echo "tools/get-tools.sh: qbsp, vis, light and q3map2 are in tools/bin"
+echo "tools/get-tools.sh: qbsp, vis, light, q3map2 and bspc are in tools/bin"

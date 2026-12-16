@@ -53,9 +53,10 @@ read_file_temp :: proc(path: string) -> ([]u8, bool) {
 }
 
 // Export a plain level as a Quake III Arena or OpenArena level. Writes <stem>.map,
-// <stem>.bsp, <stem>.pk3 and unpacked textures/ scripts/ env/ assets beside bsp_path, then runs
-// q3map2 -bsp/-vis/-light. On success message may list skipped objects; on failure it is a
-// short plain error. Either message is owned by the caller when not "".
+// <stem>.bsp, <stem>.pk3 and unpacked textures/ scripts/ env/ assets beside bsp_path, runs
+// q3map2 -bsp/-vis/-light, then bspc -bsp2aas when available and packs <stem>.aas beside the
+// .bsp and into the .pk3. On success message may list skipped objects or a missing/failed bspc;
+// on failure it is a short plain error. Either message is owned by the caller when not "".
 export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
@@ -109,6 +110,29 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 		return false, fmt.aprintf("could not write %s", bsp_out)
 	}
 
+	// Make bot navigation with bspc when it is installed; a missing or failed bspc leaves the
+	// level playable without bots and reports a plain message.
+	aas_file := strings.concatenate({stem, ".aas"}, context.temp_allocator)
+	aas_rel := strings.concatenate({"maps/", aas_file}, context.temp_allocator)
+	aas_out, _ := filepath.join({out_dir, aas_file}, context.temp_allocator)
+	_ = os.remove(aas_out)
+	aas_data: []u8
+	bspc_msg := ""
+	defer if aas_data != nil do delete(aas_data)
+	defer if bspc_msg != "" do delete(bspc_msg)
+	if data, aas_ok, aas_msg := quake.compile_bspc_aas(stage, bsp_rel, aas_rel); aas_ok {
+		aas_data = data
+		if aas_msg != "" do delete(aas_msg)
+		if os.write_entire_file(aas_out, aas_data) != nil {
+			return false, fmt.aprintf("could not write %s", aas_out)
+		}
+	} else if aas_msg != "" {
+		bspc_msg = fmt.aprintf("exported without bots: %s", aas_msg)
+		delete(aas_msg)
+	} else {
+		bspc_msg = fmt.aprintf("exported without bots: bspc failed")
+	}
+
 	// Pack the compiled map and all assets it references as a drop-in .pk3.
 	entries: [dynamic]Zip_Entry
 	entries.allocator = context.temp_allocator
@@ -119,6 +143,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 		append(&entries, Zip_Entry{name = skybox_name(suffix), data = data})
 	}
 	append(&entries, Zip_Entry{name = strings.concatenate({"maps/", bsp_file}, context.temp_allocator), data = bsp_data})
+	if aas_data != nil do append(&entries, Zip_Entry{name = aas_rel, data = aas_data})
 	shader_path, _ := filepath.join({out_dir, "scripts", "odinray.shader"}, context.temp_allocator)
 	shader_data, shader_read := read_file_temp(shader_path)
 	if !shader_read do return false, fmt.aprintf("could not read %s", shader_path)
@@ -139,5 +164,15 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 
 	msg := ""
 	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
+	if bspc_msg != "" {
+		if msg == "" {
+			msg = bspc_msg
+			bspc_msg = ""
+		} else {
+			combined := fmt.aprintf("%s; %s", msg, bspc_msg)
+			delete(msg)
+			msg = combined
+		}
+	}
 	return true, msg
 }
