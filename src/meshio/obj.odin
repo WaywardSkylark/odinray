@@ -311,7 +311,16 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		base := strings.trim_suffix(sp, ".odinray")
 		rigged := len(m.bones) > 0
 		if m.source == "" {
-			if rigged do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+			embedded_images := false
+			for g in 0 ..< len(m.groups) {
+				img := m.group_images[g] if g < len(m.group_images) else ""
+				resolved := texture.resolve_mesh_group_image(&m, g)
+				if strings.has_prefix(img, "data:") || strings.has_prefix(img, "DATA:") || strings.has_prefix(resolved, "data:") || strings.has_prefix(resolved, "DATA:") {
+					embedded_images = true
+					break
+				}
+			}
+			if rigged || embedded_images do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		}
 		// Never write over someone's glTF; rigged meshes cannot live in OBJ, so they also get a
