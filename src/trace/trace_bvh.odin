@@ -1,0 +1,221 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package trace
+
+import "src:maths"
+
+// Partition around a median, not a full sort: the build only needs a balanced split.
+@(private)
+select_median :: proc(order: []int, centroids: []Vec3, axis, k: int) {
+	lo, hi := 0, len(order) - 1
+	for lo < hi {
+		pivot := centroids[order[(lo + hi) / 2]][axis]
+		i, j := lo, hi
+		for i <= j {
+			for i <= hi && centroids[order[i]][axis] < pivot do i += 1
+			for j >= lo && centroids[order[j]][axis] > pivot do j -= 1
+			if i <= j {
+				order[i], order[j] = order[j], order[i]
+				i += 1
+				j -= 1
+			}
+		}
+		if k <= j {
+			hi = j
+		} else if k >= i {
+			lo = i
+		} else {
+			return
+		}
+	}
+}
+
+@(private)
+build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, centroids: []Vec3, boxes: []AABB, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
+	bounds := boxes[order[start]]
+	for k in start + 1 ..< end do bounds = aabb_union(bounds, boxes[order[k]])
+	self := len(nodes^)
+	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = end - start})
+	if end - start <= 4 do return self
+
+	size := bounds.max - bounds.min
+	axis := 0
+	if size.y > size.x do axis = 1
+	if size.z > size[axis] do axis = 2
+	mid := start + (end - start) / 2
+	select_median(order[start:end], centroids, axis, mid - start)
+	left := build_bvh_node(shapes, order, centroids, boxes, start, mid, nodes)
+	right := build_bvh_node(shapes, order, centroids, boxes, mid, end, nodes)
+	nodes^[self].left = left
+	nodes^[self].right = right
+	nodes^[self].count = 0
+	return self
+}
+
+@(private)
+build_bvh :: proc(shapes: []Flat_Shape) -> (nodes: []BVH_Node, order: []int) {
+	if len(shapes) == 0 do return
+	order = make([]int, len(shapes))
+	centroids := make([]Vec3, len(shapes))
+	boxes := make([]AABB, len(shapes))
+	for i in 0 ..< len(shapes) {
+		order[i] = i
+		centroids[i] = shapes[i].center
+		boxes[i] = shape_bounds(shapes[i])
+	}
+	dyn: [dynamic]BVH_Node
+	_ = build_bvh_node(shapes, order, centroids, boxes, 0, len(shapes), &dyn)
+	delete(centroids)
+	delete(boxes)
+	nodes = dyn[:]
+	return
+}
+
+@(private)
+aabb_hit :: proc(b: AABB, r: Ray, t_max: f32) -> bool {
+	t0 := f32(1e-4)
+	t1 := t_max
+	for i in 0 ..< 3 {
+		o := r.origin[i]
+		d := r.dir[i]
+		if abs(d) < 1e-12 {
+			if o < b.min[i] || o > b.max[i] do return false
+			continue
+		}
+		inv := 1 / d
+		ta := (b.min[i] - o) * inv
+		tb := (b.max[i] - o) * inv
+		if ta > tb {
+			ta, tb = tb, ta
+		}
+		t0 = max(t0, ta)
+		t1 = min(t1, tb)
+		if t0 > t1 do return false
+	}
+	return true
+}
+
+@(private)
+hit_bvh :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if len(fs.bvh) == 0 do return {}, false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	best: Hit
+	found := false
+	best_t := f32(1e30)
+	for sp > 0 {
+		sp -= 1
+		ni := stack[sp]
+		node := fs.bvh[ni]
+		if !aabb_hit(AABB{node.min, node.max}, r, best_t) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				h, ok := hit_flat(fs.shapes[fs.order[k]], r, t_min)
+				if ok && h.t < best_t {
+					best = h
+					best_t = h.t
+					found = true
+				}
+			}
+		} else {
+			if sp + 2 <= len(stack) {
+				stack[sp] = node.left
+				sp += 1
+				stack[sp] = node.right
+				sp += 1
+			}
+		}
+	}
+	return best, found
+}
+
+@(private)
+occluded_bvh :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	if len(fs.bvh) == 0 do return false
+	stack: [64]int
+	sp := 0
+	stack[sp] = 0
+	sp += 1
+	for sp > 0 {
+		sp -= 1
+		node := fs.bvh[stack[sp]]
+		if !aabb_hit(AABB{node.min, node.max}, r, 1e30) do continue
+		if node.left < 0 {
+			for k in node.start ..< node.start + node.count {
+				_, ok := hit_flat(fs.shapes[fs.order[k]], r, 1e-4)
+				if ok do return true
+			}
+		} else if sp + 2 <= len(stack) {
+			stack[sp] = node.left
+			sp += 1
+			stack[sp] = node.right
+			sp += 1
+		}
+	}
+	return false
+}
+
+@(private)
+hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	best: Hit
+	found := false
+	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, t_min)
+		case .Plane:  h, ok = hit_plane(sh, r, t_min)
+		case .Box:    h, ok = hit_box(sh, r, t_min)
+		case .Cylinder, .Cone, .Torus, .Mesh: h, ok = hit_other(sh, r, t_min)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, t_min)
+		}
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
+		}
+	}
+	return best, found
+}
+
+@(private)
+shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
+	for sh in fs.shapes {
+		h: Hit
+		ok: bool
+		switch sh.kind {
+		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
+		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
+		case .Box:    h, ok = hit_box(sh, r, 1e-4)
+		case .Cylinder, .Cone, .Torus, .Mesh: h, ok = hit_other(sh, r, 1e-4)
+		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
+		}
+		if ok && h.t < 1e30 do return true
+	}
+	return false
+}
+
+@(private)
+hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	if fs.has_csg {
+		best, found := csg_hit(fs, r, t_min)
+		for sh in fs.shapes {
+			h, ok := hit_flat(sh, r, t_min)
+			if ok && (!found || h.t < best.t) {
+				best = h
+				found = true
+			}
+		}
+		return best, found
+	}
+	if !fs.use_bvh do return hit_direct(fs, r, t_min)
+	best, found := hit_bvh(fs, r, t_min)
+	for sh in fs.planes {
+		h, ok := hit_flat(sh, r, t_min)
+		if ok && (!found || h.t < best.t) {
+			best = h
+			found = true
+		}
+	}
+	return best, found
+}
