@@ -34,11 +34,11 @@ import "src:texture"
 FB_W :: 640
 FB_H :: 360
 
-USAGE :: `usage: odinray [SCENE] [--import FILE.obj] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
-  --import FILE    add the mesh in an OBJ file to the scene, standing on the ground
+  --import FILE    add a model or a compiled Quake level (.bsp) to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -276,9 +276,52 @@ parent_mesh_tags :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, ok
 	return m, true
 }
 
+// Read a compiled level by its BSP header into plain level data, then add its mesh and player
+// start nodes. Returns the first added node, or 0 and an owned message.
+import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string) -> (scene.Node_ID, string) {
+	data, rerr := os.read_entire_file(path, context.temp_allocator)
+	if rerr != nil do return 0, fmt.aprintf("could not read %s", path)
+	imp: levels.Imported_Level
+	ok := false
+	message := ""
+	if len(data) >= 8 && string(data[:4]) == "IBSP" {
+		version := int(quake.read_le32(data, 4))
+		switch version {
+		case quake2.BSP_VERSION:
+			imp, ok, message = quake2.read_bsp_level(data, game_dir)
+		case quake3.BSP_VERSION:
+			imp, ok, message = quake3.read_bsp_level(data, game_dir)
+		case:
+			return 0, fmt.aprintf("unsupported IBSP version %d", version)
+		}
+	} else {
+		version, _, hok := quake.read_bsp_header(data)
+		if hok && version == quake.BSP_VERSION {
+			imp, ok, message = quake.read_bsp_level(data, game_dir)
+		} else {
+			return 0, fmt.aprintf("not a Quake BSP level")
+		}
+	}
+	if !ok do return 0, message
+	defer levels.destroy_imported_level(&imp)
+	res, iok, imsg := levels.add_imported_level(s, history, &imp)
+	defer levels.destroy_import_result(&res)
+	if !iok {
+		if imsg == "" do return 0, fmt.aprintf("could not import level")
+		return 0, imsg
+	}
+	if len(res.nodes) > 0 do return res.nodes[0], ""
+	if len(res.spawns) > 0 do return res.spawns[0], ""
+	return 0, fmt.aprintf("level has no models or player starts")
+}
+
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
-// With a history, adding it is an undo step. Returns the node, or a message saying what went wrong.
-import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (scene.Node_ID, string) {
+// A .bsp file ending opens a whole compiled level instead. With a history, adding it is an undo
+// step. Returns the node, or a message saying what went wrong.
+import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
+	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") {
+		return import_level_file(s, history, path, game_dir)
+	}
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message
 	lo, _ := scene.mesh_bounds(m)
@@ -626,6 +669,7 @@ main :: proc() {
 				os.exit(2)
 			}
 			game_dir = args[i + 1]
+			game_len = copy(game_buf[:], game_dir)
 			i += 1
 		case "--shot", "--size", "--save", "--import":
 			if i + 1 >= len(args) {
@@ -681,14 +725,14 @@ main :: proc() {
 	}
 	defer scene.destroy(&s)
 	if import_path != "" {
-		if _, message := import_model(&s, nil, import_path); message != "" {
+		if _, message := import_model(&s, nil, import_path, game_dir); message != "" {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
 		}
 	}
 	if save_path != "" {
-		painted := paint.paint_save_scene(&s, save_path)
-		if !painted || !scenefile.save(save_path, &s) {
+		saved_meshes := meshio.save_scene_meshes(&s, save_path)
+		if !saved_meshes || !scenefile.save(save_path, &s) {
 			fmt.eprintf("odinray: could not write %s\n", save_path)
 			os.exit(1)
 		}
