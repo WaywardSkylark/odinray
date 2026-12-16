@@ -188,6 +188,15 @@ entity_parse_first_f32 :: proc(s: string) -> (f: f32, ok: bool) {
 	return strconv.parse_f32(fields[0])
 }
 
+// Read an entity's origin and convert it from Quake units into odinray space.
+bsp_entity_origin :: proc(e: map[string]string) -> scene.Vec3 {
+	origin: scene.Vec3
+	if s := bsp_entity_get(e, "origin"); s != "" {
+		if o, ok := entity_parse_vec3(s); ok do origin = o
+	}
+	return from_quake(origin)
+}
+
 // Read an entity's origin and yaw (angle, or the first angles value) and convert it into an
 // odinray spawn with its horizontal facing.
 bsp_entity_spawn :: proc(e: map[string]string) -> levels.Imported_Spawn {

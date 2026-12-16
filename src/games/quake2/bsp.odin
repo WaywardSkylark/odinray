@@ -84,11 +84,15 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 
 	entities := quake.bsp_parse_entities(entity_data)
 
-	// Spawns are collected before geometry so an entity-only export still reports starts.
+	// Spawns and items are collected before geometry so an entity-only export still reports them.
 	for e in entities {
 		class := quake.bsp_entity_get(e, "classname")
-		if !(strings.equal_fold(class, "info_player_start") || strings.equal_fold(class, "info_player_deathmatch") || strings.equal_fold(class, "info_player_coop")) do continue
-		append(&out.spawns, quake.bsp_entity_spawn(e))
+		if strings.equal_fold(class, "info_player_start") || strings.equal_fold(class, "info_player_deathmatch") || strings.equal_fold(class, "info_player_coop") {
+			append(&out.spawns, quake.bsp_entity_spawn(e))
+		}
+		if kind, ok := item_kind_for_classname(class); ok {
+			append(&out.items, levels.Imported_Item{kind = kind, position = quake.bsp_entity_origin(e)})
+		}
 	}
 
 	finder: quake.Wal_Texture_Finder

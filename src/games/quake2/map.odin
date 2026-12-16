@@ -43,6 +43,7 @@ q2_map_format :: proc() -> quake.Map_Format {
 		worldspawn_class = ENTITY_WORLDSPAWN,
 		player_start_class = ENTITY_PLAYER_START,
 		light_class = ENTITY_LIGHT,
+		item_classname = item_classname,
 	}
 }
 

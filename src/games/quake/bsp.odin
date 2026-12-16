@@ -69,6 +69,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 		if strings.equal_fold(class, "info_player_start") || strings.equal_fold(class, "info_player_deathmatch") || strings.equal_fold(class, "info_player_coop") {
 			append(&out.spawns, bsp_entity_spawn(e))
 		}
+		if kind, ok := item_kind_for_classname(class); ok {
+			append(&out.items, levels.Imported_Item{kind = kind, position = bsp_entity_origin(e)})
+		}
 	}
 
 	vertexes := data[lumps[3].offset : lumps[3].offset + lumps[3].length]
