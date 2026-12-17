@@ -7,24 +7,13 @@ package quake3
 import "core:fmt"
 import "core:math"
 import "core:os"
-import "core:path/filepath"
-import "core:slice"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
 import "src:scene"
 
 @(private)
-Q3_IMAGE_EXTS :: [4]string{".tga", ".jpg", ".jpeg", ".png"}
-
-@(private)
 Q3_MAX_COORD :: f32(1e9)
-
-@(private)
-q3_has_prefix_fold :: proc(s, prefix: string) -> bool {
-	if len(s) < len(prefix) do return false
-	return strings.equal_fold(s[:len(prefix)], prefix)
-}
 
 @(private)
 q3_shader_name :: proc(shaders: []u8, index: int) -> string {
@@ -115,87 +104,13 @@ q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Importe
 	return true
 }
 
-@(private)
-q3_mime_for_ext :: proc(ext: string) -> string {
-	if strings.equal_fold(ext, ".tga") do return "image/tga"
-	if strings.equal_fold(ext, ".jpg") || strings.equal_fold(ext, ".jpeg") do return "image/jpeg"
-	if strings.equal_fold(ext, ".png") do return "image/png"
-	return "application/octet-stream"
-}
+Q3_SURF_SKY :: u32(0x4)
 
 @(private)
-q3_add_root :: proc(roots: ^[dynamic]string, root: string) {
-	if root == "" do return
-	for r in roots {
-		if r == root do return
-	}
-	append(roots, root)
-}
-
-// Resolve a shader name to a loose image path or an image data URI from a PK3 entry, or "".
-// The returned string is owned by the caller.
-@(private)
-q3_resolve_shader_image :: proc(game_dir, shader_name: string) -> string {
-	shader := strings.trim_space(shader_name)
-	if shader == "" do return ""
-	shader, _ = strings.replace_all(shader, "\\", "/", context.temp_allocator)
-	for strings.has_prefix(shader, "/") do shader = shader[1:]
-	if shader == "" do return ""
-
-	variants: [dynamic]string
-	variants.allocator = context.temp_allocator
-	append(&variants, shader)
-	if q3_has_prefix_fold(shader, "textures/") {
-		rest := shader[len("textures/"):]
-		if rest != "" do append(&variants, rest)
-	} else {
-		append(&variants, strings.concatenate({"textures/", shader}, context.temp_allocator))
-	}
-
-	roots: [dynamic]string
-	roots.allocator = context.temp_allocator
-	q3_add_root(&roots, game_dir)
-	for sub in ([2]string{"baseq3", "baseoa"}) {
-		joined, jerr := filepath.join({game_dir, sub}, context.temp_allocator)
-		if jerr == .None do q3_add_root(&roots, joined)
-	}
-
-	// Loose files first.
-	if found := quake.find_image_file(roots[:], variants[:]); found != "" do return found
-
-	// Then entries inside PK3 archives under the same roots.
-	wanted: [dynamic]Zip_Name
-	wanted.allocator = context.temp_allocator
-	for rel_base in variants {
-		for ext in Q3_IMAGE_EXTS {
-			append(&wanted, Zip_Name{
-				path = strings.concatenate({rel_base, ext}, context.temp_allocator),
-				mime = q3_mime_for_ext(ext),
-			})
-		}
-	}
-	for root in roots {
-		if !os.is_dir(root) do continue
-		files, derr := os.read_all_directory_by_path(root, context.temp_allocator)
-		if derr != nil do continue
-		pk3_paths: [dynamic]string
-		pk3_paths.allocator = context.temp_allocator
-		for fi in files {
-			if fi.type == .Directory do continue
-			if !strings.has_suffix(strings.to_lower(fi.name, context.temp_allocator), ".pk3") do continue
-			full, jerr := filepath.join({root, fi.name}, context.temp_allocator)
-			if jerr == .None do append(&pk3_paths, full)
-		}
-		slice.sort(pk3_paths[:])
-		for pk3 in pk3_paths {
-			mime, data, found := find_zip_entry(pk3, wanted[:])
-			if !found do continue
-			uri := quake.bytes_to_data_uri(data, mime)
-			delete(data)
-			if uri != "" do return uri
-		}
-	}
-	return ""
+q3_shader_surface_flags :: proc(shader_data: []u8, index: int) -> u32 {
+	base := index * 72
+	if index < 0 || base + 72 > len(shader_data) do return 0
+	return quake.read_le32(shader_data, base + 64)
 }
 
 // Read a Quake III BSP46 file into game-agnostic imported-level data. When game_dir is set,
@@ -260,6 +175,10 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				num_verts := int(i32(quake.read_le32(surface_data, sbase + 16)))
 				first_index := int(i32(quake.read_le32(surface_data, sbase + 20)))
 				num_indexes := int(i32(quake.read_le32(surface_data, sbase + 24)))
+				// Compiled sky surfaces (surfaceparm sky or skyparms) carry SURF_SKY; leave them
+				// out of the imported mesh so the scene's sky shows through instead of a flat wall.
+				if shader_num < 0 || shader_num >= shader_count do continue
+				if (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_SKY) != 0 do continue
 				if surface_type == 2 {
 					// Curved patch: control points live in drawverts; no drawindexes are stored.
 					patch_width := int(i32(quake.read_le32(surface_data, sbase + 96)))
@@ -324,8 +243,11 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	}
 
 	if strings.trim_space(game_dir) != "" {
+		resolver: Q3_Texture_Resolver
+		q3_resolver_init(&resolver, game_dir)
+		defer q3_resolver_destroy(&resolver)
 		for &tex in out.textures {
-			resolved := q3_resolve_shader_image(game_dir, tex.name)
+			resolved := q3_resolver_resolve(&resolver, tex.name)
 			if resolved != "" {
 				delete(tex.image_path)
 				tex.image_path = resolved

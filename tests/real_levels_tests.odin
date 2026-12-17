@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Real id Tech level imports and archive entry paths. The real-level tests run only when
-// ODINRAY_Q1_DIR, ODINRAY_Q2_DIR and ODINRAY_Q3_DIR point at a game install.
+// ODINRAY_Q1_DIR, ODINRAY_Q2_DIR, ODINRAY_Q3_DIR and ODINRAY_OA_DIR point at a game
+// install (OpenArena is the folder holding baseoa).
 package tests
 
 import "core:fmt"
@@ -262,5 +263,21 @@ real_quake3_level_streams_import :: proc(t: ^testing.T) {
 			continue
 		}
 		real_import_level(t, strings.concatenate({"Quake III ", level}, context.temp_allocator), archive, entry, root)
+	}
+}
+
+@(test)
+real_openarena_level_streams_import :: proc(t: ^testing.T) {
+	root, ok := real_env_root("ODINRAY_OA_DIR", "baseoa")
+	if !ok do return
+	baseoa, _ := filepath.join({root, "baseoa"}, context.temp_allocator)
+	for level in ([2]string{"oa_dm2", "oa_dm3"}) {
+		entry := strings.concatenate({"maps/", level, ".bsp"}, context.temp_allocator)
+		archive, found := real_find_archive(baseoa, entry, true)
+		if !found {
+			fmt.printfln("note: %s not found in ODINRAY_OA_DIR; skipping", entry)
+			continue
+		}
+		real_import_level(t, strings.concatenate({"OpenArena ", level}, context.temp_allocator), archive, entry, root)
 	}
 }

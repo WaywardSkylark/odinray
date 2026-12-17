@@ -85,22 +85,54 @@ zip_read_central_entry :: proc(f: ^os.File, size: i64, e: Zip_Entry_Ref) -> (dat
 	if data_off < 0 || data_off > size do return nil, false
 	if e.comp_size > u32(ZIP_MAX_ENTRY_BYTES) do return nil, false
 	if i64(e.comp_size) > size - data_off do return nil, false
+	if e.method == 0 {
+		if e.comp_size != e.uncomp_size do return nil, false
+		data := make([]u8, int(e.uncomp_size), context.allocator)
+		if !zip_read_at_exact(f, data, data_off) {
+			delete(data)
+			return nil, false
+		}
+		return data, true
+	}
 	comp := make([]u8, int(e.comp_size), context.allocator)
 	defer delete(comp)
 	if !zip_read_at_exact(f, comp, data_off) do return nil, false
 	return zip_decompress(e.method, comp, e.uncomp_size)
 }
 
-// Look for the first wanted name (in priority order) in a ZIP central directory. Returns
-// central_ok = false when the file has no usable central directory so the caller may try
-// scanning local headers instead. Data is owned by the caller.
+// One PK3/ZIP archive's central directory parsed once; lookups read only the matched entry.
+@(private="package")
+Zip_Index :: struct {
+	path:        string,
+	file:        ^os.File,
+	size:        i64,
+	file_open:   bool,
+	have_central: bool,
+	entries:     [dynamic]Zip_Entry_Ref,
+	cd:          []u8,
+	by_name:     map[string]int,
+}
+
+@(private="package")
+zip_index_destroy :: proc(idx: ^Zip_Index) {
+	if idx == nil do return
+	if idx.file_open do os.close(idx.file)
+	for key in idx.by_name do delete(key)
+	delete(idx.by_name)
+	delete(idx.entries)
+	delete(idx.cd)
+	delete(idx.path)
+	free(idx)
+}
+
 @(private)
-zip_find_central :: proc(f: ^os.File, size: i64, wanted: []Zip_Name) -> (data: []u8, mime: string, found: bool, central_ok: bool) {
-	if size < 22 do return nil, "", false, false
+zip_parse_central :: proc(idx: ^Zip_Index) -> bool {
+	size := idx.size
+	if size < 22 do return false
 	tail_len := int(min(size, i64(22 + 65535)))
 	tail := make([]u8, tail_len, context.allocator)
 	defer delete(tail)
-	if !zip_read_at_exact(f, tail, size - i64(tail_len)) do return nil, "", false, false
+	if !zip_read_at_exact(idx.file, tail, size - i64(tail_len)) do return false
 
 	eocd := -1
 	cd_size := 0
@@ -119,18 +151,19 @@ zip_find_central :: proc(f: ^os.File, size: i64, wanted: []Zip_Name) -> (data: [
 		cd_off = int(off_u)
 		break
 	}
-	if eocd < 0 do return nil, "", false, false
+	if eocd < 0 do return false
 	if cd_size == 0 {
-		return nil, "", false, true
+		idx.have_central = true
+		return true
 	}
-	if cd_off < 0 || cd_size < 0 || i64(cd_off) + i64(cd_size) > size do return nil, "", false, false
+	if cd_off < 0 || cd_size < 0 || i64(cd_off) + i64(cd_size) > size do return false
 	cd := make([]u8, cd_size, context.allocator)
-	defer delete(cd)
-	if !zip_read_at_exact(f, cd, i64(cd_off)) do return nil, "", false, false
-
+	if !zip_read_at_exact(idx.file, cd, i64(cd_off)) {
+		delete(cd)
+		return false
+	}
 	entries: [dynamic]Zip_Entry_Ref
 	entries.allocator = context.allocator
-	defer delete(entries)
 	parsed := 0
 	at := 0
 	for at + 46 <= cd_size {
@@ -159,17 +192,72 @@ zip_find_central :: proc(f: ^os.File, size: i64, wanted: []Zip_Name) -> (data: [
 		}
 		at = next
 	}
-	if entries_total > 0 && parsed == 0 do return nil, "", false, false
-
-	for w in wanted {
-		for e in entries {
-			if len(e.name) != len(w.path) || !strings.equal_fold(e.name, w.path) do continue
-			if d, dok := zip_read_central_entry(f, size, e); dok {
-				return d, w.mime, true, true
-			}
+	if entries_total > 0 && parsed == 0 {
+		delete(entries)
+		delete(cd)
+		return false
+	}
+	idx.cd = cd
+	idx.entries = entries
+	idx.by_name = make(map[string]int, len(entries), context.allocator)
+	for e, ei in entries {
+		key := strings.to_lower(e.name, context.allocator)
+		if _, has := idx.by_name[key]; has {
+			delete(key)
+		} else {
+			idx.by_name[key] = ei
 		}
 	}
-	return nil, "", false, true
+	idx.have_central = true
+	return true
+}
+
+@(private="package")
+zip_index_open :: proc(path: string) -> (idx: ^Zip_Index, ok: bool) {
+	f, oerr := os.open(path)
+	if oerr != nil do return nil, false
+	size, serr := os.file_size(f)
+	if serr != nil || size <= 0 {
+		os.close(f)
+		return nil, false
+	}
+	idx = new(Zip_Index, context.allocator)
+	idx.path = strings.clone(path, context.allocator)
+	idx.file = f
+	idx.size = size
+	idx.file_open = true
+	if !zip_parse_central(idx) {
+		os.close(idx.file)
+		idx.file_open = false
+		idx.have_central = false
+	}
+	return idx, true
+}
+
+// Find one wanted name (case-insensitively, in wanted order) in an opened archive. Data is
+// owned by the caller; mime is a slice of the matched wanted entry.
+@(private="package")
+zip_index_find :: proc(idx: ^Zip_Index, wanted: []Zip_Name) -> (mime: string, data: []u8, ok: bool) {
+	if idx == nil || len(wanted) == 0 do return "", nil, false
+	if !idx.have_central {
+		d, m, fnd := zip_find_local(idx.path, wanted)
+		if !fnd do return "", nil, false
+		return m, d, true
+	}
+	for w in wanted {
+		key := strings.to_lower(w.path, context.temp_allocator)
+		ei, has := idx.by_name[key]
+		if !has do continue
+		e := idx.entries[ei]
+		if d, dok := zip_read_central_entry(idx.file, idx.size, e); dok do return w.mime, d, true
+		// Duplicate names: keep the original first-success search for entries the first one missed.
+		for other, oi in idx.entries {
+			if oi == ei do continue
+			if len(other.name) != len(w.path) || !strings.equal_fold(other.name, w.path) do continue
+			if d, dok := zip_read_central_entry(idx.file, idx.size, other); dok do return w.mime, d, true
+		}
+	}
+	return "", nil, false
 }
 
 @(private)
@@ -249,17 +337,8 @@ read_pk3_entry :: proc(archive_path, entry: string) -> ([]u8, bool) {
 @(private="package")
 find_zip_entry :: proc(path: string, wanted: []Zip_Name) -> (mime: string, data: []u8, ok: bool) {
 	if len(wanted) == 0 do return "", nil, false
-	f, oerr := os.open(path)
-	if oerr != nil do return "", nil, false
-	defer os.close(f)
-	size, serr := os.file_size(f)
-	if serr != nil || size <= 0 do return "", nil, false
-	d, m, fnd, central_ok := zip_find_central(f, size, wanted)
-	if central_ok {
-		if !fnd do return "", nil, false
-		return m, d, true
-	}
-	d2, m2, fnd2 := zip_find_local(path, wanted)
-	if !fnd2 do return "", nil, false
-	return m2, d2, true
+	idx, iok := zip_index_open(path)
+	if !iok do return "", nil, false
+	defer zip_index_destroy(idx)
+	return zip_index_find(idx, wanted)
 }
