@@ -100,29 +100,34 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		}
 		p := &parts[pi]
 	}
-	// Smooth vertex normals average the smooth faces at each point; flat faces use their own.
+	// Smooth vertex normals average the smooth faces at each spatial point (so a point split
+	// across UV seams keeps one smooth normal); flat faces use their own.
 	face_normals := make([]scene.Vec3, len(m.faces), context.temp_allocator)
-	smooth_acc := make([]scene.Vec3, len(m.positions), context.temp_allocator)
+	smooth_acc := make(map[[3]f32]scene.Vec3, len(m.positions), context.temp_allocator)
 	for f, fi in m.faces {
 		fn := scene.mesh_face_normal(m, fi)
 		if gltf_len(fn) < 1e-9 do fn = {0, 1, 0}   // glTF wants unit normals, even on a face with no area
 		face_normals[fi] = fn
 		if f.smooth {
 			for k in 0 ..< f.count {
-				v := m.corners[f.first + k].vertex
-				smooth_acc[v].x += fn.x
-				smooth_acc[v].y += fn.y
-				smooth_acc[v].z += fn.z
+				p := m.positions[m.corners[f.first + k].vertex]
+				acc := smooth_acc[p]
+				acc.x += fn.x
+				acc.y += fn.y
+				acc.z += fn.z
+				smooth_acc[p] = acc
 			}
 		}
 	}
-	for &n in smooth_acc {
+	for p in smooth_acc {
+		n := smooth_acc[p]
 		l := gltf_len(n)
 		if l > 1e-9 {
 			n.x /= l; n.y /= l; n.z /= l
 		} else {
 			n = {}
 		}
+		smooth_acc[p] = n
 	}
 	// Vertex dedup key: group, point, texture position, normal and smooth/flat side.
 	V_Key :: struct {
@@ -145,8 +150,10 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 				c := m.corners[ci]
 				nrm := fn
 				if f.smooth {
-					nrm = smooth_acc[c.vertex]
-					if gltf_len(nrm) < 1e-9 do nrm = fn
+					if acc, has := smooth_acc[m.positions[c.vertex]]; has {
+						nrm = acc
+						if gltf_len(nrm) < 1e-9 do nrm = fn
+					}
 				}
 				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
 				li, has := vmap[vk]

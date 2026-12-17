@@ -55,7 +55,8 @@ mirror_keeps_frames_and_uvs_in_step :: proc(t: ^testing.T) {
 	moved: [dynamic]scene.Vec3
 	for p in m.positions do append(&moved, p + {0, 1, 0})
 	append(&m.frames, moved)
-	uv_before := m.corners[0].uv
+	original_last := m.faces[len(m.faces) - 1]
+	uv_before := m.corners[original_last.first].uv
 	testing.expect(t, scene.mesh_mirror(&m, 0), "mirror succeeds")
 	testing.expectf(t, len(m.frames[0]) == len(m.positions), "mirrored animation frame is aligned")
 	last := m.faces[len(m.faces) - 1]
