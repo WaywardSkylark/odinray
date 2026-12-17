@@ -389,9 +389,11 @@ mesh_tools_survive_randomized_edits :: proc(t: ^testing.T) {
 				}
 				if changed && have_before {
 					after := scene.mesh_clone(mesh^)
+					original := scene.mesh_clone(before)   // the commit takes before and frees it
+					defer scene.mesh_destroy(&original)
 					scene.mesh_edit_commit(&s, &h, mid, before)
 					scene.undo(&s, &h)
-					if !fuzz_mesh_same(mesh, &before) {
+					if !fuzz_mesh_same(mesh, &original) {
 						fuzz_report(seed, sc.name, step, "undo did not restore the mesh")
 						scene.mesh_destroy(&after)
 						failed = true

@@ -126,6 +126,11 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, "render game")
 		wline(w)
 	}
+	if s.level != {} {   // Quake without Light with odinray, the default, writes nothing
+		keys := scene.LEVEL_GAME_KEYS
+		wstr(w, fmt.tprintf("level game %s bake %s", keys[clamp(s.level.game, 0, len(keys) - 1)], "on" if s.level.bake else "off"))
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -845,6 +850,15 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			case "game":     tmp.render_mode = .Game
 			case:            fail(&r, fmt.tprintf("unknown render mode \"%s\"", r.fields[1]))
 			}
+		case "level":   // level game q1|q2|q3|oa bake on|off
+			if !need(&r, 5) || !words(&r, 1, "game") || !words(&r, 3, "bake") do break
+			game := -1
+			for k, i in scene.LEVEL_GAME_KEYS do if k == r.fields[2] do game = i
+			if game < 0 {
+				fail(&r, fmt.tprintf("unknown level game \"%s\"", r.fields[2]))
+				break
+			}
+			tmp.level = {game = game, bake = r.fields[4] == "on"}
 		case "pattern":
 			read_pattern(&r, &tmp)
 		case "material":

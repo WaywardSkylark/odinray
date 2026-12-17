@@ -201,6 +201,15 @@ Camera :: struct {
 	lens:     [4]f32,
 }
 
+// The Level drawer's choices kept with the scene: the game (0 Quake, 1 Quake II, 2 Quake III
+// Arena, 3 OpenArena) and Light with odinray. The game folder and engine belong to the computer.
+Level_Settings :: struct {
+	game: int,
+	bake: bool,
+}
+
+LEVEL_GAME_KEYS :: [4]string{"q1", "q2", "q3", "oa"}   // as in the scene file and --level
+
 Scene :: struct {
 	nodes:      [dynamic]Node,
 	materials:  [dynamic]Material,
@@ -209,6 +218,7 @@ Scene :: struct {
 	camera:     Camera,
 	sky:        Sky,
 	render_mode: Render_Mode,
+	level:       Level_Settings,
 	edit_count: u64,   // bumped on every change; the renderer watches it
 	// Terrain heights an edit replaced. Older undo steps can still point at them (a move step
 	// keeps the whole shape), so they are freed only with the scene.

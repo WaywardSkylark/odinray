@@ -10,11 +10,29 @@ import sdl "vendor:sdl3"
 
 SETTINGS_FILE_NAME :: "settings.txt"
 
-// The file also keeps the panel palette's name, so one settings file serves the whole app.
+// The file also keeps the panel palette's name, and the Level drawer's game folder and engine,
+// which belong to this computer rather than to a scene: one settings file serves the whole app.
 Settings :: struct {
 	enabled: bool,
 	palette: [16]u8,   // "sky" or "mint"; empty means the default
 	palette_len: int,
+	game_folder: [160]u8,
+	game_folder_len: int,
+	engine: [160]u8,
+	engine_len: int,
+}
+
+settings_game_folder :: proc(s: ^Settings) -> string { return string(s.game_folder[:s.game_folder_len]) }
+settings_engine :: proc(s: ^Settings) -> string { return string(s.engine[:s.engine_len]) }
+
+set_settings_game_folder :: proc(s: ^Settings, path: string) {
+	s.game_folder_len = min(len(path), len(s.game_folder))
+	copy(s.game_folder[:], path[:s.game_folder_len])
+}
+
+set_settings_engine :: proc(s: ^Settings, path: string) {
+	s.engine_len = min(len(path), len(s.engine))
+	copy(s.engine[:], path[:s.engine_len])
 }
 
 settings_palette :: proc(s: ^Settings) -> string {
@@ -63,6 +81,13 @@ load_settings :: proc(path: string) -> Settings {
 		if eq <= 0 do continue
 		key := strings.trim_space(line[:eq])
 		value := line[eq + 1:]
+		// A path may hold # or ;, so the folder and engine lines have no end-of-line comments.
+		if strings.equal_fold(key, "game_folder") || strings.equal_fold(key, "engine") {
+			value = strings.trim_space(value)
+			if strings.equal_fold(key, "engine") do set_settings_engine(&settings, value)
+			else do set_settings_game_folder(&settings, value)
+			continue
+		}
 		for i in 0 ..< len(value) {
 			if value[i] == '#' || value[i] == ';' {
 				value = value[:i]
@@ -95,6 +120,16 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	strings.write_string(&b, "enabled=true\n" if settings.enabled else "enabled=false\n")
 	if p := settings_palette(&settings); p != "" {
 		strings.write_string(&b, "palette=")
+		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	if p := settings_game_folder(&settings); p != "" {
+		strings.write_string(&b, "game_folder=")
+		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	if p := settings_engine(&settings); p != "" {
+		strings.write_string(&b, "engine=")
 		strings.write_string(&b, p)
 		strings.write_byte(&b, '\n')
 	}
