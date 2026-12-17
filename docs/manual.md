@@ -1,152 +1,367 @@
 # odinray manual
 
-odinray is a small 3D modeler with a CPU raytracer. You build a scene from simple shapes and it
-renders a picture of it, getting sharper the longer you leave it.
+odinray is a small 3D modeler with a raytracer. You build a scene from simple shapes, paint and
+pose models, and it renders a picture of it that gets sharper the longer you leave it. It can
+also turn a scene into a level for Quake, Quake II, Quake III Arena or OpenArena.
 
-## Where it is today
+## Getting started
 
-The window opens on the first scene: a sphere on the ground under a sun. Drag to look around it,
-and press R to see it raytraced with its shadow. The render starts rough and sharpens over about
-three seconds, and starts again whenever you move the camera.
+A splash shows for a moment when odinray starts; a click or Esc skips it. Then the window opens
+on the first scene: a sphere on the ground under a sun. Drag to look around it, and press R to
+see it raytraced with its shadow. The render starts rough and sharpens over a few seconds, and
+starts again whenever you move the camera.
 
 ## The window
 
-- **Title bar** (top): the scene's name (a `*` after it means unsaved changes), the File menu,
-  Undo and Redo, and on the right **Render!** (the same as R) and **Keys** (the same as F1).
+- **Title bar** (top): odinray's name, the scene's name (a `*` after it means unsaved changes),
+  the **File** menu, **Undo** and **Redo**, and on the right **Render!** (the same as R; it reads
+  **Back** while the render shows) and **Keys** (the same as F1).
 - **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Rig, Sky
-  and Level.
-- **Drawer** (beside the tools): the chosen tool's name, what it is for, and its controls.
-- **Things shelf** (right): everything in the scene, each with a little picture; click one to
-  select it. The `>` button folds the shelf away for a bigger picture, and `<` brings it back.
+  and Level. While you edit a shape's points the other tools are greyed out.
+- **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
+  controls. Shape and Look ask you to click a thing first when nothing is selected.
+- **Things shelf** (right): everything in the scene, each with a little picture in the thing's
+  own colour; click one to select it, and use the mouse wheel when the list is long. The `>`
+  button folds the shelf away for a bigger picture, and `<` brings it back.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
-  render quality in Sky), and the helper, whose speech bubble says what you can do next and what
-  just happened.
+  paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
+  bubble says what you can do next and what just happened: how far a render has got, where a
+  file was saved, or what went wrong.
+- Rest the pointer on a button and a short hint says what it does.
+
+The pointer changes with what it is over: an arrow over the panels, a crosshair over the view, an
+open hand over a shape you can pick up, a closed hand while you drag the view, a shape or a
+point, an I-beam over a box you can type in, and an hourglass when a render or a level export
+has been running for more than two seconds.
 
 ## Keys and mouse
 
+F1, or **Keys** in the title bar, shows this list over the picture.
+
 | Do this | To |
 | --- | --- |
-| Drag on the ground or sky | turn the camera around the scene |
+| Drag on empty space | turn the camera around the scene |
 | Mouse wheel | move the camera in or out |
-| R | switch between the fast viewport and the raytraced picture |
-| Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing. In Paint, Rig and Sculpt a click on another thing picks that thing instead |
+| Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
-| Esc or closing the window, with unsaved changes | asks first: Save, Don't save, or Cancel. A `*` after the scene's name in the title bar means there are unsaved changes (turning the camera does not count) |
-| Ctrl+Z, or Undo in the title bar | undo the last change (Redo, or Ctrl+Y, brings it back) |
-| F, or Look at it | turn the camera onto the selected shape, or in edit mode onto the picked parts (the whole shape when none are picked) |
-| G, or X-ray | in edit mode: see through the shape, so hidden points, edges and faces show; Shift+drag then picks hidden parts too |
-| + and - , L | in edit mode: + (or =) grows the picks by one step, - shrinks them; L picks the whole connected piece under the pointer (Shift+L adds it) |
-| Ctrl+Y or Ctrl+Shift+Z | redo |
-| Click a thing on the Things shelf | select it |
-| Drag left or right on X, Y or Z | move the selected shape along that axis; or click the number, type a new one and press Enter (Esc keeps the old one) |
-| Delete | remove the selected shape (Ctrl+Z brings it back) |
-| Sphere, Box, Tube, Ring, Cone, Mesh or Hills stamp in the Add tray | add that shape (a cylinder, torus, editable mesh box or terrain for Tube, Ring, Mesh and Hills) where the camera is looking |
-| Terrain | add a landscape |
-| Player start | place a player start for a Quake, Quake II, Quake III Arena or OpenArena level on the ground where the camera is looking; Turn on the Shape tab is its facing |
-| Game item | place a health, armor, weapon or ammo pickup for the level where the camera is looking; pick its Kind on the Shape tab |
-| Level room | add a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp and a player start, grouped so it moves as one; a quick start for a level. One undo step |
-| Drag left or right on Scale | make the selected shape smaller or larger |
-| Drag left or right on Turn or Tilt | spin the selected shape about the upright axis, or lean it |
-| File menu in the title bar | New (Ctrl+N), Open... (Ctrl+O), Save (Ctrl+S), Save as... (Ctrl+Shift+S) and Import... use your system's file windows. Save writes to the file you opened, or asks for a name the first time. New and Open ask first when there are unsaved changes |
-| File menu: Sounds: On / Sounds: Off | turn the interface sounds on or off; the setting is remembered between sessions |
-| Add, Shape, Look, Paint, Rig, Sky, Level in the tool column | choose the tool: its controls show in the drawer and its stamps in the tray |
-| Look tab: Preset list, or a material stamp in the tray | turn the selected shape into a ready-made material: plastic, rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint or lamp |
-| Look tab: Hue, Vivid, Light, Matte, Metal, Clear, Glow sliders | fine-tune the material: Hue picks the colour round the rainbow, Vivid how strong it is, Light how bright; Matte runs from polished (0) to dull (1), Clear makes it see-through like glass, Glow makes it give off light (shapes that share a material change together) |
-| Look tab: pattern list and Size | give the material a checker, stripes, noise, terrain or zigzag colouring; Size sets how big the pattern is (the second colour is picked for you) |
-| Look tab: Own copy (shown when shapes share a material) | give the selected shape its own copy of the material, so changes stop affecting the others |
-| Click a boolean that is already selected | selects the part under the pointer; click again for the whole boolean |
-| Shape tab: Take apart | shown for a boolean: frees the shapes inside it, where they are |
-| Rest the pointer on a button | a short hint says what it does |
-| The pointer's shape | an arrow over the panel, a crosshair over the view, an open hand over a shape you can pick up, a closed hand while you drag the view or a shape, an I-beam over a box you can type in, an hourglass when a render or level export has run for more than two seconds |
-| Shape tab: the name box | click it and type to rename the selected object. Enter or a click elsewhere keeps the name, Esc cancels |
-| Shape tab: With, then Join, Cut or Overlap | make a boolean from the selected object and the one chosen in the list: both as one, the second cut out of the first, or only where they overlap. Ctrl+Z takes it apart |
-| Shape tab, with a Game item selected | X, Y and Z set where it stands and Kind picks a health, armor, weapon or ammo pickup; Delete removes it. There is no Scale, Turn or Tilt |
-| Sky tab: Sun disc, Glow, Horiz, Haze | show the sun, glow around it, brighten the horizon, fade far things |
-| Sky tray: Draft, Normal, Fine | Draft is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp light |
-| Level tab: Game, Folder..., Export level | choose Quake, Quake II, Quake III Arena or OpenArena; for Quake/Quake II pick the game folder (id1 or baseq2) so texture colours use its palette, or leave it empty for a grey ramp; Q3/OpenArena need no palette. Export level writes the map and compiled BSP beside the scene file (a WAD for Quake, textures/odinray/*.wal for Quake II, or a drop-in .pk3 with textures and shader for Q3/OpenArena) while you keep working; the tab shows each compile step, and Cancel stops after the step that is running |
-| Level tab: Game look | saved with the scene. Off (Artistic, the default): glass in the view bends what is behind it, takes the material's tint and reflects the sky toward its edges. On (Game): glass in the view looks as the picked game shows it: flat and see-through for Quake III Arena and OpenArena (about 30 percent opaque when fully clear) and Quake II (33 or 66 percent), solid for Quake. The raytraced render keeps real glass either way |
-| Level tab: Play, Engine... | after an export, Play copies the level where the game reads it (Quake and Quake II: maps/ in the game folder; Quake III Arena and OpenArena: the .pk3 into baseq3 or baseoa in the game's home folder) and starts an engine found on the PATH or as a Flatpak (Quakespasm, Yamagi Quake II, ioquake3, OpenArena). Engine... picks another program for this session. The helper's bubble says where the level went, or what is missing |
-| F1 | show or hide a list of the keys over the picture |
+| R | switch between the fast view and the raytraced picture |
+| F | turn the camera onto the selection (in edit mode, onto the picked parts) |
+| Tab | edit the selected shape's points, edges and faces; Tab again when done |
+| Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
+| Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
-| Tab | with a shape selected: edit its shape (the same as the Shape tab's Edit shape button); Tab again when done. A sphere, box, cylinder, cone or torus first becomes a mesh of the same form (one undo step) |
-| Edit mode: Points / Edges / Faces | what a click picks. Click picks one, Shift+click adds or removes one, Shift+drag from empty space adds everything inside a rectangle, a double-click picks a whole loop (in Edges the edge loop, in Faces the ring of faces across the nearest edge; Shift adds it), a click on empty space clears; dragging a picked part moves it across the screen; press X, Y or Z while dragging to move it along that axis only (the same key again frees it); hold Ctrl while dragging to move in tidy steps, and the helper's bubble shows how far it has moved |
-| Edit mode: Extrude, Inset, Delete, Flip | with faces picked: push them out with new sides, put a smaller face inside each, remove them, or turn them round to look the other way. Each is one undo step |
-| Edit mode: Split, Loop cut, Subdivide, Join points | Split puts a new point in the middle of each picked edge; Loop cut cuts the ring of faces across the first picked edge in two; Subdivide splits each picked face into smaller ones. With two or more points picked: make them one point, halfway between them |
-| Edit mode: Bevel, Weld | Bevel cuts the picked edges off with a narrow face (edges between two four-sided faces); edges that meet, such as all round the top of a box, are cut together with neat corners. Weld, in Points, joins points that sit on top of each other: imported models are often split at their texture seams |
-| Edit mode: Fill hole, Bridge | In Edges, pick an edge on the rim of a hole (after Delete, say) and Fill hole closes it with one face. Pick one edge on each of two holes with the same number of points and Bridge joins them with a tube of faces |
-| Edit mode: Dissolve, Extend | In Edges: Dissolve removes the picked edges and joins the two faces beside each into one. Extend grows new faces out from open edges (the rim of a hole), in the faces' own direction by half the edges' length; drag them on from there |
-| Edit mode: Duplicate, Separate | In Faces: Duplicate copies the picked faces in place and keeps the copies picked, so a drag moves them away. Separate makes the picked faces a shape of their own ("name part" in the list), in the same place |
-| Edit mode: Triangles to quads, All to triangles | In Faces with nothing picked. Triangles to quads joins flat pairs of triangles into four-sided faces (Quake models are all triangles; Loop cut and Bevel need four sides). All to triangles cuts every face into triangles, as games want them |
-| Edit mode: X, Y, Z fields | with parts picked: where the middle of the picked points is. Type a number (or drag on the letter) to move them all there exactly |
-| Shape tab, for a model: With, then Join into this one | makes two models one: the other's faces move into this model where they are now (they take this model's material), and the other goes from the list. Animated models need the same number of frames |
-| Edit mode: Round | round the whole shape off: corners soften and each face becomes four, with smooth shading. Press it again to round more |
-| Edit mode: Connect | with exactly two points picked that lie across one face: split that face along a new edge between them |
-| Edit mode: Mirror X | build the other half of the shape across its own middle (x = 0) and join the halves there. Model one half, then mirror it |
-| Edit mode: Smooth, Flat, Pick all | Smooth shades the picked faces as one rounded surface, Flat shows each face; Pick all picks every point, edge or face |
-| Add tab: Import... | choose an .obj, .gltf or .glb (glTF, what Blender, Godot, Unity and Unreal use), .md3 (Quake III), .md2 (Quake II) or .mdl (Quake) model, a compiled Quake, Quake II or Quake III/OpenArena `.bsp` level, or a `.map` source file. Models stand on the ground where the camera looks; Quake models are scaled from Quake units (about 32 to a metre). glTF brings in shapes, materials, textures and cut-outs, morph targets and skinned rigs with their animations. A `.bsp` level is brought in where it was built: one mesh per entity model, one group per texture, and its player starts as Player start items; the Level tab's game folder is used to find its texture images, otherwise each texture gets a flat colour. A `.map` file is turned into meshes the same way, with its player starts and its lights as glowing spheres; Quake III brush primitives and patches are skipped and the helper's bubble says so. One undo step |
-| Add tab: Import whole player | shown when the path is a Quake III player's lower.md3, upper.md3 or head.md3: brings in all three joined at their tags, so playing the legs carries the body and head. One undo step |
-| Paint tab | the "Painting on" card names the selected thing. A plain shape (sphere, box, tube...) needs one press of **Make it paintable** first: it becomes a model in one undo step. Things that can't take paint (planes, the player start, lights) say so. Choose a colour in the drawer or one of the ten big swatches in the tray, pick a brush size (8, 16, 32 or 64), and drag on the model to paint; the round brush shows its size and colour under the pointer. Soft and Opacity shape the brush. Each stroke is one undo step. A model with no picture gets a white one; saving writes painted pictures as PNG beside the scene and never changes the original picture file |
-| Shape tab: Frame, Play (animated models) | for a model with animation frames (a Quake model): drag Frame to look at one, or Play to run them at 10 a second. Looking changes nothing in the model. Edit mode shows frame 0, and moving points moves them by the same amount in every frame |
-| Edit mode: Save OBJ | write the shape to `<its name>.obj` in the folder odinray was started from, for other programs. If that file exists, the first press only warns; press again to replace it |
+| F1 | show or hide the list of keys |
 | Esc | leave edit mode; otherwise quit |
+
+Edit mode adds its own keys; they are listed under **Editing a shape** below.
+
+Closing the window or pressing Esc with unsaved changes asks first: **Save**, **Don't save** or
+**Cancel**. Turning the camera does not count as a change.
+
+## File menu
+
+**New**, **Open...**, **Save**, **Save as...** and **Import...** use your system's file windows.
+Save writes to the file you opened, or asks for a name the first time. New and Open ask first
+when there are unsaved changes.
+
+**Sounds: On** / **Sounds: Off** turns the interface sounds on or off: a click, a tab changing, a
+toggle going on or off, an error, and a chime when a level export finishes. The setting is
+remembered between sessions.
+
+## Add
+
+The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the tray
+add that shape where the camera is looking: a ball, a box, a cylinder, a torus, a cone, a box of
+faces you can edit point by point, or a landscape of hills you can sculpt.
+
+The drawer has:
+
+- **Import...**: bring in a model or a level. See **Importing** below.
+- **Import whole player**: shown when the file chosen last is a Quake III player's lower.md3,
+  upper.md3 or head.md3: brings in all three joined, so playing the legs carries the body and
+  head. Choosing one of those files in Import... already does this.
+- **Player start**: where the player begins in an exported level, placed on the ground where the
+  camera is looking. Its Turn in the Shape drawer is the way it faces.
+- **Game item**: a pickup for the level (health to begin with; choose its Kind in the Shape
+  drawer).
+- **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp
+  and a player start, grouped so it moves as one: a quick start for a level. One undo step.
+
+## Shape
+
+The Shape drawer moves, sizes and turns the selected thing.
+
+- The **name box** at the top: click it and type to rename. Enter or a click elsewhere keeps the
+  name, Esc cancels.
+- **X**, **Y**, **Z**: drag left or right on one to move the thing along that axis; or click the
+  number, type a new one and press Enter (Esc keeps the old one).
+- **Scale**: drag to make it smaller or larger. **Turn** and **Tilt**: spin it about the upright
+  axis, or lean it.
+- **Delete**: remove it (Ctrl+Z brings it back).
+- **Edit shape** (or Tab): edit its points, edges and faces. A sphere, box, cylinder, cone or
+  torus first becomes a mesh of the same form (one undo step).
+- **With**, then **Join**, **Cut** or **Overlap**: make a boolean from the selected thing and the
+  one chosen in the list: both as one, the second cut out of the first, or only where they
+  overlap. Ctrl+Z takes it apart. Clicking a boolean that is already selected selects the part
+  under the pointer; click again for the whole boolean. **Take apart** frees the shapes inside a
+  boolean, where they are.
+- For a model: **With**, then **Join into this one** makes two models one: the other's faces move
+  into this model where they are now (they take this model's material), and the other goes from
+  the shelf.
+- For a model with animation frames (a Quake model, say): drag **Frame** to look at one, or turn
+  on **Play** to run them at 10 a second. Looking changes nothing in the model.
+- For a Game item: X, Y and Z set where it stands and **Kind** picks a health, armor, weapon or
+  ammo pickup. There is no Scale, Turn or Tilt.
+- **Look at it** (or F): turn the camera onto the selected thing.
+
+## Editing a shape
+
+Press Tab, or **Edit shape** in the Shape drawer, with a shape selected. **Done**, Tab or Esc
+goes back.
+
+**Points**, **Edges** and **Faces** at the top choose what a click picks.
+
+| Do this | To |
+| --- | --- |
+| Click | pick one part; a click on empty space clears the picks |
+| Shift+click | add or remove one |
+| Shift+drag from empty space | add everything inside a rectangle |
+| Double-click | pick a whole loop: in Edges the edge loop, in Faces the ring of faces across the nearest edge (Shift adds it) |
+| Drag a picked part | move the picks across the screen; the helper's bubble shows how far |
+| X, Y or Z while dragging | move along that axis only (the same key again frees it) |
+| Ctrl while dragging | move in tidy steps |
+| + (or =) and - | grow the picks by one step, or shrink them |
+| L | pick the whole connected piece under the pointer (Shift+L adds it) |
+| G, or **X-ray** | see through the shape, so hidden parts show; Shift+drag then picks hidden parts too |
+| F, or **Look at it** | turn the camera onto the picked parts (the whole shape when none are picked) |
+
+With parts picked, the **X**, **Y**, **Z** fields show where the middle of the picked points is:
+type a number, or drag on the letter, to move them all there exactly.
+
+The buttons change with what is picked:
+
+- **Faces**, with faces picked: **Extrude** pushes them out with new sides, **Inset** puts a
+  smaller face inside each, **Delete** removes them, **Flip** turns them round to face the other
+  way, **Subdivide** splits each into smaller faces, **Duplicate** copies them in place and keeps
+  the copies picked (so a drag moves them away), **Separate** makes them a shape of their own
+  ("name part" on the shelf), in the same place. **Smooth** shades them as one rounded surface;
+  when they already are, the button reads **Flat** and shows each face again.
+- **Faces**, with nothing picked: **Triangles to quads** joins flat pairs of triangles into
+  four-sided faces (Quake models are all triangles; Loop cut and Bevel need four sides), and
+  **All to triangles** cuts every face into triangles, as games want them.
+- **Edges**: **Split** puts a new point in the middle of each picked edge. **Loop cut** cuts the
+  ring of faces across the first picked edge in two. **Bevel** cuts the picked edges off with a
+  narrow face (edges between two four-sided faces); edges that meet, such as all round the top
+  of a box, are cut together with neat corners. **Dissolve** removes the picked edges and joins
+  the faces beside each into one. **Fill hole**: pick an edge on the rim of a hole and it closes
+  it with one face. **Bridge**: pick one edge on each of two holes with the same number of points
+  and it joins them with a tube of faces. **Extend** grows new faces out from open edges (the rim
+  of a hole), by half the edges' length; drag them on from there.
+- **Points**: **Join** makes two or more picked points one point, halfway between them.
+  **Connect**, with exactly two points picked that lie across one face, splits that face along a
+  new edge between them. **Weld** joins points that sit on top of each other: imported models are
+  often split at their texture seams.
+- Always there: **Round** rounds the whole shape off (corners soften, each face becomes four, with
+  smooth shading; press again to round more). **Mirror X** builds the other half of the shape
+  across its own middle and joins the halves: model one half, then mirror it. **Pick all** picks
+  every point, edge or face. **Save OBJ** writes the shape to `<its name>.obj` in the folder
+  odinray was started from, for other programs; if that file exists, the first press only warns
+  and a second press replaces it.
+
+Each change is one undo step. An animated model shows frame 0 while you edit it, and moving
+points moves them by the same amount in every frame.
 
 ## Sculpting terrain
 
-- Select a terrain on the Things shelf (or add one with the Add tray's Hills stamp), then open the Shape tab and press Sculpt.
-- Outside Sculpt, X, Y and Z move the terrain; Width, Depth and Height set its overall size; Detail picks a grid of 33, 65, 129 or 257 samples per side.
-- Seed and Roughness are used by the Hills generator: changing them keeps the current heights until you press Start over's Hills button.
-- Start over has Flat, which clears all heights to level ground, and Hills, which makes new hills from the current Seed and Roughness.
-- Raise builds the terrain up under the brush, Lower digs it down, Smooth evens out bumps and Flatten pulls the ground toward the height where the stroke started.
-- Size sets the brush circle's width in screen pixels, Strength how much each pass changes the height, and Soft how quickly the edge of the brush fades.
-- Drag on the terrain to sculpt; drag on empty space to turn the camera, and use the mouse wheel to zoom. Click Sculpt again when you are done to go back to the normal Shape controls.
-- Each drag is one stroke and one undo step: Ctrl+Z undoes the whole stroke. Terrain settings changes can also be undone with Ctrl+Z.
-- Saving the scene keeps the sculpted heights beside the scene, so they are there when you open it again.
+- Select a terrain (or add one with the Hills stamp), choose the Shape tool and press **Sculpt**.
+- Outside Sculpt, **X**, **Y** and **Z** move the terrain; **Width**, **Depth** and **Height** set
+  its size; **Detail** picks a grid of 33x33, 65x65, 129x129 or 257x257 samples, keeping the
+  shape it has.
+- **Seed** and **Roughness** are used by the Hills generator: changing them keeps the current
+  heights until you press Start over's **Hills** button.
+- **Start over** has **Flat**, which clears all heights to level ground, and **Hills**, which makes
+  new hills from the current Seed and Roughness.
+- In Sculpt, **Raise** builds the ground up under the brush, **Lower** digs it down, **Smooth**
+  evens out bumps and **Flatten** pulls it toward the height where the stroke started. **Size**
+  sets the brush circle's width in screen pixels, **Strength** how much each pass changes the
+  height, and **Soft** how quickly the edge of the brush fades.
+- Drag on the terrain to sculpt; drag on empty space to turn the camera, and use the mouse wheel
+  to zoom. Press Sculpt again, or select something else, to go back to the normal controls.
+- Each drag is one stroke and one undo step. Changes to the terrain's settings can be undone too.
+- Saving the scene keeps the sculpted heights beside the scene file, so they are there when you
+  open it again.
+
+## Look
+
+The Look drawer sets the selected thing's material.
+
+- **Preset...**, or a stamp in the tray, makes it a ready-made material. The list has plastic,
+  rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint and lamp; the
+  tray holds Plastic, Rubber, Ceramic, Chrome, Gold, Copper, Glass, Car and Lamp.
+- **Hue** picks the colour round the rainbow, **Vivid** how strong it is,
+  **Light** how bright.
+- **Matte** runs from polished (0) to dull (1), **Metal** makes it a metal, **Clear** makes it
+  see-through like glass, and **Glow** makes it give off light.
+- The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
+  it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
+- Things that share a material change together. **Own copy** (shown when they share one) gives
+  the selected thing its own copy, so changes stop affecting the others.
+
+## Paint
+
+- The **Painting on** card names the selected thing. A sphere, box, tube, ring or cone needs one
+  press of **Make it paintable** first: it becomes a model, in one undo step. Things that can't
+  take paint say so.
+- Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the tray (a narrow
+  window shows fewer), and a **Brush size** from the four dots (8, 16, 32 or 64 pixels across).
+  **Soft** fades the brush's edge (0 is a hard edge) and **Opacity** sets how strongly each stroke
+  covers.
+- Drag on the model to paint; a ring shows the brush's size, with its colour in the middle. Each
+  stroke is one undo step.
+- A model with no picture gets a white one. Saving the scene writes painted pictures as PNG files
+  beside it and never changes the original picture file.
+
+## Rig
+
+The Rig tool poses a model with bones.
+
+- Select a model, then choose the Rig tool. The bone list shows each bone indented under its
+  parent; click a bone in the list, or a joint dot on the model, to select it.
+- Drag on the model to turn the selected bone around its joint. Shift+drag moves the first bone,
+  and with it the whole model.
+- **Add bone**: press it, then click the model where the new joint should sit. The new bone
+  becomes a child of the selected bone, or the first bone when none is selected.
+- Rename a bone in the text box above the buttons; Enter or a click elsewhere keeps the name.
+- **Auto weights** makes the nearby points follow each bone. **Keep pose as frame** stores the
+  pose as a new animation frame. **Reset bone** and **Reset pose** clear one bone's pose or every
+  bone's pose, and **Delete** removes the selected bone. Every change can be undone.
+- **Weights** shows the selected bone's weights as a colour map on the model; drag on the model to
+  paint them, and the pose follows as you paint. **Add**, **Subtract** and **Smooth** choose what
+  the brush does; **Size** sets the brush circle's width in screen pixels, **Strength** how fast
+  the weights change and **Soft** how quickly the edge fades. Turn Weights off to go back to
+  posing. Each brush drag is one undo step.
+- **X-ray** lets the weight brush reach points on the far side of the model.
+
+## Sky
+
+- **Sun disc** shows the sun, **Glow** the glow around it, **Horiz** brightens the horizon and
+  **Haze** fades far things into the sky.
+- The tray's **Draft**, **Normal** and **Fine** stamps choose the render quality: Draft is fast
+  and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp
+  light.
+- **Panel colours**: **Sky** (the usual blue) or **Mint** (green). The 3D view keeps its own
+  colours. The choice is remembered between sessions.
+
+## Level
+
+The Level drawer exports the scene as a game level. See **Quake levels** below for what goes in
+it.
+
+- **Game** chooses Quake, Quake II, Quake III Arena or OpenArena.
+- **Folder...** chooses the game's folder (id1 for Quake, baseq2 for Quake II), shown under
+  **Game folder**. Quake and Quake II use it for their texture colours, or a grey ramp without
+  it; Quake III Arena and OpenArena need none. It is also where imported levels find their
+  texture pictures.
+- **Game look** (saved with the scene) changes how glass looks in the view. Off, the default:
+  glass bends what is behind it, takes the material's tint and reflects the sky toward its edges.
+  On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena and
+  OpenArena (about 30 percent opaque when fully clear) and Quake II (33 or 66 percent), solid for
+  Quake. The raytraced render keeps real glass either way.
+- **Light with odinray** (Quake III Arena and OpenArena): see below.
+- **Export level** writes the level beside the scene file (or as `level.bsp` in the current
+  folder for a scene that has not been saved) while you keep working. The drawer shows each step;
+  **Cancel** stops after the step that is running.
+- **Play**, after an export, copies the level where the game reads it and starts the game:
+  - Quake and Quake II: into maps/ in the game folder (Quake II also copies its textures). Play
+    needs the game folder for these two.
+  - Quake III Arena and OpenArena: the .pk3 into baseq3 or baseoa in the game's home folder.
+  - It looks for Quakespasm, Yamagi Quake II, ioquake3 or OpenArena on your PATH or installed as a
+    Flatpak. **Engine...** picks another program for this session. The drawer says when no engine
+    was found.
+
+## Importing
+
+**Import...** in the Add drawer or the File menu brings in:
+
+- Models: .obj, .gltf or .glb (glTF, what Blender, Godot, Unity and Unreal use), .md3 (Quake
+  III), .md2 (Quake II) or .mdl (Quake). They stand on the ground where the camera looks; Quake
+  models are scaled from Quake units (about 32 to a metre). glTF brings in shapes, materials,
+  textures and cut-outs, morph targets, and skinned rigs with their animations.
+- A compiled Quake, Quake II or Quake III/OpenArena `.bsp` level, brought in where it was built:
+  one mesh per part of the level, one group per texture, and its player starts and pickups as
+  Player start and Game item things. With the Level drawer's game folder set, its texture
+  pictures are found there; otherwise each texture gets a flat colour.
+- A `.map` source file, turned into meshes the same way, with its player starts, its pickups and
+  its lights as glowing spheres. Quake III curved patches and brush primitives are skipped, and
+  the helper's bubble says so.
+
+Each import is one undo step.
 
 ## Quake levels
 
-- Add a Player start from the Add tab; without one, the camera target is used. Its Turn is the facing in the level.
-- Game items placed in the scene become real pickups in every exported level: Quake, Quake II, Quake III Arena and OpenArena use the closest pickup for each health, armor, weapon and ammo kind.
-- The Level tab's Game picker chooses Quake, Quake II, Quake III Arena or OpenArena; Export level, or `./odinray scene.odinray --level q1|q2|q3|oa out.bsp` from a terminal, writes `<name>.map` and runs the compilers to put `<name>.bsp` in the chosen folder. On Windows, run `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` once to fill `tools\bin` with `qbsp`, `vis`, `light`, `q3map2` and `bspc`. Quake also writes `<name>.wad`; Quake II writes one 64 x 64 `.wal` per material under `textures/odinray/` beside the map. Quake III Arena and OpenArena write true-colour `.tga` images under `textures/odinray/`, a `scripts/odinray.shader` with the sky shader, skybox images under `env/`, and pack the compiled map and all assets as a drop-in `<name>.pk3` (with `maps/`, `textures/`, `scripts/` and `env/`) for `baseq3` or `baseoa`; the `.map` stays beside the `.bsp`. When `bspc` is installed, it makes `<name>.aas` for bots beside the `.bsp` and packs it into the `.pk3`; without `bspc` the level still exports with a plain message. OpenArena uses q3map2's `baseoa` game folder.
-- For Quake III Arena and OpenArena, the Level tab's **Light with odinray** (or `--bake` with `--level q3|oa`) lights the level's lightmaps with odinray's own raytracer instead of q3map2: the sun with soft shadows, the sky, glowing materials and one bounce, as in the Fine render, so the level looks like odinray's picture. q3map2 still places the lightmaps and lights the light grid for models. It takes longer; the helper's bubble shows how far it has got.
-- Glass (any material with Clear above 0) is exported as each game can show it, whatever the Game look: Quake III Arena and OpenArena get a translucent shader (`surfaceparm trans`, no lightmap, `blendFunc blend` with the material's colour and an opacity of 1 - 0.7 x Clear, at least 0.3) that casts no lightmap shadow; Quake II faces are marked window contents and translucent (33 percent opaque when Clear is 0.5 or more, 66 percent below); Quake has no see-through walls, so glass stays a solid brush.
-- One odinray unit is 32 Quake units, and odinray (x, y, z) becomes Quake (x, -z, y). Boxes become one six-plane brush; a Plane becomes one six-plane floor slab with its top at the plane's local y = 0 and 0.25 units of thickness below, covering the other level content projected into the plane space plus a 2-unit margin (a 4 x 4 square around the plane origin when the level has no other content) and using the plane node's material; in Quake and Quake II maps spheres become faceted convex brushes (12 around by 6 rings; a glowing sphere is a lamp and gets only its light, while glowing boxes, cylinders and cones keep their brushes and move their point light 0.1 units outside the nearest face, or below a ceiling lamp) and cylinders and cones become 16-sided convex brushes (Quake III/OpenArena use curved patches, below); terrain becomes two triangular prisms per cell, sampled down to at most 8 x 8 cells per terrain so a 129 x 129 grid stays under the Quake BSP limits. A glowing shape's light entity is as bright as its emission times its glowing area (light = emission x area x 300 / 20π, whole numbers from 50 to 1000), so a lamp lights the level about as it lights odinray's own render; the Level room's lamp (radius 0.5, emission 40) is 600. Planes, terrain, tori and meshes give emission x 300.
-- Quake III Arena and OpenArena emit spheres, cylinders and cones as curved `patchDef2` patch meshes instead of faceted brushes, with a simple inset clip brush inside each so players cannot slip through patch seams. Tori, booleans and meshes are left out in all four games, with one message listing them.
-- Material patterns are baked into the exported textures (Checker, Stripes and Zigzag as repeating 2D tiles; Noise uses a 2D slice and Terrain a vertical height slice); patterned brush faces carry matching texture scale/offset in the `.map`, and Quake III/OpenArena patch curves repeat the same tiles at the same world size. A hollow seal of sky brushes surrounds the level so qbsp/q3map2 does not leak. For Quake/Quake II the first sun becomes `_sunlight`, `_sunlight_mangle` and `_sunlight_color`; for Quake III/OpenArena it becomes the sky shader's `q3map_sun`. Each emissive material makes a light entity. Quake II's worldspawn also names its sky and has no `wad` key; Quake III/OpenArena spawn both `info_player_deathmatch` and `info_player_start`.
-- Palette data is read from the game folder when given (`gfx/palette.lmp` for Quake, `pics/colormap.pcx` for Quake II); Quake III/OpenArena textures need no palette. Game data is never part of odinray or its repository.
-- Compiled levels can be opened again: use Add tab Import with a `.bsp` file, or `./odinray --import level.bsp [--save scene.odinray]`. A level inside an archive can be named as `pak0.pak:maps/e1m1.bsp` or `pak0.pk3:maps/q3dm1.bsp` (`.pak`, `.pk3` and `.zip`). Quake BSP29, Quake II IBSP 38 and Quake III/OpenArena IBSP 46 files become one mesh per entity model with one group per texture, plus Player start items for `info_player_start`/`info_player_deathmatch`. Quake III patch surfaces (surface type 2) are tessellated from their control grids into triangles on import. When `--game-dir DIR` or the Sky tab's Game folder is set, texture images are looked up there (Quake miptex with the game palette, Quake II WALs loose or in PAKs, Quake III TGA/JPG/PNG loose or in PK3s); without a folder each texture gets a flat colour derived from its name.
-
-## Rigging a model
-
-The Rig tab poses a polygon mesh with bones.
-
-- Select a model on the Things shelf, then open the Rig tab. The bone list shows each bone indented under its parent; click a bone in the list or a joint dot on the model to select it.
-- Drag on the model to turn the selected bone around its joint. Shift+drag moves a root bone.
-- Add bone: click the button, then click the model where the new joint should sit. The new bone becomes a child of the selected bone, or a root when none is selected.
-- Auto weights makes the nearby points follow each bone. Rename a bone in the text field above the buttons, then press Enter or click elsewhere to keep the name.
-- Keep pose as frame stores the current pose as a new animation frame. Reset bone and Reset pose clear one bone's pose or every bone's pose, and Delete removes the selected bone. Every change can be undone.
-- Weights shows the selected bone's weights as a colour map on the model. Select a bone, then drag on the model to paint its weights; the pose updates as you paint. Turn Weights off to go back to the pose buttons.
-- In the Weights view, Add, Subtract and Smooth choose what the brush does, while Size sets the brush circle's width in screen pixels, Strength how fast the weights change and Soft how quickly the edge fades. X-ray lets the brush reach points on the far side of the model.
-- Each brush drag is one stroke and one undo step: Ctrl+Z undoes the whole stroke.
-
-The line at the bottom left says what you are looking at: the viewport and how long a frame took,
-or how the render is getting on. It is not part of a saved picture.
+- Add a Player start from the Add drawer; without one, the point the camera looks at is used.
+  Its Turn is the way the player faces.
+- Game items become real pickups in every game: each health, armor, weapon and ammo kind becomes
+  the closest pickup the game has.
+- **Export level**, or `./odinray scene.odinray --level q1|q2|q3|oa out.bsp` from a terminal,
+  writes `<name>.map` and runs the level compilers to make `<name>.bsp`. To get the compilers
+  (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on
+  Linux, or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` on Windows.
+- Quake also writes `<name>.wad`. Quake II writes one 64 x 64 `.wal` picture per material, and
+  one for the sky, under `textures/odinray/` beside the map.
+- Quake III Arena and OpenArena write true-colour textures, a shader file with the sky, and
+  skybox pictures, and pack them with the compiled map into a ready-to-use `<name>.pk3` for
+  baseq3 or baseoa; the `.map` stays beside the `.bsp`. When `bspc` is installed it also makes the
+  `<name>.aas` file bots need; without it the level still exports and the helper says so.
+- **Light with odinray** in the Level drawer (or `--bake` with `--level q3` or `--level oa`)
+  lights a Quake III Arena or OpenArena level with odinray's own raytracer instead of q3map2's:
+  the sun with soft shadows, the sky, glowing materials and one bounce, as in the Fine render,
+  so the level looks like odinray's picture. It takes longer; the helper's bubble shows how far
+  it has got.
+- Glass (any material with Clear above 0) is exported as each game can show it, whatever Game
+  look says: see-through in Quake III Arena and OpenArena (opacity 1 - 0.7 x Clear, at least 0.3,
+  casting no shadow), a window at 33 percent opacity (Clear 0.5 or more) or 66 percent in
+  Quake II, and a solid wall in Quake, which has no see-through walls.
+- Sizes: one odinray unit is 32 Quake units. Boxes become boxes. A Plane becomes a thin floor slab
+  under the rest of the level, with a small margin round it. In Quake and Quake II, spheres
+  become many-sided solids (12 around by 6 rings) and cylinders and cones 16-sided ones; Quake
+  III Arena and OpenArena make them smooth curved surfaces instead, with a solid core so players
+  can't slip through. Terrain becomes sloped blocks, at most 8 x 8 per terrain so the level stays
+  inside the games' limits. Tori, booleans and meshes are left out, with one message naming them.
+- Lights: a glowing shape becomes a light about as strong as it is in odinray's own render
+  (the Level room's lamp comes out at 600). A glowing sphere becomes only its light; glowing
+  boxes, cylinders and cones stay solid and put their light just outside. The first sun becomes
+  the game's sunlight.
+- Material patterns are painted into the exported textures, at the same size as in odinray.
+- A sealed box of sky surrounds the level so the compilers don't report a leak.
+- Game data is never part of odinray: the palette is read from your own game folder when you
+  choose one.
+- Compiled levels can be opened again: use Import... with a `.bsp` file, or
+  `./odinray --import level.bsp`. A level inside a game archive can be named like
+  `pak0.pak:maps/e1m1.bsp` or `pak0.pk3:maps/q3dm1.bsp` (`.pak`, `.pk3` and `.zip`).
 
 ## glTF models
 
-- Import keeps up to four bone weights per point and normalises them; invalid joints and
-  non-numeric weights are dropped. Skinned animations are sampled at 15 frames per second and
-  named `<animation> <n>`. Baking is capped at 512 frames and 8,000,000 stored points in total.
-- Export writes the unposed rest shape with a skin: joint nodes, inverse bind matrices, and one
-  `JOINTS_0` / `WEIGHTS_0` set per point. A rigged mesh is saved as `<scene>-meshN.glb` beside
-  the scene; a user's own glTF or OBJ file is never overwritten.
+- Import keeps up to four bone weights per point. Skinned animations are sampled at 15 frames a
+  second and named `<animation> <n>`; very long ones are cut short (at most 512 frames and
+  8,000,000 stored points in all).
+- A rigged model is saved as `<scene>-meshN.glb` beside the scene, in its rest pose with its
+  bones and weights. Your own glTF file is never overwritten.
 
 ## From the command line
 
-- `./odinray myscene.odinray` opens a scene file; `--save other.odinray` writes the scene to a file and exits.
-- Add `--panel` to `--shot` to include the interface in the picture.
-- `./odinray --shot picture.png` draws the scene to a PNG without opening a window.
-- Add `--trace` to raytrace it, and `--size 1280x720` to choose the size (640x360 if you don't say).
-- Add `--draft` to raytrace at half size (fast, blocky, for slow computers) or `--fine` for a longer, cleaner render. Both work with or without `--shot`, and match the Draft, Normal and Fine stamps in the Sky tray.
-- Add `--import FILE` to bring a model, a compiled `.bsp` level, a `.map` file or an archive entry (`archive.pk3:maps/x.bsp`) into the scene before saving or drawing it.
-- Add `--level q1 out.bsp`, `--level q2 out.bsp`, `--level q3 out.bsp` or `--level oa out.bsp` to export a level and exit; `--quake DIR` (or `--game-dir DIR`) points at the game folder for the Quake/Quake II palette and for finding imported level textures. Add `--bake` to a Quake III or OpenArena export to light it with odinray's raytracer.
+- `./odinray myscene.odinray` opens a scene file.
+- `--save other.odinray` writes the scene to a file and exits.
+- `--import FILE` brings a model, a `.bsp` level, a `.map` file or an archive entry
+  (`archive.pk3:maps/x.bsp`) into the scene first.
+- `--shot picture.png` draws the scene to a PNG without opening a window. Add `--trace` to
+  raytrace it, `--size 1280x720` to choose the size (640x360 if you don't say), `--panel` to
+  include the interface, and `--splash` to draw the splash.
+- `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
+  for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
+- `--palette sky` or `--palette mint` chooses the panel colours for this run.
+- `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`) exports a level and exits; the
+  scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder, and
+  `--bake` lights a Quake III Arena or OpenArena level with odinray's raytracer.
+- An unknown option prints the list of options.
