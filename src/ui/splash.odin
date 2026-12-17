@@ -2,6 +2,9 @@
 // The startup splash and the app icon, drawn with the kit's own palette, fonts and icons.
 package ui
 
+// The release, shown on the splash and by --version.
+VERSION :: "1.0.0"
+
 import "core:math"
 
 // The app icon at any size: a purple-to-magenta tile, a yellow ray from the top left, a teal
@@ -89,6 +92,6 @@ draw_splash :: proc(c: ^Context, progress: f32, message: string) {
 	label(c, wx + 106, wy + 82, "model  paint  pose")
 	label(c, wx + 106, wy + 92, "raytrace  build levels")
 	progress_bar(c, wx + 16, wy + 120, ww - 32, 14, progress, message)
-	label(c, wx + 16, wy + 144, "Free software, GPL-2.0-or-later", true)
+	label(c, wx + 16, wy + 144, "Version " + VERSION + ", GPL-2.0-or-later", true)
 	label(c, wx + 16, wy + 154, "Click or press a key to start", true)
 }

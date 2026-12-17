@@ -141,7 +141,7 @@ block_button :: proc(c: ^Context, id: int, r: Rect, text: string, face: u32 = CO
 		drop_shadow(c, clip, b)
 	}
 	draw_bevel(c, clip, b, fill, !pressed)
-	centred_label(c, b, b.y + (b.h - GLYPH_H) / 2 + 1, text, COLORS.text if enabled else COLORS.dim)
+	centred_label(c, b, b.y + (b.h - DISPLAY_H) / 2, text, COLORS.text if enabled else COLORS.dim)   // room for descenders (y, g, p)
 	return fired
 }
 

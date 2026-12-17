@@ -11,7 +11,7 @@ import "src:ui"
 // the right.
 TOP_H :: 20
 TOP_BUTTON_Y :: 3
-TOP_BUTTON_H :: 14
+TOP_BUTTON_H :: 15
 TOP_FILE_X :: 112
 TOP_FILE_W :: 44
 TOP_UNDO_X :: TOP_FILE_X + TOP_FILE_W + 6

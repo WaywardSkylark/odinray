@@ -1,6 +1,6 @@
 # Notes
 
-How odinray is built and why. The roadmap is in `design-item6.md`.
+How odinray is built and why. The roadmap is in [roadmap.md](roadmap.md).
 
 ## Scope
 
@@ -46,4 +46,4 @@ language in the scene file.
 - The viewport keeps a linear copy of each texture at 16 bytes per texel.
 - A painted texture keeps a raw pointer into the scene.
 - glTF blend-mode transparency draws solid; an imported model has one colour.
-- Painting a model whose texture layout reuses one area on several faces paints all of them.
+- Painting a model whose texture layout reuses one area on several faces paints all of them. New meshes give every face its own area; models made with odinray before 1.0.0 or imported with shared areas keep theirs.

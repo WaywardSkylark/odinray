@@ -39,6 +39,7 @@ SPLASH_SECONDS :: f32(1.5)
 USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
+  --version        print the version and exit
   --save SCENE     write the scene to this file and exit
   --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
@@ -875,6 +876,12 @@ main :: proc() {
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
+		case "--version":
+			fmt.printf("odinray %s\n", ui.VERSION)
+			return
+		case "--help", "-h":
+			fmt.print(USAGE)
+			return
 		case "--trace":
 			use_trace = true
 		case "--draft":   // raytrace at half size: about four times faster, blockier
