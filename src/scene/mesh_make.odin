@@ -5,16 +5,28 @@ package scene
 import "core:math"
 import "core:strings"
 
-// A box of six quads, centred on its own origin: the simplest mesh to start editing from.
+BOX_UV_COLS :: 3
+BOX_UV_ROWS :: 2
+BOX_UV_MARGIN :: f32(0.03)
+
+// A box of six quads, centred on its own origin: the simplest mesh to start editing from. Each
+// face gets its own padded cell in a 3 x 2 texture atlas so a paint stroke on one face cannot
+// land on another.
 mesh_box :: proc(size: Vec3) -> Mesh {
 	m: Mesh
 	h := size * 0.5
 	for i in 0 ..< 8 do append(&m.positions, Vec3{h.x if i & 1 != 0 else -h.x, h.y if i & 2 != 0 else -h.y, h.z if i & 4 != 0 else -h.z})
 	append(&m.groups, strings.clone("box"))
 	quads := [6][4]u32{{0, 2, 3, 1}, {4, 5, 7, 6}, {0, 1, 5, 4}, {2, 6, 7, 3}, {0, 4, 6, 2}, {1, 3, 7, 5}}
-	uvs := [4][2]f32{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
-	for q in quads {
+	for q, fi in quads {
 		q := q
+		col := fi % BOX_UV_COLS
+		row := fi / BOX_UV_COLS
+		u0 := f32(col) / f32(BOX_UV_COLS) + BOX_UV_MARGIN
+		u1 := f32(col + 1) / f32(BOX_UV_COLS) - BOX_UV_MARGIN
+		v0 := f32(row) / f32(BOX_UV_ROWS) + BOX_UV_MARGIN
+		v1 := f32(row + 1) / f32(BOX_UV_ROWS) - BOX_UV_MARGIN
+		uvs := [4][2]f32{{u0, v0}, {u1, v0}, {u1, v1}, {u0, v1}}
 		mesh_add_face(&m, q[:], uvs[:])
 	}
 	return m
@@ -97,6 +109,7 @@ mesh_from_shape :: proc(shape: Shape) -> (m: Mesh, ok: bool) {
 	case:
 		return {}, false
 	}
+	_ = mesh_unwrap(&m, 0.02)
 	append(&m.groups, strings.clone("shape"))
 	return m, true
 }
