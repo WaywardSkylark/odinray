@@ -65,7 +65,7 @@ export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 	path := fmt.tprintf("%s.obj", clean)
 	if os.exists(path) && path != export_armed {
 		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
-		return fmt.bprintf(edit_message_buf[:], "%s exists: Save as OBJ again to replace it", path)
+		return fmt.bprintf(edit_message_buf[:], "%s exists: press Save OBJ again to replace it", path)
 	}
 	export_armed = ""
 	ok := meshio.save_obj(path, m^)

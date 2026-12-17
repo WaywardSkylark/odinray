@@ -93,5 +93,5 @@ draw_splash :: proc(c: ^Context, progress: f32, message: string) {
 	label(c, wx + 106, wy + 92, "raytrace  build levels")
 	progress_bar(c, wx + 16, wy + 120, ww - 32, 14, progress, message)
 	label(c, wx + 16, wy + 144, "Version " + VERSION + ", GPL-2.0-or-later", true)
-	label(c, wx + 16, wy + 154, "Click or press a key to start", true)
+	label(c, wx + 16, wy + 154, "Click or press Esc to skip", true)
 }
