@@ -670,6 +670,13 @@ node_bounds :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (lo, hi: maths.Vec3, 
 	return node_bounds_at(s, n, node_parent_xform(s, n))
 }
 
+// The camera's lens for a w x h window: the part between the drawer and the shelf, under the
+// title bar and over the tray.
+view_lens :: proc(w, h: int) -> [4]f32 {
+	v := panellayout.view_rect(w, h, shelf_open)
+	return {f32(v.x) / f32(w), f32(v.y) / f32(h), f32(v.x + v.w) / f32(w), f32(v.y + v.h) / f32(h)}
+}
+
 request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 	lo, hi: maths.Vec3
 	ok := false
@@ -679,7 +686,8 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 		lo, hi, ok = node_bounds(s, selected)
 	}
 	if !ok do return
-	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, panellayout.DRAWER_X + panellayout.PANEL_W, right_w = panellayout.shelf_w(shelf_open))
+	v := panellayout.view_rect(w, h, shelf_open)   // the camera's lens fills this part of the window
+	target, distance := focus.frame_camera(s.camera, lo, hi, v.w, v.h)
 	focus_anim = Focus_Anim{
 		active = true,
 		from_target = s.camera.target, to_target = target,
@@ -1034,6 +1042,7 @@ main :: proc() {
 	defer delete(traced)
 
 	if shot != "" {   // no window: the self-test and the examples use this
+		if with_panel do s.camera.lens = view_lens(w, h)
 		pixels := view.color
 		if use_trace {
 			for !trace.done(&render) {   // the workers do the tracing; this thread only waits
@@ -1254,6 +1263,11 @@ main :: proc() {
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape || force_changed || redraw_next
 		redraw_next = false
+		if lens := view_lens(w, h); s.camera.lens != lens {   // a folded shelf or a new scene
+			s.camera.lens = lens
+			scene.touch(&s)
+			changed = true
+		}
 		job_state_now := export_job_current_state(&export_job)
 		if job_state_now != job_state_before {
 			changed = true
@@ -1897,7 +1911,8 @@ main :: proc() {
 					if input.shift && m.bones[rig_drag_bone].parent < 0 {
 						right := maths.normalize(maths.cross(view_dir, maths.Vec3{0, 1, 0}))
 						up := maths.cross(right, view_dir)
-						per_px := 2 * math.tan(s.camera.fov_y * 0.5) * s.camera.distance / f32(h)
+						_, _, _, _, tan_half := scene.camera_basis(s.camera, f32(w) / f32(h))
+						per_px := 2 * tan_half * s.camera.distance / f32(h)
 						world_delta := right * (input.drag_x * per_px) - up * (input.drag_y * per_px)
 						local_delta := linalg.quaternion_mul_vector3(inv_q, world_delta) * inv_scale
 						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, rig_drag_bone)

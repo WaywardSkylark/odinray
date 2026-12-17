@@ -207,7 +207,7 @@ terrain_brush_hits :: proc(
 	_, view_depth, projected := project(vp, hit_world, w, h)
 	if !projected || !(view_depth > 0) do return false
 
-	tan_half := math.tan(s.camera.fov_y * 0.5)
+	_, _, _, _, tan_half := scene.camera_basis(s.camera, f32(w) / f32(h))
 	world_radius := radius_px * 2 * tan_half * view_depth / f32(h)
 	if !(world_radius > 0) do return false
 	scale := xform.scale
