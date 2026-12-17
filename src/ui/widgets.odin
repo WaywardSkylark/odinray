@@ -2,6 +2,8 @@
 // Dropdown and confirmation row for the immediate-mode kit.
 package ui
 
+import "src:sound"
+
 dropdown :: proc(
 	c: ^Context, id, x, y, w, h: int, names: []string, current: int,
 	clip: ^Rect = nil,
@@ -74,6 +76,7 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 					c.modal = false
 					c.overlay.active = false
 					c.changed = true
+					sound.play(.Click)
 					return
 				}
 			}

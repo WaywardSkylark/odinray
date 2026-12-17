@@ -25,6 +25,7 @@ import "src:games/quake3"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
+import "src:sound"
 import "src:focus"
 import "src:snapping"
 import "src:unsaved"
@@ -90,7 +91,13 @@ play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
-FILE_MENU_LABELS := [6]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import..."}
+FILE_MENU_LABELS :: [7]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On"}
+
+// The File menu's labels with the Sounds item showing the current setting.
+file_menu_labels :: proc(labels: ^[7]string) {
+	labels^ = FILE_MENU_LABELS
+	labels[6] = "Sounds: On" if sound.is_enabled() else "Sounds: Off"
+}
 
 // Paint tab brush settings and the stroke currently being dragged in the viewport.
 paint_color := maths.Vec3{0.85, 0.3, 0.25}
@@ -234,6 +241,42 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> (ok: bool, message: string) {
 	saved := painted && meshes_saved && file_saved
 	if saved do safe_len = copy(safe_buf[:], path)
 	return saved, fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
+}
+
+// Whether a status line reports a failure, for the error sound.
+notice_is_error :: proc(text: string) -> bool {
+	low := strings.to_lower(text, context.temp_allocator)
+	for needle in ([9]string{"could not", "failed", "error", "exists:", "needs ", "works on", "not available", "cannot", "can't"}) {
+		if strings.contains(low, needle) do return true
+	}
+	return false
+}
+
+// Flip the Sounds setting and write it to path when given. Returns the new state and whether
+// the settings file was saved. Tests pass a temp path so the real settings file is untouched.
+toggle_sounds_setting :: proc(path: string) -> (enabled: bool, saved: bool) {
+	enabled = !sound.is_enabled()
+	settings := sound.default_settings()
+	if path != "" do settings = sound.load_settings(path)
+	settings.enabled = enabled
+	sound.set_enabled(enabled)
+	if path != "" do saved = sound.save_settings(path, settings)
+	return
+}
+
+// Only the real window opens audio; --shot, --level, --save and tests never do.
+session_opens_audio :: proc(shot, level_game, save_path: string) -> bool {
+	return shot == "" && level_game == "" && save_path == ""
+}
+
+// The sound for an export job state change: finish sounds once when it becomes done or failed.
+export_state_sound :: proc(state: Export_State) -> (name: sound.Sound_Name, play: bool) {
+	switch state {
+	case .Done:   return .Export_Done, true
+	case .Failed: return .Error, true
+	case .Idle, .Running, .Canceled:
+	}
+	return .Click, false
 }
 
 // Start the native dialog for a File or Level action. Only one dialog is active at a time, so
@@ -724,10 +767,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		append(&names, n.name)
 		append(&ids, n.id)
 	}
-	// A compact File menu at the top of the panel: real dialogs for New/Open/Save/Save as/Import.
-	file_pick := ui.dropdown(c, 200, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H, FILE_MENU_LABELS[:], 0)
+	// A compact File menu at the top of the panel: real dialogs for New/Open/Save/Save as/Import,
+	// plus the Sounds toggle.
+	file_labels: [7]string
+	file_menu_labels(&file_labels)
+	file_pick := ui.dropdown(c, 200, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H, file_labels[:], 0)
 	ui.tooltip(c, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H,
-		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")
+		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...; Sounds: On" if sound.is_enabled() else
+		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...; Sounds: Off")
 	if file_pick > 0 do want_file_action = File_Action(file_pick)
 
 	if clicked := ui.list(c, 1, X, panellayout.SCENE_LIST_Y, W, panellayout.SCENE_LIST_H, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
@@ -1010,6 +1057,22 @@ main :: proc() {
 	}
 	defer platform.close(&win)
 
+	// The sounds setting and the audio device belong to the real window only, never to --shot
+	// or the command-line paths above. A missing device fails quietly.
+	audio_open := false
+	if session_opens_audio(shot, level_game, save_path) {
+		settings_path := sound.settings_path()
+		if settings_path != "" {
+			settings := sound.load_settings(settings_path)
+			sound.set_enabled(settings.enabled)
+		}
+		delete(settings_path)
+		audio_open = sound.open_device()
+	}
+	defer {
+		if audio_open do sound.close_device()
+	}
+
 	rendering := false
 	shots := 0
 	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
@@ -1152,10 +1215,12 @@ main :: proc() {
 		panel.text_input = {input.text[:input.text_len], input.backspace, input.enter, input.escape}
 		changed := input.toggle_render || input.text_len > 0 || input.backspace || input.enter || input.escape || force_changed || redraw_next
 		redraw_next = false
-		if export_job_current_state(&export_job) != job_state_before {
+		job_state_now := export_job_current_state(&export_job)
+		if job_state_now != job_state_before {
 			changed = true
 			redraw_next = true
 			status_at = {}
+			if sound_name, play := export_state_sound(job_state_now); play do sound.play(sound_name)
 		}
 		if export_job_running(&export_job) do changed = true
 
@@ -1170,7 +1235,7 @@ main :: proc() {
 			outcome_buf: [160]u8
 			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
 			switch outcome.kind {
-			case .None:
+			case .None, .Toggle_Sounds:
 			case .Cancelled:
 				pending_after_save = .None
 				notice = "canceled"
@@ -1190,6 +1255,7 @@ main :: proc() {
 					notice = fmt.bprintf(notice_buf[:], "opened %s", outcome.path)
 				} else {
 					notice = fmt.bprintf(notice_buf[:], "could not open: %s", lmsg)
+					sound.play(.Error)
 				}
 				if lmsg != "" do delete(lmsg)
 				notice_until = time.time_add(time.now(), 4 * time.Second)
@@ -1202,6 +1268,7 @@ main :: proc() {
 				saved, message := try_save(&s, notice_buf[:])
 				notice = message
 				notice_until = time.time_add(time.now(), 4 * time.Second)
+				if !saved do sound.play(.Error)
 				if saved {
 					unsaved.mark_clean(&s, &history, &save_mark)
 					changed = true
@@ -1218,6 +1285,7 @@ main :: proc() {
 					case .Open:
 						if !request_file_dialog(.Open_Scene, "") {
 							notice = fmt.bprintf(notice_buf[:], "could not open the file dialog")
+							sound.play(.Error)
 						}
 					}
 				}
@@ -1290,6 +1358,7 @@ main :: proc() {
 				if !request_file_dialog(plan.dialog, string(path_buf[:path_len])) {
 					notice = "could not open the file dialog"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
+					sound.play(.Error)
 					changed = true
 					status_at = {}
 				}
@@ -1304,6 +1373,7 @@ main :: proc() {
 				saved, message := try_save(&s, notice_buf[:])
 				notice = message
 				notice_until = time.time_add(time.now(), 4 * time.Second)
+				if !saved do sound.play(.Error)
 				if saved {
 					unsaved.mark_clean(&s, &history, &save_mark)
 					changed = true
@@ -1320,9 +1390,18 @@ main :: proc() {
 					case .Open:
 						if !request_file_dialog(.Open_Scene, "") {
 							notice = fmt.bprintf(notice_buf[:], "could not open the file dialog")
+							sound.play(.Error)
 						}
 					}
 				}
+				changed = true
+				status_at = {}
+			} else if plan.immediate.kind == .Toggle_Sounds {
+				settings_path := sound.settings_path()
+				enabled, _ := toggle_sounds_setting(settings_path)
+				delete(settings_path)
+				notice = "sounds on" if enabled else "sounds off"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
 				changed = true
 				status_at = {}
 			}
@@ -1363,6 +1442,7 @@ main :: proc() {
 				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), level_bake) {
 					notice = "an export is already running"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
+					sound.play(.Error)
 				} else {
 					level_play_status = ""
 				}
@@ -1396,6 +1476,7 @@ main :: proc() {
 						level_play_status = msg
 						notice = msg   // the status line is wide enough for the whole folder
 						notice_until = time.time_add(time.now(), 8 * time.Second)
+						if !ok && msg != "" do sound.play(.Error)
 						if ok do changed = true
 					}
 				}
@@ -1983,6 +2064,7 @@ main :: proc() {
 			if edit_message != "" {
 				notice = edit_message
 				edit_message = ""
+				if notice_is_error(notice) do sound.play(.Error)
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				status_at = {}
 			}
@@ -2014,12 +2096,14 @@ main :: proc() {
 						} else {
 							notice = "could not open the save dialog"
 							notice_until = time.time_add(time.now(), 3 * time.Second)
+							sound.play(.Error)
 							redraw_next = true
 						}
 					} else {
 						saved, message := try_save(&s, notice_buf[:])
 						notice = message
 						notice_until = time.time_add(time.now(), 4 * time.Second)
+						if !saved do sound.play(.Error)
 						if saved {
 							unsaved.mark_clean(&s, &history, &save_mark)
 							confirm_kind = .None
@@ -2031,7 +2115,10 @@ main :: proc() {
 								perform_new_scene(&s, &history, &save_mark, &selected)
 								redraw_next = true
 							case .Open:
-								if !request_file_dialog(.Open_Scene, "") do notice = "could not open the file dialog"
+								if !request_file_dialog(.Open_Scene, "") {
+									notice = "could not open the file dialog"
+									sound.play(.Error)
+								}
 							}
 						}
 						status_at = {}
@@ -2050,6 +2137,7 @@ main :: proc() {
 						if !request_file_dialog(.Open_Scene, "") {
 							notice = "could not open the file dialog"
 							notice_until = time.time_add(time.now(), 3 * time.Second)
+							sound.play(.Error)
 						}
 					case .None:
 					}
