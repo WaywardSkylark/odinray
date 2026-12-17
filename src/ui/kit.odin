@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// A small immediate-mode kit over the bitmap framebuffer.  No project or SDL imports.
+// A small immediate-mode kit over the bitmap framebuffer.  The kit itself has no SDL imports;
+// controls forward their sounds to src:sound, which stays silent when no device is open.
 package ui
 
 import "core:fmt"
 import "core:strconv"
+import "src:sound"
 
 Pointer :: struct {
 	x, y:     int,
@@ -220,6 +222,7 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 		if hit {
 			fired = true
 			c.changed = true
+			sound.play(.Click)
 		}
 	}
 	fill := COLORS.button
@@ -264,7 +267,10 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	if on do fill = COLORS.accent
 	draw_bevel(c, cr, r, fill, !pressed)
 	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
-	if changed do return !on
+	if changed {
+		sound.play(.Toggle_On if !on else .Toggle_Off)
+		return !on
+	}
 	return on
 }
 

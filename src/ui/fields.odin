@@ -4,6 +4,7 @@ package ui
 
 import "core:fmt"
 import "core:math"
+import "src:sound"
 
 SLIDER_NAME_W :: 30
 SLIDER_VALUE_W :: 38
@@ -180,6 +181,7 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 		tw_text := text_width(name)
 		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 	}
+	if result != current do sound.play(.Tab)
 	return result
 }
 
@@ -220,6 +222,7 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 		rx += bw
 	}
+	if result != current do sound.play(.Tab)
 	return result
 }
 
@@ -260,6 +263,7 @@ tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: 
 		tw_text := text_width(name)
 		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
 	}
+	if result != current do sound.play(.Tab)
 	return result
 }
 
@@ -283,6 +287,7 @@ swatch_button :: proc(
 		if hit {
 			fired = true
 			c.changed = true
+			sound.play(.Click)
 		}
 	}
 	pressed := c.active == id && c.pointer.down

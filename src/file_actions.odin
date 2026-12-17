@@ -5,7 +5,7 @@ package main
 
 import "core:strings"
 
-File_Action :: enum { None, New, Open, Save, Save_As, Import }
+File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds }
 
 // Which platform dialog a queued result belongs to. The platform reports only the broad kind,
 // so the main loop remembers what it asked for.
@@ -31,6 +31,7 @@ File_Outcome_Kind :: enum {
 	Import_Model,
 	Set_Game_Folder,
 	Set_Engine_Path,
+	Toggle_Sounds,
 }
 
 File_Outcome :: struct {
@@ -134,6 +135,8 @@ plan_file_action :: proc(action: File_Action, current_path: string, dirty: bool,
 		plan.default_name = save_dialog_default(current_path, buf)
 	case .Import:
 		plan.dialog = .Import_Model
+	case .Sounds:
+		plan.immediate = File_Outcome{kind = .Toggle_Sounds}
 	}
 	return plan
 }
