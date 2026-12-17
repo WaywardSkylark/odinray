@@ -10,28 +10,28 @@ import "src:ui"
 terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 	inner := panellayout.PANEL_W - 8
 
-	testing.expectf(t, panellayout.TERRAIN_NAME_Y == 138, "Name is at 138, got %d", panellayout.TERRAIN_NAME_Y)
+	testing.expectf(t, panellayout.TERRAIN_NAME_Y == panellayout.CONTENT_Y, "Name is on the content row, got %d", panellayout.TERRAIN_NAME_Y)
 	testing.expectf(t, panellayout.TERRAIN_NAME_H == 18, "Name is 18 px tall, got %d", panellayout.TERRAIN_NAME_H)
-	testing.expectf(t, panellayout.TERRAIN_X_Y == 158, "X is at 158, got %d", panellayout.TERRAIN_X_Y)
-	testing.expectf(t, panellayout.TERRAIN_Y_Y == 173, "Y is at 173, got %d", panellayout.TERRAIN_Y_Y)
-	testing.expectf(t, panellayout.TERRAIN_Z_Y == 188, "Z is at 188, got %d", panellayout.TERRAIN_Z_Y)
-	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y == 203, "Width is at 203, got %d", panellayout.TERRAIN_WIDTH_Y)
-	testing.expectf(t, panellayout.TERRAIN_DEPTH_Y == 218, "Depth is at 218, got %d", panellayout.TERRAIN_DEPTH_Y)
-	testing.expectf(t, panellayout.TERRAIN_HEIGHT_Y == 233, "Height is at 233, got %d", panellayout.TERRAIN_HEIGHT_Y)
-	testing.expectf(t, panellayout.TERRAIN_DETAIL_Y == 248, "Detail is at 248, got %d", panellayout.TERRAIN_DETAIL_Y)
-	testing.expectf(t, panellayout.TERRAIN_SEED_Y == 263, "Seed is at 263, got %d", panellayout.TERRAIN_SEED_Y)
-	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y == 278, "Roughness is at 278, got %d", panellayout.TERRAIN_ROUGHNESS_Y)
-	testing.expectf(t, panellayout.TERRAIN_START_Y == 293, "Start over is at 293, got %d", panellayout.TERRAIN_START_Y)
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == 308, "Delete is at 308, got %d", panellayout.TERRAIN_DELETE_Y)
-	testing.expectf(t, panellayout.TERRAIN_HINT_Y == 324, "the hint line is at 324, got %d", panellayout.TERRAIN_HINT_Y)
+	testing.expectf(t, panellayout.TERRAIN_X_Y == panellayout.CONTENT_Y + 20, "X is 20 px below the content row, got %d", panellayout.TERRAIN_X_Y)
+	testing.expectf(t, panellayout.TERRAIN_Y_Y == panellayout.CONTENT_Y + 35, "Y is 35 px below the content row, got %d", panellayout.TERRAIN_Y_Y)
+	testing.expectf(t, panellayout.TERRAIN_Z_Y == panellayout.CONTENT_Y + 50, "Z is 50 px below the content row, got %d", panellayout.TERRAIN_Z_Y)
+	testing.expectf(t, panellayout.TERRAIN_WIDTH_Y == panellayout.CONTENT_Y + 65, "Width is 65 px below the content row, got %d", panellayout.TERRAIN_WIDTH_Y)
+	testing.expectf(t, panellayout.TERRAIN_DEPTH_Y == panellayout.CONTENT_Y + 80, "Depth is 80 px below the content row, got %d", panellayout.TERRAIN_DEPTH_Y)
+	testing.expectf(t, panellayout.TERRAIN_HEIGHT_Y == panellayout.CONTENT_Y + 95, "Height is 95 px below the content row, got %d", panellayout.TERRAIN_HEIGHT_Y)
+	testing.expectf(t, panellayout.TERRAIN_DETAIL_Y == panellayout.CONTENT_Y + 110, "Detail is 110 px below the content row, got %d", panellayout.TERRAIN_DETAIL_Y)
+	testing.expectf(t, panellayout.TERRAIN_SEED_Y == panellayout.CONTENT_Y + 125, "Seed is 125 px below the content row, got %d", panellayout.TERRAIN_SEED_Y)
+	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y == panellayout.CONTENT_Y + 140, "Roughness is 140 px below the content row, got %d", panellayout.TERRAIN_ROUGHNESS_Y)
+	testing.expectf(t, panellayout.TERRAIN_START_Y == panellayout.CONTENT_Y + 155, "Start over is 155 px below the content row, got %d", panellayout.TERRAIN_START_Y)
+	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == panellayout.CONTENT_Y + 170, "Delete is 170 px below the content row, got %d", panellayout.TERRAIN_DELETE_Y)
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y == panellayout.CONTENT_Y + 186, "the hint line is 186 px below the content row, got %d", panellayout.TERRAIN_HINT_Y)
 	testing.expectf(t, panellayout.TERRAIN_ROW_H == 14, "terrain rows are 14 px tall, got %d", panellayout.TERRAIN_ROW_H)
 	testing.expectf(t, panellayout.TERRAIN_STEP == 15, "terrain rows step by 15 px, got %d", panellayout.TERRAIN_STEP)
 	testing.expectf(t, panellayout.TERRAIN_LOOK_Y == panellayout.LOOK_Y && panellayout.TERRAIN_LOOK_H == panellayout.LOOK_H,
 		"terrain's Look at it row matches the panel's Look row")
-	testing.expectf(t, panellayout.LOOK_Y == 334 && panellayout.LOOK_H == 12,
+	testing.expectf(t, panellayout.LOOK_Y == panellayout.CONTENT_Y + 196 && panellayout.LOOK_H == 12,
 		"Look at it is at 334 and 12 px tall, got %d/%d", panellayout.LOOK_Y, panellayout.LOOK_H)
 
-	testing.expectf(t, panellayout.TERRAIN_NAME_Y == ui.TABS2_CONTENT_Y,
+	testing.expectf(t, panellayout.TERRAIN_NAME_Y == panellayout.CONTENT_Y,
 		"the terrain name field starts below the tab bar")
 	testing.expectf(t, panellayout.TERRAIN_NAME_Y + panellayout.TERRAIN_NAME_H <= panellayout.TERRAIN_X_Y,
 		"Name clears X")
@@ -80,7 +80,7 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 		panellayout.TERRAIN_DELETE_Y,
 	}
 	for row_y, i in rows {
-		testing.expectf(t, row_y >= ui.TABS2_CONTENT_Y && row_y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
+		testing.expectf(t, row_y >= panellayout.CONTENT_Y && row_y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
 			"terrain row %d at %d stays between the tab bar and panel bottom", row_y, i)
 		if i > 0 {
 			testing.expectf(t, rows[i] - rows[i - 1] == panellayout.TERRAIN_STEP,

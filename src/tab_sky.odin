@@ -5,21 +5,22 @@ package main
 import "src:scene"
 import "src:trace"
 import "src:ui"
+import "src:panellayout"
 
 sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 	k := s.sky
-	k.sun_disc = ui.toggle(c, 70, X, 138, W, 16, "Sun disc", k.sun_disc)
-	k.sun_glow = ui.slider(c, 71, X, 155, W, 16, "Glow", k.sun_glow, 0, 1)
-	k.horizon_glow = ui.slider(c, 72, X, 172, W, 16, "Horiz", k.horizon_glow, 0, 1)
-	k.haze = ui.slider(c, 73, X, 189, W, 16, "Haze", k.haze, 0, 0.1)
+	k.sun_disc = ui.toggle(c, 70, X, CY, W, 16, "Sun disc", k.sun_disc)
+	k.sun_glow = ui.slider(c, 71, X, CY + 17, W, 16, "Glow", k.sun_glow, 0, 1)
+	k.horizon_glow = ui.slider(c, 72, X, CY + 34, W, 16, "Horiz", k.horizon_glow, 0, 1)
+	k.haze = ui.slider(c, 73, X, CY + 51, W, 16, "Haze", k.haze, 0, 0.1)
+	ui.label(c, X, CY + 72, "Render quality: pick", true)
+	ui.label(c, X, CY + 82, "it in the tray below", true)
 	scene.set_sky(s, history, k, dragging = c.pointer.down && !c.pointer.pressed)   // one drag, one undo step
-	ui.tooltip(c, X, 138, W, 16, "Show the sun as a disc in the sky")
-	ui.tooltip(c, X, 189, W, 16, "Fade far things into the sky")
-	ui.label(c, X, 207, "Render quality")
-	quality = trace.Quality(ui.tabs(c, 74, X, 217, W, {"Draft", "Normal", "Fine"}, int(quality)))
-	ui.tooltip(c, X, 217, W, 18, "Draft: fast. Fine: slow, cleaner")
+	ui.tooltip(c, X, CY, W, 16, "Show the sun as a disc in the sky")
+	ui.tooltip(c, X, CY + 51, W, 16, "Fade far things into the sky")
 	return selected
 }

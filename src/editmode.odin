@@ -17,6 +17,7 @@ import "src:scene"
 import "src:ui"
 import "src:snapping"
 import "src:editlayout"
+import "src:panellayout"
 import "src:numeric"
 
 EDIT_WIRE :: 0x2A3038
@@ -403,8 +404,8 @@ edit_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	if n == nil do return
 	edit_clean(m)
 	hover := -1
-	if !edit.grabbing && !edit.boxing && edit.pointer_x >= 150 && edit.pointer_x < view.w &&
-	   edit.pointer_y >= 0 && edit.pointer_y < view.h {
+	if !edit.grabbing && !edit.boxing && edit.pointer_x >= 0 && edit.pointer_x < view.w &&
+	   edit.pointer_y >= 0 && edit.pointer_y < view.h && !ui_covers(edit.pointer_x, edit.pointer_y, view.w, view.h) {
 		hover = edit_pick(s, n, edit.pointer_x, edit.pointer_y, view.w, view.h)
 		if hover >= 0 {
 			_, selected := slice.linear_search(edit.selected[:], hover)
@@ -542,7 +543,7 @@ edit_shrink :: proc(s: ^scene.Scene) {
 
 edit_connected :: proc(s: ^scene.Scene, px, py, w, h: int, add: bool) {
 	n, m := edit_target(s)
-	if n == nil || px < PANEL_W || py < 0 || py >= h do return
+	if n == nil || px < 0 || py < 0 || py >= h || ui_covers(px, py, w, h) do return
 	hit := edit_pick(s, n, px, py, w, h)
 	if hit < 0 do return
 	result: [dynamic]int
@@ -555,6 +556,7 @@ edit_connected :: proc(s: ^scene.Scene, px, py, w, h: int, add: bool) {
 
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
+	CY :: panellayout.CONTENT_Y
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
 		edit.pointer_x, edit.pointer_y = c.pointer.x, c.pointer.y
 		edit.changed = true
@@ -564,7 +566,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	ui.label(c, X, 112, "Editing the shape of")
 	ui.label(c, X, 124, n.name, true)
 	if len(edit.selected) == 0 && c.number_focus do ui.clear_number_focus(c)
-	kind := scene.Mesh_Element(ui.tabs(c, 120, X, 140, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
+	kind := scene.Mesh_Element(ui.tabs(c, 120, X, CY + 2, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
 	if kind != edit.kind {
 		edit.kind = kind
 		clear(&edit.selected)
@@ -594,8 +596,8 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			if c.pointer.released do edit.num_moved = false
 		}
 	} else {
-		ui.label(c, X, 164, "Click picks, Shift adds", true)
-		ui.label(c, X, 176, "or boxes, drag moves", true)
+		ui.label(c, X, CY + 26, "Click picks, Shift adds", true)
+		ui.label(c, X, CY + 38, "or boxes, drag moves", true)
 		ui.label(c, X, editlayout.HINT_Y, "X Y Z: drag on one axis", true)
 	}
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)

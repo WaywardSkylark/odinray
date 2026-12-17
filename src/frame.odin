@@ -1,0 +1,291 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The window's frame: the title bar, the tool column, the drawer the chosen tool's controls
+// sit in, the Things shelf, and the tray of stamps with the helper's speech bubble.
+// panellayout says where each part goes; this file draws them and acts on their clicks.
+package main
+
+import "core:fmt"
+import "core:path/filepath"
+import "src:maths"
+import "src:panellayout"
+import "src:scene"
+import "src:terrain"
+import "src:trace"
+import "src:ui"
+
+shelf_open := true         // the Things shelf is open; its > button folds it to a strip
+shelf_scroll: int
+want_render_toggle: bool   // the title bar's Render! button, acted on like the R key next frame
+
+// Widget ids for the frame, clear of the tools' own (which stay below 300).
+ID_TOOL :: 600       // 600..606
+ID_UNDO :: 610
+ID_REDO :: 611
+ID_RENDER :: 612
+ID_KEYS :: 613
+ID_FILE :: 200       // the File menu keeps its old id
+ID_FOLD :: 619
+ID_STAMP :: 640      // 640..659: shape and quality stamps
+ID_BALL :: 660       // 660..679: material stamps
+ID_THING :: 1000     // 1000 + row: a chip on the Things shelf
+
+// Whether the interface covers pixel x, y of a w by h window: the title bar, the tool column
+// and drawer, the shelf and the tray. Everything else is the picture.
+ui_covers :: proc(x, y, w, h: int) -> bool {
+	if y < panellayout.TOP_H || y >= panellayout.tray_y(h) do return true
+	if x < panellayout.DRAWER_X + panellayout.PANEL_W do return true
+	if x >= w - panellayout.shelf_w(shelf_open) do return true
+	return false
+}
+
+// The picture each kind of node gets on the shelf.
+node_icon :: proc(n: ^scene.Node) -> ui.Icon {
+	switch k in n.kind {
+	case scene.Shape:
+		switch _ in k {
+		case scene.Sphere:      return .Sphere
+		case scene.Box:         return .Box
+		case scene.Cylinder:    return .Cylinder
+		case scene.Torus:       return .Torus
+		case scene.Cone:        return .Cone
+		case scene.Plane:       return .Plane
+		case scene.Heightfield: return .Terrain
+		case scene.Mesh_Ref:    return .Mesh
+		}
+	case scene.CSG_Op:       return .Group
+	case scene.Group:        return .Group
+	case scene.Player_Start: return .Player
+	case scene.Item:         return .Item
+	}
+	return .Box
+}
+
+// A node's own colour for its shelf picture, or 0 for the picture's usual one.
+node_tint :: proc(s: ^scene.Scene, n: ^scene.Node) -> u32 {
+	#partial switch _ in n.kind {
+	case scene.Player_Start, scene.Item, scene.CSG_Op, scene.Group: return 0
+	}
+	if int(n.material) >= len(s.materials) do return 0
+	return ui.linear_rgb_u32(s.materials[n.material].color)
+}
+
+// The title bar: the scene's name, File, Undo and Redo, and on the right Render! and Keys.
+draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, dirty, rendering: bool) {
+	ui.title_strip(c, {0, 0, c.w, panellayout.TOP_H})
+	name := filepath.stem(string(path_buf[:path_len])) if path_len > 0 else "untitled"
+	title := fmt.tprintf("%s%s", name, "*" if dirty else "")
+	ui.text_at(c, ui.viewport(c), 6, 6, "odinray", ui.COLORS.title_text)
+	title_clip := ui.Rect{6 + ui.text_width("odinray "), 0, panellayout.TOP_FILE_X - 10 - ui.text_width("odinray "), panellayout.TOP_H}
+	ui.text_at(c, title_clip, title_clip.x, 6, ui.path_end(title, title_clip.w), ui.COLORS.hover)
+
+	file_pick := ui.dropdown(c, ID_FILE, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H, FILE_MENU_LABELS[:], 0)
+	ui.tooltip(c, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H,
+		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")
+	if file_pick > 0 do want_file_action = File_Action(file_pick)
+
+	can_undo := history.at > 0
+	can_redo := history.at < len(history.edits)
+	if ui.block_button(c, ID_UNDO, {panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H}, "Undo", enabled = can_undo) do scene.undo(s, history)
+	ui.tooltip(c, panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H, "Undo (Ctrl+Z)")
+	if ui.block_button(c, ID_REDO, {panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H}, "Redo", enabled = can_redo) do scene.redo(s, history)
+	ui.tooltip(c, panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H, "Redo (Ctrl+Y)")
+
+	keys_x := c.w - panellayout.TOP_RIGHT_GAP - 2 - panellayout.TOP_KEYS_W
+	render_x := keys_x - panellayout.TOP_RIGHT_GAP - panellayout.TOP_RENDER_W
+	if ui.block_button(c, ID_RENDER, {render_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_RENDER_W, panellayout.TOP_BUTTON_H},
+		"Back" if rendering else "Render!", ui.COLORS.accent) {
+		want_render_toggle = true
+	}
+	ui.tooltip(c, render_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_RENDER_W, panellayout.TOP_BUTTON_H,
+		"Back to the quick view (R)" if rendering else "Raytrace a proper picture (R)")
+	if ui.block_button(c, ID_KEYS, {keys_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_KEYS_W, panellayout.TOP_BUTTON_H}, "Keys") do show_help = !show_help
+	ui.tooltip(c, keys_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_KEYS_W, panellayout.TOP_BUTTON_H, "Every key and mouse move (F1)")
+}
+
+// The tool column. While a shape is being edited the tools wait, greyed, with Shape chosen.
+draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
+	clip := ui.viewport(c)
+	bottom := panellayout.tray_y(c.h)
+	ui.fill_at(c, clip, 0, panellayout.TOP_H, panellayout.TOOL_W, bottom - panellayout.TOP_H, ui.COLORS.bevel_dark)
+	for name, i in panellayout.PANEL_TAB_NAMES {
+		r := panellayout.tool_rect(i)
+		if r.y + r.h > bottom do break
+		chosen := panellayout.TAB_SHAPE == i if editing else panel_tab == i
+		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], name, chosen, enabled = !editing || chosen) {
+			panel_tab = i
+		}
+	}
+}
+
+// The drawer's background and heading.
+draw_drawer :: proc(c: ^ui.Context, title, blurb: string) {
+	clip := ui.viewport(c)
+	r := ui.Rect{panellayout.DRAWER_X, panellayout.TOP_H, panellayout.PANEL_W, panellayout.tray_y(c.h) - panellayout.TOP_H}
+	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
+	ui.heading(c, panellayout.CONTENT_X + 2, panellayout.HEADING_Y, panellayout.CONTENT_W - 2, title, blurb)
+	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 4, panellayout.CONTENT_W, 1, ui.COLORS.bevel_dark)
+	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 3, panellayout.CONTENT_W, 1, ui.COLORS.bevel_light)
+}
+
+// The Things shelf: every shown node as a chip with its picture. A click selects it.
+draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> scene.Node_ID {
+	selected := selected
+	clip := ui.viewport(c)
+	bottom := panellayout.tray_y(c.h)
+	x := c.w - panellayout.shelf_w(shelf_open)
+	r := ui.Rect{x, panellayout.TOP_H, panellayout.shelf_w(shelf_open), bottom - panellayout.TOP_H}
+	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
+	if !shelf_open {
+		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14}, "<") do shelf_open = true
+		ui.tooltip(c, x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
+		return selected
+	}
+	ui.text_at(c, clip, x + 6, panellayout.TOP_H + 7, "THINGS", ui.COLORS.text)
+	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOP_H + 4, 14, 14}
+	if ui.block_button(c, ID_FOLD, fold, ">") do shelf_open = false
+	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
+
+	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - panellayout.SHELF_ROW_Y - 3}
+	shown := 0
+	for &n in s.nodes do if !n.hidden do shown += 1
+	content := shown * panellayout.SHELF_ROW_STEP
+	if ui.inside(list, c.pointer.x, c.pointer.y) && c.pointer.wheel != 0 && !c.modal && content > list.h {
+		shelf_scroll -= c.pointer.wheel * panellayout.SHELF_ROW_STEP
+		c.changed = true
+	}
+	shelf_scroll = clamp(shelf_scroll, 0, max(content - list.h, 0))
+	row := 0
+	for &n in s.nodes {
+		if n.hidden do continue
+		y := list.y + row * panellayout.SHELF_ROW_STEP - shelf_scroll
+		id := ID_THING + row
+		row += 1
+		if y + panellayout.SHELF_ROW_H + ui.SHADOW <= list.y || y >= list.y + list.h do continue
+		chip := ui.Rect{list.x + 1, y, list.w - 2 - ui.SHADOW, panellayout.SHELF_ROW_H}
+		if ui.thing_chip(c, id, chip, list, node_icon(&n), node_tint(s, &n), n.name, n.id == selected) {
+			selected = n.id
+		}
+	}
+	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing yet", ui.COLORS.dim)
+	return selected
+}
+
+// Add one of the tray's shape stamps where the camera is looking, resting on the ground.
+add_stamp_shape :: proc(s: ^scene.Scene, history: ^scene.History, i: int) -> scene.Node_ID {
+	at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
+	palette := PALETTE
+	switch i {
+	case 0 ..= 4:
+		kinds := [5]scene.Shape{
+			scene.Sphere{radius = 1},
+			scene.Box{size = {1.5, 1.5, 1.5}},
+			scene.Cylinder{radius = 0.7, height = 2},
+			scene.Torus{major = 1, minor = 0.35},
+			scene.Cone{radius = 0.8, height = 2},
+		}
+		material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
+		return scene.add_node_step(s, history, ADD_STAMPS[i].node_name, kinds[i], at, material)
+	case 5:   // a box made of faces you can edit, not the plain Box shape
+		id := scene.add_mesh(s, scene.mesh_box({1.5, 1.5, 1.5}))
+		material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
+		return scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {at.x, 0.75, at.z}, material)
+	case 6:   // a new landscape each time: the seed is the node's number
+		hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
+		hf.samples = terrain.generate(hf.res[0], hf.seed, hf.roughness)
+		material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
+		return scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {at.x, 0, at.z}, material)
+	}
+	return 0
+}
+
+Add_Stamp :: struct { icon: ui.Icon, label, node_name, hint: string }
+ADD_STAMPS := [7]Add_Stamp{
+	{.Sphere,   "Sphere", "Sphere",   "A round ball"},
+	{.Box,      "Box",    "Box",      "A box"},
+	{.Cylinder, "Tube",   "Cylinder", "A cylinder: a round tube with flat ends"},
+	{.Torus,    "Ring",   "Torus",    "A torus: a ring like a doughnut"},
+	{.Cone,     "Cone",   "Cone",     "A cone"},
+	{.Mesh,     "Mesh",   "Mesh",     "A box made of faces you can edit point by point (Tab)"},
+	{.Terrain,  "Hills",  "Terrain",  "A landscape of hills you can sculpt"},
+}
+
+// The tray's favourite materials, by index into MATERIAL_PRESETS, with short names.
+// `shown` is the ball's colour: what the material looks like, since chrome, glass and a lamp
+// would all be white by their base colour alone.
+TRAY_PRESETS := [9]struct { preset: int, name: string, shown: u32 }{
+	{0, "Plastic", 0x00E03828}, {1, "Rubber", 0x00303030}, {2, "Ceramic", 0x00F4F0E4},
+	{3, "Chrome", 0x00A8B8C8}, {5, "Gold", 0x00FFC040}, {7, "Copper", 0x00E08850},
+	{8, "Glass", 0x00C0ECFF}, {10, "Car", 0x002848B0}, {11, "Lamp", 0x00FFF080},
+}
+
+// The tray along the bottom: the chosen tool's stamps, then the helper saying `hint`.
+draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, hint: string, editing: bool) -> scene.Node_ID {
+	selected := selected
+	clip := ui.viewport(c)
+	ty := panellayout.tray_y(c.h)
+	r := ui.Rect{0, ty, c.w, panellayout.TRAY_H}
+	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	ui.draw_bevel(c, clip, r, ui.COLORS.bevel_dark, true)
+	room := panellayout.stamp_room(c.w)
+	used := 0
+	stamp :: proc(i, ty: int) -> ui.Rect { return {panellayout.stamp_x(i), ty + panellayout.STAMP_Y_IN, panellayout.STAMP_W, panellayout.STAMP_H} }
+	if !editing {
+		switch panel_tab {
+		case panellayout.TAB_ADD:
+			for st, i in ADD_STAMPS {
+				if i >= room do break
+				sr := stamp(i, ty)
+				if ui.picture_button(c, ID_STAMP + i, sr, st.icon, st.label) {
+					if id := add_stamp_shape(s, history, i); id != 0 do selected = id
+				}
+				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, st.hint)
+				used = i + 1
+			}
+		case panellayout.TAB_LOOK:
+			if n != nil && int(n.material) < len(s.materials) {
+				for p, i in TRAY_PRESETS {
+					if i >= room do break
+					m := MATERIAL_PRESETS[p.preset]
+					sr := stamp(i, ty)
+					if ui.ball_stamp(c, ID_BALL + i, sr, p.shown, p.name) {
+						scene.set_material(s, history, n.material, m)
+					}
+					ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, fmt.tprintf("Make it %s", MATERIAL_PRESET_NAMES[p.preset + 1]))
+					used = i + 1
+				}
+			}
+		case panellayout.TAB_SKY:
+			names := [3]string{"Draft", "Normal", "Fine"}
+			icons := [3]ui.Icon{.Draft, .Normal, .Fine}
+			hints := [3]string{"Render fast and blocky", "Render at the usual quality", "Render slowly and cleanly"}
+			for name, i in names {
+				if i >= room do break
+				sr := stamp(i, ty)
+				if ui.picture_button(c, ID_STAMP + i, sr, icons[i], name, int(quality) == i) do quality = trace.Quality(i)
+				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
+				used = i + 1
+			}
+		}
+	}
+	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
+	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 4, panellayout.TRAY_H - 9}, hint)
+	return selected
+}
+
+// What the helper says when the main loop has nothing newer to report.
+tool_hint :: proc(n: ^scene.Node, editing: bool) -> string {
+	if editing do return "Click points, edges or faces to pick them, then drag to move them. Tab or Esc when done."
+	switch panel_tab {
+	case panellayout.TAB_ADD:   return "Click a stamp to drop it where you're looking."
+	case panellayout.TAB_SHAPE: return "Drag a thing to slide it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
+	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
+	case panellayout.TAB_PAINT: return "Drag on the model to brush on colour."
+	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
+	case panellayout.TAB_SKY:   return "Pick how good the render is, then press Render!"
+	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."
+	}
+	return ""
+}
+

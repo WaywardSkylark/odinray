@@ -9,11 +9,13 @@ import "src:scene"
 
 FILL :: f32(2.0 / 3.0)
 
-frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, w, h: int, panel_w: int = 0, fill: f32 = FILL) -> (target: maths.Vec3, distance: f32) {
+// panel_w pixels on the left and right_w on the right are covered by the interface; the bounds
+// land in the middle of what is left.
+frame_camera :: proc(cam: scene.Camera, lo, hi: maths.Vec3, w, h: int, panel_w: int = 0, fill: f32 = FILL, right_w: int = 0) -> (target: maths.Vec3, distance: f32) {
 	mid := (lo + hi) * 0.5
 	aspect := max(f32(w) / f32(max(h, 1)), 1e-4)
-	visible := clamp(1 - f32(panel_w) / f32(max(w, 1)), 0.05, 1)
-	center_ndc := f32(panel_w) / f32(max(w, 1))
+	visible := clamp(1 - f32(panel_w + right_w) / f32(max(w, 1)), 0.05, 1)
+	center_ndc := f32(panel_w - right_w) / f32(max(w, 1))
 	cp := math.cos(cam.pitch)
 	dir := maths.Vec3{math.sin(cam.yaw) * cp, math.sin(cam.pitch), math.cos(cam.yaw) * cp}
 	f := -dir

@@ -10,19 +10,19 @@ import "src:ui"
 terrain_sculpt_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 	inner := panellayout.PANEL_W - 8
 
-	testing.expectf(t, panellayout.SCULPT_BRUSH_Y == 156, "the first brush row is at 156, got %d", panellayout.SCULPT_BRUSH_Y)
-	testing.expectf(t, panellayout.SCULPT_BRUSH_ROW2_Y == 176, "the second brush row is at 176, got %d", panellayout.SCULPT_BRUSH_ROW2_Y)
+	testing.expectf(t, panellayout.SCULPT_BRUSH_Y == panellayout.CONTENT_Y + 18, "the first brush row is 18 px below the content row, got %d", panellayout.SCULPT_BRUSH_Y)
+	testing.expectf(t, panellayout.SCULPT_BRUSH_ROW2_Y == panellayout.CONTENT_Y + 38, "the second brush row is 38 px below the content row, got %d", panellayout.SCULPT_BRUSH_ROW2_Y)
 	testing.expectf(t, panellayout.SCULPT_BRUSH_H == 18, "brush rows are 18 px tall, got %d", panellayout.SCULPT_BRUSH_H)
-	testing.expectf(t, panellayout.SCULPT_SIZE_Y == 200, "Size is at 200, got %d", panellayout.SCULPT_SIZE_Y)
-	testing.expectf(t, panellayout.SCULPT_STRENGTH_Y == 220, "Strength is at 220, got %d", panellayout.SCULPT_STRENGTH_Y)
-	testing.expectf(t, panellayout.SCULPT_SOFT_Y == 240, "Soft is at 240, got %d", panellayout.SCULPT_SOFT_Y)
+	testing.expectf(t, panellayout.SCULPT_SIZE_Y == panellayout.CONTENT_Y + 62, "Size is 62 px below the content row, got %d", panellayout.SCULPT_SIZE_Y)
+	testing.expectf(t, panellayout.SCULPT_STRENGTH_Y == panellayout.CONTENT_Y + 82, "Strength is 82 px below the content row, got %d", panellayout.SCULPT_STRENGTH_Y)
+	testing.expectf(t, panellayout.SCULPT_SOFT_Y == panellayout.CONTENT_Y + 102, "Soft is 102 px below the content row, got %d", panellayout.SCULPT_SOFT_Y)
 	testing.expectf(t, panellayout.SCULPT_SLIDER_H == 18, "sliders are 18 px tall, got %d", panellayout.SCULPT_SLIDER_H)
-	testing.expectf(t, panellayout.SCULPT_TOGGLE_Y == 288, "the leave Sculpt toggle is at 288, got %d", panellayout.SCULPT_TOGGLE_Y)
+	testing.expectf(t, panellayout.SCULPT_TOGGLE_Y == panellayout.CONTENT_Y + 150, "the leave Sculpt toggle is 150 px below the content row, got %d", panellayout.SCULPT_TOGGLE_Y)
 	testing.expectf(t, panellayout.SCULPT_TOGGLE_H == 18, "the leave Sculpt toggle is 18 px tall, got %d", panellayout.SCULPT_TOGGLE_H)
-	testing.expectf(t, panellayout.SCULPT_ENTER_Y == 296, "the enter Sculpt button is at 296, got %d", panellayout.SCULPT_ENTER_Y)
+	testing.expectf(t, panellayout.SCULPT_ENTER_Y == panellayout.CONTENT_Y + 158, "the enter Sculpt button is 158 px below the content row, got %d", panellayout.SCULPT_ENTER_Y)
 	testing.expectf(t, panellayout.SCULPT_ENTER_H == 18, "the enter Sculpt button is 18 px tall, got %d", panellayout.SCULPT_ENTER_H)
 
-	testing.expectf(t, panellayout.SCULPT_BRUSH_Y >= ui.TABS2_CONTENT_Y,
+	testing.expectf(t, panellayout.SCULPT_BRUSH_Y >= panellayout.CONTENT_Y,
 		"the brush rows start below the tab bar")
 	testing.expectf(t, panellayout.SCULPT_BRUSH_Y + panellayout.SCULPT_BRUSH_H <= panellayout.SCULPT_BRUSH_ROW2_Y,
 		"the first brush row clears the second")
@@ -40,7 +40,7 @@ terrain_sculpt_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 		"the leave Sculpt toggle clears Look at it")
 	testing.expectf(t, panellayout.SCULPT_ENTER_Y + panellayout.SCULPT_ENTER_H <= panellayout.LOOK_Y,
 		"the enter Sculpt button clears Look at it")
-	testing.expectf(t, panellayout.SCULPT_ENTER_Y >= 274 + 18,
+	testing.expectf(t, panellayout.SCULPT_ENTER_Y >= panellayout.CONTENT_Y + 136 + 18,
 		"the enter Sculpt button clears Delete on the terrain's Shape tab")
 	testing.expectf(t, panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
 		"Look at it stays inside the panel bottom")

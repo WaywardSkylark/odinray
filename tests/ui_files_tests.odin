@@ -154,38 +154,75 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 @(test)
 panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
 	want := [7]string{"Add", "Shape", "Look", "Paint", "Rig", "Sky", "Level"}
-	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tabs are Add, Shape, Look, Paint, Rig, Sky, Level")
+	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tools are Add, Shape, Look, Paint, Rig, Sky, Level")
 	testing.expect(t, panellayout.TAB_ADD == 0 && panellayout.TAB_SHAPE == 1 && panellayout.TAB_LOOK == 2 &&
 		panellayout.TAB_PAINT == 3 && panellayout.TAB_RIG == 4 && panellayout.TAB_SKY == 5 &&
-		panellayout.TAB_LEVEL == 6, "tab indices match the new order")
-	inner := panellayout.PANEL_W - 8
-	test_w := 360
-	x := 4
-	y := panellayout.PANEL_TAB_Y
+		panellayout.TAB_LEVEL == 6, "tool indices match the column order")
+	tray := panellayout.tray_y(panellayout.MIN_H)
 	for name, i in want {
-		r := panellayout.panel_tab_rect(i, x, y, inner)
-		testing.expectf(t, r.x >= x && r.x + r.w <= x + inner, "tab %s fits the panel width", name)
-		testing.expectf(t, r.y >= y && r.y + r.h <= panellayout.PANEL_TAB_CONTENT_Y, "tab %s clears the content row", name)
-		testing.expectf(t, r.w >= ui.text_width(name), "tab %s label (%d px) fits %d px", name, ui.text_width(name), r.w)
-		testing.expectf(t, r.y + r.h <= test_w && panellayout.PANEL_TAB_CONTENT_Y <= 360, "tab bar stays within the 360 px panel height")
+		r := panellayout.tool_rect(i)
+		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.TOOL_W, "tool %s fits the column width", name)
+		testing.expectf(t, r.y >= panellayout.TOP_H && r.y + r.h + ui.SHADOW <= tray, "tool %s sits between the title bar and the tray", name)
+		testing.expectf(t, r.w - 4 >= ui.text_width(name), "tool %s label (%d px) fits %d px", name, ui.text_width(name), r.w - 4)
+		if i > 0 {
+			prev := panellayout.tool_rect(i - 1)
+			testing.expectf(t, prev.y + prev.h + ui.SHADOW <= r.y, "tool %s clears the one above it", name)
+		}
+		testing.expectf(t, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]) <= panellayout.CONTENT_W - 2,
+			"the %s blurb fits the drawer (%d px)", name, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]))
+		testing.expectf(t, ui.text_width(name, 2) <= panellayout.CONTENT_W - 2, "the %s heading fits the drawer", name)
 	}
-	// Clicking each tab returns its index.
-	fb := make([]u32, 180 * 180)
+	// Clicking each tool button returns true for that button.
+	fb := make([]u32, 640 * 360)
 	defer delete(fb)
-	c := ui.Context{framebuffer = fb, w = 180, h = 180}
+	c := ui.Context{framebuffer = fb, w = 640, h = 360}
 	for name, i in want {
-		_ = name
-		r := panellayout.panel_tab_rect(i, x, y, inner)
+		r := panellayout.tool_rect(i)
 		cx := r.x + r.w / 2
 		cy := r.y + r.h / 2
 		c.pointer = ui.Pointer{x = cx, y = cy, down = true, pressed = true}
-		_ = panellayout.panel_tabs(&c, 2, x, y, inner, panellayout.PANEL_TAB_NAMES[:], -1)
+		_ = ui.picture_button(&c, 600 + i, r, panellayout.PANEL_TAB_ICONS[i], name)
 		c.pointer = ui.Pointer{x = cx, y = cy, down = false, released = true}
-		got := panellayout.panel_tabs(&c, 2, x, y, inner, panellayout.PANEL_TAB_NAMES[:], -1)
-		testing.expectf(t, got == i, "clicking tab %d (%s) selects %d, got %d", i, want[i], i, got)
+		testing.expectf(t, ui.picture_button(&c, 600 + i, r, panellayout.PANEL_TAB_ICONS[i], name), "clicking tool %s fires it", name)
 	}
-	// Every tab's own content returns to 138 px where layout tests expect it.
 	testing.expectf(t, panellayout.LEVEL_FOOT_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM, "Level tab content fits above the panel bottom")
 	testing.expectf(t, panellayout.ADD_LAST_Y + panellayout.ADD_BUTTON_H <= panellayout.PANEL_BOTTOM, "Add tab rows stay in the panel, Import whole player shown too")
-	testing.expectf(t, panellayout.FILE_MENU_Y + panellayout.FILE_MENU_H <= panellayout.SCENE_LIST_Y, "File menu clears the scene list")
+}
+
+@(test)
+frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
+	w, h := panellayout.MIN_W, panellayout.MIN_H
+	tray := panellayout.tray_y(h)
+	testing.expectf(t, panellayout.PANEL_BOTTOM + 4 <= tray, "the drawer's rows (to %d) end above the tray (%d)", panellayout.PANEL_BOTTOM, tray)
+	testing.expectf(t, panellayout.HEADING_Y + 2 * ui.GLYPH_H + 3 + ui.GLYPH_H <= panellayout.CONTENT_Y - 4,
+		"the heading and blurb end above the drawer's first row")
+	for open in ([2]bool{true, false}) {
+		v := panellayout.view_rect(w, h, open)
+		testing.expectf(t, v.w >= 300 && v.h >= 240, "the picture keeps a sensible size, got %dx%d", v.w, v.h)
+		testing.expectf(t, v.x + v.w + panellayout.shelf_w(open) == w, "the shelf sits on the right edge")
+	}
+	// The top bar's left buttons clear each other and the right ones.
+	testing.expect(t, panellayout.TOP_FILE_X + panellayout.TOP_FILE_W + ui.SHADOW <= panellayout.TOP_UNDO_X, "File clears Undo")
+	testing.expect(t, panellayout.TOP_UNDO_X + panellayout.TOP_UNDO_W + ui.SHADOW <= panellayout.TOP_REDO_X, "Undo clears Redo")
+	right := w - panellayout.TOP_RIGHT_GAP - 2 - panellayout.TOP_KEYS_W - panellayout.TOP_RIGHT_GAP - panellayout.TOP_RENDER_W
+	testing.expect(t, panellayout.TOP_REDO_X + panellayout.TOP_REDO_W + ui.SHADOW <= right, "Redo clears Render!")
+	testing.expect(t, panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + ui.SHADOW <= panellayout.TOP_H, "the buttons stay in the title bar")
+	// Stamps sit inside the tray and leave the helper its room.
+	room := panellayout.stamp_room(w)
+	testing.expectf(t, room >= 9, "the tray holds at least nine stamps, got %d", room)
+	testing.expect(t, panellayout.stamp_x(room) + panellayout.HELPER_MIN_W <= w, "the helper keeps its room after the last stamp")
+	testing.expect(t, panellayout.STAMP_Y_IN + panellayout.STAMP_H + ui.SHADOW <= panellayout.TRAY_H, "stamps fit the tray's height")
+	testing.expect(t, panellayout.STAMP_W + ui.SHADOW <= panellayout.STAMP_STEP, "stamps clear each other")
+}
+
+@(test)
+speech_bubble_wraps_words :: proc(t: ^testing.T) {
+	lines: [4]string
+	n := ui.wrap_text("Click a stamp to drop it where you're looking.", 20 * ui.GLYPH_W, lines[:])
+	testing.expectf(t, n == 3, "three lines, got %d", n)
+	for l in lines[:n] do testing.expectf(t, len(l) <= 20, "line %q fits 20 letters", l)
+	testing.expect(t, lines[0] == "Click a stamp to", "the first line breaks at a space")
+	n = ui.wrap_text("abcdefghijklmnopqrstuvwxyz", 10 * ui.GLYPH_W, lines[:2])
+	testing.expectf(t, n == 2 && lines[0] == "abcdefghij", "a long word is cut, got %d %q", n, lines[0])
+	testing.expect(t, ui.wrap_text("", 60, lines[:]) == 0, "nothing to say, no lines")
 }

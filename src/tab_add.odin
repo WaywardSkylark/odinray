@@ -19,32 +19,9 @@ add_game_item :: proc(s: ^scene.Scene, history: ^scene.History, kind: scene.Item
 
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
-	Choice :: struct { label, name: string, kind: scene.Shape }
-	choices := [5]Choice{
-		{"Sphere", "Sphere", scene.Sphere{radius = 1}},
-		{"Box", "Box", scene.Box{size = {1.5, 1.5, 1.5}}},
-		{"Cylinder", "Cylinder", scene.Cylinder{radius = 0.7, height = 2}},
-		{"Torus", "Torus", scene.Torus{major = 1, minor = 0.35}},
-		{"Cone", "Cone", scene.Cone{radius = 0.8, height = 2}},
-	}
-	for ch, i in choices {
-		half := (W - 2) / 2
-		if ui.button(c, 50 + i, X + (i % 2) * (half + 2), 138 + (i / 2) * 20, half, 18, ch.label) {
-			// New shapes appear where the camera is looking, resting on the ground.
-			at := maths.Vec3{s.camera.target.x, 1, s.camera.target.z}
-			palette := PALETTE
-			material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
-			selected = scene.add_node_step(s, history, ch.name, ch.kind, at, material)
-		}
-	}
-	// A box made of faces you will be able to edit, not the plain Box shape.
-	if ui.button(c, 59, X + W / 2 + 1, 178, W - W / 2 - 1, 18, "Mesh box") {
-		id := scene.add_mesh(s, scene.mesh_box({1.5, 1.5, 1.5}))
-		material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
-		selected = scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {s.camera.target.x, 0.75, s.camera.target.z}, material)
-	}
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 	// Import opens a real file dialog; the last chosen path is kept for the player button.
 	label_clip := ui.Rect{X, panellayout.ADD_LABEL_Y, W, ui.GLYPH_H}
 	if import_len > 0 {
@@ -73,13 +50,6 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			ui.tooltip(c, X, panellayout.ADD_PLAYER_Y, W, panellayout.ADD_BUTTON_H, "Import lower.md3, upper.md3 and head.md3 as one player")
 			y += panellayout.ADD_ROW_STEP
 		}
-	}
-	if ui.button(c, 58, X, 200, W, 18, "Terrain") {
-		// A new landscape each time: the seed is the node's number.
-		hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
-		hf.samples = terrain.generate(hf.res[0], hf.seed, hf.roughness)
-		material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
-		selected = scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {s.camera.target.x, 0, s.camera.target.z}, material)
 	}
 	if ui.button(c, 63, X, y, W, panellayout.ADD_BUTTON_H, "Player start") {
 		// A player start origin sits 0.75 odinray units above the floor.

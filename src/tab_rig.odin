@@ -10,8 +10,9 @@ import "src:panellayout"
 
 rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 	m: ^scene.Mesh
 	ref: scene.Mesh_Ref
 	is_mesh := false
@@ -25,7 +26,7 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		}
 	}
 	if !is_mesh {
-		ui.label(c, X, 140, "Click a model to rig it", true)
+		ui.label(c, X, CY + 2, "Click a model to rig it", true)
 	} else {
 		weight_modes := [3]string{"Add", "Subtract", "Smooth"}
 		rows := make([dynamic]string, context.temp_allocator)

@@ -51,8 +51,6 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --game-dir DIR   same as --quake
 `
 
-PANEL_W :: 150
-PANEL_X :: 4   // left edge of the panel's rows
 
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
@@ -589,7 +587,7 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 		lo, hi, ok = node_bounds(s, selected)
 	}
 	if !ok do return
-	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, PANEL_W)
+	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, panellayout.DRAWER_X + panellayout.PANEL_W, right_w = panellayout.shelf_w(shelf_open))
 	focus_anim = Focus_Anim{
 		active = true,
 		from_target = s.camera.target, to_target = target,
@@ -657,52 +655,32 @@ draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
 	return draw_unsaved_dialog(c, "Save changes before closing?")
 }
 
-// Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
-draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
-	can_undo := history.at > 0
-	can_redo := history.at < len(history.edits)
-	x, w, y, h := panellayout.UNDO_X, panellayout.BUTTON_W, panellayout.BUTTON_Y, panellayout.BUTTON_H
-	if ui.button(c, 150, x, y, w, h, "Undo", nil, can_undo) do scene.undo(s, history)
-	ui.tooltip(c, x, y, w, h, "Undo (Ctrl+Z)")
-	if ui.button(c, 151, panellayout.REDO_X, y, w, h, "Redo", nil, can_redo) do scene.redo(s, history)
-	ui.tooltip(c, panellayout.REDO_X, y, w, h, "Redo (Ctrl+Y)")
-}
-
-// The left panel: the list of nodes, the selected node's position, and add and delete.
-// Returns the selection, which a click in the list or on Add or Delete changes.
-draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false) -> scene.Node_ID {
+// The whole interface over the picture: the title bar, tool column, drawer, Things shelf and
+// tray. `hint` is what the helper says. Returns the selection, which the shelf, the tools and
+// the stamps can change.
+draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
-	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene *" if dirty else "Scene")
-	draw_history_buttons(c, s, history)
-
-	// Removed nodes are hidden ones, so the list leaves them out.
-	names := make([dynamic]string, context.temp_allocator)
-	ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-	row := -1
-	for n in s.nodes {
-		if n.hidden do continue
-		if n.id == selected do row = len(names)
-		append(&names, n.name)
-		append(&ids, n.id)
-	}
-	// A compact File menu at the top of the panel: real dialogs for New/Open/Save/Save as/Import.
-	file_pick := ui.dropdown(c, 200, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H, FILE_MENU_LABELS[:], 0)
-	ui.tooltip(c, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H,
-		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")
-	if file_pick > 0 do want_file_action = File_Action(file_pick)
-
-	if clicked := ui.list(c, 1, X, panellayout.SCENE_LIST_Y, W, panellayout.SCENE_LIST_H, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
-	if edit.on && edit.node == selected {
+	editing := edit.on && edit.node == selected
+	draw_top_bar(c, s, history, dirty, rendering)
+	draw_tool_column(c, editing)
+	selected = draw_shelf(c, s, selected)
+	if editing {
+		draw_drawer(c, "EDIT", n.name if n != nil else "")
+	} else {
+		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
+	}
+	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(n, editing), editing)
+	if editing {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
 		ui.overlays(c)
 		return selected
 	}
-	panel_tab = panellayout.panel_tabs(c, 2, X, panellayout.PANEL_TAB_Y, W, panellayout.PANEL_TAB_NAMES[:], panel_tab)
 	switch {
 	case panel_tab == panellayout.TAB_ADD:
 		selected = add_tab(c, s, history, selected, n)
@@ -719,7 +697,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case panel_tab == panellayout.TAB_LEVEL:
 		selected = level_tab(c, s, history, selected, n)
 	case:
-		ui.label(c, X, 140, "Click a shape", true)
+		ui.label(c, X, CY + 2, "Click a thing in the", true)
+		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	if show_help {
 		keys := [?]ui.Help_Pair{
@@ -749,7 +728,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(327, c.h - 32), "Keys", keys[:], &help_scroll)
+		v := panellayout.view_rect(c.w, c.h, shelf_open)
+		ui.help_panel(c, 95, v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == panellayout.TAB_SHAPE && n != nil) {
@@ -826,6 +806,8 @@ main :: proc() {
 			panel_tab = panellayout.TAB_RIG
 		case "--tab6":   // with --panel: show the Level tab
 			panel_tab = panellayout.TAB_LEVEL
+		case "--tab7":   // with --panel: show the Shape tab
+			panel_tab = panellayout.TAB_SHAPE
 		case "--level":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
@@ -1050,6 +1032,10 @@ main :: proc() {
 			}
 		}
 		input := raw
+		if want_render_toggle {   // the title bar's Render! button, as if R was pressed
+			input.toggle_render = true
+			want_render_toggle = false
+		}
 		if prompt_canceled {
 			input.leave = false
 			input.quit = false
@@ -1404,10 +1390,11 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		over_panel := int(input.mouse_x) < PANEL_W
+		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h)
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
-			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
-			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
+			v := panellayout.view_rect(w, h, shelf_open)
+			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
+			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
 		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
@@ -1926,11 +1913,6 @@ main :: proc() {
 						int(math.round(sculpt_size / 2)), 0x00FFFFFF)
 				}
 			}
-			// The status line in the panel's colours: a cream strip with a dark edge on top.
-			bar_y := h - ui.GLYPH_H - 4
-			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
-			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, 1, ui.COLORS.border)
-			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, ui.COLORS.text)
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
@@ -1941,7 +1923,7 @@ main :: proc() {
 			weights_before, xray_before := rig_weights_on, rig_xray
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
-			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
+			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message

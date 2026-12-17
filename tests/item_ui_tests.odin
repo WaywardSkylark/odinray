@@ -59,7 +59,7 @@ item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 	testing.expectf(t, ui.text_width("Game item") <= inner, "Game item label fits the panel inner width")
 
 	// Shape tab item rows: X/Y/Z, Kind dropdown, then Delete; no overlap and above Look at it.
-	testing.expectf(t, panellayout.ITEM_X_Y == 158 && panellayout.ITEM_Y_Y == 177 && panellayout.ITEM_Z_Y == 196,
+	testing.expectf(t, panellayout.ITEM_X_Y == panellayout.CONTENT_Y + 20 && panellayout.ITEM_Y_Y == panellayout.CONTENT_Y + 39 && panellayout.ITEM_Z_Y == panellayout.CONTENT_Y + 58,
 		"item position rows match the Shape tab X/Y/Z rows")
 	testing.expectf(t, panellayout.ITEM_Z_Y + panellayout.ITEM_ROW_H <= panellayout.ITEM_KIND_Y,
 		"item Z clears the Kind row")
@@ -95,7 +95,7 @@ item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 
 @(private="file")
 item_ui_click_add_row :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, y: int) -> scene.Node_ID {
-	x := 4 + (panellayout.PANEL_W - 8) / 2
+	x := panellayout.CONTENT_X + (panellayout.PANEL_W - 8) / 2
 	my := y + panellayout.ADD_BUTTON_H / 2
 	item_ui_press(c, x, my)
 	_ = app.add_tab(c, s, h, 0, nil)
@@ -110,9 +110,9 @@ item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	s.camera = scene.Camera{target = {3, 1, 5}, yaw = 0.4, pitch = 0.3, distance = 6, fov_y = 0.8}
 	h: scene.History
 	defer scene.history_destroy(&h)
-	canvas := item_ui_canvas_make(180, 360)
+	canvas := item_ui_canvas_make(200, 360)
 	defer delete(canvas)
-	c := ui.Context{framebuffer = canvas, w = 180, h = 360, pointer = {x = -1, y = -1}}
+	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
 	old_import_len := app.import_len
 	old_want_focus := app.want_focus
@@ -188,12 +188,12 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	id := app.add_game_item(&s, &h, .Health, {0, 0.5, 0})
 	node := scene.find_node(&s, id)
 	if node == nil do return
-	canvas := item_ui_canvas_make(180, 360)
+	canvas := item_ui_canvas_make(200, 360)
 	defer delete(canvas)
-	c := ui.Context{framebuffer = canvas, w = 180, h = 360, pointer = {x = -1, y = -1}}
+	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
 	// Open the Kind dropdown with a click on its control.
-	kind_x := 4 + panellayout.ITEM_KIND_LABEL_W
+	kind_x := panellayout.CONTENT_X + panellayout.ITEM_KIND_LABEL_W
 	kind_w := panellayout.PANEL_W - 8 - panellayout.ITEM_KIND_LABEL_W
 	control_x := kind_x + kind_w / 2
 	control_y := panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2
@@ -203,9 +203,11 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	testing.expect(t, c.open_id == 94, "the Kind dropdown opens")
 
-	// The list flips above the control in a 360 px window; pick Rocket launcher (index 7).
+	// The list opens below the control, or above it when it would run off a 360 px window;
+	// pick Rocket launcher (index 7).
 	list_count := min(len(app.ITEM_KINDS), ui.MAX_DROPDOWN_ROWS)
-	list_y := panellayout.ITEM_KIND_Y - list_count * ui.ROW_H
+	list_y := panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H
+	if list_y + list_count * ui.ROW_H > 360 do list_y = panellayout.ITEM_KIND_Y - list_count * ui.ROW_H
 	row_y := list_y + 7 * ui.ROW_H + ui.ROW_H / 2
 	row_x := kind_x + 20
 	item_ui_press(&c, row_x, row_y)
@@ -246,18 +248,18 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	id := scene.add_node(&s, "Armor", scene.Node_Kind(scene.Item{kind = .Armor}), {0, 0.5, 0}, mat)
 	node := scene.find_node(&s, id)
 	if node == nil do return
-	canvas := item_ui_canvas_make(180, 360)
+	canvas := item_ui_canvas_make(200, 360)
 	defer delete(canvas)
-	c := ui.Context{framebuffer = canvas, w = 180, h = 360, pointer = {x = -1, y = -1}}
+	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
 	// Drag the X label: the item moves and the whole drag is one undo step.
 	x_y := panellayout.ITEM_X_Y + panellayout.ITEM_ROW_H / 2
 	at_before := h.at
-	item_ui_press(&c, 10, x_y)
+	item_ui_press(&c, panellayout.CONTENT_X + 6, x_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
-	c.pointer = ui.Pointer{x = 20, y = x_y, down = true}
+	c.pointer = ui.Pointer{x = panellayout.CONTENT_X + 16, y = x_y, down = true}
 	_ = app.shape_tab(&c, &s, &h, id, node)
-	item_ui_release(&c, 20, x_y)
+	item_ui_release(&c, panellayout.CONTENT_X + 16, x_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	node = scene.find_node(&s, id)
 	testing.expectf(t, abs(node.xform.position.x - 0.2) < 1e-4,
@@ -271,13 +273,13 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	item_ui_clear_pointer(&c)
 	scale_before := node.xform.scale
 	rot_before := node.xform.rotation
-	// Where Scale and Tilt used to sit; the Kind row only has a label at x=10.
-	for y in ([2]int{panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2, 253}) {
-		item_ui_press(&c, 10, y)
+	// Where Scale and Tilt used to sit; the Kind row only has a label at its left.
+	for y in ([2]int{panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2, panellayout.CONTENT_Y + 115}) {
+		item_ui_press(&c, panellayout.CONTENT_X + 6, y)
 		_ = app.shape_tab(&c, &s, &h, id, node)
-		c.pointer = ui.Pointer{x = 30, y = y, down = true}
+		c.pointer = ui.Pointer{x = panellayout.CONTENT_X + 26, y = y, down = true}
 		_ = app.shape_tab(&c, &s, &h, id, node)
-		item_ui_release(&c, 30, y)
+		item_ui_release(&c, panellayout.CONTENT_X + 26, y)
 		_ = app.shape_tab(&c, &s, &h, id, node)
 	}
 	node = scene.find_node(&s, id)
@@ -287,7 +289,7 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 
 	// Delete uses remove_node and is undoable.
 	item_ui_clear_pointer(&c)
-	del_x := 4 + (panellayout.PANEL_W - 8) / 2
+	del_x := panellayout.CONTENT_X + (panellayout.PANEL_W - 8) / 2
 	del_y := panellayout.ITEM_DELETE_Y + panellayout.ITEM_ROW_H / 2
 	at_del := h.at
 	item_ui_press(&c, del_x, del_y)

@@ -7,7 +7,7 @@ import "src:ui"
 
 @(test)
 paint_tab_rows_fit_above_the_panel_bottom :: proc(t: ^testing.T) {
-	testing.expectf(t, panellayout.PAINT_COLOR_Y == 138, "the Paint tab reuses the 138 px colour field row")
+	testing.expectf(t, panellayout.PAINT_COLOR_Y == panellayout.CONTENT_Y, "the Paint tab starts at the drawer's content row")
 	testing.expectf(t, panellayout.PAINT_COLOR_Y + ui.COLOR_FIELD_H <= panellayout.PAINT_PALETTE_Y,
 		"the colour field clears the palette swatches")
 	testing.expectf(t, panellayout.PAINT_PALETTE_Y + panellayout.PAINT_SWATCH_H <= panellayout.PAINT_SIZE_Y,
