@@ -41,6 +41,8 @@ Target :: struct {
 	sky_lut_top, sky_lut_horizon: maths.Vec3,
 	sky_lut_ready: bool,
 	ids: []u32,       // node id of the pixel in font, 0 for sky
+	sel_box: [4]int,  // the selection's x0, y0, x1, y1 on screen, from the last draw
+	sel_visible: bool,
 	tris: []World_Tri,
 	triangles_submitted: int,
 	triangles_drawn: int,

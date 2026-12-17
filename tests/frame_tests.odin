@@ -6,6 +6,7 @@ package tests
 import "core:testing"
 import app "src:."
 import "src:panellayout"
+import "src:raster"
 import "src:scene"
 import "src:ui"
 
@@ -88,4 +89,40 @@ frame_covers_only_the_interface :: proc(t: ^testing.T) {
 	testing.expect(t, app.ui_covers(v.x + v.w, v.y + 10, w, h), "right of the picture is the shelf")
 	testing.expect(t, app.ui_covers(v.x + 10, v.y - 1, w, h), "above the picture is the title bar")
 	testing.expect(t, app.ui_covers(v.x + 10, v.y + v.h, w, h), "below the picture is the tray")
+}
+
+@(test)
+selection_halo_ring_and_hover_target :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0.2, distance = 6, fov_y = 0.8}
+	mat := scene.add_material(&s, scene.Material{color = {0.2, 0.3, 0.8}, roughness = 0.5})
+	ground := scene.add_node(&s, "Ground", scene.Node_Kind(scene.Shape(scene.Plane{})), {0, -1, 0}, mat)
+	ball := scene.add_node(&s, "Ball", scene.Node_Kind(scene.Shape(scene.Sphere{radius = 1})), {0, 0, 0}, mat)
+	v := raster.target_make(160, 90)
+	defer raster.target_destroy(&v)
+
+	raster.draw(&v, &s, ball)
+	light, dark := 0, 0
+	for p in v.color {
+		if p == raster.HALO_LIGHT do light += 1
+		if p == raster.HALO_DARK do dark += 1
+	}
+	testing.expectf(t, light > 40 && dark > 20, "the halo has a lemon band and a dark edge, got %d and %d", light, dark)
+	testing.expect(t, v.sel_visible, "the selection's box is noted")
+	b := v.sel_box
+	testing.expectf(t, b[0] < 80 && b[2] > 80 && b[1] < 45 && b[3] > 45, "the box surrounds the middle, got %v", b)
+	// The halo sits outside the shape: the ball's own pixels keep their colour.
+	testing.expect(t, v.ids[45 * 160 + 80] == u32(ball) && v.color[45 * 160 + 80] != raster.HALO_LIGHT, "the middle of the ball is not painted over")
+
+	testing.expect(t, app.hover_target(&s, &v, 80, 45) == ball, "the ball is what a click in its middle picks")
+	testing.expect(t, app.hover_target(&s, &v, 80, 88) == 0, "the ground is never picked")
+	testing.expect(t, app.hover_target(&s, &v, -5, 45) == 0, "outside the picture picks nothing")
+	_ = ground
+
+	raster.draw(&v, &s, 0, ball)
+	ring := 0
+	for p in v.color do if p == raster.HOVER_RING do ring += 1
+	testing.expectf(t, ring > 20, "the thing under the pointer gets a white ring, got %d", ring)
+	testing.expect(t, !v.sel_visible, "with nothing selected there is no box")
 }

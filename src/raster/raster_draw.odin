@@ -266,21 +266,72 @@ under_selected :: proc(s: ^scene.Scene, id: u32, selected: scene.Node_ID) -> boo
 	return false
 }
 
+// The selection's halo: a lemon band two pixels wide just outside the shape, then a dark edge,
+// so it reads on any colour behind it. It is drawn over whatever is in front, so a picked thing
+// that is partly hidden still shows where it is. Also notes the shape's box on screen in
+// t.sel_box (for the name tag); t.sel_visible is false when none of it is on screen.
+HALO_LIGHT :: u32(0x00FFE040)
+HALO_DARK :: u32(0x00103038)
+HOVER_RING :: u32(0x00FFFFFF)
+
 outline :: proc(t: ^Target, selected: scene.Node_ID, s: ^scene.Scene) {
-	bright := u32(0x00FFE040)
-	same :: proc(s: ^scene.Scene, a, b: u32, selected: scene.Node_ID) -> bool {
-		return under_selected(s, a, selected) && under_selected(s, b, selected)
+	t.sel_visible = false
+	box, ok := ring(t, selected, s, 5, 10, HALO_LIGHT, HALO_DARK)
+	if ok {
+		t.sel_box = box
+		t.sel_visible = true
 	}
+}
+
+// A thin white ring round the thing under the pointer: what a click would pick.
+hover_ring :: proc(t: ^Target, hover: scene.Node_ID, s: ^scene.Scene) {
+	_, _ = ring(t, hover, s, 2, 2, HOVER_RING, HOVER_RING)
+}
+
+// Colour the pixels outside node `id`'s shape: those within sqrt(near2) of it get `near`, those
+// within sqrt(far2) get `far`. Returns the shape's box on screen.
+@(private)
+ring :: proc(t: ^Target, id: scene.Node_ID, s: ^scene.Scene, near2, far2: int, near, far: u32) -> (box: [4]int, ok: bool) {
+	if id == 0 || t.w <= 0 || t.h <= 0 do return
+	mask := make([]bool, t.w * t.h, context.temp_allocator)
+	last_id, last_in := u32(0xFFFFFFFF), false
+	x0, y0, x1, y1 := t.w, t.h, -1, -1
 	for y in 0 ..< t.h {
 		for x in 0 ..< t.w {
 			i := y * t.w + x
-			if !under_selected(s, t.ids[i], selected) do continue
-			left := x > 0 && same(s, t.ids[i], t.ids[i - 1], selected)
-			right := x < t.w - 1 && same(s, t.ids[i], t.ids[i + 1], selected)
-			up := y > 0 && same(s, t.ids[i], t.ids[i - t.w], selected)
-			down := y < t.h - 1 && same(s, t.ids[i], t.ids[i + t.w], selected)
-			edge := !left || !right || !up || !down
-			if edge do t.color[i] = bright
+			pid := t.ids[i]
+			if pid != last_id {
+				last_id = pid
+				last_in = pid != 0 && under_selected(s, pid, id)
+			}
+			if !last_in do continue
+			mask[i] = true
+			x0, y0 = min(x0, x), min(y0, y)
+			x1, y1 = max(x1, x), max(y1, y)
 		}
 	}
+	if x1 < 0 do return
+	r := 0
+	for r * r < far2 do r += 1
+	for y in max(y0 - r, 0) ..= min(y1 + r, t.h - 1) {
+		for x in max(x0 - r, 0) ..= min(x1 + r, t.w - 1) {
+			i := y * t.w + x
+			if mask[i] do continue
+			best := far2 + 1
+			for dy in -r ..= r {
+				yy := y + dy
+				if yy < 0 || yy >= t.h do continue
+				for dx in -r ..= r {
+					d := dx * dx + dy * dy
+					if d >= best do continue
+					xx := x + dx
+					if xx < 0 || xx >= t.w do continue
+					if mask[yy * t.w + xx] do best = d
+				}
+			}
+			if best <= near2 do t.color[i] = near
+			else if best <= far2 do t.color[i] = far
+		}
+	}
+	return {x0, y0, x1, y1}, true
 }

@@ -938,7 +938,10 @@ main :: proc() {
 			c := ui.Context{framebuffer = pixels, w = w, h = h, pointer = {x = -1, y = -1}}
 			h: scene.History
 			defer scene.history_destroy(&h)
-			if !use_trace do raster.draw(&view, &s, 2)
+			if !use_trace {
+				raster.draw(&view, &s, 2)
+				draw_name_tag(&c, &s, 2, &view)
+			}
 			draw_panel(&c, &s, &h, 2)
 		}
 		if !save_png(shot, pixels, w, h) {
@@ -980,6 +983,9 @@ main :: proc() {
 	panel_drag := false          // the current drag began on the panel
 	last_x, last_y: f32          // where the pointer was last frame
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
+	drawn_hover: scene.Node_ID      // the thing ringed as under the pointer in that picture
+	hover: scene.Node_ID            // what a click in the picture would pick now
+	press_at: [2]f32                // where the last press in the picture was
 	grabbing := false            // the left button went down on the selected node and is still down
 	grab_moved := false          // this grab has already made its undo step
 	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
@@ -1548,6 +1554,7 @@ main :: proc() {
 				}
 			}
 		} else if input.pressed && !over_panel && !sculpt_now {
+			press_at = {input.mouse_x, input.mouse_y}
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
 			click_part = part if id == selected && part != id else 0
@@ -1560,6 +1567,16 @@ main :: proc() {
 				grab_y = point.y
 				grab_offset = scene.find_node(&s, id).xform.position - point
 				grab_moved = false
+			}
+		}
+		// Paint, Rig and Sculpt keep a press on their own model; a press on anything else picks
+		// it, so a different thing can be chosen without going to the shelf. Empty space keeps
+		// the selection, since dragging there turns the view.
+		if input.pressed && !over_panel && !edit.on && (paint_mode || rig_mode || sculpt_now) &&
+		   !paint_press_consumed && !rig_press_consumed && !sculpt_press_consumed && !paint_active.on {
+			if id, _, _ := trace.pick_part(&s, mouse_ray, &render); id != 0 && id != selected {
+				selected = id
+				status_at = {}
 			}
 		}
 		if paint_active.on {
@@ -1730,8 +1747,9 @@ main :: proc() {
 					}
 				}
 			}
-		} else if grabbing && dragged && !paint_mode {
+		} else if grabbing && dragged && !paint_mode && (grab_moved || linalg.length([2]f32{input.mouse_x, input.mouse_y} - press_at) >= GRAB_SLOP) {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
+			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
 				v := scene.node_values(scene.find_node(&s, selected))
 				v.xform.position = p + grab_offset
@@ -1764,6 +1782,11 @@ main :: proc() {
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
+		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
+		hover = 0
+		if !rendering && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
+		}
 		pixels := view.color
 		if render_quality != quality {   // a new preset means a new renderer; the picture starts again
 			trace.destroy(&render)
@@ -1778,12 +1801,12 @@ main :: proc() {
 		} else {
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
-			if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render ||
+			if drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
 			   (rig_now && rig_selected_bone != rig_bone_drawn) {
 				start := time.now()
-				raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
+				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
 				raster.draw_ground_grid(&view, &s)
 				if edit.on do edit_overlay(&view, &s)
 				if rig_now {
@@ -1794,6 +1817,7 @@ main :: proc() {
 				}
 				edit.changed = false
 				drawn_selected = selected
+				drawn_hover = hover
 				drawn_edit = s.edit_count
 				rig_overlay_drawn = rig_now
 				rig_bone_drawn = rig_selected_bone
@@ -1923,6 +1947,7 @@ main :: proc() {
 			weights_before, xray_before := rig_weights_on, rig_xray
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
+			if !rendering && !edit.on do draw_name_tag(&panel, &s, selected, &view)
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {

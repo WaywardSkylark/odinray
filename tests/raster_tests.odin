@@ -227,7 +227,7 @@ a_stretched_sphere_is_drawn :: proc(t: ^testing.T) {
 }
 
 @(test)
-selection_outline_is_one_pixel_and_optional :: proc(t: ^testing.T) {
+selection_halo_is_outside_the_shape_and_optional :: proc(t: ^testing.T) {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
 	v := raster.target_make(160, 90)
@@ -237,15 +237,18 @@ selection_outline_is_one_pixel_and_optional :: proc(t: ^testing.T) {
 	defer delete(plain)
 	copy(plain, v.color)
 	raster.draw(&v, &s, 2)
-	bright := u32(0x00FFE040)
 	n := 0
 	for p, i in v.color {
-		if p == bright { n += 1 }
-		if p != bright do testing.expect(t, p == plain[i], "outline changes no other pixel")
+		halo := p == raster.HALO_LIGHT || p == raster.HALO_DARK
+		if halo && p != plain[i] {
+			n += 1
+			testing.expect(t, v.ids[i] != 2, "the halo never paints over the selected shape itself")
+		}
+		if !halo do testing.expect(t, p == plain[i], "the halo changes no pixel to any other colour")
 	}
-	testing.expect(t, n > 10, "the selected sphere has an outline")
+	testing.expect(t, n > 10, "the selected sphere has a halo")
 	raster.draw(&v, &s, 0)
-	for p in v.color do testing.expect(t, p != bright, "nothing is outlined without a selection")
+	for p, i in v.color do testing.expect(t, p == plain[i], "nothing is haloed without a selection")
 }
 
 @(test)

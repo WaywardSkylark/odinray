@@ -29,7 +29,7 @@ three seconds, and starts again whenever you move the camera.
 | Drag on the ground or sky | turn the camera around the scene |
 | Mouse wheel | move the camera in or out |
 | R | switch between the fast viewport and the raytraced picture |
-| Click a shape | select it: its name shows in the helper's bubble and a yellow outline marks it |
+| Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing. In Paint, Rig and Sculpt a click on another thing picks that thing instead |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
 | Esc or closing the window, with unsaved changes | asks first: Save, Don't save, or Cancel. A `*` after the scene's name in the title bar means there are unsaved changes (turning the camera does not count) |

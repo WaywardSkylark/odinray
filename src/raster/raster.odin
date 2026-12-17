@@ -11,8 +11,9 @@ import "src:texture"
 
 // Draw the scene as its camera sees it.  An optional profile records the phases; the cache keeps
 // world triangles across camera-only moves (vertex colours here do not depend on the eye).
-draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) {
-	draw_impl(t, s, selected, nil)
+// `hover` gets a thin ring: the thing a click would pick.
+draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: scene.Node_ID = 0) {
+	draw_impl(t, s, selected, nil, hover)
 }
 
 draw_profile :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) -> Profile {
@@ -133,7 +134,7 @@ draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID)
 	}
 }
 
-draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile) {
+draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile, hover: scene.Node_ID = 0) {
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
 	t.point_lights = collect_point_lights(s)
@@ -225,6 +226,8 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		profile.haze = time.duration_milliseconds(time.tick_diff(t0, now))
 		t0 = now
 	}
+	t.sel_visible = false
+	if hover != 0 && hover != selected do hover_ring(t, hover, s)
 	if selected != 0 do outline(t, selected, s)
 	draw_player_starts(t, s, selected)
 	draw_game_items(t, s, selected)

@@ -7,6 +7,7 @@ package main
 import "core:fmt"
 import "core:path/filepath"
 import "src:maths"
+import "src:raster"
 import "src:panellayout"
 import "src:scene"
 import "src:terrain"
@@ -289,3 +290,47 @@ tool_hint :: proc(n: ^scene.Node, editing: bool) -> string {
 	return ""
 }
 
+
+// A press that moves less than this many pixels before it is let go is a click, not a drag.
+GRAB_SLOP :: f32(4)
+
+// What a click at pixel x, y of the last viewport picture would pick: the shape there, or the
+// boolean it is inside. The ground plane is never picked, so it is never ringed.
+hover_target :: proc(s: ^scene.Scene, view: ^raster.Target, x, y: int) -> scene.Node_ID {
+	if x < 0 || y < 0 || x >= view.w || y >= view.h do return 0
+	pid := scene.Node_ID(view.ids[y * view.w + x])
+	n := scene.find_node(s, pid)
+	if n == nil || n.hidden do return 0
+	if sh, is_shape := n.kind.(scene.Shape); is_shape {
+		if _, is_plane := sh.(scene.Plane); is_plane do return 0
+	}
+	picked := pid
+	for up := n.parent; up != 0; {
+		p := scene.find_node(s, up)
+		if p == nil do break
+		if _, is_op := p.kind.(scene.CSG_Op); is_op do picked = p.id
+		up = p.parent
+	}
+	return picked
+}
+
+// The selected thing's name on a lemon tag just above it in the picture (below it when there is
+// no room above), kept inside the picture's part of the window.
+draw_name_tag :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID, view: ^raster.Target) {
+	if !view.sel_visible do return
+	n := scene.find_node(s, selected)
+	if n == nil || n.hidden || n.name == "" do return
+	v := panellayout.view_rect(c.w, c.h, shelf_open)
+	b := view.sel_box
+	tw := min(ui.text_width(n.name), 120)
+	tag := ui.Rect{(b[0] + b[2]) / 2 - (tw + 8) / 2, b[1] - 6 - 14, tw + 8, 14}
+	if tag.y < v.y + 2 do tag.y = b[3] + 6
+	if tag.y + tag.h > v.y + v.h - 2 do tag.y = v.y + v.h / 2
+	tag.x = clamp(tag.x, v.x + 2, max(v.x + v.w - tag.w - 2 - ui.SHADOW, v.x + 2))
+	clip := ui.intersect(ui.viewport(c), v)
+	ui.drop_shadow(c, clip, tag)
+	ui.fill_at(c, clip, tag.x, tag.y, tag.w, tag.h, ui.COLORS.hover)
+	ui.draw_border(c, clip, tag, ui.COLORS.border)
+	text_clip := ui.intersect(clip, {tag.x + 4, tag.y, tw, tag.h})
+	ui.text_at(c, text_clip, tag.x + 4, tag.y + 4, n.name, ui.COLORS.text)
+}
