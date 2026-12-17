@@ -63,6 +63,21 @@ pak_files_add_dir :: proc(p: ^Pak_Files, dir: string) -> bool {
 	return added
 }
 
+// Read one file from a PAK archive by internal path. Returned bytes are owned by the caller.
+pak_read_entry_file :: proc(archive_path, want: string) -> ([]u8, bool) {
+	data, err := os.read_entire_file(archive_path, context.allocator)
+	if err != nil {
+		if data != nil do delete(data)
+		return nil, false
+	}
+	defer delete(data)
+	entry, ok := read_pak_entry(data, want)
+	if !ok do return nil, false
+	out := make([]u8, len(entry), context.allocator)
+	copy(out, entry)
+	return out, true
+}
+
 // Find a file in the loaded PAK archives (case-insensitive); returned slice aliases archive
 // memory owned by p until pak_files_destroy.
 pak_files_find :: proc(p: ^Pak_Files, want: string) -> ([]u8, bool) {
