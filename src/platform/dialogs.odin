@@ -27,6 +27,7 @@ Dialog_State :: struct {
 	result_ready:      bool,
 	result_kind:       Dialog_Kind,
 	result_cancelled:  bool,
+	result_error:      [DIALOG_TITLE_CAP]u8,   // SDL's reason when the dialog could not run; "" otherwise
 	result_path:       [DIALOG_PATH_CAP]u8,
 	result_path_len:   int,
 	poll_path:         [DIALOG_PATH_CAP]u8,
@@ -102,8 +103,21 @@ dialog_callback :: proc "c" (userdata: rawptr, filelist: [^]cstring, filter: c.i
 	}
 	dialog_state.result_path[n] = 0
 	dialog_state.result_path_len = n
+	// A nil list means the dialog failed (an empty list is a plain cancel): keep SDL's reason.
+	dialog_state.result_error[0] = 0
+	if filelist == nil do dialog_copy_cstr(dialog_state.result_error[:], sdl.GetError())
 	dialog_store_result_locked(kind, cancelled)
 	sync.mutex_unlock(&dialog_state.mutex)
+}
+
+// Why the last dialog result could not run, or "" when it ran (picked or cancelled).
+// Borrowed storage, valid until the next dialog result.
+dialog_failure :: proc() -> string {
+	sync.mutex_lock(&dialog_state.mutex)
+	defer sync.mutex_unlock(&dialog_state.mutex)
+	n := 0
+	for n < len(dialog_state.result_error) && dialog_state.result_error[n] != 0 do n += 1
+	return string(dialog_state.result_error[:n])
 }
 
 // Build the single filter entry from extension patterns; static storage stays alive until the
@@ -257,6 +271,7 @@ queue_dialog_result_for_test :: proc(kind: Dialog_Kind, path: string, cancelled:
 	}
 	dialog_state.result_path[n] = 0
 	dialog_state.result_path_len = n
+	dialog_state.result_error[0] = 0
 	dialog_store_result_locked(kind, cancelled)
 	sync.mutex_unlock(&dialog_state.mutex)
 }

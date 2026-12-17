@@ -1240,6 +1240,10 @@ main :: proc() {
 			case .Cancelled:
 				pending_after_save = .None
 				notice = "canceled"
+				if why := platform.dialog_failure(); why != "" {
+					notice = fmt.bprintf(notice_buf[:], "could not open the file dialog: %s", why)
+					sound.play(.Error)
+				}
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				changed = true
 				status_at = {}
