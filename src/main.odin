@@ -38,7 +38,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --save SCENE     write the scene to this file and exit
-  --import FILE    add a model, compiled level (.bsp) or .map file to the scene
+  --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -407,11 +407,32 @@ parent_mesh_tags :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, ok
 	return m, true
 }
 
-// Read a compiled level by its BSP header into plain level data, then add its mesh and player
-// start nodes. Returns the first added node, or 0 and an owned message.
-import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string) -> (scene.Node_ID, string) {
-	data, rerr := os.read_entire_file(path, context.temp_allocator)
-	if rerr != nil do return 0, fmt.aprintf("could not read %s", path)
+// Split "archive.pak:maps/x.bsp" or "archive.pk3:maps/x.bsp" into archive path and entry.
+@(private)
+split_archive_path :: proc(path: string) -> (archive, entry: string, ok: bool) {
+	lower := strings.to_lower(path, context.temp_allocator)
+	best_idx, best_len := -1, 0
+	for suffix in ([3]string{".pak:", ".pk3:", ".zip:"}) {
+		idx := strings.last_index(lower, suffix)
+		if idx > best_idx {
+			best_idx = idx
+			best_len = len(suffix)
+		}
+	}
+	if best_idx < 0 || best_idx + best_len >= len(path) do return "", "", false
+	return path[:best_idx + best_len - 1], path[best_idx + best_len:], true
+}
+
+@(private)
+read_archive_entry :: proc(archive, entry: string) -> ([]u8, bool) {
+	lower := strings.to_lower(archive, context.temp_allocator)
+	if strings.has_suffix(lower, ".pak") do return quake.pak_read_entry_file(archive, entry)
+	if strings.has_suffix(lower, ".pk3") || strings.has_suffix(lower, ".zip") do return quake3.read_pk3_entry(archive, entry)
+	return nil, false
+}
+
+@(private)
+import_level_data :: proc(s: ^scene.Scene, history: ^scene.History, data: []u8, game_dir: string) -> (scene.Node_ID, string) {
 	imp: levels.Imported_Level
 	ok := false
 	message := ""
@@ -444,6 +465,22 @@ import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 	if len(res.nodes) > 0 do return res.nodes[0], ""
 	if len(res.spawns) > 0 do return res.spawns[0], ""
 	return 0, fmt.aprintf("level has no models or player starts")
+}
+
+// Read a compiled level by its BSP header into plain level data, then add its mesh and player
+// start nodes. An archive path (archive.pak:maps/x.bsp or archive.pk3:maps/x.bsp) reads the
+// entry through the existing PAK/PK3 readers first. Returns the first added node, or 0 and an
+// owned message.
+import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string) -> (scene.Node_ID, string) {
+	if archive, entry, is_archive := split_archive_path(path); is_archive {
+		data, aok := read_archive_entry(archive, entry)
+		if !aok do return 0, fmt.aprintf("could not read %s from archive %s", entry, archive)
+		defer delete(data)
+		return import_level_data(s, history, data, game_dir)
+	}
+	data, rerr := os.read_entire_file(path, context.temp_allocator)
+	if rerr != nil do return 0, fmt.aprintf("could not read %s", path)
+	return import_level_data(s, history, data, game_dir)
 }
 
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
