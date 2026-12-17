@@ -59,6 +59,7 @@ read_map_level :: proc(data: []u8, map_dir: string = "", game_dir: string = "") 
 	defer map_texture_resolver_destroy(&resolver)
 	map_build_models(&out, &doc, &resolver)
 	append(&out.spawns, ..doc.spawns[:])
+	append(&out.items, ..doc.items[:])
 	append(&out.lights, ..doc.lights[:])
 	summary = map_import_summary(&doc)
 	return out, summary, true, ""
@@ -92,5 +93,5 @@ import_map_scene :: proc(s: ^scene.Scene, history: ^scene.History, path, game_di
 	if len(res.nodes) > 0 do return res.nodes[0], true, summary
 	if len(res.spawns) > 0 do return res.spawns[0], true, summary
 	delete(summary)
-	return 0, false, fmt.aprintf("the map has no brushes, player starts or lights")
+	return 0, false, fmt.aprintf("the map has no brushes, player starts, items or lights")
 }

@@ -50,10 +50,16 @@ Imported_Light :: struct {
 	brightness: f32,          // relative emission strength
 }
 
+Imported_Item :: struct {
+	kind:     scene.Item_Kind,
+	position: scene.Vec3,
+}
+
 Imported_Level :: struct {
 	models:   [dynamic]Imported_Model,
 	textures: [dynamic]Imported_Texture,
 	spawns:   [dynamic]Imported_Spawn,
+	items:    [dynamic]Imported_Item,
 	lights:   [dynamic]Imported_Light,
 }
 
@@ -71,6 +77,7 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 	}
 	delete(l.textures)
 	delete(l.spawns)
+	delete(l.items)
 	delete(l.lights)
 	l^ = {}
 }
@@ -229,7 +236,8 @@ destroy_import_result :: proc(r: ^Import_Result) {
 }
 
 // Add an imported level to a scene: one mesh node per imported model, one Player_Start node per
-// spawn. With a history, all nodes are one undo action. The returned result owns its lists.
+// spawn and one Item node per pickup. With a history, all nodes are one undo action. The returned
+// result owns its lists.
 add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Imported_Level, options := Import_Options{}) -> (result: Import_Result, ok: bool, message: string) {
 	if s == nil do return {}, false, fmt.aprintf("no scene to import into")
 	if imp == nil do return {}, false, fmt.aprintf("no imported level")
@@ -246,7 +254,7 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 	}
 	from := history.at if history != nil else 0
 	white := scene.Material_ID(0)
-	if len(meshes) > 0 || len(imp.spawns) > 0 {
+	if len(meshes) > 0 || len(imp.spawns) > 0 || len(imp.items) > 0 {
 		white = scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 0.7})
 		append(&result.materials, white)
 	}
@@ -279,6 +287,12 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 			scene.find_node(s, node).xform.rotation = rotation
 			append(&result.spawns, node)
 		}
+	}
+	for it in imp.items {
+		name := scene.item_display_name(it.kind)
+		kind := scene.Node_Kind(scene.Item{kind = it.kind})
+		node := scene.add_node_step(s, history, name, kind, options.at + it.position, white) if history != nil else scene.add_node(s, name, kind, options.at + it.position, white)
+		append(&result.nodes, node)
 	}
 	for li in imp.lights {
 		em := li.color * max(li.brightness, 0.05)

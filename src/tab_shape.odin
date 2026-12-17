@@ -10,6 +10,27 @@ import "src:terrain"
 import "src:ui"
 import "src:panellayout"
 
+// The item kinds in enum order, so the Kind dropdown matches the scene's Item_Kind order.
+ITEM_KINDS :: [17]scene.Item_Kind{
+	.Health, .Mega_Health, .Armor, .Heavy_Armor,
+	.Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher, .Lightning_Gun, .Railgun, .Plasma_Gun,
+	.Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs,
+}
+
+// Change a game item's kind and rename the node to its display name as one undo action.
+set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, kind: scene.Item_Kind) {
+	n := scene.find_node(s, id)
+	if n == nil do return
+	item, is_item := n.kind.(scene.Item)
+	if !is_item || item.kind == kind do return
+	from := history.at
+	v := scene.node_values(n)
+	v.kind = scene.Node_Kind(scene.Item{kind = kind})
+	scene.set_node(s, history, id, v)
+	scene.rename_step(s, history, id, scene.item_display_name(kind))
+	scene.one_action(history, from)
+}
+
 shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
 	X :: PANEL_X
@@ -235,47 +256,75 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		hint_clip := ui.Rect{X, panellayout.TERRAIN_HINT_Y, W, ui.GLYPH_H}
 		ui.label(c, X, panellayout.TERRAIN_HINT_Y, panellayout.TERRAIN_HINT, true, &hint_clip)
 	} else {
+		item, is_item := n.kind.(scene.Item)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, 158, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, 177, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, 196, W, 18, "Z", p.z, -1000, 1000, 0.02)
-		shape, is_shape := n.kind.(scene.Shape)
-		is_plane := false
-		if is_shape {
-			_, is_plane = shape.(scene.Plane)
-		}
-		_, is_player := n.kind.(scene.Player_Start)
-		if !is_plane {
-			if !is_player {
-				// One number for all three axes; a shape stretched in a file keeps its proportions.
-				was := v.xform.scale.y
-				now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
-				if now != was do v.xform.scale *= now / was
+		p.x = ui.drag_number(c, 10, X, 158 if !is_item else panellayout.ITEM_X_Y, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, 177 if !is_item else panellayout.ITEM_Y_Y, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, 196 if !is_item else panellayout.ITEM_Z_Y, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		if is_item {
+			// Dragging a position field is one undo step. The kind dropdown comes after, so its
+			// kind and rename edits build on the position already set.
+			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
+			names := make([dynamic]string, context.temp_allocator)
+			kinds := ITEM_KINDS
+			current := 0
+			for kind in kinds {
+				if kind == item.kind do current = len(names)
+				append(&names, scene.item_display_name(kind))
 			}
-			// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
-			// change on top of the rotation, so the angles shown may jump but the shape never does.
-			turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
-			turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-			if now := ui.drag_number(c, 36, X, 234 if !is_player else 215, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
-				v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+			ui.label(c, X, panellayout.ITEM_KIND_Y + (panellayout.ITEM_ROW_H - ui.GLYPH_H) / 2,
+				panellayout.ITEM_KIND_LABEL)
+			kind_w := W - panellayout.ITEM_KIND_LABEL_W
+			choice := ui.dropdown(c, 94, X + panellayout.ITEM_KIND_LABEL_W, panellayout.ITEM_KIND_Y,
+				kind_w, panellayout.ITEM_ROW_H, names[:], current)
+			if choice != current && choice >= 0 && choice < len(kinds) {
+				set_item_kind(s, history, selected, kinds[choice])
 			}
-			if !is_player {
-				if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
-					v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+			ui.tooltip(c, X, panellayout.ITEM_KIND_Y, W, panellayout.ITEM_ROW_H,
+				"Health, armor, weapon or ammo pickup for exported levels")
+		} else {
+			shape, is_shape := n.kind.(scene.Shape)
+			is_plane := false
+			if is_shape {
+				_, is_plane = shape.(scene.Plane)
+			}
+			_, is_player := n.kind.(scene.Player_Start)
+			if !is_plane {
+				if !is_player {
+					// One number for all three axes; a shape stretched in a file keeps its proportions.
+					was := v.xform.scale.y
+					now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
+					if now != was do v.xform.scale *= now / was
 				}
+				// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
+				// change on top of the rotation, so the angles shown may jump but the shape never does.
+				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
+				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
+				if now := ui.drag_number(c, 36, X, 234 if !is_player else 215, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+				}
+				if !is_player {
+					if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+						v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+					}
+				}
+				v.xform.rotation = linalg.normalize(v.xform.rotation)
 			}
-			v.xform.rotation = linalg.normalize(v.xform.rotation)
+			// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
+			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		}
-		// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
-		scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		_, plain_shape := n.kind.(scene.Shape)
 		_, is_pstart := n.kind.(scene.Player_Start)
-		can_split := !plain_shape && !is_pstart && n.parent == 0   // a boolean or group shares the row with Take apart
+		can_split := !plain_shape && !is_pstart && !is_item && n.parent == 0   // a boolean or group shares the row with Take apart
 		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
-		if ui.button(c, 40, X, 274, W / 2 if can_split || can_edit else W, 18, "Delete") {
+		delete_y := panellayout.ITEM_DELETE_Y if is_item else 274
+		if ui.button(c, 40, X, delete_y, W / 2 if can_split || can_edit else W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
+		}
+		if is_item {
+			ui.tooltip(c, X, delete_y, W, 18, "Remove this pickup")
 		}
 		if can_split {
 			if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
@@ -321,7 +370,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
 				}
 			}
-		} else if n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
+		} else if !is_item && n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
 			others := make([dynamic]string, context.temp_allocator)
 			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
 			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) && !is_player_start(o) {

@@ -119,6 +119,7 @@ q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
 		player_start_class = ENTITY_PLAYER_DEATHMATCH,
 		secondary_player_class = ENTITY_PLAYER_START,
 		light_class = ENTITY_LIGHT,
+		item_classname = item_classname,
 		write_light = q3_write_light,
 		write_worldspawn_sun = q3_write_worldspawn_sun,
 		keep_solid = q3_keep_solid,

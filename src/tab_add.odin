@@ -10,6 +10,13 @@ import "src:ui"
 import "src:panellayout"
 import "src:games/quake"
 
+// Add a game item as one undo step. The node is named after the pickup, as exports show it.
+add_game_item :: proc(s: ^scene.Scene, history: ^scene.History, kind: scene.Item_Kind, at: maths.Vec3) -> scene.Node_ID {
+	material := scene.Material_ID(0)
+	if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
+	return scene.add_node_step(s, history, scene.item_display_name(kind), scene.Node_Kind(scene.Item{kind = kind}), at, material)
+}
+
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
 	X :: PANEL_X
@@ -82,6 +89,14 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, material)
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Where the player starts in an exported Quake level")
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, 65, X, y, W, panellayout.ADD_BUTTON_H, "Game item") {
+		// A health pickup standing just above the floor at the camera target; the Shape tab
+		// changes its kind to armor, a weapon or ammo.
+		at := maths.Vec3{s.camera.target.x, 0.5, s.camera.target.z}
+		selected = add_game_item(s, history, .Health, at)
+	}
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A pickup for exported levels: health, armor, weapons or ammo")
 	y += panellayout.ADD_ROW_STEP
 	if ui.button(c, 64, X, y, W, panellayout.ADD_BUTTON_H, "Level room") {
 		// A sealed starter room with its own light and player start, placed under the camera target.

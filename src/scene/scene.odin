@@ -68,7 +68,51 @@ CSG_Op :: enum { Union, Difference, Intersection }
 Group  :: struct {}
 Player_Start :: struct {}   // a spawn marker for exported levels; ignored by the raytracer
 
-Node_Kind :: union { Shape, CSG_Op, Group, Player_Start }   // a CSG node combines its children
+Item_Kind :: enum {
+	Health,
+	Mega_Health,
+	Armor,
+	Heavy_Armor,
+	Shotgun,
+	Machine_Gun,
+	Grenade_Launcher,
+	Rocket_Launcher,
+	Lightning_Gun,
+	Railgun,
+	Plasma_Gun,
+	Shells,
+	Bullets,
+	Grenades,
+	Rockets,
+	Cells,
+	Slugs,
+}
+Item :: struct { kind: Item_Kind }   // a pickup marker for exported levels; ignored by the raytracer
+
+item_display_name :: proc(kind: Item_Kind) -> string {
+	switch kind {
+	case .Health:           return "Health"
+	case .Mega_Health:      return "Mega health"
+	case .Armor:            return "Armor"
+	case .Heavy_Armor:      return "Heavy armor"
+	case .Shotgun:          return "Shotgun"
+	case .Machine_Gun:      return "Machine gun"
+	case .Grenade_Launcher: return "Grenade launcher"
+	case .Rocket_Launcher:  return "Rocket launcher"
+	case .Lightning_Gun:    return "Lightning gun"
+	case .Railgun:          return "Railgun"
+	case .Plasma_Gun:       return "Plasma gun"
+	case .Shells:           return "Shells"
+	case .Bullets:          return "Bullets"
+	case .Grenades:         return "Grenades"
+	case .Rockets:          return "Rockets"
+	case .Cells:            return "Cells"
+	case .Slugs:            return "Slugs"
+	}
+	return ""
+}
+
+Node_Kind :: union { Shape, CSG_Op, Group, Player_Start, Item }   // a CSG node combines its children
 
 Node :: struct {
 	id:       Node_ID,

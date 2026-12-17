@@ -518,6 +518,10 @@ node_bounds_at :: proc(s: ^scene.Scene, n: ^scene.Node, parent: scene.Transform)
 		p := xf.position
 		return {p.x - 0.25, p.y - 0.75, p.z - 0.25}, {p.x + 0.35, p.y + 0.75, p.z + 0.25}, true
 	}
+	if _, is_item := n.kind.(scene.Item); is_item {
+		p := xf.position
+		return {p.x - 0.25, p.y - 0.5, p.z - 0.25}, {p.x + 0.25, p.y + 0.5, p.z + 0.25}, true
+	}
 	if _, is_op := n.kind.(scene.CSG_Op); is_op {
 		for &ch in s.nodes {
 			if ch.hidden || ch.parent != n.id do continue

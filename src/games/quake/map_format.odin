@@ -16,6 +16,7 @@ Map_Result :: struct {
 	terrain_prisms: int,
 	seal_brushes:   int,
 	player_starts:  int,
+	items:          int,
 	lights:         int,
 	patches:        int,
 	clip_brushes:   int,
@@ -45,6 +46,11 @@ Map_Player :: struct {
 	angle:  f32,
 }
 
+Map_Item :: struct {
+	origin: scene.Vec3,
+	kind:   scene.Item_Kind,
+}
+
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
 	write_texture_name: proc(material: int, b: ^strings.Builder),
@@ -56,6 +62,8 @@ Map_Format :: struct {
 	player_start_class:    string,
 	secondary_player_class: string,   // optional second player class (e.g. Q3 info_player_start)
 	light_class:           string,
+	// Map one item kind to this game's pickup class name; nil skips item entities.
+	item_classname:        proc(kind: scene.Item_Kind) -> string,
 	// Optional light entity writer; when nil the shared Quake 1/2 light entity is written.
 	write_light:           proc(b: ^strings.Builder, l: Map_Light),
 	// Optional worldspawn sun writer; when nil the shared Quake 1/2 _sunlight keys are written.
@@ -75,6 +83,7 @@ Map_Builder :: struct {
 	brushes:        [dynamic]Map_Brush,
 	lights:         [dynamic]Map_Light,
 	players:        [dynamic]Map_Player,
+	items:          [dynamic]Map_Item,
 	terrain_prisms: int,
 	seal_brushes:   int,
 	patches:        int,

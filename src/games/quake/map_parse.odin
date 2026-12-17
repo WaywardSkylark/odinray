@@ -29,15 +29,25 @@ Map_Source_Entity :: struct {
 }
 
 @(private)
+Map_Point_Entity :: struct {
+	classname: string,
+	origin:    scene.Vec3,
+}
+
+@(private)
 Map_Document :: struct {
 	entities:                 [dynamic]Map_Source_Entity,
 	spawns:                   [dynamic]levels.Imported_Spawn,
+	items:                    [dynamic]levels.Imported_Item,
 	lights:                   [dynamic]levels.Imported_Light,
 	ignored:                  [dynamic]string,
+	points:                   [dynamic]Map_Point_Entity,
 	wad_libs:                 [dynamic]string,
 	skipped_patches:          int,
 	skipped_brush_primitives: int,
 	have_worldspawn:          bool,
+	have_wad_key:             bool,
+	have_sky_key:             bool,
 }
 
 @(private)
@@ -308,6 +318,8 @@ map_p_parse_entity :: proc(p: ^Map_Text_Parser, doc: ^Map_Document) -> (ok: bool
 	if is_world && !doc.have_worldspawn {
 		doc.have_worldspawn = true
 		if wad := bsp_entity_get(kvs, "wad"); wad != "" do append(&doc.wad_libs, wad)
+		if _, has := kvs["wad"]; has do doc.have_wad_key = true
+		if _, has := kvs["sky"]; has do doc.have_sky_key = true
 	}
 	if is_player do append(&doc.spawns, bsp_entity_spawn(kvs))
 	if is_light {
@@ -341,8 +353,13 @@ map_p_parse_entity :: proc(p: ^Map_Text_Parser, doc: ^Map_Document) -> (ok: bool
 	}
 	if len(brushes) > 0 {
 		append(&doc.entities, Map_Source_Entity{classname = classname, brushes = brushes})
+	} else if !is_world && !is_player && !is_light && classname != "" {
+		// Resolve point entities after the whole file is read: worldspawn's wad/sky keys pick
+		// which game's item table to try first.
+		origin_q: scene.Vec3
+		if o, ook := entity_parse_vec3(bsp_entity_get(kvs, "origin")); ook do origin_q = o
+		append(&doc.points, Map_Point_Entity{classname = classname, origin = from_quake(origin_q)})
 	}
-	if !is_world && !is_player && !is_light && len(brushes) == 0 && classname != "" do append(&doc.ignored, classname)
 	return true, ""
 }
 
@@ -350,8 +367,10 @@ map_p_parse_entity :: proc(p: ^Map_Text_Parser, doc: ^Map_Document) -> (ok: bool
 map_parse_text :: proc(text: string) -> (doc: Map_Document, ok: bool, message: string) {
 	doc.entities.allocator = context.temp_allocator
 	doc.spawns.allocator = context.temp_allocator
+	doc.items.allocator = context.temp_allocator
 	doc.lights.allocator = context.temp_allocator
 	doc.ignored.allocator = context.temp_allocator
+	doc.points.allocator = context.temp_allocator
 	doc.wad_libs.allocator = context.temp_allocator
 	p := Map_Text_Parser{text = transmute([]u8)text, line = 1}
 	for {
@@ -360,7 +379,30 @@ map_parse_text :: proc(text: string) -> (doc: Map_Document, ok: bool, message: s
 		if p.text[p.pos] != '{' do return doc, false, fmt.aprintf("line %d: expected '{' to start an entity", p.line)
 		if eok, emsg := map_p_parse_entity(&p, &doc); !eok do return doc, false, emsg
 	}
-	if len(doc.entities) == 0 && len(doc.spawns) == 0 && len(doc.lights) == 0 &&
+	preferred := Item_Game.Quake3
+	if doc.have_wad_key {
+		preferred = .Quake1
+	} else if doc.have_sky_key {
+		preferred = .Quake2
+	}
+	order: [3]Item_Game
+	switch preferred {
+	case .Quake1: order = {.Quake1, .Quake2, .Quake3}
+	case .Quake2: order = {.Quake2, .Quake3, .Quake1}
+	case .Quake3: order = {.Quake3, .Quake2, .Quake1}
+	}
+	for pt in doc.points {
+		resolved := false
+		for game in order {
+			if kind, ok := item_kind_for_game_classname(game, pt.classname); ok {
+				append(&doc.items, levels.Imported_Item{kind = kind, position = pt.origin})
+				resolved = true
+				break
+			}
+		}
+		if !resolved && pt.classname != "" do append(&doc.ignored, pt.classname)
+	}
+	if len(doc.entities) == 0 && len(doc.spawns) == 0 && len(doc.items) == 0 && len(doc.lights) == 0 &&
 	   len(doc.ignored) == 0 && doc.skipped_patches == 0 && doc.skipped_brush_primitives == 0 {
 		return doc, false, fmt.aprintf("line 1: the file has no map geometry")
 	}

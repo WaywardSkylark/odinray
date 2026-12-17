@@ -430,6 +430,9 @@ same_kind :: proc(a, b: Node_Kind) -> bool {
 	case Player_Start:
 		_, ok := b.(Player_Start)
 		return ok
+	case Item:
+		kb, ok := b.(Item)
+		return ok && ka == kb
 	}
 	return b == nil
 }

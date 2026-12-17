@@ -94,6 +94,14 @@ add_seal :: proc(b: ^Map_Builder) {
 				hi = {max(hi.x, l.origin.x), max(hi.y, l.origin.y), max(hi.z, l.origin.z)}
 			}
 		}
+		for it in b.items {
+			if !have {
+				lo, hi, have = it.origin, it.origin, true
+			} else {
+				lo = {min(lo.x, it.origin.x), min(lo.y, it.origin.y), min(lo.z, it.origin.z)}
+				hi = {max(hi.x, it.origin.x), max(hi.y, it.origin.y), max(hi.z, it.origin.z)}
+			}
+		}
 	}
 	ilo, ihi: scene.Vec3
 	if have {
@@ -130,6 +138,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	b.brushes.allocator = context.allocator
 	b.lights.allocator = context.allocator
 	b.players.allocator = context.allocator
+	b.items.allocator = context.allocator
 
 	for s, si in lvl.solids {
 		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
@@ -169,6 +178,9 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		}
 		append(&b.players, Map_Player{origin = to_quake(sp.position), angle = a})
 	}
+	for it in lvl.items {
+		append(&b.items, Map_Item{origin = to_quake(it.position), kind = it.kind})
+	}
 	b.have_geometry = lvl.have_geometry
 	b.terrain_prisms = lvl.terrain_prisms
 	b.have_sun = lvl.have_sun
@@ -178,6 +190,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		b.lo, b.hi, b.have_bounds = qlo, qhi, true
 	}
 	for p in b.players do include_point(&b, p.origin)
+	for it in b.items do include_point(&b, it.origin)
 	for l in b.lights do include_point(&b, l.origin)
 	if format.before_seal != nil do format.before_seal(&b, format.user_data)
 	add_seal(&b)
@@ -189,6 +202,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		terrain_prisms = b.terrain_prisms,
 		seal_brushes = b.seal_brushes,
 		player_starts = len(b.players),
+		items = len(b.items),
 		lights = len(b.lights),
 		patches = b.patches,
 		clip_brushes = b.clip_brushes,
@@ -196,5 +210,6 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	delete(b.brushes)
 	delete(b.lights)
 	delete(b.players)
+	delete(b.items)
 	return res
 }

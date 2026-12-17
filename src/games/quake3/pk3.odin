@@ -93,8 +93,8 @@ build_pk3 :: proc(entries: []Zip_Entry) -> []u8 {
 write_pk3 :: proc(path: string, entries: []Zip_Entry) -> (ok: bool, message: string) {
 	bytes := build_pk3(entries)
 	defer delete(bytes)
-	if os.write_entire_file(path, bytes) != nil {
-		return false, fmt.aprintf("could not write %s", path)
+	if err := os.write_entire_file(path, bytes); err != nil {
+		return false, fmt.aprintf("could not write %s: %v", path, err)
 	}
 	return true, ""
 }

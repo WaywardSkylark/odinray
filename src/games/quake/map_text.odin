@@ -152,6 +152,14 @@ write_player_entity :: proc(b: ^strings.Builder, class: string, p: Map_Player) {
 	strings.write_string(b, "\"\n}\n")
 }
 
+write_point_entity :: proc(b: ^strings.Builder, class: string, origin: scene.Vec3) {
+	strings.write_string(b, "{\n\"classname\" \"")
+	strings.write_string(b, class)
+	strings.write_string(b, "\"\n\"origin\" \"")
+	wvec3(b, origin)
+	strings.write_string(b, "\"\n}\n")
+}
+
 write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string = "") {
 	strings.write_string(b, "{\n\"classname\" \"")
 	strings.write_string(b, bld.format.worldspawn_class)
@@ -193,6 +201,13 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 	for p in bld.players {
 		write_player_entity(b, bld.format.player_start_class, p)
 		if bld.format.secondary_player_class != "" do write_player_entity(b, bld.format.secondary_player_class, p)
+	}
+	if bld.format.item_classname != nil {
+		for it in bld.items {
+			class := bld.format.item_classname(it.kind)
+			if class == "" do continue
+			write_point_entity(b, class, it.origin)
+		}
 	}
 	for l in bld.lights {
 		if bld.format.write_light != nil {
