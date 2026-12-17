@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Plain key=value settings file for the sound package. No audio device is needed to read,
+// write or locate the settings; all paths are passed in by the caller.
+package sound
+
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import sdl "vendor:sdl3"
+
+SETTINGS_FILE_NAME :: "settings.txt"
+
+Settings :: struct {
+	enabled: bool,
+}
+
+default_settings :: proc() -> Settings {
+	return Settings{enabled = true}
+}
+
+@(private = "file")
+parse_bool :: proc(text: string) -> (value: bool, ok: bool) {
+	switch {
+	case strings.equal_fold(text, "true"), strings.equal_fold(text, "on"),
+	     strings.equal_fold(text, "1"), strings.equal_fold(text, "yes"):
+		return true, true
+	case strings.equal_fold(text, "false"), strings.equal_fold(text, "off"),
+	     strings.equal_fold(text, "0"), strings.equal_fold(text, "no"):
+		return false, true
+	}
+	return false, false
+}
+
+// Read `path` as whitespace-tolerant key=value text with # or ; comments. A missing, unreadable,
+// garbled or invalid file silently yields the defaults instead of failing.
+load_settings :: proc(path: string) -> Settings {
+	settings := default_settings()
+	if path == "" do return settings
+
+	data, read_err := os.read_entire_file(path, context.allocator)
+	if read_err != nil do return settings
+	defer delete(data)
+
+	text := string(data)
+	for raw_line in strings.split_lines_iterator(&text) {
+		line := strings.trim_space(raw_line)
+		if len(line) == 0 do continue
+		if line[0] == '#' || line[0] == ';' do continue
+
+		eq := strings.index_byte(line, '=')
+		if eq <= 0 do continue
+		key := strings.trim_space(line[:eq])
+		value := line[eq + 1:]
+		for i in 0 ..< len(value) {
+			if value[i] == '#' || value[i] == ';' {
+				value = value[:i]
+				break
+			}
+		}
+		value = strings.trim_space(value)
+		if len(key) == 0 || len(value) == 0 do continue
+
+		if strings.equal_fold(key, "enabled") || strings.equal_fold(key, "sounds") {
+			if parsed, ok := parse_bool(value); ok {
+				settings.enabled = parsed
+			}
+		}
+	}
+	return settings
+}
+
+// Write the settings as plain text key=value lines, creating the parent directory if needed.
+save_settings :: proc(path: string, settings: Settings) -> bool {
+	if path == "" do return false
+	dir := filepath.dir(path)
+	if dir != "" && dir != "." {
+		if err := os.make_directory_all(dir); err != nil && !os.is_dir(dir) do return false
+	}
+	text := "enabled=true\n" if settings.enabled else "enabled=false\n"
+	return os.write_entire_file(path, transmute([]u8)text) == nil
+}
+
+// Full path of odinray's settings file under SDL's preference directory. Returns a string
+// allocated with context.allocator; the caller deletes it. An empty result means SDL could
+// not provide a preference directory, so the caller should skip loading/saving.
+settings_path :: proc() -> string {
+	pref := sdl.GetPrefPath("odinray", "odinray")
+	if pref == nil do return ""
+	base := string(cstring(pref))
+	if len(base) == 0 {
+		sdl.free(cast(rawptr)pref)
+		return ""
+	}
+	sep := ""
+	if base[len(base) - 1] != '/' && base[len(base) - 1] != '\\' do sep = "/"
+	out := strings.concatenate({base, sep, SETTINGS_FILE_NAME}, context.allocator)
+	sdl.free(cast(rawptr)pref)
+	return out
+}
