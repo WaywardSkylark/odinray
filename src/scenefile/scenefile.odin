@@ -122,6 +122,10 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wfloat(w, s.sky.image_scale if s.sky.image_scale > 0 else 1)
 		wline(w)
 	}
+	if s.render_mode == .Game {   // Artistic, the default, writes nothing
+		wstr(w, "render game")
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -796,6 +800,13 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			read_light(&r, &tmp)
 		case "atmosphere":
 			read_atmosphere(&r, &tmp)
+		case "render":
+			if !need(&r, 2) do break
+			switch r.fields[1] {
+			case "artistic": tmp.render_mode = .Artistic
+			case "game":     tmp.render_mode = .Game
+			case:            fail(&r, fmt.tprintf("unknown render mode \"%s\"", r.fields[1]))
+			}
 		case "pattern":
 			read_pattern(&r, &tmp)
 		case "material":

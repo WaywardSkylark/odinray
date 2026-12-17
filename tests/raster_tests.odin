@@ -546,20 +546,20 @@ emissive_material_is_full_brightness :: proc(t: ^testing.T) {
 }
 
 @(test)
-transmissive_material_is_a_checkerboard :: proc(t: ^testing.T) {
-	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}, transmission = 1})
+transmissive_material_is_see_through_without_a_checkerboard :: proc(t: ^testing.T) {
+	s := simple_material_scene(scene.Material{color = {0.8, 0.2, 0.2}, ior = 1.5, transmission = 1})
 	defer scene.destroy(&s)
 	v := raster.target_make(160, 90)
 	defer raster.target_destroy(&v)
 	raster.draw(&v, &s)
 	even, odd := 0, 0
 	for p, i in v.color {
-		if ((p >> 16) & 0xff) > ((p >> 8) & 0xff) + 20 {
+		if ((p >> 16) & 0xff) > ((p >> 8) & 0xff) + 20 {   // the red tint over what is behind
 			if (i % v.w + i / v.w) % 2 == 0 do even += 1
 			else do odd += 1
 		}
 	}
-	testing.expect(t, even > 20 && odd == 0, "a transmissive surface only paints one checker phase")
+	testing.expectf(t, even > 20 && odd > 20 && abs(even - odd) * 10 < even + odd, "glass fills both checker phases alike: %d and %d", even, odd)
 }
 
 @(test)

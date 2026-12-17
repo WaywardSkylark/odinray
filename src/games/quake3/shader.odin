@@ -39,6 +39,10 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	b := strings.builder_make(context.allocator)
 	material_count := max(len(lvl.materials), 1)
 	for i in 0 ..< material_count {
+		if i < len(lvl.materials) && lvl.materials[i].transmission > 0 {
+			write_glass_shader(&b, i, lvl.materials[i].transmission)
+			continue
+		}
 		strings.write_string(&b, material_shader_name(i))
 		strings.write_string(&b, "\n{\n\tqer_editorimage ")
 		strings.write_string(&b, material_image_name(i))
@@ -86,4 +90,27 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	strings.write_string(&b, CLIP_SHADER_NAME)
 	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm noimpact\n\tsurfaceparm playerclip\n}\n")
 	return strings.to_string(b)
+}
+
+// How opaque glass looks in Quake III, for its shader and the game preview: 1 for a solid material.
+q3_glass_opacity :: proc(transmission: f32) -> f32 {
+	if transmission <= 0 do return 1
+	return clamp(1 - 0.7 * transmission, 0.3, 1)
+}
+
+// Glass: the material's colour blended over what is behind, both sides drawn, lit by nothing
+// (so it has no lightmap) and marked translucent so q3map2 lets light through it.
+@(private)
+write_glass_shader :: proc(b: ^strings.Builder, index: int, transmission: f32) {
+	alpha := q3_glass_opacity(transmission)
+	strings.write_string(b, material_shader_name(index))
+	strings.write_string(b, "\n{\n\tqer_editorimage ")
+	strings.write_string(b, material_image_name(index))
+	strings.write_string(b, "\n\tqer_trans ")
+	quake.wfloat(b, alpha)
+	strings.write_string(b, "\n\tsurfaceparm trans\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tcull none\n\t{\n\t\tmap ")
+	strings.write_string(b, material_image_name(index))
+	strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const ")
+	quake.wfloat(b, alpha)
+	strings.write_string(b, "\n\t}\n}\n\n")
 }

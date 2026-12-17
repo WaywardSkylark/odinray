@@ -52,6 +52,8 @@ Edit :: struct {
 	material_before, material_after: Material,
 	is_sky:        bool,
 	sky_before, sky_after: Sky,
+	is_render_mode: bool,
+	render_before, render_after: Render_Mode,
 	// A mesh step holds only the points it moved, so a big mesh does not make undo heavy.
 	is_mesh:       bool,
 	mesh:          Mesh_ID,
@@ -490,7 +492,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_render_mode && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -530,6 +532,16 @@ set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 	s.sky = sky
 	touch(s)
 	return true
+}
+
+// Switch between the artistic and the game look, as one undo step.
+set_render_mode :: proc(s: ^Scene, h: ^History, mode: Render_Mode) {
+	if s.render_mode == mode do return
+	drop_undone(h)
+	append(&h.edits, Edit{is_render_mode = true, render_before = s.render_mode, render_after = mode})
+	h.at += 1
+	s.render_mode = mode
+	touch(s)
 }
 
 @(private)
@@ -591,6 +603,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
+	} else if e.is_render_mode {
+		s.render_mode = e.render_before
+		touch(s)
 	} else if e.is_material {
 		s.materials[e.material] = e.material_before
 		touch(s)
@@ -624,6 +639,9 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_terrain_shape(s, e, true)
 	} else if e.is_sky {
 		s.sky = e.sky_after
+		touch(s)
+	} else if e.is_render_mode {
+		s.render_mode = e.render_after
 		touch(s)
 	} else if e.is_material {
 		s.materials[e.material] = e.material_after

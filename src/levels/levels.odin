@@ -16,8 +16,9 @@ MAX_SOLID_FACES :: 64
 TERRAIN_BASE :: f32(-1)          // scene units below the terrain's zero height
 
 Material :: struct {
-	color:   scene.Vec3,
-	pattern: scene.Pattern,
+	color:        scene.Vec3,
+	pattern:      scene.Pattern,
+	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 }
 
 Face :: struct {
@@ -406,7 +407,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.items.allocator = context.allocator
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
-	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern})
+	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission})
 	planes: [dynamic]Plane_Info
 	planes.allocator = context.allocator
 	defer delete(planes)

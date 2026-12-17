@@ -4,6 +4,9 @@
 package main
 
 import "core:strings"
+import "src:games/quake3"
+import "src:games/quake2"
+import "src:games/quake"
 
 File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds }
 
@@ -169,6 +172,15 @@ GAME_Q2 :: 1
 GAME_Q3 :: 2
 GAME_OA :: 3
 GAME_NAMES := [4]string{"Quake", "Quake II", "Quake III Arena", "OpenArena"}
+
+// How the picked game shows glass, for the viewport's game look: each game keeps its own rule.
+game_glass_opacity :: proc(index: int) -> proc(transmission: f32) -> f32 {
+	switch index {
+	case GAME_Q2:          return quake2.q2_glass_opacity
+	case GAME_Q3, GAME_OA: return quake3.q3_glass_opacity
+	}
+	return quake.q1_glass_opacity
+}
 
 game_code_for_index :: proc(index: int) -> string {
 	switch index {

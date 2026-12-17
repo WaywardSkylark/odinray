@@ -24,8 +24,8 @@ q3_write_texture_name :: proc(material: int, b: ^strings.Builder) {
 }
 
 @(private)
-q3_write_face_tail :: proc(material: int, b: ^strings.Builder) {
-	_ = material
+q3_write_face_tail :: proc(material: int, transmission: f32, b: ^strings.Builder) {
+	_, _ = material, transmission   // the shader script makes glass see-through
 	strings.write_string(b, " 0 0 0\n")
 }
 

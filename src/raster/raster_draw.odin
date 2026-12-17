@@ -84,15 +84,23 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 		}
 	}
 	if n < 3 do return
+	glass: Glass
+	glass_ptr: ^Glass
+	if tri.transmissive && !tri.ghost {
+		if g, ok := glass_for_triangle(t, s, tri, view); ok {
+			glass = g
+			glass_ptr = &glass
+		}
+	}
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, tri.transmissive, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights)
 	}
 }
 
 draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
-	ghost, transmissive: bool, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
+	ghost: bool, glass: ^Glass, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
 	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights,
 ) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
@@ -169,7 +177,7 @@ draw_projected :: proc(
 			p1 = b1r * inv_wb
 		}
 		for x in xa ..= xb {
-			if (ghost || transmissive) && (x + y) % 2 != 0 {
+			if ghost && (x + y) % 2 != 0 {
 				iw += diw
 				if need_weights {
 					p0 += dp0_dx; p1 += dp1_dx
@@ -232,6 +240,7 @@ draw_projected :: proc(
 					b := int(f32(col0 & 0xff) * w0 + f32(col1 & 0xff) * w1 + f32(col2 & 0xff) * w2)
 					t.color[i] = u32(clamp(r, 0, 255)) << 16 | u32(clamp(g, 0, 255)) << 8 | u32(clamp(b, 0, 255))
 				}
+				if glass != nil do glass_pixel(t, glass, i, x, y, iw)
 				if ghost {
 					c := t.color[i]
 					t.color[i] = u32(f32((c >> 16) & 0xff) * 0.55) << 16 |

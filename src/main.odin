@@ -1012,6 +1012,7 @@ main :: proc() {
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
+			if s.render_mode == .Game do view.game_glass = game_glass_opacity(export_game)
 			raster.draw(&view, &s)
 		}
 		if with_panel {   // the interface as it would look with the second node selected
@@ -1083,6 +1084,7 @@ main :: proc() {
 	hover: scene.Node_ID            // what a click in the picture would pick now
 	press_at: [2]f32                // where the last press in the picture was
 	grabbing := false            // the left button went down on the selected node and is still down
+	changed_glass := false       // the game look changed: the viewport is drawn again
 	work_since: time.Time        // when the export or raytrace under way began; zero when idle
 	grab_moved := false          // this grab has already made its undo step
 	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
@@ -1920,10 +1922,13 @@ main :: proc() {
 		} else {
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
-			if drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
+			game_glass := game_glass_opacity(export_game) if s.render_mode == .Game else nil
+			if game_glass != view.game_glass do view.game_glass, changed_glass = game_glass, true
+			if changed_glass || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
 			   (rig_now && rig_selected_bone != rig_bone_drawn) {
+				changed_glass = false
 				start := time.now()
 				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
 				raster.draw_ground_grid(&view, &s)
