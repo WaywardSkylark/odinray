@@ -233,6 +233,17 @@ zip_find_local :: proc(path: string, wanted: []Zip_Name) -> (data: []u8, mime: s
 	return nil, "", false
 }
 
+// Read one entry from a PK3/ZIP archive by internal path. Returned bytes are owned by the caller.
+read_pk3_entry :: proc(archive_path, entry: string) -> ([]u8, bool) {
+	wanted := [1]Zip_Name{{path = entry, mime = "application/octet-stream"}}
+	_, data, ok := find_zip_entry(archive_path, wanted[:])
+	if !ok {
+		if data != nil do delete(data)
+		return nil, false
+	}
+	return data, true
+}
+
 // Find one archive entry matching any wanted name (case-insensitive, in wanted order).
 // Returned data is owned by the caller; mime is a slice of the matched wanted entry.
 @(private="package")
