@@ -13,6 +13,13 @@ COLOR_ROW_Y :: 20
 COLOR_ROW_H :: 18
 TAB_H :: 22
 
+// Tabs keep their drag token in a separate (negative) namespace so a tab id range such as
+// 120..122 can never take the active token of a button or field with the same number.
+@(private)
+tab_active_token :: proc(id, index: int) -> int {
+	return -(id + index + 1)
+}
+
 // Two-row tab bar: three tabs per row, with room for six names (Shape to Rig).
 TABS2_Y :: 108
 TABS2_ROW_H :: 14
@@ -161,11 +168,12 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 		r := Rect{x + i * tw, y, tw, TAB_H}
 		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
+		token := tab_active_token(id, i)
 		if !c.modal && c.pointer.pressed && hit {
-			c.active = id + i
+			c.active = token
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == id + i {
+		if !c.modal && c.pointer.released && c.active == token {
 			c.active = 0
 			if hit {
 				result = i
@@ -173,7 +181,7 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 			}
 		}
 		fill := COLORS.button
-		pressed := c.active == id + i && c.pointer.down
+		pressed := c.active == token && c.pointer.down
 		if pressed do fill = COLORS.pressed
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
@@ -201,11 +209,12 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 		r := Rect{rx, y, bw, TAB_H}
 		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
+		token := tab_active_token(id, i)
 		if !c.modal && c.pointer.pressed && hit {
-			c.active = id + i
+			c.active = token
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == id + i {
+		if !c.modal && c.pointer.released && c.active == token {
 			c.active = 0
 			if hit {
 				result = i
@@ -213,7 +222,7 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 			}
 		}
 		fill := COLORS.button
-		pressed := c.active == id + i && c.pointer.down
+		pressed := c.active == token && c.pointer.down
 		if pressed do fill = COLORS.pressed
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
@@ -244,10 +253,10 @@ tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: 
 		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
 		if !c.modal && c.pointer.pressed && hit {
-			c.active = id + i
+			c.active = tab_active_token(id, i)
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == id + i {
+		if !c.modal && c.pointer.released && c.active == tab_active_token(id, i) {
 			c.active = 0
 			if hit {
 				result = i
@@ -255,7 +264,7 @@ tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: 
 			}
 		}
 		fill := COLORS.button
-		pressed := c.active == id + i && c.pointer.down
+		pressed := c.active == tab_active_token(id, i) && c.pointer.down
 		if pressed do fill = COLORS.pressed
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
