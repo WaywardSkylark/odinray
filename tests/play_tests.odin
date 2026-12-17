@@ -93,6 +93,16 @@ play_q3_and_oa_copy_pk3_into_the_engine_home :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "oa flatpak: %s", msg)
 	testing.expect(t, has(home, ".var", "app", "ws.openarena.OpenArena", ".openarena", "baseoa", "room.pk3"))
 
+	// A flatpak whose game files are in its data folder (ioquake3) gets the level there, and that
+	// folder as its home, so the engine still finds pak0.pk3.
+	pak_dir, _ := filepath.join({home, ".var", "app", "org.ioquake3.ioquake3", "data", "baseq3"}, context.temp_allocator)
+	put(pak_dir, "pak0.pk3")
+	setup, ok, msg = quake.play_setup("q3", bsp, {home = home, flatpak = "org.ioquake3.ioquake3"})
+	testing.expectf(t, ok, "q3 flatpak: %s", msg)
+	testing.expect(t, has(home, ".var", "app", "org.ioquake3.ioquake3", "data", "baseq3", "room.pk3"), "the level goes beside pak0.pk3")
+	data_home, _ := filepath.join({home, ".var", "app", "org.ioquake3.ioquake3", "data"}, context.temp_allocator)
+	testing.expectf(t, len(setup.args) > 2 && setup.args[2] == data_home, "home is the data folder: %v", setup.args)
+
 	_, ok, msg = quake.play_setup("q3", bsp, {appdata = appdata, windows = true})
 	testing.expectf(t, ok, "q3 windows: %s", msg)
 	testing.expect(t, has(appdata, "Quake3", "baseq3", "room.pk3"))

@@ -30,6 +30,15 @@ q3_home :: proc(game: string, p: Play_Place) -> string {
 	name := ".openarena" if game == "oa" else ".q3a"
 	if p.flatpak != "" {
 		if p.home == "" do return ""
+		// Flatpaks keep their game files in different places (ioquake3's is data/baseq3, or
+		// data/q3a/baseq3 in newer ones): use the one that holds the game's pak0.pk3, since this
+		// folder replaces the engine's own.
+		base := "baseoa" if game == "oa" else "baseq3"
+		for sub in ([3]string{"data/q3a", "data", name}) {
+			dir, _ := filepath.join({p.home, ".var", "app", p.flatpak, sub}, context.temp_allocator)
+			pak, _ := filepath.join({dir, base, "pak0.pk3"}, context.temp_allocator)
+			if os.exists(pak) do return dir
+		}
 		dir, _ := filepath.join({p.home, ".var", "app", p.flatpak, name}, context.temp_allocator)
 		return dir
 	}
