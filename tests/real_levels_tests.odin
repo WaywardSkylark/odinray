@@ -203,7 +203,7 @@ real_import_level :: proc(t: ^testing.T, label, archive_path, entry, game_dir: s
 			stats.starts += 1
 		case scene.Item:
 			stats.items += 1
-		case scene.CSG_Op, scene.Group:
+		case scene.CSG_Op, scene.Group, scene.Jump_Pad, scene.Teleporter, scene.Arrival:
 		}
 	}
 	stats.models = stats.meshes

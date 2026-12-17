@@ -78,5 +78,22 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		want_focus = true
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A sealed room with a light and a player start")
+	y += panellayout.ADD_ROW_STEP
+	// A jump pad or teleporter on the floor where the camera looks, its arrival a little further on.
+	half := (W - 2) / 2
+	for teleporter, i in ([2]bool{false, true}) {
+		bx := X + i * (half + 2)
+		bw := half if i == 0 else W - half - 2
+		if ui.button(c, 56 + i, bx, y, bw, panellayout.ADD_BUTTON_H, "Teleporter" if teleporter else "Jump pad") {
+			material := scene.Material_ID(0)
+			if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
+			forward := s.camera.target - scene.camera_eye(s.camera)
+			forward.y = 0
+			forward = maths.normalize(forward) if maths.length(forward) > 1e-4 else maths.Vec3{1, 0, 0}
+			selected = scene.add_link_pair(s, history, teleporter, s.camera.target, forward, material)
+		}
+		ui.tooltip(c, bx, y, bw, panellayout.ADD_BUTTON_H,
+			"A teleporter, and where it sends the player" if teleporter else "A jump pad, and where it lands the player")
+	}
 	return selected
 }

@@ -43,6 +43,20 @@ Level_Item :: struct {
 	position: scene.Vec3,
 }
 
+// A jump pad: its floor centre and where the player should land (at standing height).
+Jump :: struct {
+	position: scene.Vec3,
+	landing:  scene.Vec3,
+}
+
+// A teleporter: its floor centre, and where it sends the player (at standing height), facing
+// `forward`, a horizontal unit vector.
+Teleport :: struct {
+	position:    scene.Vec3,
+	destination: scene.Vec3,
+	forward:     scene.Vec3,
+}
+
 Point_Light :: struct {
 	position:   scene.Vec3,
 	color:      scene.Vec3,   // hue with the largest component at 1
@@ -69,6 +83,7 @@ Curve :: struct {
 
 Skipped_Counts :: struct {
 	spheres, tori, booleans, meshes, planes: int,
+	unlinked: int,   // jump pads and teleporters whose arrival is gone
 }
 
 Describe_Options :: struct {
@@ -81,6 +96,8 @@ Level :: struct {
 	curves:          [dynamic]Curve,
 	spawns:          [dynamic]Spawn,
 	items:           [dynamic]Level_Item,
+	jumps:           [dynamic]Jump,
+	teleports:       [dynamic]Teleport,
 	lights:          [dynamic]Point_Light,
 	sun:             Sun,
 	have_sun:        bool,
@@ -99,6 +116,8 @@ destroy_level :: proc(l: ^Level) {
 	delete(l.curves)
 	delete(l.spawns)
 	delete(l.items)
+	delete(l.jumps)
+	delete(l.teleports)
 	delete(l.lights)
 	delete(l.skipped_message)
 }
@@ -106,6 +125,15 @@ destroy_level :: proc(l: ^Level) {
 @(private)
 xf_point :: proc(xf: scene.Transform, local: scene.Vec3) -> scene.Vec3 {
 	return xf.position + linalg.quaternion_mul_vector3(xf.rotation, local * xf.scale)
+}
+
+// The world transform of the arrival `id`, if it is an arrival still in the scene.
+@(private)
+arrival_xform :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (scene.Transform, bool) {
+	n := scene.find_node(s, id)
+	if n == nil || node_hidden(s, n) do return {}, false
+	if _, ok := n.kind.(scene.Arrival); !ok do return {}, false
+	return scene.node_world_xform(s, n), true
 }
 
 @(private)
@@ -386,6 +414,7 @@ skipped_message :: proc(sk: Skipped_Counts) -> string {
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
 	add(&parts, sk.meshes, "mesh")
+	add(&parts, sk.unlinked, "jump pad or teleporter with no arrival")
 	if len(parts) == 0 do return ""
 	b := strings.builder_make(context.allocator)
 	strings.write_string(&b, "skipped: ")
@@ -405,6 +434,8 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.curves.allocator = context.allocator
 	l.spawns.allocator = context.allocator
 	l.items.allocator = context.allocator
+	l.jumps.allocator = context.allocator
+	l.teleports.allocator = context.allocator
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
 	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission})
@@ -476,6 +507,19 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			append(&l.spawns, Spawn{position = xf.position, forward = spawn_facing(xf)})
 		case scene.Item:
 			append(&l.items, Level_Item{kind = k.kind, position = xf.position})
+		case scene.Jump_Pad:
+			if at, ok := arrival_xform(s, k.landing); ok {
+				append(&l.jumps, Jump{position = xf.position, landing = at.position})
+			} else {
+				l.skipped.unlinked += 1
+			}
+		case scene.Teleporter:
+			if at, ok := arrival_xform(s, k.destination); ok {
+				append(&l.teleports, Teleport{position = xf.position, destination = at.position, forward = spawn_facing(at)})
+			} else {
+				l.skipped.unlinked += 1
+			}
+		case scene.Arrival:   // written with its jump pad or teleporter
 		case scene.Group:
 		case scene.CSG_Op:
 		}
@@ -488,6 +532,14 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	for c in l.curves do plane_include_curve(&content_lo, &content_hi, &have_content, c)
 	for sp in l.spawns do plane_include(&content_lo, &content_hi, &have_content, sp.position)
 	for it in l.items do plane_include(&content_lo, &content_hi, &have_content, it.position)
+	for j in l.jumps {
+		plane_include(&content_lo, &content_hi, &have_content, j.position)
+		plane_include(&content_lo, &content_hi, &have_content, j.landing)
+	}
+	for t in l.teleports {
+		plane_include(&content_lo, &content_hi, &have_content, t.position)
+		plane_include(&content_lo, &content_hi, &have_content, t.destination)
+	}
 	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
 	for pl in pending_lights do plane_include(&content_lo, &content_hi, &have_content, pl.xf.position)
 	if len(l.spawns) == 0 {
@@ -504,6 +556,14 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	// slabs first so a glowing solid resting on a plane sees the slab as blocked ground.
 	for sp in l.spawns do include_point(&l, sp.position)
 	for it in l.items do include_point(&l, it.position)
+	for j in l.jumps {
+		include_point(&l, j.position)
+		include_point(&l, j.landing)
+	}
+	for t in l.teleports {
+		include_point(&l, t.position)
+		include_point(&l, t.destination)
+	}
 	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
 	resolve_pending_lights(&l, pending_lights[:])
 	for li in l.lights do include_point(&l, li.position)

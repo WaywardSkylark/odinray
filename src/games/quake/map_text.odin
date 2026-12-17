@@ -209,6 +209,7 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 			write_point_entity(b, class, it.origin)
 		}
 	}
+	write_link_entities(b, bld)
 	for l in bld.lights {
 		if bld.format.write_light != nil {
 			bld.format.write_light(b, l)

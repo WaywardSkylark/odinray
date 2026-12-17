@@ -36,6 +36,14 @@ quake_bounds :: proc(lo, hi: scene.Vec3) -> (qlo, qhi: scene.Vec3) {
 }
 
 add_axis_box_q :: proc(b: ^Map_Builder, lo, hi: scene.Vec3, material: int) {
+	include_point(b, lo)
+	include_point(b, hi)
+	brush := axis_box_brush(lo, hi, material)
+	if brush.face_count > 0 do append(&b.brushes, brush)
+}
+
+// An axis-aligned box brush from lo to hi, in Quake units.
+axis_box_brush :: proc(lo, hi: scene.Vec3, material: int) -> Map_Brush {
 	brush: Map_Brush
 	brush.material = material
 	centroid := (lo + hi) * 0.5
@@ -50,10 +58,7 @@ add_axis_box_q :: proc(b: ^Map_Builder, lo, hi: scene.Vec3, material: int) {
 	for &f in faces {
 		n: scene.Vec3
 		fc: scene.Vec3
-		for p in f {
-			include_point(b, p)
-			fc += p
-		}
+		for p in f do fc += p
 		fc /= 4
 		for i in 0 ..< 4 {
 			a := f[i]
@@ -71,7 +76,7 @@ add_axis_box_q :: proc(b: ^Map_Builder, lo, hi: scene.Vec3, material: int) {
 			brush.face_count += 1
 		}
 	}
-	if brush.face_count > 0 do append(&b.brushes, brush)
+	return brush
 }
 
 add_seal :: proc(b: ^Map_Builder) {
@@ -139,6 +144,8 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	b.lights.allocator = context.allocator
 	b.players.allocator = context.allocator
 	b.items.allocator = context.allocator
+	b.jumps.allocator = context.allocator
+	b.teleports.allocator = context.allocator
 
 	for s, si in lvl.solids {
 		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
@@ -169,18 +176,13 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 			brightness = math.round(clamp(l.brightness * 300, 50, 1000)),   // Quake light values are whole numbers
 		})
 	}
-	for sp in lvl.spawns {
-		q := to_quake_dir(sp.forward)
-		a := f32(0)
-		if math.hypot(q.x, q.y) >= 1e-5 {
-			a = math.to_degrees(math.atan2(q.y, q.x))
-			if a < 0 do a += 360
-			if a >= 360 do a -= 360
-		}
-		append(&b.players, Map_Player{origin = to_quake(sp.position), angle = a})
-	}
+	for sp in lvl.spawns do append(&b.players, Map_Player{origin = to_quake(sp.position), angle = quake_yaw(sp.forward)})
 	for it in lvl.items {
 		append(&b.items, Map_Item{origin = to_quake(it.position), kind = it.kind})
+	}
+	for j in lvl.jumps do append(&b.jumps, Map_Jump{origin = to_quake(j.position), landing = to_quake(j.landing)})
+	for t in lvl.teleports {
+		append(&b.teleports, Map_Teleport{origin = to_quake(t.position), destination = to_quake(t.destination), angle = quake_yaw(t.forward)})
 	}
 	b.have_geometry = lvl.have_geometry
 	b.terrain_prisms = lvl.terrain_prisms
@@ -192,6 +194,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	}
 	for p in b.players do include_point(&b, p.origin)
 	for it in b.items do include_point(&b, it.origin)
+	include_links(&b)
 	for l in b.lights do include_point(&b, l.origin)
 	if format.before_seal != nil do format.before_seal(&b, format.user_data)
 	add_seal(&b)
@@ -204,6 +207,8 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		seal_brushes = b.seal_brushes,
 		player_starts = len(b.players),
 		items = len(b.items),
+		jump_pads = len(b.jumps),
+		teleporters = len(b.teleports),
 		lights = len(b.lights),
 		patches = b.patches,
 		clip_brushes = b.clip_brushes,
@@ -212,5 +217,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	delete(b.lights)
 	delete(b.players)
 	delete(b.items)
+	delete(b.jumps)
+	delete(b.teleports)
 	return res
 }

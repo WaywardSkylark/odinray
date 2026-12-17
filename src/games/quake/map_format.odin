@@ -17,6 +17,8 @@ Map_Result :: struct {
 	seal_brushes:   int,
 	player_starts:  int,
 	items:          int,
+	jump_pads:      int,
+	teleporters:    int,
 	lights:         int,
 	patches:        int,
 	clip_brushes:   int,
@@ -52,6 +54,20 @@ Map_Item :: struct {
 	kind:   scene.Item_Kind,
 }
 
+// A jump pad in Quake units: the pad's floor centre and the landing at standing height.
+Map_Jump :: struct {
+	origin:  scene.Vec3,
+	landing: scene.Vec3,
+}
+
+// A teleporter in Quake units: its floor centre, the destination at standing height and the
+// way the player faces there.
+Map_Teleport :: struct {
+	origin:      scene.Vec3,
+	destination: scene.Vec3,
+	angle:       f32,
+}
+
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
 	write_texture_name: proc(material: int, b: ^strings.Builder),
@@ -65,6 +81,17 @@ Map_Format :: struct {
 	light_class:           string,
 	// Map one item kind to this game's pickup class name; nil skips item entities.
 	item_classname:        proc(kind: scene.Item_Kind) -> string,
+	// Jump pads are trigger_push brushes. With jump_target_class set (Quake III) the pad names a
+	// point of that class at the top of its arc and the game aims the jump; without it (Quake,
+	// Quake II) the pad's angles and speed give the throw.
+	jump_target_class:     string,
+	// Teleporters: the trigger, whether it is a point entity with its own pad (Quake II's
+	// misc_teleporter) rather than a brush, and the destination's class. Quake lifts the
+	// destination itself, so teleport_dest_drop lowers it by that much first.
+	teleport_class:        string,
+	teleport_is_point:     bool,
+	teleport_dest_class:   string,
+	teleport_dest_drop:    f32,
 	// Optional light entity writer; when nil the shared Quake 1/2 light entity is written.
 	write_light:           proc(b: ^strings.Builder, l: Map_Light),
 	// Optional worldspawn sun writer; when nil the shared Quake 1/2 _sunlight keys are written.
@@ -85,6 +112,8 @@ Map_Builder :: struct {
 	lights:         [dynamic]Map_Light,
 	players:        [dynamic]Map_Player,
 	items:          [dynamic]Map_Item,
+	jumps:          [dynamic]Map_Jump,
+	teleports:      [dynamic]Map_Teleport,
 	terrain_prisms: int,
 	seal_brushes:   int,
 	patches:        int,

@@ -596,6 +596,10 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
 		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
 		if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
+		if _, is_pad := n.kind.(scene.Jump_Pad); is_pad do h = hu32(h, 23)
+		if _, is_tele := n.kind.(scene.Teleporter); is_tele do h = hu32(h, 24)
+		if _, is_arrival := n.kind.(scene.Arrival); is_arrival do h = hu32(h, 25)
+		h = hu32(h, u32(scene.link_target(n)))
 		if item, is_item := n.kind.(scene.Item); is_item {
 			h = hu32(h, 22)
 			h = hu32(h, u32(item.kind))

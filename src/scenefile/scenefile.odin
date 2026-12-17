@@ -183,22 +183,24 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		}
 		wline(w)
 	}
-	// A skipped node has no written number; its children must point at 0.
+	// A skipped node has no written number; its children must point at 0. Numbered first, since a
+	// jump pad or teleporter names its arrival, which is written after it.
 	mapping := make([]int, len(s.nodes) + 1)
 	defer delete(mapping)
 	written := 0
+	for node in s.nodes {
+		if !node_writable(s, node) do continue
+		written += 1
+		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
+	}
 	for node, i in s.nodes {
 		// A mesh node names the file its mesh came from; one with no file cannot be written.
 		shape, _ := node.kind.(scene.Shape)
-		if ref, ok := shape.(scene.Mesh_Ref); ok {
-			if m := scene.find_mesh(s, ref.mesh); m == nil || m.source == "" {
-				wstr(w, "# skipped a mesh with no file")
-				wline(w)
-				continue
-			}
+		if !node_writable(s, node) {
+			wstr(w, "# skipped a mesh with no file")
+			wline(w)
+			continue
 		}
-		written += 1
-		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
 		source := ""
 		if ref, ok := shape.(scene.Mesh_Ref); ok do source = path_from(w.base, scene.find_mesh(s, ref.mesh).source)
 		write_node(w, node, mapping, source)
@@ -236,6 +238,16 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		}
 	}
 	return strings.to_string(b)
+}
+
+// A mesh node names the file its mesh came from; one with no file cannot be written.
+@(private)
+node_writable :: proc(s: ^scene.Scene, node: scene.Node) -> bool {
+	shape, _ := node.kind.(scene.Shape)
+	if ref, ok := shape.(scene.Mesh_Ref); ok {
+		if m := scene.find_mesh(s, ref.mesh); m == nil || m.source == "" do return false
+	}
+	return true
 }
 
 write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source := "") {
@@ -288,6 +300,12 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 	} else if item, is_item := node.kind.(scene.Item); is_item {
 		wstr(w, "item ")
 		wstr(w, ITEM_NAMES[item.kind])
+	} else if _, is_pad := node.kind.(scene.Jump_Pad); is_pad {
+		wstr(w, "jump_pad")
+	} else if _, is_tele := node.kind.(scene.Teleporter); is_tele {
+		wstr(w, "teleporter")
+	} else if _, is_arrival := node.kind.(scene.Arrival); is_arrival {
+		wstr(w, "arrival")
 	} else {
 		wstr(w, "group")
 	}
@@ -295,6 +313,11 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 	if node.parent != 0 && int(node.parent) < len(mapping) && mapping[int(node.parent)] > 0 {
 		wstr(w, "  parent ")
 		wfloat(w, f32(mapping[int(node.parent)]))
+		wline(w)
+	}
+	if t := scene.link_target(node); t != 0 && int(t) < len(mapping) && mapping[int(t)] > 0 {
+		wstr(w, "  target ")
+		wfloat(w, f32(mapping[int(t)]))
 		wline(w)
 	}
 	wstr(w, "  position ")
@@ -501,6 +524,12 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		if !need(r, 1) do return false
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Node_Kind(scene.Player_Start{}), xform = scene.IDENTITY})
+	case "jump_pad", "teleporter", "arrival":
+		if !need(r, 1) do return false
+		k: scene.Node_Kind = scene.Arrival{}
+		if kind == "jump_pad" do k = scene.Jump_Pad{}
+		if kind == "teleporter" do k = scene.Teleporter{}
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name, kind = k, xform = scene.IDENTITY})
 	case "item":
 		if !need(r, 2) do return false
 		item_kind, known := item_kind_from_name(r.fields[1])
@@ -724,6 +753,15 @@ validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
 			r.line = r.parent_line[i]
 			fail(r, fmt.tprintf("parent %d is not an earlier node", p))
 			return
+		}
+		if t := int(scene.link_target(s.nodes[i])); t != 0 {
+			is_arrival := false
+			if t >= 1 && t <= len(s.nodes) do _, is_arrival = s.nodes[t - 1].kind.(scene.Arrival)
+			if !is_arrival {
+				r.line = r.parent_line[i]
+				fail(r, fmt.tprintf("target %d is not an arrival", t))
+				return
+			}
 		}
 		m := int(s.nodes[i].material)
 		if m < 0 || m >= len(s.materials) {
@@ -1072,6 +1110,16 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "parent":
 		if !need(r, 2) { return false }
 		s.nodes[current].parent = scene.Node_ID(integer(r, 1))
+	case "target":   // the arrival a jump pad or teleporter sends the player to
+		if !need(r, 2) { return false }
+		t := scene.Node_ID(integer(r, 1))
+		#partial switch &k in s.nodes[current].kind {
+		case scene.Jump_Pad:   k.landing = t
+		case scene.Teleporter: k.destination = t
+		case:
+			fail(r, "only a jump pad or teleporter has a target")
+			return false
+		}
 	case "position":
 		if !need(r, 4) { return false }
 		s.nodes[current].xform.position = vec3(r, 1)
