@@ -130,8 +130,8 @@ level_starter_room_exports_and_compiles :: proc(t: ^testing.T) {
 	testing.expectf(t, len(lvl.spawns) == 1, "room exports one player start, got %d", len(lvl.spawns))
 	if len(lvl.lights) > 0 {
 		l := lvl.lights[0]
-		testing.expectf(t, l.brightness > 1 && l.color.x >= l.color.y && l.color.y >= l.color.z,
-			"room light is bright and warm: %v", l)
+		testing.expectf(t, abs(l.brightness - 2) < 0.01 && l.color.x >= l.color.y && l.color.y >= l.color.z,
+			"room light is 600 in Quake units and warm: %v", l)
 	}
 
 	res := quake.build_map(&lvl, "room.wad")

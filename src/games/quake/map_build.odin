@@ -165,7 +165,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		append(&b.lights, Map_Light{
 			origin = to_quake(l.position),
 			color = l.color,
-			brightness = clamp(l.brightness * 300, 50, 1000),
+			brightness = math.round(clamp(l.brightness * 300, 50, 1000)),   // Quake light values are whole numbers
 		})
 	}
 	for sp in lvl.spawns {

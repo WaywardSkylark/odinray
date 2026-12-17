@@ -15,7 +15,7 @@ camera target 0 1 0 yaw 0.5 pitch 0.35 distance 8 fov 45
 sky top 0.3 0.5 0.9 horizon 0.8 0.87 0.95
 light sun dir 0 1 0 color 1 0.5 0
 material color 0.5 0.4 0.3 roughness 1 metal 0 ior 0 transmission 0 emission 0 0 0
-material color 1 0.8 0.5 roughness 0.5 metal 0 ior 0 transmission 0 emission 2 1 0
+material color 1 0.8 0.5 roughness 0.5 metal 0 ior 0 transmission 0 emission 130.9 65.45 0
 node "Floor" box size 2 1 2
   position 0 -0.5 0
   material 0

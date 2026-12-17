@@ -6,6 +6,7 @@ package scene
 ROOM_INTERIOR :: Vec3{8, 4, 8}
 ROOM_WALL :: f32(0.25)
 ROOM_PLAYER_HEIGHT :: f32(0.75)
+ROOM_LAMP_RADIUS :: f32(0.5)   // big enough to light the room in odinray's render, not just glow
 
 @(private)
 room_child :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, local: Vec3, material: Material_ID, parent: Node_ID) -> Node_ID {
@@ -39,9 +40,10 @@ add_room_node :: proc(s: ^Scene, h: ^History, at: Vec3, material: Material_ID) -
 		{"Wall +Z", {ox * 2, wall_h, wall},   {0, hy * 0.5,  hz + wall * 0.5}},
 	}
 	for b in boxes do room_child(s, h, b.name, Shape(Box{size = b.size}), b.center, material, room)
-	// A small warm lamp sphere near the ceiling; levels describes its emission as a point light.
-	lamp := add_material(s, Material{color = {1, 0.84, 0.6}, roughness = 0.4, emission = {2, 1.44, 0.8}})   // about 600 in Quake light units; brighter washes the room out
-	room_child(s, h, "Light", Shape(Sphere{radius = 0.12}), {0, hy - 0.3, 0}, lamp, room)
+	// A warm lamp sphere near the ceiling; levels describes its emission as a point light.
+	// Exported as a Quake light of about 600 (levels.LIGHT_PER_AREA); brighter washes the room out.
+	lamp := add_material(s, Material{color = {1, 0.84, 0.6}, roughness = 0.4, emission = {40, 28.8, 16}})
+	room_child(s, h, "Light", Shape(Sphere{radius = ROOM_LAMP_RADIUS}), {0, hy - 0.15 - ROOM_LAMP_RADIUS, 0}, lamp, room)
 	room_child(s, h, "Player start", Node_Kind(Player_Start{}), {0, ROOM_PLAYER_HEIGHT, 0}, material, room)
 	one_action(h, from)
 	return room

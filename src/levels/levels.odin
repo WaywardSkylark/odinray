@@ -362,13 +362,15 @@ camera_facing :: proc(s: ^scene.Scene) -> scene.Vec3 {
 }
 
 @(private)
-collect_light :: proc(l: ^Level, position, emission: scene.Vec3) {
+// area: the glowing surface area; a shape of unknown area (plane, terrain, torus, mesh) gives
+// its emission's own brightness.
+collect_light :: proc(l: ^Level, position, emission: scene.Vec3, area: f32 = 0) {
 	mx := max(emission.x, max(emission.y, emission.z))
 	if mx <= 1e-5 do return
 	append(&l.lights, Point_Light{
 		position = position,
 		color = emission / mx,
-		brightness = mx,
+		brightness = mx * area * LIGHT_PER_AREA if area > 0 else mx,
 	})
 }
 
@@ -458,7 +460,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				// would leave the whole level unlit, so it keeps no brush.
 				if !emits do add_sphere(&l, xf, sh.radius, mi)
 				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1})
-				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
+				if emits do append(&pending_lights, Pending_Light{kind = .Sphere, xf = xf, emission = emission, radius = sh.radius, solid = -1})
 			case scene.Torus:
 				l.skipped.tori += 1
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
