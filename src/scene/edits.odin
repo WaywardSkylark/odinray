@@ -171,6 +171,7 @@ mesh_edit_begin :: proc(s: ^Scene, id: Mesh_ID) -> Mesh {
 	return mesh_clone(m^) if m != nil else Mesh{}
 }
 
+// Record a mesh edit as one undo step. It takes before (from mesh_edit_begin) and frees it.
 mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh, dragging := false) {
 	m := find_mesh(s, id)
 	if m == nil {
