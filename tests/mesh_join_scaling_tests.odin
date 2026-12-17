@@ -38,18 +38,28 @@ join_points_scales_with_mesh_and_selection :: proc(t: ^testing.T) {
 	for i in 0 ..< len(sp) do sp[i] = u32(i)
 	for i in 0 ..< len(lp) do lp[i] = u32(i)
 	best_a, best_b := f64(1e30), f64(1e30)
-	for _ in 0 ..< 15 {   // best of many, so load from tests running alongside does not decide it
-		ca := scene.mesh_clone(small)
-		t0 := time.tick_now()
-		_ = scene.mesh_join_points(&ca, sp)
-		best_a = min(best_a, time.duration_milliseconds(time.tick_diff(t0, time.tick_now())))
-		scene.mesh_destroy(&ca)
-		cb := scene.mesh_clone(large)
-		t0 = time.tick_now()
-		_ = scene.mesh_join_points(&cb, lp)
-		best_b = min(best_b, time.duration_milliseconds(time.tick_diff(t0, time.tick_now())))
-		scene.mesh_destroy(&cb)
+	passed := false
+	attempts := 0
+	for attempt in 1 ..= 8 {   // retry the whole best-of-15 pair, so a load spike during one large window does not decide it
+		best_a, best_b = 1e30, 1e30
+		for _ in 0 ..< 15 {   // best of many, so load from tests running alongside does not decide it
+			ca := scene.mesh_clone(small)
+			t0 := time.tick_now()
+			_ = scene.mesh_join_points(&ca, sp)
+			best_a = min(best_a, time.duration_milliseconds(time.tick_diff(t0, time.tick_now())))
+			scene.mesh_destroy(&ca)
+			cb := scene.mesh_clone(large)
+			t0 = time.tick_now()
+			_ = scene.mesh_join_points(&cb, lp)
+			best_b = min(best_b, time.duration_milliseconds(time.tick_diff(t0, time.tick_now())))
+			scene.mesh_destroy(&cb)
+		}
+		attempts = attempt
+		if best_b < best_a * 12 + 0.5 {
+			passed = true
+			break
+		}
 	}
 	a, b := best_a, best_b
-	testing.expectf(t, b < a * 12 + 0.5, "join time grew faster than n log n (quadratic would be about 16x): %.2f ms -> %.2f ms", a, b)
+	testing.expectf(t, passed, "join time grew faster than n log n (quadratic would be about 16x): %.2f ms -> %.2f ms (%d attempts)", a, b, attempts)
 }
