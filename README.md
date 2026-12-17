@@ -8,6 +8,7 @@ It is at the very start: a window, a sky, and the skeleton the rest will hang on
 - **Build:** install [Odin](https://odin-lang.org) (the release named in `ODIN_VERSION`) and SDL3, then run `./build.sh`.
 - **Run:** `./odinray`
 - **Test:** `./build.sh test`
+- **Install (Linux):** after building, `tools/install-desktop.sh` adds odinray to the application menu and the `odinray` command for your user; run it again to update, or with `--remove` to take it away.
 - **Windows:** use `build.bat` / `build.bat test`; run `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` once to install the map compilers in `tools\bin`.
 
 The [manual](docs/manual.md) says how to use it; [notes.md](docs/notes.md) says how it is built and why.
