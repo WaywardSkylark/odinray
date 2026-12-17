@@ -160,13 +160,6 @@ dialog_abort :: proc() {
 }
 
 @(private = "file")
-dialog_has_error :: proc() -> bool {
-	err := sdl.GetError()
-	if err == nil do return false
-	return len(string(err)) > 0
-}
-
-@(private = "file")
 dialog_show :: proc(kind: Dialog_Kind, title, default_name: cstring, patterns: []string) -> bool {
 	if !dialog_begin(kind) do return false
 
@@ -205,15 +198,12 @@ dialog_show :: proc(kind: Dialog_Kind, title, default_name: cstring, patterns: [
 		}
 	}
 
-	sdl.ClearError()
+	// SDL reports a dialog that could not open through the callback (a nil file list), not
+	// through SDL_GetError: a leftover error message here (portals leave some) is no failure.
 	switch kind {
 	case .Open:   sdl.ShowFileDialogWithProperties(.OPENFILE,   dialog_callback, nil, props)
 	case .Save:   sdl.ShowFileDialogWithProperties(.SAVEFILE,   dialog_callback, nil, props)
 	case .Folder: sdl.ShowFileDialogWithProperties(.OPENFOLDER, dialog_callback, nil, props)
-	}
-	if dialog_has_error() {
-		dialog_abort()
-		return false
 	}
 	return true
 }
