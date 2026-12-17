@@ -18,12 +18,9 @@ Window :: struct {
 	last_click_valid: bool,
 	last_click_ticks: u64,
 	last_click_x, last_click_y: f32,
-	cursors:    [Pointer]^sdl.Cursor,   // made on first use
+	cursors:    [Pointer]^sdl.Cursor,   // made when the window opens
 	pointer:    Pointer,
 }
-
-// The pointer's shape says what a click or drag will do here.
-Pointer :: enum { Arrow, Crosshair, Move, Busy }
 
 // What happened since the last frame, already turned into what the program cares about.
 Input :: struct {
@@ -70,17 +67,34 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 	sdl.SetRenderLogicalPresentation(w.renderer, c.int(fb_w), c.int(fb_h), .LETTERBOX)
 	w.fb_w, w.fb_h = fb_w, fb_h
 	_ = sdl.StartTextInput(w.window)   // typed characters arrive as text events; poll keeps them only while typing
+	make_pointers(&w)
+	w.pointer = .Busy   // so the first set_pointer shows its choice
+	set_pointer(&w, .Arrow)
 	return w, true
+}
+
+// Our pointer pictures, blown up by the display scale; SDL's own shape for any that cannot be made.
+make_pointers :: proc(w: ^Window) {
+	scale := max(1, int(sdl.GetWindowDisplayScale(w.window) + 0.5))
+	fallback := [Pointer]sdl.SystemCursor{.Arrow = .DEFAULT, .Crosshair = .CROSSHAIR, .Open_Hand = .POINTER,
+		.Closed_Hand = .MOVE, .Text = .TEXT, .Busy = .PROGRESS}
+	for img, p in POINTER_IMAGES {
+		iw, ih := len(img.rows[0]) * scale, len(img.rows) * scale
+		if surface := sdl.CreateSurface(c.int(iw), c.int(ih), .ARGB8888); surface != nil {
+			if surface.pitch == c.int(iw * size_of(u32)) {
+				pointer_pixels(img, scale, ([^]u32)(surface.pixels)[:iw * ih])
+				w.cursors[p] = sdl.CreateColorCursor(surface, c.int(img.hot_x * scale), c.int(img.hot_y * scale))
+			}
+			sdl.DestroySurface(surface)
+		}
+		if w.cursors[p] == nil do w.cursors[p] = sdl.CreateSystemCursor(fallback[p])
+	}
 }
 
 // Show this pointer shape; cheap to call every frame (it changes only when asked for another).
 set_pointer :: proc(w: ^Window, p: Pointer) {
 	if p == w.pointer do return
 	w.pointer = p
-	if w.cursors[p] == nil {
-		shapes := [Pointer]sdl.SystemCursor{.Arrow = .DEFAULT, .Crosshair = .CROSSHAIR, .Move = .MOVE, .Busy = .PROGRESS}
-		w.cursors[p] = sdl.CreateSystemCursor(shapes[p])
-	}
 	if w.cursors[p] != nil do _ = sdl.SetCursor(w.cursors[p])
 }
 

@@ -44,6 +44,7 @@ Context :: struct {
 	active:      int,
 	changed:     bool,
 	over:        bool,
+	over_text:   bool,   // the pointer is on a field that takes typing; the caller clears it each frame
 	drag_x:      int,
 	drag_value:  f32,
 	open_id:     int,
@@ -363,6 +364,7 @@ drag_number :: proc(
 	offset := value_x if r.w >= 90 else 14
 	label_rect := Rect{r.x, r.y, offset - 4, r.h}
 	value_rect := Rect{r.x + offset - 4, r.y, r.w - offset + 4, r.h}
+	if !blocked && inside(value_rect, c.pointer.x, c.pointer.y) do c.over_text = true
 	out := value
 	v := value
 

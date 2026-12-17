@@ -1099,6 +1099,7 @@ main :: proc() {
 	last_x, last_y: f32          // where the pointer was last frame
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
 	grabbing := false            // the left button went down on the selected node and is still down
+	work_since: time.Time        // when the export or raytrace under way began; zero when idle
 	grab_moved := false          // this grab has already made its undo step
 	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
 	grab_y: f32                  // the height the node was grabbed at
@@ -2016,17 +2017,23 @@ main :: proc() {
 			last_x, last_y = raw.mouse_x, raw.mouse_y
 			changed = true   // the panel and modal show hover and presses
 		}
-		// The pointer shows the tool: a crosshair for brushes over the view, a move cross while
-		// dragging a shape, the arrow everywhere else.
-		pointer := platform.Pointer.Arrow
-		if !over_panel {
-			if (rig_mode && rig_weights_on) || paint_mode || sculpt_now {
-				pointer = .Crosshair
-			} else if grabbing {
-				pointer = .Move
-			}
+		working := export_job_running(&export_job) || (rendering && !trace.done(&render))
+		if !working {
+			work_since = {}
+		} else if work_since == {} {
+			work_since = time.now()
 		}
-		platform.set_pointer(&win, pointer)
+		stroke_held := paint_active.on || paint_press_consumed || rig_press_consumed || rig_weight_painting ||
+			sculpt_press_consumed || sculpt_painting || edit.boxing
+		mx, my := int(input.mouse_x), int(input.mouse_y)
+		object_mode := !edit.on && !paint_mode && !rig_mode && !sculpt_now && !rendering   // view.ids is this picture
+		platform.set_pointer(&win, platform.choose_pointer({
+			over_panel     = over_panel || confirm_kind != .None,
+			over_text      = panel.over_text,
+			dragging       = grabbing || edit.grabbing || rig_dragging || (input.held && !panel_drag && !stroke_held),
+			over_draggable = object_mode && mx >= 0 && my >= 0 && mx < w && my * w + mx < len(view.ids) && view.ids[my * w + mx] != 0,
+			busy           = working && time.duration_seconds(time.since(work_since)) >= platform.BUSY_AFTER_SECONDS,
+		}))
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
@@ -2054,6 +2061,7 @@ main :: proc() {
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
 			panel.modal = confirm_kind != .None
 			panel.modal_all = confirm_kind != .None
+			panel.over_text = false   // draw_panel sets it again under the pointer
 			was := selected
 			tab_before := panel_tab
 			weights_before, xray_before := rig_weights_on, rig_xray
