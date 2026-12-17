@@ -28,6 +28,7 @@ ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
 ID_STAMP :: 640      // 640..659: shape and quality stamps
 ID_BALL :: 660       // 660..679: material stamps
+ID_SWATCH :: 680     // 680..689: paint colours
 ID_THING :: 1000     // 1000 + row: a chip on the Things shelf
 
 // Whether the interface covers pixel x, y of a w by h window: the title bar, the tool column
@@ -231,6 +232,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.draw_bevel(c, clip, r, ui.COLORS.bevel_dark, true)
 	room := panellayout.stamp_room(c.w)
 	used := 0
+	used_x := 0   // where the paint swatches end, which are narrower than stamps
 	stamp :: proc(i, ty: int) -> ui.Rect { return {panellayout.stamp_x(i), ty + panellayout.STAMP_Y_IN, panellayout.STAMP_W, panellayout.STAMP_H} }
 	if !editing {
 		switch panel_tab {
@@ -257,6 +259,16 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					used = i + 1
 				}
 			}
+		case panellayout.TAB_PAINT:
+			for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
+				sx := 6 + i * panellayout.PAINT_SWATCH_STEP
+				if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
+				sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
+				col := paint_swatch(i)
+				chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
+				if ui.colour_block(c, ID_SWATCH + i, sr, PAINT_SWATCH_SRGB[i], chosen) do paint_color = col
+				used_x = sx + panellayout.PAINT_SWATCH_STEP
+			}
 		case panellayout.TAB_SKY:
 			names := [3]string{"Draft", "Normal", "Fine"}
 			icons := [3]ui.Icon{.Draft, .Normal, .Fine}
@@ -271,18 +283,25 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 	}
 	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
+	if used_x > 0 do bx = used_x + 4
 	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 4, panellayout.TRAY_H - 9}, hint)
 	return selected
 }
 
 // What the helper says when the main loop has nothing newer to report.
-tool_hint :: proc(n: ^scene.Node, editing: bool) -> string {
+tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	if editing do return "Click points, edges or faces to pick them, then drag to move them. Tab or Esc when done."
 	switch panel_tab {
 	case panellayout.TAB_ADD:   return "Click a stamp to drop it where you're looking."
 	case panellayout.TAB_SHAPE: return "Drag a thing to slide it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
 	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
-	case panellayout.TAB_PAINT: return "Drag on the model to brush on colour."
+	case panellayout.TAB_PAINT:
+		switch paint_target_of(s, n) {
+		case .None:        return "Click a thing in the picture to paint it."
+		case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."
+		case .Convertible: return "Press Make it paintable, then drag on it to paint."
+		case .Unpaintable: return "That can't take paint. Click a model or a plain shape."
+		}
 	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
 	case panellayout.TAB_SKY:   return "Pick how good the render is, then press Render!"
 	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."

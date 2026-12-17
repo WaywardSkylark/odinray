@@ -200,19 +200,25 @@ LEVEL_ENGINE_PATH_Y :: CONTENT_Y + 178
 LEVEL_PLAY_MESSAGE_Y :: CONTENT_Y + 192
 LEVEL_FOOT_Y :: LEVEL_PLAY_MESSAGE_Y
 
-// Paint tab rows. The colour field is reused at 138; the palette sits below it and
-// the brush rows run down to the hint line, all above PANEL_BOTTOM.
-PAINT_COLOR_Y :: CONTENT_Y
-PAINT_PALETTE_Y :: CONTENT_Y + 80
-PAINT_SWATCH_COUNT :: 5
-PAINT_SWATCH_W :: 26
-PAINT_SWATCH_H :: 16
-PAINT_SWATCH_GAP :: 2
-PAINT_SIZE_Y :: CONTENT_Y + 102
-PAINT_SOFT_Y :: CONTENT_Y + 122
-PAINT_OPACITY_Y :: CONTENT_Y + 142
-PAINT_HINT_Y :: CONTENT_Y + 166
+// Paint tab rows: the "Painting on" card first, then the colour field, the brush-size buttons
+// and the Soft and Opacity sliders, all above PANEL_BOTTOM. The colour swatches are in the tray.
+PAINT_CARD_Y :: CONTENT_Y
+PAINT_CARD_H :: 48
+PAINT_FIX_H :: 16          // the card's Make it paintable button, along its bottom
+PAINT_COLOR_Y :: PAINT_CARD_Y + PAINT_CARD_H + 4
+PAINT_BRUSH_LABEL_Y :: PAINT_COLOR_Y + ui.COLOR_FIELD_H + 2
+PAINT_BRUSH_Y :: PAINT_BRUSH_LABEL_Y + ui.GLYPH_H + 2
+PAINT_BRUSH_H :: 22
+PAINT_BRUSH_GAP :: 2
+PAINT_BRUSH_SIZES :: [4]f32{8, 16, 32, 64}   // brush widths in screen pixels
+PAINT_SOFT_Y :: PAINT_BRUSH_Y + PAINT_BRUSH_H + 4
+PAINT_OPACITY_Y :: PAINT_SOFT_Y + PAINT_ROW_H + 2
 PAINT_ROW_H :: 18
+
+// The tray's paint swatches: narrower than stamps, so ten fit beside the helper.
+PAINT_SWATCH_COUNT :: 10
+PAINT_SWATCH_W :: 28
+PAINT_SWATCH_STEP :: 32
 
 // Rig tab rows: a scrollable bone list, rename field, toggle row, weight-brush or pose
 // controls, and two hint/status lines, all between the tab content start (138) and

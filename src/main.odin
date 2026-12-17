@@ -675,7 +675,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	} else {
 		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
 	}
-	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(n, editing), editing)
+	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
 	if editing {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
 		ui.overlays(c)
@@ -1850,16 +1850,11 @@ main :: proc() {
 					status = fmt.bprintf(status_buf[:], "%s   Sculpt %s: drag on terrain; Ctrl+Z undoes one stroke", mode, brush)
 				}
 			} else if paint_mode {
-				paint_target := false
-				if n := scene.find_node(&s, selected); n != nil && !n.hidden {
-					if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil do paint_target = true
-				}
-				if !paint_target {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: select a model in the Scene list", mode)
-				} else if paint_active.on {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: painting - release to finish the stroke", mode)
+				n := scene.find_node(&s, selected)
+				if paint_active.on {
+					status = fmt.bprintf(status_buf[:], "%s   Painting: let go to finish the stroke.", mode)
 				} else {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
+					status = fmt.bprintf(status_buf[:], "%s   %s", mode, tool_hint(&s, n, false))
 				}
 			} else if panel_tab == panellayout.TAB_RIG && !edit.on {
 				if rig_weights_on {
@@ -1930,8 +1925,14 @@ main :: proc() {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
 						int(math.round(rig_weight_size / 2)), 0x00FFFFFF)
 				} else if paint_mode {
-					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
-						int(math.round(paint_size / 2)), 0x00FFFFFF)
+					// The brush at its real size, dark round white so it shows on any colour,
+					// with a dot of the paint colour in the middle.
+					r := int(math.round(paint_size / 2))
+					mx, my := int(input.mouse_x), int(input.mouse_y)
+					raster.draw_brush_mark(screen, w, h, mx, my, r + 1, ui.COLORS.border)
+					raster.draw_brush_mark(screen, w, h, mx, my, r, 0x00FFFFFF)
+					ui.fill_rect(screen, w, h, mx - 2, my - 2, 5, 5, ui.COLORS.border)
+					ui.fill_rect(screen, w, h, mx - 1, my - 1, 3, 3, ui.linear_rgb_u32(paint_color))
 				} else if sculpt_now {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
 						int(math.round(sculpt_size / 2)), 0x00FFFFFF)

@@ -478,3 +478,56 @@ thing_chip :: proc(c: ^Context, id: int, r: Rect, clip: Rect, icon: Icon, tint: 
 	return fired
 }
 
+
+// A button showing a dark dot of `radius` pixels: a brush size. The chosen one is orange and
+// pushed in.
+dot_button :: proc(c: ^Context, id: int, r: Rect, radius: int, chosen: bool) -> bool {
+	clip := viewport(c)
+	hit, pressed, fired := click(c, id, r)
+	face := COLORS.button
+	if chosen do face = COLORS.accent
+	else if pressed do face = COLORS.pressed
+	else if hit do face = COLORS.hover
+	b := r
+	down := chosen || pressed
+	if down {
+		b.x += 1
+		b.y += 1
+	} else {
+		drop_shadow(c, clip, b)
+	}
+	draw_bevel(c, clip, b, face, !down)
+	disc(c, b, b.x + b.w / 2, b.y + b.h / 2, radius, COLORS.border, COLORS.border)
+	return fired
+}
+
+// A big paint swatch: a block of the colour itself. The chosen one has a lemon frame and sits
+// pushed in.
+colour_block :: proc(c: ^Context, id: int, r: Rect, color: u32, chosen: bool) -> bool {
+	clip := viewport(c)
+	_, pressed, fired := click(c, id, r)
+	b := r
+	down := chosen || pressed
+	if chosen {
+		frame := Rect{r.x - 2, r.y - 2, r.w + 4 + SHADOW, r.h + 4 + SHADOW}
+		fill_at(c, clip, frame.x, frame.y, frame.w, frame.h, COLORS.hover)
+		draw_border(c, clip, frame, COLORS.border)
+	}
+	if down {
+		b.x += 1
+		b.y += 1
+	} else {
+		drop_shadow(c, clip, b)
+	}
+	draw_bevel(c, clip, b, color, !down)
+	return fired
+}
+
+// A colour as the eye sees it (0x00RRGGBB) in the linear space materials and paint are kept in.
+linear_from_hex :: proc(c: u32) -> [3]f32 {
+	return {
+		linear_from_srgb(f32((c >> 16) & 0xff) / 255),
+		linear_from_srgb(f32((c >> 8) & 0xff) / 255),
+		linear_from_srgb(f32(c & 0xff) / 255),
+	}
+}
