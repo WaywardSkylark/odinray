@@ -167,6 +167,9 @@ Camera :: struct {
 	pitch:    f32,
 	distance: f32,
 	fov_y:    f32,
+	// The part of the image the camera's picture fills, as {x0, y0, x1, y1} fractions from the
+	// top-left; all zero is the whole image. The window sets it from its layout; never saved.
+	lens:     [4]f32,
 }
 
 Scene :: struct {
@@ -285,17 +288,37 @@ camera_view :: proc(c: Camera) -> Mat4 {
 }
 
 camera_proj :: proc(c: Camera, aspect: f32) -> Mat4 {
-	return linalg.matrix4_perspective_f32(c.fov_y, aspect, NEAR, FAR)
+	x0, y0, sx, sy := camera_lens(c)
+	shift := Mat4(1)   // the lens part of the image is the frustum; the rest lies outside it
+	shift[0, 0], shift[0, 3] = sx, 2 * x0 + sx - 1
+	shift[1, 1], shift[1, 3] = sy, 1 - 2 * y0 - sy
+	return shift * linalg.matrix4_perspective_f32(c.fov_y, aspect * sx / sy, NEAR, FAR)
+}
+
+// The lens as an offset and a size, all fractions of the image; the whole image when unset.
+camera_lens :: proc(c: Camera) -> (x0, y0, sx, sy: f32) {
+	l := c.lens
+	if l[2] <= l[0] || l[3] <= l[1] do return 0, 0, 1, 1
+	return l[0], l[1], l[2] - l[0], l[3] - l[1]
+}
+
+// The eye and axes for an image of this aspect, with f moved and h (the tangent of half the
+// image's height) scaled so the ray through u, v is eye + f + r*(u*2-1)*h*aspect + up*(1-v*2)*h.
+camera_basis :: proc(c: Camera, aspect: f32) -> (eye, f, r, up: Vec3, h: f32) {
+	eye = camera_eye(c)
+	f = maths.normalize(c.target - eye)
+	r = maths.normalize(maths.cross(f, Vec3{0, 1, 0}))
+	up = maths.cross(r, f)
+	x0, y0, sx, sy := camera_lens(c)
+	h = math.tan(c.fov_y * 0.5) / sy
+	f -= r * ((2 * x0 + sx - 1) * h * aspect) + up * ((1 - 2 * y0 - sy) * h)
+	return
 }
 
 // The ray through a point of the image: u and v run 0..1 from the top-left corner.
 // The viewport and the raytracer both use this camera, so their pictures line up.
 camera_ray :: proc(c: Camera, u, v, aspect: f32) -> Ray {
-	eye := camera_eye(c)
-	f := maths.normalize(c.target - eye)
-	r := maths.normalize(maths.cross(f, Vec3{0, 1, 0}))
-	up := maths.cross(r, f)
-	h := math.tan(c.fov_y * 0.5)
+	eye, f, r, up, h := camera_basis(c, aspect)
 	d := f + r * ((u * 2 - 1) * h * aspect) + up * ((1 - v * 2) * h)
 	return Ray{eye, maths.normalize(d)}
 }

@@ -8,6 +8,7 @@ import app "src:."
 import "src:panellayout"
 import "src:raster"
 import "src:scene"
+import "src:trace"
 import "src:ui"
 
 @(private = "file")
@@ -125,4 +126,35 @@ selection_halo_ring_and_hover_target :: proc(t: ^testing.T) {
 	for p in v.color do if p == raster.HOVER_RING do ring += 1
 	testing.expectf(t, ring > 20, "the thing under the pointer gets a white ring, got %d", ring)
 	testing.expect(t, !v.sel_visible, "with nothing selected there is no box")
+}
+
+@(test)
+camera_target_lands_in_the_middle_of_the_view_rect :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.3, 0.2}, roughness = 0.5})
+	ball := scene.add_node(&s, "Ball", scene.Node_Kind(scene.Shape(scene.Sphere{radius = 0.3})), {1, 0.5, -2}, mat)
+	w, h := 640, 360
+	view := raster.target_make(w, h)
+	defer raster.target_destroy(&view)
+	was_open := app.shelf_open
+	defer app.shelf_open = was_open
+	for open in ([2]bool{true, false}) {   // folding the shelf moves the middle
+		app.shelf_open = open
+		v := panellayout.view_rect(w, h, open)
+		mx, my := v.x + v.w / 2, v.y + v.h / 2
+		s.camera = scene.Camera{target = {1, 0.5, -2}, yaw = 0.4, pitch = 0.3, distance = 6, fov_y = 0.8, lens = app.view_lens(w, h)}
+
+		clip := scene.camera_proj(s.camera, f32(w) / f32(h)) * scene.camera_view(s.camera) * [4]f32{1, 0.5, -2, 1}
+		px := (clip.x / clip.w * 0.5 + 0.5) * f32(w)
+		py := (0.5 - clip.y / clip.w * 0.5) * f32(h)
+		testing.expectf(t, abs(px - f32(v.x) - f32(v.w) / 2) < 0.5 && abs(py - f32(v.y) - f32(v.h) / 2) < 0.5,
+			"shelf open %v: the target projects to %v, %v, the view rect's middle is %v, %v", open, px, py, mx, my)
+
+		raster.draw(&view, &s)
+		testing.expectf(t, app.hover_target(&s, &view, mx, my) == ball, "shelf open %v: a click in the view rect's middle picks the ball", open)
+		testing.expectf(t, app.hover_target(&s, &view, w / 2, h / 2) == 0, "shelf open %v: the window's middle is beside the ball", open)
+		id, _ := trace.pick(&s, scene.camera_ray(s.camera, (f32(mx) + 0.5) / f32(w), (f32(my) + 0.5) / f32(h), f32(w) / f32(h)))
+		testing.expectf(t, id == ball, "shelf open %v: the ray through the view rect's middle hits the ball, got %v", open, id)
+	}
 }

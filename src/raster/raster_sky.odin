@@ -21,11 +21,8 @@ sky_table_build :: proc(t: ^Target, s: ^scene.Scene) {
 Camera_Frame :: struct { eye, f, r, up: maths.Vec3, h, aspect: f32 }
 
 camera_frame :: proc(c: scene.Camera, aspect: f32) -> Camera_Frame {
-	eye := scene.camera_eye(c)
-	f := maths.normalize(c.target - eye)
-	r := maths.normalize(maths.cross(f, {0, 1, 0}))
-	up := maths.cross(r, f)
-	return {eye, f, r, up, math.tan(c.fov_y * 0.5), aspect}
+	eye, f, r, up, h := scene.camera_basis(c, aspect)
+	return {eye, f, r, up, h, aspect}
 }
 
 // Same direction as scene.camera_ray, with the camera basis computed once for the whole picture.
@@ -186,6 +183,7 @@ camera_key :: proc(t: ^Target, s: ^scene.Scene) -> u64 {
 	yawpitch := [3]f32{s.camera.yaw, s.camera.pitch, s.camera.distance}
 	for v in yawpitch do h = hash_u64(h, u64(transmute(u32)v))
 	h = hash_u64(h, u64(transmute(u32)s.camera.fov_y))
+	for v in s.camera.lens do h = hash_u64(h, u64(transmute(u32)v))
 	for v in s.sky.top do h = hash_u64(h, u64(transmute(u32)v))
 	for v in s.sky.horizon do h = hash_u64(h, u64(transmute(u32)v))
 	h = hash_u64(h, u64(s.sky.sun_disc))
