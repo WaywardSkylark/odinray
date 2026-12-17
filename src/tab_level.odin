@@ -32,6 +32,13 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	path_clip := ui.Rect{X, panellayout.LEVEL_FOLDER_PATH_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, W), game_len == 0, &path_clip)
 
+	// Quake III Arena and OpenArena can have their lightmaps lit by odinray's own raytracer.
+	q3_family := export_game == GAME_Q3 || export_game == GAME_OA
+	if q3_family {
+		level_bake = ui.toggle(c, 216, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light with odinray", level_bake)
+		ui.tooltip(c, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light the level with odinray's raytracer (sun, sky, glow, bounce) instead of q3map2; slower")
+	}
+
 	// Export or Cancel: one button in the same row so the window never freezes.
 	if export_job_running(&export_job) {
 		if ui.button(c, 213, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, "Cancel") {

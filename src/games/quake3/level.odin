@@ -57,7 +57,8 @@ read_file_temp :: proc(path: string) -> ([]u8, bool) {
 // q3map2 -bsp/-vis/-light, then bspc -bsp2aas when available and packs <stem>.aas beside the
 // .bsp and into the .pk3. On success message may list skipped objects or a missing/failed bspc;
 // on failure it is a short plain error. Either message is owned by the caller when not "".
-export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
+// With a baker, the lightmaps q3map2 lit are lit again by the baker (odinray's raytracer).
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3, progress: quake.Progress_Proc = nil, baker := Lightmap_Baker{}) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
@@ -98,12 +99,16 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
 	bsp_rel := strings.concatenate({"maps/", bsp_file}, context.temp_allocator)
-	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress)
+	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress, 1 if baker.bake != nil else 0)
 	if !built do return false, build_msg
 	defer delete(bsp_data)
 	version, _, header_ok := read_bsp_header(bsp_data)
 	if !header_ok || version != BSP_VERSION {
 		return false, fmt.aprintf("%s is not a Quake III BSP (IBSP version 46)", bsp_file)
+	}
+	if baker.bake != nil {
+		if progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
+		if baked, why := bake_lightmaps(bsp_data, baker); !baked do return false, why
 	}
 	bsp_out, _ := filepath.join({out_dir, bsp_file}, context.temp_allocator)
 	if os.write_entire_file(bsp_out, bsp_data) != nil {

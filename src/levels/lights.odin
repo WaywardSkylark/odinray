@@ -10,7 +10,7 @@ import "src:scene"
 LIGHT_OUTSET :: f32(0.1)   // odinray units beyond the shape's face
 
 @(private)
-Light_Shape :: enum { Other, Box, Cylinder, Cone }
+Light_Shape :: enum { Other, Box, Cylinder, Cone, Sphere }
 
 @(private)
 Pending_Light :: struct {
@@ -40,6 +40,36 @@ pending_light_support :: proc(pl: Pending_Light, dir: scene.Vec3) -> f32 {
 		base := base_center + pl.radius * hn
 		apex := dl.y * sy * pl.height * 0.5
 		return max(base, apex)
+	case .Sphere:
+		return pl.radius * max(sx, sy, sz)
+	case .Other:
+	}
+	return 0
+}
+
+// Quake light per unit of emission and of glowing surface area, so a lamp gives the same light in
+// a level as in odinray's own render. Chosen so the Level room's lamp (radius 0.5, emission 40)
+// keeps the light of 600 its old lamp had, and a lightmap baked by odinray's raytracer comes out
+// close to q3map2's own (see tests/light_bake_tests.odin).
+LIGHT_PER_AREA :: f32(1.0 / (20 * math.PI))
+
+// The glowing surface area of a lamp shape, in square odinray units; 0 when not known.
+@(private)
+pending_light_area :: proc(pl: Pending_Light) -> f32 {
+	sx, sy, sz := pl.xf.scale.x, pl.xf.scale.y, pl.xf.scale.z
+	switch pl.kind {
+	case .Box:
+		a, b, c := pl.size.x * sx, pl.size.y * sy, pl.size.z * sz
+		return 2 * (a * b + b * c + c * a)
+	case .Cylinder:
+		r, h := pl.radius * math.sqrt(sx * sz), pl.height * sy
+		return 2 * math.PI * r * (r + h)
+	case .Cone:
+		r, h := pl.radius * math.sqrt(sx * sz), pl.height * sy
+		return math.PI * r * (r + math.sqrt(r * r + h * h))
+	case .Sphere:
+		r := pl.radius * math.cbrt(sx * sy * sz)
+		return 4 * math.PI * r * r
 	case .Other:
 	}
 	return 0
@@ -126,7 +156,7 @@ pending_light_position :: proc(l: ^Level, pl: Pending_Light) -> scene.Vec3 {
 @(private)
 resolve_pending_lights :: proc(l: ^Level, pending: []Pending_Light) {
 	for pl in pending {
-		pos := pl.xf.position if pl.kind == .Other else pending_light_position(l, pl)
-		collect_light(l, pos, pl.emission)
+		pos := pl.xf.position if pl.kind == .Other || pl.kind == .Sphere else pending_light_position(l, pl)
+		collect_light(l, pos, pl.emission, pending_light_area(pl))
 	}
 }

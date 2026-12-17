@@ -23,7 +23,8 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
-	em := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, roughness = 0.5, emission = {2, 1, 0}})
+	// A 0.4 box glowing 130.9 is a Quake light of 600: emission * area (0.96) * levels.LIGHT_PER_AREA * 300.
+	em := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, roughness = 0.5, emission = {130.9, 65.45, 0}})
 	s.camera = scene.Camera{target = {4, 2, -3}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
 	s.sky.top = {0.2, 0.4, 0.8}
 	append(&s.lights, scene.Light{dir = {0, 1, 0}, color = {1, 0.5, 0}})

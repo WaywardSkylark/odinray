@@ -46,6 +46,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
+  --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      Quake/Quake II palette folder (id1/ or baseq2/ pak0.pak); may be unused for Q3/OA (optional)
   --game-dir DIR   same as --quake
 `
@@ -80,6 +81,7 @@ export_job: Export_Job
 want_export: bool         // the Export level button was pressed
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
+level_bake: bool          // Level tab: Quake III/OpenArena lightmaps lit by odinray (--bake)
 want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
 level_play_status: string
@@ -172,21 +174,45 @@ level_output_path :: proc() -> string {
 
 // Export an already-described level as the named game. Runs on the main thread for --level and
 // on the export worker for the Level tab. The caller owns message when not "".
-export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
+export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, baker: ^trace.Baker = nil) -> (ok: bool, message: string) {
+	glue := Bake_Glue{baker = baker, progress = progress}
+	lm := quake3.Lightmap_Baker{bake = bake_glue, user = &glue} if baker != nil else {}
 	switch game {
 	case "q1": return quake.export_level(lvl, out_path, game_dir, progress)
 	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
-	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress)
-	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress)
+	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress, lm)
+	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress, lm)
 	}
 	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa)", game)
 }
 
 // Export the scene as a level of the named game. The caller owns message when not "".
-export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
+// bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer.
+export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false) -> (ok: bool, message: string) {
 	lvl := levels.describe_scene(s)
 	defer levels.destroy_level(&lvl)
-	return export_level_description(&lvl, game, out_path, game_dir, progress)
+	baker: ^trace.Baker
+	if bake && (game == "q3" || game == "oa") do baker = trace.bake_prepare(s)
+	defer trace.bake_free(baker)
+	return export_level_description(&lvl, game, out_path, game_dir, progress, baker)
+}
+
+// The tracer behind quake3's lightmap bake. Its progress becomes a percentage on the export's
+// status line, and the export's progress hook can stop it.
+Bake_Glue :: struct {
+	baker:    ^trace.Baker,
+	progress: quake.Progress_Proc,
+}
+bake_percent: int                        // the bake's progress, for the status line
+bake_progress_hook: quake.Progress_Proc  // one export bakes at a time
+
+bake_glue :: proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool {
+	g := (^Bake_Glue)(user)
+	bake_progress_hook = g.progress
+	return trace.bake_points(g.baker, points, normals, out, proc(done, total: int) -> bool {
+		bake_percent = done * 100 / max(total, 1)
+		return bake_progress_hook == nil || bake_progress_hook(4, 4, "bake")
+	})
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only
@@ -782,6 +808,8 @@ main :: proc() {
 			quality = .Draft
 		case "--fine":
 			quality = .Fine
+		case "--bake":
+			level_bake = true
 		case "--panel":
 			with_panel = true
 		case "--tab1":   // with --panel: show the Look tab
@@ -892,7 +920,7 @@ main :: proc() {
 			fmt.eprintf("odinray: --level %s needs an output .bsp path\n%s", level_game, USAGE)
 			os.exit(2)
 		}
-		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir)
+		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir, bake = level_bake)
 		if !ok {
 			fmt.eprintf("odinray: level export: %s\n", lmsg)
 			os.exit(1)
@@ -1295,7 +1323,7 @@ main :: proc() {
 			if !export_job_running(&export_job) {
 				out_path := level_output_path()
 				game := game_code_for_index(export_game)
-				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len])) {
+				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), level_bake) {
 					notice = "an export is already running"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
 				} else {
