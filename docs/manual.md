@@ -87,6 +87,11 @@ The drawer has:
   drawer).
 - **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp
   and a player start, grouped so it moves as one: a quick start for a level. One undo step.
+- **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
+  its arrival a few steps ahead (**Landing** for a jump pad, **Destination** for a teleporter).
+  Move the arrival anywhere: the jump pad throws the player in an arc that lands there, shown in
+  the view, and the teleporter sends the player there, facing the way the arrival is turned.
+  Deleting a pad or teleporter takes its arrival with it. Exported for all four games.
 
 ## Shape
 
@@ -258,11 +263,11 @@ The Rig tool poses a model with bones.
 The Level drawer exports the scene as a game level. See **Quake levels** below for what goes in
 it.
 
-- **Game** chooses Quake, Quake II, Quake III Arena or OpenArena.
+- **Game** chooses Quake, Quake II, Quake III Arena or OpenArena. The game and **Light with odinray** are saved with the scene.
 - **Folder...** chooses the game's folder (id1 for Quake, baseq2 for Quake II), shown under
   **Game folder**. Quake and Quake II use it for their texture colours, or a grey ramp without
   it; Quake III Arena and OpenArena need none. It is also where imported levels find their
-  texture pictures.
+  texture pictures. The folder is remembered on this computer.
 - **Game look** (saved with the scene) changes how glass looks in the view. Off, the default:
   glass bends what is behind it, takes the material's tint and reflects the sky toward its edges.
   On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena and
@@ -277,7 +282,7 @@ it.
     needs the game folder for these two.
   - Quake III Arena and OpenArena: the .pk3 into baseq3 or baseoa in the game's home folder.
   - It looks for Quakespasm, Yamagi Quake II, ioquake3 or OpenArena on your PATH or installed as a
-    Flatpak. **Engine...** picks another program for this session. The drawer says when no engine
+    Flatpak. **Engine...** picks another program, remembered on this computer. The drawer says when no engine
     was found.
 
 ## Importing

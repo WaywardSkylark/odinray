@@ -89,7 +89,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	if ui.button(c, 215, engine_x, panellayout.LEVEL_PLAY_Y, engine_w, panellayout.LEVEL_PLAY_H, "Engine...") {
 		request_file_dialog(.Engine_Path, "")
 	}
-	ui.tooltip(c, engine_x, panellayout.LEVEL_PLAY_Y, engine_w, panellayout.LEVEL_PLAY_H, "Choose the engine executable to play with (kept for this session)")
+	ui.tooltip(c, engine_x, panellayout.LEVEL_PLAY_Y, engine_w, panellayout.LEVEL_PLAY_H, "Choose the engine executable to play with (remembered on this computer)")
 
 	engine_label := "(found automatically)"
 	if engine_len > 0 do engine_label = string(engine_buf[:engine_len])
