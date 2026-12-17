@@ -24,6 +24,8 @@ Dialog_State :: struct {
 	mutex:             sync.Mutex,
 	active:            bool,
 	active_kind:       Dialog_Kind,
+	generation:        uintptr,   // which request the callback answers; a late answer to an older one is dropped
+	started_ms:        i64,       // when the waited-on request was made
 	result_ready:      bool,
 	result_kind:       Dialog_Kind,
 	result_cancelled:  bool,
@@ -85,9 +87,12 @@ dialog_store_result_locked :: proc "contextless" (kind: Dialog_Kind, cancelled: 
 // Odin context, so it only locks, copies bytes into fixed buffers and unlocks.
 @(private = "file")
 dialog_callback :: proc "c" (userdata: rawptr, filelist: [^]cstring, filter: c.int) {
-	_ = userdata
 	_ = filter
 	sync.mutex_lock(&dialog_state.mutex)
+	if uintptr(userdata) != dialog_state.generation {   // a request that was given up on
+		sync.mutex_unlock(&dialog_state.mutex)
+		return
+	}
 	kind := dialog_state.active_kind
 	cancelled := true
 	n := 0
@@ -160,11 +165,20 @@ dialog_build_filters :: proc(patterns: []string) -> (filters: [^]sdl.DialogFileF
 dialog_begin :: proc(kind: Dialog_Kind) -> bool {
 	sync.mutex_lock(&dialog_state.mutex)
 	defer sync.mutex_unlock(&dialog_state.mutex)
-	if dialog_state.active do return false
+	now := i64(sdl.GetTicks())
+	// A finished, unread result is still refused. A request with no answer after a while is
+	// given up on: some desktops' dialog services drop requests without a word, which would
+	// otherwise block every dialog until odinray restarts.
+	if dialog_state.active && (dialog_state.result_ready || now - dialog_state.started_ms < DIALOG_STALE_MS) do return false
 	dialog_state.active = true
 	dialog_state.active_kind = kind
+	dialog_state.generation += 1
+	dialog_state.started_ms = now
 	return true
 }
+
+// How long an unanswered dialog request blocks a new one.
+DIALOG_STALE_MS :: 2000
 
 @(private = "file")
 dialog_abort :: proc() {
@@ -215,9 +229,9 @@ dialog_show :: proc(kind: Dialog_Kind, title, default_name: cstring, patterns: [
 	// SDL reports a dialog that could not open through the callback (a nil file list), not
 	// through SDL_GetError: a leftover error message here (portals leave some) is no failure.
 	switch kind {
-	case .Open:   sdl.ShowFileDialogWithProperties(.OPENFILE,   dialog_callback, nil, props)
-	case .Save:   sdl.ShowFileDialogWithProperties(.SAVEFILE,   dialog_callback, nil, props)
-	case .Folder: sdl.ShowFileDialogWithProperties(.OPENFOLDER, dialog_callback, nil, props)
+	case .Open:   sdl.ShowFileDialogWithProperties(.OPENFILE,   dialog_callback, rawptr(dialog_state.generation), props)
+	case .Save:   sdl.ShowFileDialogWithProperties(.SAVEFILE,   dialog_callback, rawptr(dialog_state.generation), props)
+	case .Folder: sdl.ShowFileDialogWithProperties(.OPENFOLDER, dialog_callback, rawptr(dialog_state.generation), props)
 	}
 	return true
 }
@@ -274,4 +288,27 @@ queue_dialog_result_for_test :: proc(kind: Dialog_Kind, path: string, cancelled:
 	dialog_state.result_error[0] = 0
 	dialog_store_result_locked(kind, cancelled)
 	sync.mutex_unlock(&dialog_state.mutex)
+}
+
+// Pretend a dialog was requested age_ms ago and has not answered yet; returns its generation.
+dialog_waiting_for_test :: proc(age_ms: u64) -> uintptr {
+	sync.mutex_lock(&dialog_state.mutex)
+	defer sync.mutex_unlock(&dialog_state.mutex)
+	dialog_state.active = true
+	dialog_state.result_ready = false
+	dialog_state.generation += 1
+	dialog_state.started_ms = i64(sdl.GetTicks()) - i64(age_ms)
+	return dialog_state.generation
+}
+
+// Start a request without showing anything; returns its generation, or 0 when refused.
+dialog_begin_for_test :: proc(kind: Dialog_Kind) -> uintptr {
+	if !dialog_begin(kind) do return 0
+	return dialog_state.generation
+}
+
+// Answer request `generation` with path, as SDL's callback would.
+dialog_answer_for_test :: proc(generation: uintptr, path: cstring) {
+	list := [2]cstring{path, nil}
+	dialog_callback(rawptr(generation), &list[0], 0)
 }

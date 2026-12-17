@@ -129,3 +129,29 @@ platform_dialog_refuses_request_while_active :: proc(t: ^testing.T) {
 	_, _, _, still_ready := platform.poll_dialog_result()
 	testing.expect(t, !still_ready, "nothing new after consuming the pending result")
 }
+
+@(test)
+platform_dialog_gives_up_on_a_request_that_never_answers :: proc(t: ^testing.T) {
+	sync.mutex_lock(&dialog_test_lock)
+	defer sync.mutex_unlock(&dialog_test_lock)
+	drain_dialog_results()
+	defer drain_dialog_results()
+
+	// Just asked: a second request waits for the first.
+	platform.dialog_waiting_for_test(100)
+	testing.expect(t, platform.dialog_begin_for_test(.Save) == 0, "a fresh request still blocks a new one")
+
+	// Asked long ago and never answered (a dropped request): a new one takes over.
+	old := platform.dialog_waiting_for_test(5000)
+	new_gen := platform.dialog_begin_for_test(.Save)
+	testing.expect(t, new_gen != 0 && new_gen != old, "a request that never answered is given up on")
+
+	// A late answer to the dropped request is ignored; the new request's answer arrives.
+	platform.dialog_answer_for_test(old, "/home/user/old.odinray")
+	_, _, _, ready := platform.poll_dialog_result()
+	testing.expect(t, !ready, "the given-up request's late answer is dropped")
+	platform.dialog_answer_for_test(new_gen, "/home/user/new.odinray")
+	kind, path, cancelled, ready2 := platform.poll_dialog_result()
+	testing.expect(t, ready2 && !cancelled && kind == .Save, "the new request's answer arrives")
+	testing.expectf(t, path == "/home/user/new.odinray", "the new path, got %q", path)
+}
