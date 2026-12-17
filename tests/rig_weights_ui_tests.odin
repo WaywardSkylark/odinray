@@ -8,7 +8,7 @@ import "src:ui"
 
 @(test)
 rig_weights_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
-	testing.expectf(t, panellayout.RIG_LIST_Y >= ui.TABS2_CONTENT_Y,
+	testing.expectf(t, panellayout.RIG_LIST_Y >= panellayout.CONTENT_Y,
 		"the bone list starts at the content row")
 	testing.expectf(t, panellayout.RIG_LIST_Y + panellayout.RIG_LIST_H <= panellayout.RIG_RENAME_Y,
 		"the bone list clears the rename field")

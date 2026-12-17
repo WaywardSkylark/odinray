@@ -33,8 +33,9 @@ set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 
 shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 	_, is_hf := scene.as_heightfield(n^)
 	// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
 	if !name_editing {
@@ -259,9 +260,9 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		item, is_item := n.kind.(scene.Item)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, 158 if !is_item else panellayout.ITEM_X_Y, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, 177 if !is_item else panellayout.ITEM_Y_Y, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, 196 if !is_item else panellayout.ITEM_Z_Y, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		p.x = ui.drag_number(c, 10, X, CY + 20 if !is_item else panellayout.ITEM_X_Y, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, CY + 39 if !is_item else panellayout.ITEM_Y_Y, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, CY + 58 if !is_item else panellayout.ITEM_Z_Y, W, 18, "Z", p.z, -1000, 1000, 0.02)
 		if is_item {
 			// Dragging a position field is one undo step. The kind dropdown comes after, so its
 			// kind and rename edits build on the position already set.
@@ -294,18 +295,18 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				if !is_player {
 					// One number for all three axes; a shape stretched in a file keeps its proportions.
 					was := v.xform.scale.y
-					now := ui.drag_number(c, 34, X, 215, W, 18, "Scale", was, 0.05, 100, 0.01)
+					now := ui.drag_number(c, 34, X, CY + 77, W, 18, "Scale", was, 0.05, 100, 0.01)
 					if now != was do v.xform.scale *= now / was
 				}
 				// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
 				// change on top of the rotation, so the angles shown may jump but the shape never does.
 				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-				if now := ui.drag_number(c, 36, X, 234 if !is_player else 215, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				if now := ui.drag_number(c, 36, X, CY + 96 if !is_player else CY + 77, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
 					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 				}
 				if !is_player {
-					if now := ui.drag_number(c, 38, X, 253, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+					if now := ui.drag_number(c, 38, X, CY + 115, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
 						v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 					}
 				}
@@ -318,7 +319,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		_, is_pstart := n.kind.(scene.Player_Start)
 		can_split := !plain_shape && !is_pstart && !is_item && n.parent == 0   // a boolean or group shares the row with Take apart
 		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
-		delete_y := panellayout.ITEM_DELETE_Y if is_item else 274
+		delete_y := panellayout.ITEM_DELETE_Y if is_item else CY + 136
 		if ui.button(c, 40, X, delete_y, W / 2 if can_split || can_edit else W, 18, "Delete") {
 			scene.remove_node(s, history, selected)
 			selected = 0
@@ -327,18 +328,18 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			ui.tooltip(c, X, delete_y, W, 18, "Remove this pickup")
 		}
 		if can_split {
-			if ui.button(c, 42, X + W / 2, 274, W - W / 2, 18, "Take apart") {
+			if ui.button(c, 42, X + W / 2, CY + 136, W - W / 2, 18, "Take apart") {
 				scene.take_apart(s, history, selected)
 				selected = 0
 			}
-			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Free the shapes inside")
+			ui.tooltip(c, X + W / 2, CY + 136, W - W / 2, 18, "Free the shapes inside")
 		}
 		if can_edit {
-			if ui.button(c, 43, X + W / 2, 274, W - W / 2, 18, "Edit shape") {
+			if ui.button(c, 43, X + W / 2, CY + 136, W - W / 2, 18, "Edit shape") {
 				make_editable(s, history, selected)
 				edit_enter(s, selected)
 			}
-			ui.tooltip(c, X + W / 2, 274, W - W / 2, 18, "Move its points, edges and faces (Tab)")
+			ui.tooltip(c, X + W / 2, CY + 136, W - W / 2, 18, "Move its points, edges and faces (Tab)")
 		}
 		// Booleans: pick another free-standing object, then join the two, cut it out of this one,
 		// or keep only where they overlap.
@@ -346,11 +347,11 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		if ref, is_mesh := mesh_ref_of(n); is_mesh {
 			if m := scene.find_mesh(s, ref.mesh); m != nil && len(m.frames) > 0 {
 				last := len(m.frames)
-				f := int(math.round(ui.slider(c, 91, X, 296, W, 18, "Frame", f32(m.shown), 0, f32(last))))
+				f := int(math.round(ui.slider(c, 91, X, CY + 158, W, 18, "Frame", f32(m.shown), 0, f32(last))))
 				if f != m.shown do scene.mesh_show_frame(s, ref.mesh, f)
-				playing = ui.toggle(c, 92, X, 316, W / 2, 18, "Play", playing)
+				playing = ui.toggle(c, 92, X, CY + 178, W / 2, 18, "Play", playing)
 				name := m.frame_names[m.shown] if m.shown < len(m.frame_names) else ""
-				ui.label(c, X + W / 2 + 4, 321, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
+				ui.label(c, X + W / 2 + 4, CY + 183, fmt.tprintf("%d/%d %s", m.shown, last, name), true)
 			} else if n.parent == 0 {
 				// Another free-standing model to join into this one.
 				others := make([dynamic]string, context.temp_allocator)
@@ -363,11 +364,11 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					}
 				}
 				if len(others) > 0 {
-					ui.label(c, X, 301, "With")
+					ui.label(c, X, CY + 163, "With")
 					combine_with = clamp(combine_with, 0, len(others) - 1)
-					if ui.button(c, 44, X, 316, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
-					ui.tooltip(c, X, 316, W, 18, "Make the two one model (animated ones need the same frames)")
-					combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
+					if ui.button(c, 44, X, CY + 178, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
+					ui.tooltip(c, X, CY + 178, W, 18, "Make the two one model (animated ones need the same frames)")
+					combine_with = ui.dropdown(c, 90, X + 34, CY + 158, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
 				}
 			}
 		} else if !is_item && n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
@@ -379,19 +380,19 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				append(&other_ids, o.id)
 			}
 			if len(others) > 0 {
-				ui.label(c, X, 301, "With")   // the whole tab has to fit a 360-pixel-high window
+				ui.label(c, X, CY + 163, "With")   // the whole tab has to fit a 360-pixel-high window
 				combine_with = clamp(combine_with, 0, len(others) - 1)
 				third := W / 3
 				Op :: struct { label, name: string, op: scene.CSG_Op }
 				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
-					if ui.button(c, 44 + i, X + i * third, 316, third, 18, o.label) {
+					if ui.button(c, 44 + i, X + i * third, CY + 178, third, 18, o.label) {
 						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
 					}
 				}
-				ui.tooltip(c, X, 316, third, 18, "Make the two one object")
-				ui.tooltip(c, X + third, 316, third, 18, "Remove the other from this one")
-				ui.tooltip(c, X + 2 * third, 316, third, 18, "Keep only where they overlap")
-				combine_with = ui.dropdown(c, 90, X + 34, 296, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
+				ui.tooltip(c, X, CY + 178, third, 18, "Make the two one object")
+				ui.tooltip(c, X + third, CY + 178, third, 18, "Remove the other from this one")
+				ui.tooltip(c, X + 2 * third, CY + 178, third, 18, "Keep only where they overlap")
+				combine_with = ui.dropdown(c, 90, X + 34, CY + 158, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
 	}

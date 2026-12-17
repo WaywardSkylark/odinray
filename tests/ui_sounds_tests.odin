@@ -57,30 +57,6 @@ sounds_file_action_toggles_and_round_trips_a_temp_settings_file :: proc(t: ^test
 	testing.expect(t, loaded.enabled, "the saved temp settings file remembers sounds on")
 }
 
-@(test)
-sounds_file_menu_labels_show_state_and_fit_the_panel :: proc(t: ^testing.T) {
-	inner := panellayout.PANEL_W - 2 * app.PANEL_X
-	old_enabled := sound.is_enabled()
-	defer sound.set_enabled(old_enabled)
-
-	labels: [7]string
-	sound.set_enabled(true)
-	app.file_menu_labels(&labels)
-	testing.expect(t, labels[0] == "File" && labels[6] == "Sounds: On", "File menu shows Sounds: On when enabled")
-	testing.expect(t, app.File_Action(6) == .Sounds, "the last File menu row maps to the Sounds action")
-
-	sound.set_enabled(false)
-	app.file_menu_labels(&labels)
-	testing.expect(t, labels[6] == "Sounds: Off", "File menu shows Sounds: Off when disabled")
-
-	testing.expectf(t, ui.MAX_DROPDOWN_ROWS >= len(labels), "the File menu has room for all %d rows", len(labels))
-	for label in labels {
-		needed := ui.text_width(label) + 2 * ui.PAD + ui.GLYPH_W
-		testing.expectf(t, needed <= inner, "File menu row %q needs %d px, has %d px", label, needed, inner)
-	}
-	testing.expect(t, panellayout.FILE_MENU_Y + panellayout.FILE_MENU_H <= panellayout.SCENE_LIST_Y,
-		"the File menu still clears the scene list")
-}
 
 @(test)
 shared_ui_sound_hooks_are_safe_without_an_audio_device :: proc(t: ^testing.T) {
@@ -151,5 +127,25 @@ sounds_cli_shot_path_and_error_notice_classification :: proc(t: ^testing.T) {
 	for st in ([3]app.Export_State{.Idle, .Running, .Canceled}) {
 		_, play := app.export_state_sound(st)
 		testing.expectf(t, !play, "state %v stays quiet", st)
+	}
+}
+
+@(test)
+sounds_file_menu_labels_show_state_and_fit_the_open_list :: proc(t: ^testing.T) {
+	old_enabled := sound.is_enabled()
+	defer sound.set_enabled(old_enabled)
+	labels: [7]string
+	sound.set_enabled(true)
+	app.file_menu_labels(&labels)
+	testing.expect(t, labels[0] == "File" && labels[6] == "Sounds: On", "File menu shows Sounds: On when enabled")
+	testing.expect(t, app.File_Action(6) == .Sounds, "the last File menu row maps to the Sounds action")
+	sound.set_enabled(false)
+	app.file_menu_labels(&labels)
+	testing.expect(t, labels[6] == "Sounds: Off", "File menu shows Sounds: Off when disabled")
+	testing.expectf(t, ui.MAX_DROPDOWN_ROWS >= len(labels), "the File menu has room for all %d rows", len(labels))
+	// The title bar's File button is narrow; the open list widens to its longest row.
+	w := ui.dropdown_list_width(labels[:], panellayout.TOP_FILE_W)
+	for label in labels {
+		testing.expectf(t, ui.text_width(label) + 2 * ui.PAD <= w, "File menu row %q fits the open list (%d px)", label, w)
 	}
 }

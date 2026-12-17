@@ -10,8 +10,9 @@ import "src:panellayout"
 
 level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 
 	ui.label(c, X, panellayout.LEVEL_GAME_LABEL_Y, "Game")
 	export_game = ui.dropdown(c, 210, X, panellayout.LEVEL_GAME_Y, W, 18, GAME_NAMES[:], export_game)

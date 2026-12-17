@@ -4,22 +4,24 @@ package main
 
 import "src:scene"
 import "src:ui"
+import "src:panellayout"
 
 look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 	// Shapes can share a material: changing it changes all of them.
 	m := s.materials[n.material]
 	// A ready-made material in one pick, on the colour field's top row beside its swatch; the
 	// controls below fine-tune it.
-	if pick := ui.dropdown(c, 87, X, 138, W - 44, 14, MATERIAL_PRESET_NAMES[:], 0); pick > 0 {
+	if pick := ui.dropdown(c, 87, X, CY, W - 44, 14, MATERIAL_PRESET_NAMES[:], 0); pick > 0 {
 		m = MATERIAL_PRESETS[pick - 1]
 	}
-	ui.tooltip(c, X, 138, W - 44, 14, "Start from a ready-made material")
+	ui.tooltip(c, X, CY, W - 44, 14, "Start from a ready-made material")
 	glow := max(m.emission.x, m.emission.y, m.emission.z) / max(m.color.x, m.color.y, m.color.z, 0.001)
-	m.color = ui.color_field(c, 60, X, 138, W, "", m.color)
-	y := 138 + ui.COLOR_FIELD_H + 4
+	m.color = ui.color_field(c, 60, X, CY, W, "", m.color)
+	y := CY + ui.COLOR_FIELD_H + 4
 	m.roughness = ui.slider(c, 64, X, y, W, 18, "Matte", m.roughness, 0, 1)
 	ui.tooltip(c, X, y, W, 18, "0 is polished and shiny, 1 is dull")
 	m.metal = ui.slider(c, 65, X, y + 20, W, 18, "Metal", m.metal, 0, 1)

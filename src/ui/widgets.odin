@@ -44,12 +44,21 @@ dropdown :: proc(
 	return current
 }
 
+// The open list is at least as wide as its widest row, so a small button (File in the title bar)
+// still shows whole names.
+dropdown_list_width :: proc(names: []string, button_w: int) -> int {
+	w := button_w
+	for n in names do w = max(w, text_width(n) + 2 * PAD)
+	return w
+}
+
 draw_dropdown_overlay :: proc(c: ^Context) {
 	if c.modal_all do return
 	o := c.overlay
 	if !o.active do return
 	row_h := ROW_H
-	list := Rect{o.rect.x, o.rect.y + o.rect.h, o.rect.w, o.count * row_h}
+	list := Rect{o.rect.x, o.rect.y + o.rect.h, dropdown_list_width(o.names[:o.count], o.rect.w), o.count * row_h}
+	if list.x + list.w > c.w do list.x = max(0, c.w - list.w)   // a wide list near the right edge stays on screen
 	if list.y + list.h > c.h && o.rect.y - list.h >= 0 do list.y = o.rect.y - list.h
 	list = intersect(list, o.clip)
 	if list.w <= 0 || list.h <= 0 do return

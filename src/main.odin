@@ -52,8 +52,6 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --game-dir DIR   same as --quake
 `
 
-PANEL_W :: 150
-PANEL_X :: 4   // left edge of the panel's rows
 
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
@@ -669,7 +667,7 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 		lo, hi, ok = node_bounds(s, selected)
 	}
 	if !ok do return
-	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, PANEL_W)
+	target, distance := focus.frame_camera(s.camera, lo, hi, w, h, panellayout.DRAWER_X + panellayout.PANEL_W, right_w = panellayout.shelf_w(shelf_open))
 	focus_anim = Focus_Anim{
 		active = true,
 		from_target = s.camera.target, to_target = target,
@@ -737,56 +735,32 @@ draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
 	return draw_unsaved_dialog(c, "Save changes before closing?")
 }
 
-// Undo/Redo sit in the title bar in every mode, greyed when there is nothing to do.
-draw_history_buttons :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
-	can_undo := history.at > 0
-	can_redo := history.at < len(history.edits)
-	x, w, y, h := panellayout.UNDO_X, panellayout.BUTTON_W, panellayout.BUTTON_Y, panellayout.BUTTON_H
-	if ui.button(c, 150, x, y, w, h, "Undo", nil, can_undo) do scene.undo(s, history)
-	ui.tooltip(c, x, y, w, h, "Undo (Ctrl+Z)")
-	if ui.button(c, 151, panellayout.REDO_X, y, w, h, "Redo", nil, can_redo) do scene.redo(s, history)
-	ui.tooltip(c, panellayout.REDO_X, y, w, h, "Redo (Ctrl+Y)")
-}
-
-// The left panel: the list of nodes, the selected node's position, and add and delete.
-// Returns the selection, which a click in the list or on Add or Delete changes.
-draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false) -> scene.Node_ID {
+// The whole interface over the picture: the title bar, tool column, drawer, Things shelf and
+// tray. `hint` is what the helper says. Returns the selection, which the shelf, the tools and
+// the stamps can change.
+draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false) -> scene.Node_ID {
 	selected := selected
-	X :: PANEL_X
-	W :: PANEL_W - 2 * X
-	ui.panel(c, 0, 0, PANEL_W, c.h - ui.GLYPH_H - 5, "Scene *" if dirty else "Scene")
-	draw_history_buttons(c, s, history)
-
-	// Removed nodes are hidden ones, so the list leaves them out.
-	names := make([dynamic]string, context.temp_allocator)
-	ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-	row := -1
-	for n in s.nodes {
-		if n.hidden do continue
-		if n.id == selected do row = len(names)
-		append(&names, n.name)
-		append(&ids, n.id)
-	}
-	// A compact File menu at the top of the panel: real dialogs for New/Open/Save/Save as/Import,
-	// plus the Sounds toggle.
-	file_labels: [7]string
-	file_menu_labels(&file_labels)
-	file_pick := ui.dropdown(c, 200, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H, file_labels[:], 0)
-	ui.tooltip(c, X, panellayout.FILE_MENU_Y, W, panellayout.FILE_MENU_H,
-		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...; Sounds: On" if sound.is_enabled() else
-		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...; Sounds: Off")
-	if file_pick > 0 do want_file_action = File_Action(file_pick)
-
-	if clicked := ui.list(c, 1, X, panellayout.SCENE_LIST_Y, W, panellayout.SCENE_LIST_H, names[:], row, &list_scroll); clicked >= 0 do selected = ids[clicked]
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
 
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
-	if edit.on && edit.node == selected {
+	editing := edit.on && edit.node == selected
+	draw_top_bar(c, s, history, dirty, rendering)
+	draw_tool_column(c, editing)
+	selected = draw_shelf(c, s, selected)
+	if editing {
+		draw_drawer(c, "EDIT", n.name if n != nil else "")
+	} else {
+		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
+	}
+	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
+	if editing {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
 		ui.overlays(c)
 		return selected
 	}
-	panel_tab = panellayout.panel_tabs(c, 2, X, panellayout.PANEL_TAB_Y, W, panellayout.PANEL_TAB_NAMES[:], panel_tab)
 	switch {
 	case panel_tab == panellayout.TAB_ADD:
 		selected = add_tab(c, s, history, selected, n)
@@ -803,7 +777,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case panel_tab == panellayout.TAB_LEVEL:
 		selected = level_tab(c, s, history, selected, n)
 	case:
-		ui.label(c, X, 140, "Click a shape", true)
+		ui.label(c, X, CY + 2, "Click a thing in the", true)
+		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	if show_help {
 		keys := [?]ui.Help_Pair{
@@ -833,7 +808,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		ui.help_panel(c, 95, PANEL_W + 20, 20, min(330, c.w - PANEL_W - 40), min(327, c.h - 32), "Keys", keys[:], &help_scroll)
+		v := panellayout.view_rect(c.w, c.h, shelf_open)
+		ui.help_panel(c, 95, v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == panellayout.TAB_SHAPE && n != nil) {
@@ -910,6 +886,8 @@ main :: proc() {
 			panel_tab = panellayout.TAB_RIG
 		case "--tab6":   // with --panel: show the Level tab
 			panel_tab = panellayout.TAB_LEVEL
+		case "--tab7":   // with --panel: show the Shape tab
+			panel_tab = panellayout.TAB_SHAPE
 		case "--level":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
@@ -1040,7 +1018,10 @@ main :: proc() {
 			c := ui.Context{framebuffer = pixels, w = w, h = h, pointer = {x = -1, y = -1}}
 			h: scene.History
 			defer scene.history_destroy(&h)
-			if !use_trace do raster.draw(&view, &s, 2)
+			if !use_trace {
+				raster.draw(&view, &s, 2)
+				draw_name_tag(&c, &s, 2, &view)
+			}
 			draw_panel(&c, &s, &h, 2)
 		}
 		if !save_png(shot, pixels, w, h) {
@@ -1098,6 +1079,9 @@ main :: proc() {
 	panel_drag := false          // the current drag began on the panel
 	last_x, last_y: f32          // where the pointer was last frame
 	drawn_selected: scene.Node_ID   // the selection the viewport picture was drawn with
+	drawn_hover: scene.Node_ID      // the thing ringed as under the pointer in that picture
+	hover: scene.Node_ID            // what a click in the picture would pick now
+	press_at: [2]f32                // where the last press in the picture was
 	grabbing := false            // the left button went down on the selected node and is still down
 	work_since: time.Time        // when the export or raytrace under way began; zero when idle
 	grab_moved := false          // this grab has already made its undo step
@@ -1151,6 +1135,10 @@ main :: proc() {
 			}
 		}
 		input := raw
+		if want_render_toggle {   // the title bar's Render! button, as if R was pressed
+			input.toggle_render = true
+			want_render_toggle = false
+		}
 		if prompt_canceled {
 			input.leave = false
 			input.quit = false
@@ -1527,10 +1515,11 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		over_panel := int(input.mouse_x) < PANEL_W
+		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h)
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
-			hx, hy := int(input.mouse_x) - (PANEL_W + 20), int(input.mouse_y) - 20
-			if hx >= 0 && hy >= 0 && hx < min(330, w - PANEL_W - 40) && hy < min(190, h - 40) do over_panel = true
+			v := panellayout.view_rect(w, h, shelf_open)
+			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
+			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
 		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
@@ -1684,6 +1673,7 @@ main :: proc() {
 				}
 			}
 		} else if input.pressed && !over_panel && !sculpt_now {
+			press_at = {input.mouse_x, input.mouse_y}
 			id, part, point := trace.pick_part(&s, mouse_ray, &render)
 			// A click (not a drag) on a boolean that is already selected goes on to the part under the pointer.
 			click_part = part if id == selected && part != id else 0
@@ -1696,6 +1686,16 @@ main :: proc() {
 				grab_y = point.y
 				grab_offset = scene.find_node(&s, id).xform.position - point
 				grab_moved = false
+			}
+		}
+		// Paint, Rig and Sculpt keep a press on their own model; a press on anything else picks
+		// it, so a different thing can be chosen without going to the shelf. Empty space keeps
+		// the selection, since dragging there turns the view.
+		if input.pressed && !over_panel && !edit.on && (paint_mode || rig_mode || sculpt_now) &&
+		   !paint_press_consumed && !rig_press_consumed && !sculpt_press_consumed && !paint_active.on {
+			if id, _, _ := trace.pick_part(&s, mouse_ray, &render); id != 0 && id != selected {
+				selected = id
+				status_at = {}
 			}
 		}
 		if paint_active.on {
@@ -1866,8 +1866,9 @@ main :: proc() {
 					}
 				}
 			}
-		} else if grabbing && dragged && !paint_mode {
+		} else if grabbing && dragged && !paint_mode && (grab_moved || linalg.length([2]f32{input.mouse_x, input.mouse_y} - press_at) >= GRAB_SLOP) {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
+			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
 			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
 				v := scene.node_values(scene.find_node(&s, selected))
 				v.xform.position = p + grab_offset
@@ -1900,6 +1901,11 @@ main :: proc() {
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
 
+		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
+		hover = 0
+		if !rendering && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
+		}
 		pixels := view.color
 		if render_quality != quality {   // a new preset means a new renderer; the picture starts again
 			trace.destroy(&render)
@@ -1914,12 +1920,12 @@ main :: proc() {
 		} else {
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
-			if drawn_edit != s.edit_count || drawn_selected != selected || input.toggle_render ||
+			if drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
 			   (rig_now && rig_selected_bone != rig_bone_drawn) {
 				start := time.now()
-				raster.draw(&view, &s, 0 if edit.on else selected)   // in edit mode the wire shows the shape
+				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
 				raster.draw_ground_grid(&view, &s)
 				if edit.on do edit_overlay(&view, &s)
 				if rig_now {
@@ -1930,6 +1936,7 @@ main :: proc() {
 				}
 				edit.changed = false
 				drawn_selected = selected
+				drawn_hover = hover
 				drawn_edit = s.edit_count
 				rig_overlay_drawn = rig_now
 				rig_bone_drawn = rig_selected_bone
@@ -1962,16 +1969,11 @@ main :: proc() {
 					status = fmt.bprintf(status_buf[:], "%s   Sculpt %s: drag on terrain; Ctrl+Z undoes one stroke", mode, brush)
 				}
 			} else if paint_mode {
-				paint_target := false
-				if n := scene.find_node(&s, selected); n != nil && !n.hidden {
-					if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil do paint_target = true
-				}
-				if !paint_target {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: select a model in the Scene list", mode)
-				} else if paint_active.on {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: painting - release to finish the stroke", mode)
+				n := scene.find_node(&s, selected)
+				if paint_active.on {
+					status = fmt.bprintf(status_buf[:], "%s   Painting: let go to finish the stroke.", mode)
 				} else {
-					status = fmt.bprintf(status_buf[:], "%s   Paint: drag on the model to brush; Ctrl+Z undoes one stroke", mode)
+					status = fmt.bprintf(status_buf[:], "%s   %s", mode, tool_hint(&s, n, false))
 				}
 			} else if panel_tab == panellayout.TAB_RIG && !edit.on {
 				if rig_weights_on {
@@ -2048,18 +2050,19 @@ main :: proc() {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
 						int(math.round(rig_weight_size / 2)), 0x00FFFFFF)
 				} else if paint_mode {
-					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
-						int(math.round(paint_size / 2)), 0x00FFFFFF)
+					// The brush at its real size, dark round white so it shows on any colour,
+					// with a dot of the paint colour in the middle.
+					r := int(math.round(paint_size / 2))
+					mx, my := int(input.mouse_x), int(input.mouse_y)
+					raster.draw_brush_mark(screen, w, h, mx, my, r + 1, ui.COLORS.border)
+					raster.draw_brush_mark(screen, w, h, mx, my, r, 0x00FFFFFF)
+					ui.fill_rect(screen, w, h, mx - 2, my - 2, 5, 5, ui.COLORS.border)
+					ui.fill_rect(screen, w, h, mx - 1, my - 1, 3, 3, ui.linear_rgb_u32(paint_color))
 				} else if sculpt_now {
 					raster.draw_brush_mark(screen, w, h, int(input.mouse_x), int(input.mouse_y),
 						int(math.round(sculpt_size / 2)), 0x00FFFFFF)
 				}
 			}
-			// The status line in the panel's colours: a cream strip with a dark edge on top.
-			bar_y := h - ui.GLYPH_H - 4
-			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, ui.GLYPH_H + 4, ui.COLORS.field)
-			ui.fill_rect(screen, w, h, 0, bar_y, ui.text_width(status) + 8, 1, ui.COLORS.border)
-			ui.draw_text(screen, w, h, 4, h - ui.GLYPH_H - 1, status, ui.COLORS.text)
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
@@ -2071,7 +2074,8 @@ main :: proc() {
 			weights_before, xray_before := rig_weights_on, rig_xray
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
-			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark))
+			if !rendering && !edit.on do draw_name_tag(&panel, &s, selected, &view)
+			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message

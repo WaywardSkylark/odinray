@@ -1,22 +1,67 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Undo/Redo buttons in the panel title bar.  Kept together so the main panel and the
-// layout test can agree they clear the title and each other.
+// Where everything on screen goes. The window is a toy box: a title bar along the top, a column
+// of big tool buttons on the left, the chosen tool's drawer beside it, the Things shelf on the
+// right, and a tray of stamps with the helper's speech bubble along the bottom. The picture
+// fills what is left. Kept in one place so the panels and their layout tests agree.
 package panellayout
 
 import "src:ui"
 
-PANEL_W :: 150
-TITLE_TEXT_W :: 30
-UNDO_X :: 78
-REDO_X :: 114
-BUTTON_W :: 34
-BUTTON_Y :: 2
-BUTTON_H :: 14
+// The title bar: the scene's name, File, Undo and Redo on the left; Render!, Keys and Help on
+// the right.
+TOP_H :: 20
+TOP_BUTTON_Y :: 3
+TOP_BUTTON_H :: 14
+TOP_FILE_X :: 112
+TOP_FILE_W :: 44
+TOP_UNDO_X :: TOP_FILE_X + TOP_FILE_W + 6
+TOP_UNDO_W :: 38
+TOP_REDO_X :: TOP_UNDO_X + TOP_UNDO_W + 4
+TOP_REDO_W :: 38
+TOP_RENDER_W :: 60
+TOP_KEYS_W :: 36
+TOP_HELP_W :: 20       // the ? that tells the helper to explain the tool
+TOP_RIGHT_GAP :: 4
 
-LOOK_Y :: 334
+// The tool column: one big picture button per tool, top to bottom.
+TOOL_W :: 44
+TOOL_X :: 3
+TOOL_BUTTON_W :: TOOL_W - 8
+TOOL_STEP :: 42
+TOOL_BUTTON_H :: 38
+TOOL_Y :: TOP_H + 3
+
+// The drawer: the chosen tool's controls, under a double-size heading.
+PANEL_W :: 150   // the drawer's width; its rows are PANEL_W - 8 wide
+DRAWER_X :: TOOL_W
+HEADING_Y :: TOP_H + 6
+CONTENT_Y :: 58  // the first row of the tool's own controls
+CONTENT_X :: DRAWER_X + 4
+CONTENT_W :: PANEL_W - 8
+
+// The Things shelf on the right edge, which folds down to a strip.
+SHELF_W :: 88
+SHELF_FOLDED_W :: 14
+SHELF_ROW_Y :: TOP_H + 20
+SHELF_ROW_H :: 19
+SHELF_ROW_STEP :: 22
+
+// The tray along the bottom: stamps on the left, the helper on the right.
+TRAY_H :: 44
+STAMP_W :: 46
+STAMP_H :: 34
+STAMP_STEP :: 50
+STAMP_Y_IN :: 4         // stamp top, from the tray's top
+HELPER_MIN_W :: 150     // the helper and its bubble never get narrower than this
+
+// The smallest window the layout is made for.
+MIN_W :: 640
+MIN_H :: 360
+
+LOOK_Y :: CONTENT_Y + 196
 LOOK_H :: 12
-SHAPE_LAST_ROW_END :: 334
-PANEL_BOTTOM :: 347
+SHAPE_LAST_ROW_END :: CONTENT_Y + 196
+PANEL_BOTTOM :: CONTENT_Y + 209
 
 // The Shape tab's bottom row splits between the Attach at dropdown and Look at it when the
 // selected node's parent is a tagged mesh.
@@ -26,18 +71,18 @@ LOOK_W :: 62
 
 // Sculpt controls replace the Shape tab's transform rows while a terrain is being sculpted.
 // The name field stays at 138; brushes take two rows, then the sliders, hint and leave toggle.
-SCULPT_BRUSH_Y :: 156
-SCULPT_BRUSH_ROW2_Y :: 176
+SCULPT_BRUSH_Y :: CONTENT_Y + 18
+SCULPT_BRUSH_ROW2_Y :: CONTENT_Y + 38
 SCULPT_BRUSH_H :: 18
 SCULPT_BRUSH_GAP :: 2
-SCULPT_SIZE_Y :: 200
-SCULPT_STRENGTH_Y :: 220
-SCULPT_SOFT_Y :: 240
+SCULPT_SIZE_Y :: CONTENT_Y + 62
+SCULPT_STRENGTH_Y :: CONTENT_Y + 82
+SCULPT_SOFT_Y :: CONTENT_Y + 102
 SCULPT_SLIDER_H :: 18
-SCULPT_HINT_Y :: 268
-SCULPT_TOGGLE_Y :: 288
+SCULPT_HINT_Y :: CONTENT_Y + 130
+SCULPT_TOGGLE_Y :: CONTENT_Y + 150
 SCULPT_TOGGLE_H :: 18
-SCULPT_ENTER_Y :: 296
+SCULPT_ENTER_Y :: CONTENT_Y + 158
 SCULPT_ENTER_H :: 18
 
 SCULPT_LABEL :: "Sculpt"
@@ -51,20 +96,20 @@ SCULPT_HINT :: "Drag terrain to sculpt"
 // Position X/Y/Z and Width/Depth/Height/Detail/Seed/Roughness are 14 px drag_number rows
 // on a 15 px step; Detail shares its row with a label and dropdown. Start over shares a
 // row with its label and Flat/Hills buttons, then Delete/Sculpt, a hint line and Look at it.
-TERRAIN_NAME_Y :: 138
+TERRAIN_NAME_Y :: CONTENT_Y
 TERRAIN_NAME_H :: 18
-TERRAIN_X_Y :: 158
-TERRAIN_Y_Y :: 173
-TERRAIN_Z_Y :: 188
-TERRAIN_WIDTH_Y :: 203
-TERRAIN_DEPTH_Y :: 218
-TERRAIN_HEIGHT_Y :: 233
-TERRAIN_DETAIL_Y :: 248
-TERRAIN_SEED_Y :: 263
-TERRAIN_ROUGHNESS_Y :: 278
-TERRAIN_START_Y :: 293
-TERRAIN_DELETE_Y :: 308
-TERRAIN_HINT_Y :: 324
+TERRAIN_X_Y :: CONTENT_Y + 20
+TERRAIN_Y_Y :: CONTENT_Y + 35
+TERRAIN_Z_Y :: CONTENT_Y + 50
+TERRAIN_WIDTH_Y :: CONTENT_Y + 65
+TERRAIN_DEPTH_Y :: CONTENT_Y + 80
+TERRAIN_HEIGHT_Y :: CONTENT_Y + 95
+TERRAIN_DETAIL_Y :: CONTENT_Y + 110
+TERRAIN_SEED_Y :: CONTENT_Y + 125
+TERRAIN_ROUGHNESS_Y :: CONTENT_Y + 140
+TERRAIN_START_Y :: CONTENT_Y + 155
+TERRAIN_DELETE_Y :: CONTENT_Y + 170
+TERRAIN_HINT_Y :: CONTENT_Y + 186
 TERRAIN_LOOK_Y :: LOOK_Y
 TERRAIN_LOOK_H :: LOOK_H
 TERRAIN_ROW_H :: 14
@@ -92,10 +137,10 @@ TERRAIN_DETAIL_CHOICES :: [4]int{33, 65, 129, 257}
 TERRAIN_DETAIL_NAMES :: [4]string{"33x33", "65x65", "129x129", "257x257"}
 TERRAIN_SEED_MAX :: 1_000_000
 
-// Add tab rows. The Import... button sits where the typed Model file field used to be, and
+// Add tab rows: the shapes are stamps in the tray, so the drawer starts with Import..., and
 // Import whole player appears below it when the last chosen model is a player part.
-ADD_LABEL_Y :: 222
-ADD_IMPORT_Y :: 232
+ADD_LABEL_Y :: CONTENT_Y + 2
+ADD_IMPORT_Y :: CONTENT_Y + 12
 ADD_ROW_STEP :: 22
 ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
 ADD_GAME_ITEM_Y :: ADD_PLAYER_Y + ADD_ROW_STEP   // Game item, when Import whole player does not show
@@ -104,17 +149,16 @@ ADD_LAST_Y :: ADD_PLAYER_Y + 3 * ADD_ROW_STEP  // Level room, when Import whole 
 
 // Shape tab rows for a selected game item: position X/Y/Z, then Kind beside its dropdown, then
 // Delete. Items have no Scale, Turn or Tilt.
-ITEM_X_Y :: 158
-ITEM_Y_Y :: 177
-ITEM_Z_Y :: 196
-ITEM_KIND_Y :: 215
-ITEM_DELETE_Y :: 234
+ITEM_X_Y :: CONTENT_Y + 20
+ITEM_Y_Y :: CONTENT_Y + 39
+ITEM_Z_Y :: CONTENT_Y + 58
+ITEM_KIND_Y :: CONTENT_Y + 77
+ITEM_DELETE_Y :: CONTENT_Y + 96
 ITEM_ROW_H :: 18
 ITEM_KIND_LABEL_W :: 32
 ITEM_KIND_LABEL :: "Kind"
 
-// Panel tabs: Add first, then Shape, Look, Paint, Rig, Sky and Level in two rows that end just
-// above the tab content at 138 px. Row 0 has four tabs, row 1 has three.
+// The tools, in the order of the tool column.
 TAB_ADD :: 0
 TAB_SHAPE :: 1
 TAB_LOOK :: 2
@@ -123,130 +167,110 @@ TAB_RIG :: 4
 TAB_SKY :: 5
 TAB_LEVEL :: 6
 PANEL_TAB_NAMES := [7]string{"Add", "Shape", "Look", "Paint", "Rig", "Sky", "Level"}
-PANEL_TAB_Y :: 108
-PANEL_TAB_ROW_H :: 14
-PANEL_TAB_ROW_GAP :: 1
-PANEL_TAB_ROW0_COUNT :: 4
-PANEL_TAB_ROW1_COUNT :: 3
-PANEL_TAB_CONTENT_Y :: 138
+PANEL_TAB_ICONS := [7]ui.Icon{.Add, .Shape, .Look, .Paint, .Rig, .Sky, .Level}
+// One line under each tool's heading saying what it is for.
+PANEL_TAB_BLURBS := [7]string{
+	"Pick a stamp below",
+	"Move, size and turn it",
+	"Colour, shine and glass",
+	"Brush colour on models",
+	"Bones to pose a model",
+	"Sun, sky and render",
+	"Make a game level",
+}
+PANEL_TAB_CONTENT_Y :: CONTENT_Y
 
-// The compact File menu row lives at the top of the panel, below the title bar. The scene list
-// starts below it.
-FILE_MENU_Y :: 18
-FILE_MENU_H :: 16
-SCENE_LIST_Y :: 36
-SCENE_LIST_H :: 68
-
-// Level tab rows. Everything fits between the 138 px content row and PANEL_BOTTOM.
-LEVEL_GAME_LABEL_Y :: 138
-LEVEL_GAME_Y :: 150
-LEVEL_FOLDER_LABEL_Y :: 172
-LEVEL_FOLDER_Y :: 184
+// Level tab rows. Everything fits between the content row and PANEL_BOTTOM.
+LEVEL_GAME_LABEL_Y :: CONTENT_Y
+LEVEL_GAME_Y :: CONTENT_Y + 12
+LEVEL_FOLDER_LABEL_Y :: CONTENT_Y + 34
+LEVEL_FOLDER_Y :: CONTENT_Y + 46
 LEVEL_FOLDER_BTN_W :: 62
-LEVEL_FOLDER_PATH_Y :: 204
-LEVEL_BAKE_Y :: 220            // Light with odinray (Quake III Arena and OpenArena)
+LEVEL_FOLDER_PATH_Y :: CONTENT_Y + 66
+LEVEL_BAKE_Y :: CONTENT_Y + 82            // Light with odinray (Quake III Arena and OpenArena)
 LEVEL_BAKE_H :: 16
-LEVEL_EXPORT_Y :: 240
+LEVEL_EXPORT_Y :: CONTENT_Y + 102
 LEVEL_EXPORT_H :: 18
-LEVEL_STATUS_Y :: 264
-LEVEL_DETAIL_Y :: 276
-LEVEL_PLAY_Y :: 294
+LEVEL_STATUS_Y :: CONTENT_Y + 126
+LEVEL_DETAIL_Y :: CONTENT_Y + 138
+LEVEL_PLAY_Y :: CONTENT_Y + 156
 LEVEL_PLAY_H :: 18
 LEVEL_ENGINE_BTN_W :: 62
-LEVEL_ENGINE_PATH_Y :: 316
-LEVEL_PLAY_MESSAGE_Y :: 330
+LEVEL_ENGINE_PATH_Y :: CONTENT_Y + 178
+LEVEL_PLAY_MESSAGE_Y :: CONTENT_Y + 192
 LEVEL_FOOT_Y :: LEVEL_PLAY_MESSAGE_Y
 
-// Paint tab rows. The colour field is reused at 138; the palette sits below it and
-// the brush rows run down to the hint line, all above PANEL_BOTTOM.
-PAINT_COLOR_Y :: 138
-PAINT_PALETTE_Y :: 218
-PAINT_SWATCH_COUNT :: 5
-PAINT_SWATCH_W :: 26
-PAINT_SWATCH_H :: 16
-PAINT_SWATCH_GAP :: 2
-PAINT_SIZE_Y :: 240
-PAINT_SOFT_Y :: 260
-PAINT_OPACITY_Y :: 280
-PAINT_HINT_Y :: 304
+// Paint tab rows: the "Painting on" card first, then the colour field, the brush-size buttons
+// and the Soft and Opacity sliders, all above PANEL_BOTTOM. The colour swatches are in the tray.
+PAINT_CARD_Y :: CONTENT_Y
+PAINT_CARD_H :: 48
+PAINT_FIX_H :: 16          // the card's Make it paintable button, along its bottom
+PAINT_COLOR_Y :: PAINT_CARD_Y + PAINT_CARD_H + 4
+PAINT_BRUSH_LABEL_Y :: PAINT_COLOR_Y + ui.COLOR_FIELD_H + 2
+PAINT_BRUSH_Y :: PAINT_BRUSH_LABEL_Y + ui.GLYPH_H + 2
+PAINT_BRUSH_H :: 22
+PAINT_BRUSH_GAP :: 2
+PAINT_BRUSH_SIZES :: [4]f32{8, 16, 32, 64}   // brush widths in screen pixels
+PAINT_SOFT_Y :: PAINT_BRUSH_Y + PAINT_BRUSH_H + 4
+PAINT_OPACITY_Y :: PAINT_SOFT_Y + PAINT_ROW_H + 2
 PAINT_ROW_H :: 18
+
+// The tray's paint swatches: narrower than stamps, so ten fit beside the helper.
+PAINT_SWATCH_COUNT :: 10
+PAINT_SWATCH_W :: 28
+PAINT_SWATCH_STEP :: 32
 
 // Rig tab rows: a scrollable bone list, rename field, toggle row, weight-brush or pose
 // controls, and two hint/status lines, all between the tab content start (138) and
 // PANEL_BOTTOM. The weight-brush rows and the pose-button rows share the same space.
-RIG_LIST_Y :: 138
+RIG_LIST_Y :: CONTENT_Y
 RIG_LIST_H :: 56
-RIG_RENAME_Y :: 196
+RIG_RENAME_Y :: CONTENT_Y + 58
 RIG_RENAME_H :: 18
-RIG_TOGGLE_Y :: 216
+RIG_TOGGLE_Y :: CONTENT_Y + 78
 RIG_TOGGLE_H :: 16
 RIG_BTN_H :: 16
 RIG_BTN_GAP :: 2
 
 // Weight-brush controls: mode tabs, then Size, Strength and Soft sliders.
-RIG_MODE_Y :: 234
+RIG_MODE_Y :: CONTENT_Y + 96
 RIG_MODE_H :: 22
-RIG_SIZE_Y :: 258
-RIG_STRENGTH_Y :: 278
-RIG_SOFT_Y :: 298
+RIG_SIZE_Y :: CONTENT_Y + 120
+RIG_STRENGTH_Y :: CONTENT_Y + 140
+RIG_SOFT_Y :: CONTENT_Y + 160
 RIG_SLIDER_H :: 18
 
 // Pose controls, shown when Weights is off.
-RIG_ADD_Y :: 234
-RIG_DELETE_Y :: 252
-RIG_AUTO_Y :: 270
-RIG_RESET_POSE_Y :: 288
-RIG_KEEP_Y :: 306
-RIG_HINT_Y :: 326
-RIG_STATUS_Y :: 336
+RIG_ADD_Y :: CONTENT_Y + 96
+RIG_DELETE_Y :: CONTENT_Y + 114
+RIG_AUTO_Y :: CONTENT_Y + 132
+RIG_RESET_POSE_Y :: CONTENT_Y + 150
+RIG_KEEP_Y :: CONTENT_Y + 168
+RIG_HINT_Y :: CONTENT_Y + 188
+RIG_STATUS_Y :: CONTENT_Y + 198
 
 
-// The rectangle of tab `index` for the seven-tab two-row panel bar, within x..x+w.
-panel_tab_rect :: proc(index, x, y, w: int) -> ui.Rect {
+// The rectangle of tool button `index` in the tool column.
+tool_rect :: proc(index: int) -> ui.Rect {
 	if index < 0 || index >= len(PANEL_TAB_NAMES) do return {}
-	row := 0
-	col := index
-	if index >= PANEL_TAB_ROW0_COUNT {
-		row = 1
-		col = index - PANEL_TAB_ROW0_COUNT
-	}
-	count := PANEL_TAB_ROW0_COUNT if row == 0 else PANEL_TAB_ROW1_COUNT
-	bw := w / count
-	bx := x + col * bw
-	if col == count - 1 do bw = x + w - bx
-	return ui.Rect{bx, y + row * (PANEL_TAB_ROW_H + PANEL_TAB_ROW_GAP), bw, PANEL_TAB_ROW_H}
+	return {TOOL_X, TOOL_Y + index * TOOL_STEP, TOOL_BUTTON_W, TOOL_BUTTON_H}
 }
 
-// Draw and click the seven panel tabs in two rows (four then three) using the same look and
-// hit rules as ui.tabs_fit_2rows. Returns the current or newly clicked index.
-panel_tabs :: proc(c: ^ui.Context, id, x, y, w: int, names: []string, current: int) -> int {
-	if len(names) == 0 do return current
-	result := current
-	clip := ui.viewport(c)
-	for name, i in names {
-		r := panel_tab_rect(i, x, y, w)
-		if r.w <= 0 || r.h <= 0 do continue
-		hit := !c.modal && ui.inside(r, c.pointer.x, c.pointer.y)
-		if hit do c.over = true
-		if !c.modal && c.pointer.pressed && hit {
-			c.active = id + i
-			c.changed = true
-		}
-		if !c.modal && c.pointer.released && c.active == id + i {
-			c.active = 0
-			if hit {
-				result = i
-				c.changed = true
-			}
-		}
-		fill := ui.COLORS.button
-		pressed := c.active == id + i && c.pointer.down
-		if pressed do fill = ui.COLORS.pressed
-		else if i == result do fill = ui.COLORS.accent
-		else if hit do fill = ui.COLORS.hover
-		ui.draw_bevel(c, clip, r, fill, !pressed && i != result)
-		tw := ui.text_width(name)
-		ui.text_at(c, clip, r.x + (r.w - tw) / 2, r.y + (r.h - ui.GLYPH_H) / 2, name, ui.COLORS.text)
-	}
-	return result
+// The tray's top edge in a window h pixels high.
+tray_y :: proc(h: int) -> int { return h - TRAY_H }
+
+// The shelf's width as drawn, open or folded.
+shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W }
+
+// The part of the window the picture shows through: right of the drawer, left of the shelf,
+// between the title bar and the tray.
+view_rect :: proc(w, h: int, shelf_open: bool) -> ui.Rect {
+	x := DRAWER_X + PANEL_W
+	return {x, TOP_H, max(w - shelf_w(shelf_open) - x, 0), max(tray_y(h) - TOP_H, 0)}
 }
+
+// The x of stamp `i` in the tray.
+stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
+
+// How many stamps fit in the tray beside the helper in a window w pixels wide.
+stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }
