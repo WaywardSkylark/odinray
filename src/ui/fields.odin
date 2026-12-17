@@ -73,6 +73,10 @@ slider :: proc(
 	fill_color := COLORS.accent
 	if c.active == id && c.pointer.down do fill_color = COLORS.pressed
 	fill_at(c, r, tr.x + 2, tr.y + 2, int(f32(tr.w - 4) * frac), tr.h - 4, fill_color)
+	// A raised knob at the value: the part you drag stands up from the sunken track.
+	kw := 7
+	kx := tr.x + 2 + int(f32(tr.w - 4 - kw) * frac)
+	draw_bevel(c, r, Rect{kx, tr.y - 2, kw, tr.h + 4}, COLORS.button, !(c.active == id && c.pointer.down))
 	text_at(c, r, r.x, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
 	num := fmt.tprintf("%.3g", v)
 	text_at(c, r, r.x + r.w - SLIDER_VALUE_W, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
@@ -186,8 +190,7 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
 		draw_bevel(c, r, r, fill, !pressed && i != result)
-		tw_text := text_width(name)
-		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
+		button_label(c, r, name, true, pressed || i == result)
 	}
 	if result != current do sound.play(.Tab)
 	return result
@@ -227,8 +230,7 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
 		draw_bevel(c, r, r, fill, !pressed && i != result)
-		tw_text := text_width(name)
-		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
+		button_label(c, r, name, true, pressed || i == result)
 		rx += bw
 	}
 	if result != current do sound.play(.Tab)
@@ -269,8 +271,7 @@ tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: 
 		else if i == result do fill = COLORS.accent
 		else if hit do fill = COLORS.hover
 		draw_bevel(c, r, r, fill, !pressed && i != result)
-		tw_text := text_width(name)
-		text_at(c, r, r.x + (r.w - tw_text) / 2, r.y + (r.h - GLYPH_H) / 2, name, COLORS.text)
+		button_label(c, r, name, true, pressed || i == result)
 	}
 	if result != current do sound.play(.Tab)
 	return result

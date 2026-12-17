@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The toy-box pieces of the kit: discs, triangles and thick lines for little pictures, the
-// pictures themselves (all drawn for odinray, in the kit's own colours), big picture buttons,
+// The toy-box pieces of the kit: discs and triangles for little drawings, big
+// picture buttons (their pictures are in icons.odin),
 // stamp tiles, a speech bubble that wraps its words, and the double-size heading.
 package ui
 
-import "core:math"
 
 // A 2 px dark shadow below and to the right: what makes buttons look like chunky blocks.
 SHADOW :: 2
@@ -23,22 +22,6 @@ disc :: proc(c: ^Context, clip: Rect, cx, cy, r: int, fill: u32, outline: u32 = 
 			if d > r * r + r do continue
 			edge := d > (r - 1) * (r - 1) + (r - 1)
 			fill_at(c, clip, cx + dx, cy + dy, 1, 1, outline if edge && has_outline else fill)
-		}
-	}
-}
-
-// An ellipse with radii rx, ry: discs squashed for rings and tube ends.
-oval :: proc(c: ^Context, clip: Rect, cx, cy, rx, ry: int, fill: u32, outline: u32) {
-	if rx <= 0 || ry <= 0 do return
-	for dy in -ry ..= ry {
-		for dx in -rx ..= rx {
-			fx := f32(dx) / (f32(rx) + 0.5)
-			fy := f32(dy) / (f32(ry) + 0.5)
-			d := fx * fx + fy * fy
-			if d > 1 do continue
-			ix := f32(dx) / max(f32(rx) - 0.5, 0.5)
-			iy := f32(dy) / max(f32(ry) - 0.5, 0.5)
-			fill_at(c, clip, cx + dx, cy + dy, 1, 1, outline if ix * ix + iy * iy > 1 else fill)
 		}
 	}
 }
@@ -64,24 +47,6 @@ triangle :: proc(c: ^Context, clip: Rect, a, b, p: [2]int, fill: u32) {
 	}
 }
 
-// A line `thick` pixels wide.
-line :: proc(c: ^Context, clip: Rect, a, b: [2]int, color: u32, thick := 1) {
-	dx := abs(b.x - a.x)
-	dy := -abs(b.y - a.y)
-	sx := 1 if a.x < b.x else -1
-	sy := 1 if a.y < b.y else -1
-	err := dx + dy
-	x, y := a.x, a.y
-	o := (thick - 1) / 2
-	for {
-		fill_at(c, clip, x - o, y - o, thick, thick, color)
-		if x == b.x && y == b.y do break
-		e2 := 2 * err
-		if e2 >= dy { err += dy; x += sx }
-		if e2 <= dx { err += dx; y += sy }
-	}
-}
-
 // What a picture shows. Tools first, then the kinds of thing in a scene.
 Icon :: enum {
 	None,
@@ -97,174 +62,6 @@ ball :: proc(c: ^Context, clip: Rect, cx, cy, r: int, color: u32) {
 	disc(c, clip, cx - r / 3, cy - r / 3, hr, 0x00FFFFFF, 0, false)
 }
 
-// Draw picture `icon` centred on cx, cy, about 18 px across. `tint` colours a shape picture
-// with the thing's own colour; 0 picks a colour from the kit.
-draw_icon :: proc(c: ^Context, clip: Rect, icon: Icon, cx, cy: int, tint: u32 = 0) {
-	k := COLORS.border
-	switch icon {
-	case .None:
-	case .Add:   // a lemon sparkle with a pink plus in it
-		triangle(c, clip, {cx, cy - 9}, {cx - 3, cy}, {cx + 3, cy}, k)
-		triangle(c, clip, {cx, cy + 9}, {cx - 3, cy}, {cx + 3, cy}, k)
-		triangle(c, clip, {cx - 9, cy}, {cx, cy - 3}, {cx, cy + 3}, k)
-		triangle(c, clip, {cx + 9, cy}, {cx, cy - 3}, {cx, cy + 3}, k)
-		triangle(c, clip, {cx, cy - 7}, {cx - 2, cy}, {cx + 2, cy}, COLORS.hover)
-		triangle(c, clip, {cx, cy + 7}, {cx - 2, cy}, {cx + 2, cy}, COLORS.hover)
-		triangle(c, clip, {cx - 7, cy}, {cx, cy - 2}, {cx, cy + 2}, COLORS.hover)
-		triangle(c, clip, {cx + 7, cy}, {cx, cy - 2}, {cx, cy + 2}, COLORS.hover)
-		fill_at(c, clip, cx - 1, cy - 3, 3, 7, COLORS.pressed)
-		fill_at(c, clip, cx - 3, cy - 1, 7, 3, COLORS.pressed)
-	case .Shape:  // a block with four arrows: move it about
-		fill_at(c, clip, cx - 4, cy - 4, 9, 9, k)
-		fill_at(c, clip, cx - 3, cy - 3, 7, 7, COLORS.field)
-		for d in ([4][2]int{{0, -1}, {0, 1}, {-1, 0}, {1, 0}}) {
-			tip := [2]int{cx + d.x * 10, cy + d.y * 10}
-			back := [2]int{cx + d.x * 6, cy + d.y * 6}
-			side := [2]int{d.y * 4, d.x * 4}
-			triangle(c, clip, tip, back + side, back - side, k)
-			triangle(c, clip, tip - d, back + side / 2, back - side / 2, COLORS.accent)
-		}
-	case .Look:
-		ball(c, clip, cx, cy, 8, tint if tint != 0 else COLORS.title_right)
-	case .Paint:  // a fat brush with a wet pink tip
-		line(c, clip, {cx + 7, cy - 8}, {cx, cy - 1}, k, 4)
-		line(c, clip, {cx + 7, cy - 8}, {cx, cy - 1}, 0x00B07040, 2)
-		triangle(c, clip, {cx - 1, cy - 3}, {cx + 3, cy + 1}, {cx - 8, cy + 8}, k)
-		triangle(c, clip, {cx - 1, cy - 1}, {cx + 1, cy + 1}, {cx - 6, cy + 6}, COLORS.pressed)
-	case .Rig:    // a bone
-		fill_at(c, clip, cx - 6, cy - 2, 13, 5, k)
-		fill_at(c, clip, cx - 6, cy - 1, 13, 3, COLORS.field)
-		for ex in ([2]int{-7, 7}) {
-			disc(c, clip, cx + ex, cy - 3, 3, COLORS.field, k)
-			disc(c, clip, cx + ex, cy + 3, 3, COLORS.field, k)
-		}
-		fill_at(c, clip, cx - 5, cy - 1, 11, 3, COLORS.field)
-	case .Sky:    // a sun
-		for i in 0 ..< 8 {
-			a := f32(i) * math.PI / 4
-			p0 := [2]int{cx + int(math.round(7 * math.cos(a))), cy + int(math.round(7 * math.sin(a)))}
-			p1 := [2]int{cx + int(math.round(10 * math.cos(a))), cy + int(math.round(10 * math.sin(a)))}
-			line(c, clip, p0, p1, COLORS.accent, 2)
-		}
-		disc(c, clip, cx, cy, 6, COLORS.hover, k)
-	case .Level:  // a flag on a pole
-		fill_at(c, clip, cx - 6, cy - 9, 2, 18, k)
-		fill_at(c, clip, cx - 9, cy + 8, 9, 2, k)
-		triangle(c, clip, {cx - 4, cy - 9}, {cx + 9, cy - 5}, {cx - 4, cy - 1}, k)
-		triangle(c, clip, {cx - 3, cy - 7}, {cx + 6, cy - 5}, {cx - 3, cy - 3}, COLORS.pressed)
-	case .Edit:   // a box with its corner points showing
-		fill_at(c, clip, cx - 6, cy - 6, 13, 13, k)
-		fill_at(c, clip, cx - 5, cy - 5, 11, 11, COLORS.field)
-		for p in ([4][2]int{{-6, -6}, {6, -6}, {-6, 6}, {6, 6}}) {
-			fill_at(c, clip, cx + p.x - 2, cy + p.y - 2, 5, 5, k)
-			fill_at(c, clip, cx + p.x - 1, cy + p.y - 1, 3, 3, COLORS.accent)
-		}
-	case .Sphere:
-		ball(c, clip, cx, cy, 7, tint if tint != 0 else 0x00F09080)
-	case .Box:
-		col := tint if tint != 0 else 0x008AB0E8
-		top := shade(col, 1.25)
-		side := shade(col, 0.8)
-		triangle(c, clip, {cx - 7, cy - 3}, {cx, cy - 7}, {cx + 7, cy - 3}, top)
-		triangle(c, clip, {cx - 7, cy - 3}, {cx + 7, cy - 3}, {cx, cy + 1}, top)
-		fill_at(c, clip, cx - 7, cy - 3, 7, 11, col)
-		fill_at(c, clip, cx, cy - 3, 8, 11, side)
-		triangle(c, clip, {cx - 7, cy - 3}, {cx, cy + 1}, {cx - 7, cy - 1}, col)
-		triangle(c, clip, {cx + 7, cy - 3}, {cx, cy + 1}, {cx + 7, cy - 1}, side)
-		line(c, clip, {cx - 7, cy - 3}, {cx, cy - 7}, k)
-		line(c, clip, {cx, cy - 7}, {cx + 7, cy - 3}, k)
-		line(c, clip, {cx - 7, cy - 3}, {cx, cy + 1}, k)
-		line(c, clip, {cx, cy + 1}, {cx + 7, cy - 3}, k)
-		line(c, clip, {cx, cy + 1}, {cx, cy + 8}, k)
-		line(c, clip, {cx - 7, cy - 3}, {cx - 7, cy + 4}, k)
-		line(c, clip, {cx + 7, cy - 3}, {cx + 7, cy + 4}, k)
-		line(c, clip, {cx - 7, cy + 4}, {cx, cy + 8}, k)
-		line(c, clip, {cx, cy + 8}, {cx + 7, cy + 4}, k)
-	case .Cylinder:
-		col := tint if tint != 0 else 0x00F0D878
-		oval(c, clip, cx, cy + 5, 6, 3, col, k)
-		fill_at(c, clip, cx - 6, cy - 5, 13, 10, col)
-		fill_at(c, clip, cx + 2, cy - 5, 5, 10, shade(col, 0.85))
-		fill_at(c, clip, cx - 6, cy - 5, 1, 10, k)
-		fill_at(c, clip, cx + 6, cy - 5, 1, 10, k)
-		oval(c, clip, cx, cy - 5, 6, 3, shade(col, 1.25), k)
-	case .Torus:
-		col := tint if tint != 0 else 0x0090E0A8
-		oval(c, clip, cx, cy, 9, 6, col, k)
-		oval(c, clip, cx, cy - 1, 3, 2, COLORS.background, k)
-	case .Cone:
-		col := tint if tint != 0 else 0x00C898E0
-		oval(c, clip, cx, cy + 5, 7, 3, shade(col, 0.85), k)
-		triangle(c, clip, {cx, cy - 9}, {cx - 7, cy + 5}, {cx + 7, cy + 5}, k)
-		triangle(c, clip, {cx, cy - 7}, {cx - 5, cy + 5}, {cx + 5, cy + 5}, col)
-		triangle(c, clip, {cx, cy - 7}, {cx + 1, cy + 5}, {cx + 5, cy + 5}, shade(col, 0.85))
-	case .Plane:  // a flat floor seen from above at a slant
-		col := tint if tint != 0 else 0x00C8C8B0
-		triangle(c, clip, {cx - 9, cy + 5}, {cx - 3, cy - 4}, {cx + 9, cy - 4}, k)
-		triangle(c, clip, {cx - 9, cy + 5}, {cx + 9, cy - 4}, {cx + 3, cy + 5}, k)
-		triangle(c, clip, {cx - 7, cy + 4}, {cx - 2, cy - 3}, {cx + 7, cy - 3}, col)
-		triangle(c, clip, {cx - 7, cy + 4}, {cx + 7, cy - 3}, {cx + 2, cy + 4}, col)
-	case .Mesh:   // a box of faces: the editable kind
-		col := tint if tint != 0 else 0x00C0C0C8
-		fill_at(c, clip, cx - 7, cy - 7, 15, 15, k)
-		fill_at(c, clip, cx - 6, cy - 6, 13, 13, col)
-		fill_at(c, clip, cx, cy - 6, 1, 13, k)
-		fill_at(c, clip, cx - 6, cy, 13, 1, k)
-		for p in ([4][2]int{{-7, -7}, {7, -7}, {-7, 7}, {7, 7}}) do fill_at(c, clip, cx + p.x - 1, cy + p.y - 1, 3, 3, COLORS.accent)
-	case .Terrain:
-		col := tint if tint != 0 else 0x0088B070
-		triangle(c, clip, {cx - 9, cy + 7}, {cx - 3, cy - 5}, {cx + 3, cy + 7}, k)
-		triangle(c, clip, {cx - 3, cy + 7}, {cx + 4, cy - 8}, {cx + 10, cy + 7}, k)
-		triangle(c, clip, {cx - 7, cy + 6}, {cx - 3, cy - 3}, {cx + 1, cy + 6}, col)
-		triangle(c, clip, {cx - 1, cy + 6}, {cx + 4, cy - 6}, {cx + 8, cy + 6}, shade(col, 1.15))
-		triangle(c, clip, {cx + 2, cy - 2}, {cx + 4, cy - 6}, {cx + 6, cy - 2}, 0x00FFFFFF)
-	case .Room:
-		col := tint if tint != 0 else 0x00C8C0B0
-		triangle(c, clip, {cx - 9, cy - 2}, {cx, cy - 9}, {cx + 9, cy - 2}, k)
-		triangle(c, clip, {cx - 6, cy - 3}, {cx, cy - 7}, {cx + 6, cy - 3}, COLORS.pressed)
-		fill_at(c, clip, cx - 7, cy - 2, 15, 10, k)
-		fill_at(c, clip, cx - 6, cy - 1, 13, 8, col)
-		fill_at(c, clip, cx - 2, cy + 2, 4, 6, COLORS.dim)
-	case .Player:  // a little figure
-		col := tint if tint != 0 else COLORS.accent
-		disc(c, clip, cx, cy - 6, 3, COLORS.field, k)
-		fill_at(c, clip, cx - 4, cy - 2, 9, 7, k)
-		fill_at(c, clip, cx - 3, cy - 1, 7, 5, col)
-		fill_at(c, clip, cx - 3, cy + 5, 3, 4, k)
-		fill_at(c, clip, cx + 1, cy + 5, 3, 4, k)
-	case .Item:   // a pickup crate with a cross
-		fill_at(c, clip, cx - 7, cy - 7, 15, 15, k)
-		fill_at(c, clip, cx - 6, cy - 6, 13, 13, COLORS.field)
-		fill_at(c, clip, cx - 1, cy - 4, 3, 9, tint if tint != 0 else 0x00E03030)
-		fill_at(c, clip, cx - 4, cy - 1, 9, 3, tint if tint != 0 else 0x00E03030)
-	case .Model:  // an imported model: a little statue on a plinth
-		col := tint if tint != 0 else 0x00B8A0D8
-		fill_at(c, clip, cx - 7, cy + 5, 15, 4, k)
-		fill_at(c, clip, cx - 6, cy + 6, 13, 2, COLORS.field)
-		disc(c, clip, cx, cy - 4, 5, col, k)
-		fill_at(c, clip, cx - 2, cy + 1, 5, 4, k)
-		fill_at(c, clip, cx - 1, cy + 1, 3, 4, col)
-	case .Group:  // two shapes stuck together: a boolean
-		ball(c, clip, cx - 3, cy - 2, 6, tint if tint != 0 else 0x00F09080)
-		fill_at(c, clip, cx - 1, cy - 1, 9, 9, k)
-		fill_at(c, clip, cx, cy, 7, 7, 0x008AB0E8)
-	case .Light:
-		disc(c, clip, cx, cy - 2, 6, COLORS.hover, k)
-		fill_at(c, clip, cx - 3, cy + 4, 7, 4, k)
-		fill_at(c, clip, cx - 2, cy + 4, 5, 2, COLORS.dim)
-	case .Draft:  // big chunky pixels: quick
-		for i in 0 ..< 4 do fill_at(c, clip, cx - 8 + (i % 2) * 8, cy - 8 + (i / 2) * 8, 8, 8, COLORS.accent if (i % 3) == 0 else COLORS.field)
-		draw_border(c, clip, {cx - 8, cy - 8, 16, 16}, k)
-	case .Normal:
-		for i in 0 ..< 16 do fill_at(c, clip, cx - 8 + (i % 4) * 4, cy - 8 + (i / 4) * 4, 4, 4, COLORS.accent if (i % 3) == 0 else COLORS.field)
-		draw_border(c, clip, {cx - 8, cy - 8, 16, 16}, k)
-	case .Fine:
-		for i in 0 ..< 64 do fill_at(c, clip, cx - 8 + (i % 8) * 2, cy - 8 + (i / 8) * 2, 2, 2, COLORS.accent if (i % 3) == 0 else COLORS.field)
-		draw_border(c, clip, {cx - 8, cy - 8, 16, 16}, k)
-	}
-}
-
-// Brighter or darker by `by`, clamped.
 shade :: proc(color: u32, by: f32) -> u32 {
 	r := u32(clamp(f32((color >> 16) & 0xff) * by, 0, 255))
 	g := u32(clamp(f32((color >> 8) & 0xff) * by, 0, 255))
@@ -315,11 +112,17 @@ picture_button :: proc(c: ^Context, id: int, r: Rect, icon: Icon, name: string, 
 	draw_bevel(c, clip, b, face, !down)
 	label_h := GLYPH_H + 2 if name != "" else 0
 	draw_icon(c, b, icon, b.x + b.w / 2, b.y + (b.h - label_h) / 2 + 1, tint)
-	if name != "" {
-		tw := text_width(name)
-		text_at(c, b, b.x + (b.w - tw) / 2, b.y + b.h - GLYPH_H - 3, name, COLORS.text if enabled else COLORS.dim)
-	}
+	if name != "" do centred_label(c, b, b.y + b.h - GLYPH_H - 3, name, COLORS.text if enabled else COLORS.dim)
 	return fired
+}
+
+// text centred across r at y: in the display font when it fits, otherwise the body font.
+centred_label :: proc(c: ^Context, r: Rect, y: int, text: string, color: u32) {
+	if dw := display_width(text); dw <= r.w - 4 {
+		display_text_at(c, r, r.x + (r.w - dw) / 2, y + 1, text, color)
+	} else {
+		text_at(c, r, r.x + (r.w - text_width(text)) / 2, y, text, color)
+	}
 }
 
 // A chunky text button standing on a drop shadow, for the top bar and the drawer's big actions.
@@ -338,8 +141,7 @@ block_button :: proc(c: ^Context, id: int, r: Rect, text: string, face: u32 = CO
 		drop_shadow(c, clip, b)
 	}
 	draw_bevel(c, clip, b, fill, !pressed)
-	tw := text_width(text)
-	text_at(c, b, b.x + (b.w - tw) / 2, b.y + (b.h - GLYPH_H) / 2 + 1, text, COLORS.text if enabled else COLORS.dim)
+	centred_label(c, b, b.y + (b.h - GLYPH_H) / 2 + 1, text, COLORS.text if enabled else COLORS.dim)
 	return fired
 }
 
@@ -357,16 +159,15 @@ ball_stamp :: proc(c: ^Context, id: int, r: Rect, color: u32, name: string) -> b
 	}
 	draw_bevel(c, clip, b, face, !pressed)
 	ball(c, b, b.x + b.w / 2, b.y + (b.h - GLYPH_H - 2) / 2 + 1, 7, color)
-	tw := text_width(name)
-	text_at(c, b, b.x + (b.w - tw) / 2, b.y + b.h - GLYPH_H - 3, name, COLORS.text)
+	centred_label(c, b, b.y + b.h - GLYPH_H - 3, name, COLORS.text)
 	return fired
 }
 
 // The tool's name at double size, and a line under it saying what the tool is for.
 heading :: proc(c: ^Context, x, y, w: int, title, blurb: string) {
 	clip := intersect(viewport(c), {x, y, w, 2 * GLYPH_H + 14})
-	draw_text_clipped(c.framebuffer, c.w, c.h, x + 1, y + 1, title, COLORS.bevel_light, clip, 2)
-	draw_text_clipped(c.framebuffer, c.w, c.h, x, y, title, COLORS.text, clip, 2)
+	display_text_at(c, clip, x + 1, y + 1, title, COLORS.bevel_light, 2)
+	display_text_at(c, clip, x, y, title, COLORS.text, 2)
 	text_at(c, clip, x, y + 2 * GLYPH_H + 3, blurb, COLORS.dim)
 }
 
@@ -473,7 +274,7 @@ thing_chip :: proc(c: ^Context, id: int, r: Rect, clip: Rect, icon: Icon, tint: 
 	}
 	draw_bevel(c, full, b, face, !down)
 	inner := intersect(full, Rect{b.x + 2, b.y + 2, b.w - 4, b.h - 4})
-	draw_icon(c, inner, icon, b.x + 11, b.y + b.h / 2, tint)
+	draw_icon(c, inner, icon, b.x + 11, b.y + b.h / 2, tint, small = true)
 	text_at(c, inner, b.x + 22, b.y + (b.h - GLYPH_H) / 2 + 1, name, COLORS.text)
 	return fired
 }

@@ -44,9 +44,13 @@ text_field :: proc(
 			}
 		}
 	}
-	draw_bevel(c, r, r, COLORS.field, false)
-	border := COLORS.accent if c.focus_id == id else COLORS.border
-	draw_border(c, r, r, border)
+	// Raised at rest like a number field; sunken, white and framed in orange while typing.
+	editing := c.focus_id == id
+	draw_bevel(c, r, r, COLORS.editing if editing else COLORS.field, !editing)
+	if editing {
+		draw_border(c, r, r, COLORS.accent)
+		draw_border(c, r, Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, COLORS.accent)
+	}
 	text := string(buffer[:min(length^, len(buffer))])
 	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
 	if c.focus_id == id {
