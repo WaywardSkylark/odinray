@@ -24,6 +24,11 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		request_file_dialog(.Game_Folder, "")
 	}
 	ui.tooltip(c, X, panellayout.LEVEL_FOLDER_Y, folder_w, 18, "Choose the game folder (Quake id1, Quake II baseq2); Q3/OA need none")
+	// Beside the folder button: preview glass as this game shows it, or with the full look.
+	look_x := X + folder_w + 4
+	game_look := ui.toggle(c, 217, look_x, panellayout.LEVEL_FOLDER_Y, W - folder_w - 4, 18, "Game look", s.render_mode == .Game)
+	scene.set_render_mode(s, history, .Game if game_look else .Artistic)
+	ui.tooltip(c, look_x, panellayout.LEVEL_FOLDER_Y, W - folder_w - 4, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
 	folder_path := ""
 	if game_len > 0 {
 		folder_path = string(game_buf[:game_len])
@@ -90,8 +95,6 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	play_clip := ui.Rect{X, panellayout.LEVEL_PLAY_MESSAGE_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_PLAY_MESSAGE_Y, level_play_status, true, &play_clip)
 
-	_ = s
-	_ = history
 	_ = n
 	return selected
 }

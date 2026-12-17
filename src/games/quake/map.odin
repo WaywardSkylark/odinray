@@ -38,8 +38,8 @@ q1_write_texture_name :: proc(material: int, b: ^strings.Builder) {
 }
 
 @(private)
-q1_write_face_tail :: proc(material: int, b: ^strings.Builder) {
-	_ = material
+q1_write_face_tail :: proc(material: int, transmission: f32, b: ^strings.Builder) {
+	_, _ = material, transmission   // Quake has no see-through walls: glass stays a solid brush
 	strings.write_string(b, "\n")
 }
 
@@ -69,4 +69,10 @@ q1_map_format :: proc() -> Map_Format {
 // Build the Quake map text from a plain level description.  The caller owns the returned text.
 build_map :: proc(lvl: ^levels.Level, wad_name: string) -> Map_Result {
 	return build_map_with_format(lvl, q1_map_format(), wad_name)
+}
+
+// Quake has no translucent walls: glass is exported, and previewed, as solid.
+q1_glass_opacity :: proc(transmission: f32) -> f32 {
+	_ = transmission
+	return 1
 }

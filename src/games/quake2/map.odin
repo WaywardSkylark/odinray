@@ -2,6 +2,7 @@
 // Quake II .map exporter: Q2-specific texture, face, worldspawn and entity format hooks.
 package quake2
 
+import "core:fmt"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
@@ -21,12 +22,31 @@ q2_write_texture_name :: proc(material: int, b: ^strings.Builder) {
 }
 
 @(private)
-q2_write_face_tail :: proc(material: int, b: ^strings.Builder) {
-	if material < 0 {
+q2_write_face_tail :: proc(material: int, transmission: f32, b: ^strings.Builder) {
+	switch {
+	case material < 0:
 		strings.write_string(b, " 0 4 0\n")
-	} else {
+	case transmission > 0:
+		// Glass: window contents (solid, but vis sees through it) and the closer translucency step.
+		fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WINDOW, q2_glass_flags(transmission))
+	case:
 		strings.write_string(b, " 0 0 0\n")
 	}
+}
+
+Q2_CONTENTS_WINDOW :: 2
+Q2_SURF_TRANS33 :: 0x10   // the face is a third opaque
+Q2_SURF_TRANS66 :: 0x20   // the face is two thirds opaque
+
+// Quake II draws a face 33 or 66 percent opaque; clearer glass takes 33.
+q2_glass_flags :: proc(transmission: f32) -> int {
+	return Q2_SURF_TRANS33 if transmission >= 0.5 else Q2_SURF_TRANS66
+}
+
+// How opaque glass looks in Quake II, for the game preview: 1 for a solid material.
+q2_glass_opacity :: proc(transmission: f32) -> f32 {
+	if transmission <= 0 do return 1
+	return 0.33 if q2_glass_flags(transmission) == Q2_SURF_TRANS33 else 0.66
 }
 
 @(private)

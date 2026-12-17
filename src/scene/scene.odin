@@ -143,6 +143,10 @@ Material :: struct {
 	pattern:  Pattern,
 }
 
+// How see-through materials are shown. Artistic is the full physical look; Game previews what
+// the chosen game can show (flat tinted see-through, or solid where it has no translucency).
+Render_Mode :: enum { Artistic, Game }
+
 // A sun: light arrives from `dir` (unit, pointing from the scene toward the light).
 Light :: struct { dir: Vec3, color: Vec3 }
 
@@ -172,6 +176,7 @@ Scene :: struct {
 	meshes:     [dynamic]Mesh,
 	camera:     Camera,
 	sky:        Sky,
+	render_mode: Render_Mode,
 	edit_count: u64,   // bumped on every change; the renderer watches it
 	// Terrain heights an edit replaced. Older undo steps can still point at them (a move step
 	// keeps the whole shape), so they are freed only with the scene.

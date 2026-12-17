@@ -137,7 +137,7 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 		wfloat(b, tex_scale)
 		strings.write_byte(b, ' ')
 		wfloat(b, tex_scale)
-		format.write_face_tail(brush.material, b)
+		format.write_face_tail(brush.material, brush.transmission, b)
 	}
 	strings.write_string(b, "}\n")
 }
