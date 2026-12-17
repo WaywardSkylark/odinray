@@ -209,6 +209,12 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
 	}
 	for i in 0 ..< count {
+		if !t.tris[i].transmissive || t.tris[i].ghost do continue
+		copy(t.behind, t.color)
+		copy(t.behind_depth, t.depth)
+		break
+	}
+	for i in 0 ..< count {
 		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
 	}
 	for i in 0 ..< count {

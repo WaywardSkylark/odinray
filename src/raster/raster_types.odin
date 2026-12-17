@@ -57,6 +57,9 @@ Target :: struct {
 	tex_groups: [dynamic]^Mesh_Group_Tex,
 	tex_generation: u64,
 	point_lights: Point_Lights,   // collected fresh for each draw
+	behind:       []u32,          // the picture before glass is drawn, for glass to look through
+	behind_depth: []f32,
+	game_glass:   proc(transmission: f32) -> f32,   // a game preview: glass opacity in that game; nil for the full look
 }
 
 Mesh_Group_Tex :: struct {
@@ -86,6 +89,8 @@ target_make :: proc(w, h: int) -> Target {
 		depth = make([]f32, w * h),
 		sky = make([]u32, w * h),
 		ids = make([]u32, w * h),
+		behind = make([]u32, w * h),
+		behind_depth = make([]f32, w * h),
 		tris = make([]World_Tri, 1024),
 	}
 }
@@ -95,6 +100,8 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.depth)
 	delete(t.sky)
 	delete(t.ids)
+	delete(t.behind)
+	delete(t.behind_depth)
 	delete(t.tris)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
