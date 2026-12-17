@@ -107,6 +107,64 @@ draw_game_items :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 	}
 }
 
+// Jump pads, teleporters and their arrivals, viewport-only like the markers above: a pad is a
+// green square on the floor with an arc to its landing, a teleporter a violet doorway with a
+// line to its destination, and an arrival a ring with an arrow pointing down onto it.
+draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
+	aspect := f32(t.w) / f32(t.h)
+	vp := viewport_matrix(s, aspect)
+	square :: proc(t: ^Target, vp: maths.Mat4, c: scene.Vec3, r: f32, col: u32) {
+		p := [4]scene.Vec3{c + {r, 0, r}, c + {-r, 0, r}, c + {-r, 0, -r}, c + {r, 0, -r}}
+		for i in 0 ..< 4 do draw_line_3d(t, vp, p[i], p[(i + 1) % 4], col)
+	}
+	for &n in s.nodes {
+		if !scene.is_level_marker(&n) do continue
+		if _, is_player := n.kind.(scene.Player_Start); is_player do continue
+		if !raster_node_visible(s, &n) do continue
+		at := scene.node_world_xform(s, &n).position
+		lit := n.id == selected
+		target: ^scene.Node
+		if id := scene.link_target(n); id != 0 {
+			if m := scene.find_node(s, id); m != nil && raster_node_visible(s, m) do target = m
+		}
+		switch _ in n.kind {
+		case scene.Jump_Pad:
+			col := u32(0x0080FF60) if lit else u32(0x0040C040)
+			square(t, vp, at, 1, col)
+			square(t, vp, at + {0, 0.05, 0}, 0.6, col)
+			if target == nil do break
+			// The jump's arc, peaking above the higher end.
+			to := scene.node_world_xform(s, target).position
+			from := at + {0, 0.75, 0}
+			top := max(from.y, to.y) + 2 + 0.2 * maths.length(scene.Vec3{to.x - from.x, 0, to.z - from.z})
+			prev := from
+			for i in 1 ..= 16 {
+				u := f32(i) / 16
+				// a parabola through from, the top and to: rises then falls, like the throw
+				h := from.y + (to.y - from.y) * u + 4 * (top - (from.y + to.y) / 2) * u * (1 - u)
+				p := scene.Vec3{from.x + (to.x - from.x) * u, h, from.z + (to.z - from.z) * u}
+				draw_line_3d(t, vp, prev, p, col)
+				prev = p
+			}
+		case scene.Teleporter:
+			col := u32(0x00E0A0FF) if lit else u32(0x00A060E0)
+			square(t, vp, at, 0.75, col)
+			for c in ([4]scene.Vec3{{0.75, 0, 0.75}, {-0.75, 0, 0.75}, {-0.75, 0, -0.75}, {0.75, 0, -0.75}}) {
+				draw_line_3d(t, vp, at + c, at + c + {0, 2, 0}, col)
+			}
+			if target != nil do draw_line_3d(t, vp, at + {0, 1, 0}, scene.node_world_xform(s, target).position, col)
+		case scene.Arrival:
+			col := u32(0x00FFC060) if lit else u32(0x00E09030)
+			feet := at - {0, 0.75, 0}
+			square(t, vp, feet, 0.4, col)
+			draw_line_3d(t, vp, at + {0, 0.6, 0}, feet, col)
+			draw_line_3d(t, vp, feet, feet + {0.2, 0.25, 0}, col)
+			draw_line_3d(t, vp, feet, feet + {-0.2, 0.25, 0}, col)
+		case scene.Shape, scene.CSG_Op, scene.Group, scene.Player_Start, scene.Item:
+		}
+	}
+}
+
 // A small upright marker for each Player start.  It is viewport-only: the raytracer's flattening
 // only accepts Shape nodes, so Player_Start never enters its scene.
 draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
@@ -237,6 +295,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	if selected != 0 do outline(t, selected, s)
 	draw_player_starts(t, s, selected)
 	draw_game_items(t, s, selected)
+	draw_level_links(t, s, selected)
 	if profile != nil {
 		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}

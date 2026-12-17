@@ -638,6 +638,17 @@ node_bounds_at :: proc(s: ^scene.Scene, n: ^scene.Node, parent: scene.Transform)
 		p := xf.position
 		return {p.x - 0.25, p.y - 0.5, p.z - 0.25}, {p.x + 0.25, p.y + 0.5, p.z + 0.25}, true
 	}
+	#partial switch _ in n.kind {
+	case scene.Jump_Pad:
+		p := xf.position
+		return {p.x - 1, p.y - 0.1, p.z - 1}, {p.x + 1, p.y + 0.3, p.z + 1}, true
+	case scene.Teleporter:
+		p := xf.position
+		return {p.x - 0.75, p.y, p.z - 0.75}, {p.x + 0.75, p.y + 2, p.z + 0.75}, true
+	case scene.Arrival:
+		p := xf.position
+		return {p.x - 0.4, p.y - 0.75, p.z - 0.4}, {p.x + 0.4, p.y + 0.6, p.z + 0.4}, true
+	}
 	if _, is_op := n.kind.(scene.CSG_Op); is_op {
 		for &ch in s.nodes {
 			if ch.hidden || ch.parent != n.id do continue

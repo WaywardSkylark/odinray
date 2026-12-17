@@ -63,6 +63,11 @@ q1_map_format :: proc() -> Map_Format {
 		player_start_class = ENTITY_PLAYER_START,
 		light_class = ENTITY_LIGHT,
 		item_classname = item_classname,
+		jump_target_class = "",
+		teleport_class = "trigger_teleport",
+		teleport_is_point = false,
+		teleport_dest_class = "info_teleport_destination",
+		teleport_dest_drop = 27,   // Quake raises a teleport destination 27 units itself
 	}
 }
 

@@ -112,7 +112,36 @@ item_display_name :: proc(kind: Item_Kind) -> string {
 	return ""
 }
 
-Node_Kind :: union { Shape, CSG_Op, Group, Player_Start, Item }   // a CSG node combines its children
+// A jump pad for exported levels: it sits on the floor and throws the player so they land on
+// `landing`, an Arrival node. Ignored by the raytracer, like the markers below.
+Jump_Pad :: struct { landing: Node_ID }
+
+// A teleporter for exported levels: stepping onto it sends the player to `destination`, an
+// Arrival node, facing the way the arrival is turned.
+Teleporter :: struct { destination: Node_ID }
+
+// Where a jump pad lands the player or a teleporter sends them; at a player's standing height.
+Arrival :: struct {}
+
+Node_Kind :: union { Shape, CSG_Op, Group, Player_Start, Item, Jump_Pad, Teleporter, Arrival }   // a CSG node combines its children
+
+// The Arrival a jump pad or teleporter points at, or 0.
+link_target :: proc(n: Node) -> Node_ID {
+	#partial switch k in n.kind {
+	case Jump_Pad:   return k.landing
+	case Teleporter: return k.destination
+	}
+	return 0
+}
+
+// A marker for exported levels with a place and a facing but no shape: a player start, a jump
+// pad, a teleporter or an arrival.
+is_level_marker :: proc(n: ^Node) -> bool {
+	#partial switch _ in n.kind {
+	case Player_Start, Jump_Pad, Teleporter, Arrival: return true
+	}
+	return false
+}
 
 Node :: struct {
 	id:       Node_ID,

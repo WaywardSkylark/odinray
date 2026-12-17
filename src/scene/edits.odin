@@ -435,6 +435,15 @@ same_kind :: proc(a, b: Node_Kind) -> bool {
 	case Item:
 		kb, ok := b.(Item)
 		return ok && ka == kb
+	case Jump_Pad:
+		kb, ok := b.(Jump_Pad)
+		return ok && ka == kb
+	case Teleporter:
+		kb, ok := b.(Teleporter)
+		return ok && ka == kb
+	case Arrival:
+		_, ok := b.(Arrival)
+		return ok
 	}
 	return b == nil
 }
@@ -691,6 +700,8 @@ remove_node :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {
 		v.hidden = true
 		set_node(s, h, id, v)
 		for i in 0 ..< len(s.nodes) do if s.nodes[i].parent == id && !s.nodes[i].hidden do hide(s, h, s.nodes[i].id)
+		// A jump pad or teleporter takes its arrival with it.
+		if t := link_target(find_node(s, id)^); t != 0 && find_node(s, t) != nil && !find_node(s, t).hidden do hide(s, h, t)
 	}
 	hide(s, h, id)
 	one_action(h, from)

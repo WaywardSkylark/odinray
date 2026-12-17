@@ -290,7 +290,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			if is_shape {
 				_, is_plane = shape.(scene.Plane)
 			}
-			_, is_player := n.kind.(scene.Player_Start)
+			is_player := scene.is_level_marker(n)   // a place and a facing, no size
 			if !is_plane {
 				if !is_player {
 					// One number for all three axes; a shape stretched in a file keeps its proportions.
@@ -316,7 +316,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 		}
 		_, plain_shape := n.kind.(scene.Shape)
-		_, is_pstart := n.kind.(scene.Player_Start)
+		is_pstart := scene.is_level_marker(n)
 		can_split := !plain_shape && !is_pstart && !is_item && n.parent == 0   // a boolean or group shares the row with Take apart
 		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
 		delete_y := panellayout.ITEM_DELETE_Y if is_item else CY + 136

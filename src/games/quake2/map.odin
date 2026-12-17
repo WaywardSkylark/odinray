@@ -64,6 +64,11 @@ q2_map_format :: proc() -> quake.Map_Format {
 		player_start_class = ENTITY_PLAYER_START,
 		light_class = ENTITY_LIGHT,
 		item_classname = item_classname,
+		jump_target_class = "",
+		teleport_class = "misc_teleporter",
+		teleport_is_point = true,
+		teleport_dest_class = "misc_teleporter_dest",
+		teleport_dest_drop = 0,   // the destination is the standing point
 	}
 }
 
