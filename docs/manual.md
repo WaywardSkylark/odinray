@@ -44,6 +44,7 @@ three seconds, and starts again whenever you move the camera. There is no editin
 | Click a boolean that is already selected | selects the part under the pointer; click again for the whole boolean |
 | Shape tab: Take apart | shown for a boolean: frees the shapes inside it, where they are |
 | Rest the pointer on a button | a short hint says what it does |
+| The pointer's shape | an arrow over the panel, a crosshair over the view, an open hand over a shape you can pick up, a closed hand while you drag the view or a shape, an I-beam over a box you can type in, an hourglass when a render or level export has run for more than two seconds |
 | Shape tab: the name box | click it and type to rename the selected object. Enter or a click elsewhere keeps the name, Esc cancels |
 | Shape tab: With, then Join, Cut or Overlap | make a boolean from the selected object and the one chosen in the list: both as one, the second cut out of the first, or only where they overlap. Ctrl+Z takes it apart |
 | Shape tab, with a Game item selected | X, Y and Z set where it stands and Kind picks a health, armor, weapon or ammo pickup; Delete removes it. There is no Scale, Turn or Tilt |

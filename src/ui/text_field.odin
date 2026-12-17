@@ -11,7 +11,7 @@ text_field :: proc(
 	if r.w <= 0 || r.h <= 0 do return false
 	blocked := c.modal
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
-	if hit do c.over = true
+	if hit do c.over, c.over_text = true, true
 	if !blocked && c.pointer.pressed {
 		if hit {
 			if c.focus_id != id {
