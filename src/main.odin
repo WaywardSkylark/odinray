@@ -75,16 +75,15 @@ save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_file_action: File_Action   // the File menu pick, handled by the main loop
 dialog_pending: Dialog_Request  // which native dialog result we are waiting for
 pending_after_save: After_Save  // New/Open/Quit to continue once a prompted save succeeds
-export_game: int   // Level tab game picker: 0 Quake, 1 Quake II, 2 Quake III Arena, 3 OpenArena
-game_buf: [160]u8  // Level tab game folder chosen with a folder dialog
+game_buf: [160]u8  // Level tab game folder chosen with a folder dialog; remembered in the settings file
 game_len: int
-engine_buf: [160]u8  // optional engine executable chosen once for this session
+engine_buf: [160]u8  // optional engine executable; remembered in the settings file
 engine_len: int
 export_job: Export_Job
 want_export: bool         // the Export level button was pressed
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
-level_bake: bool          // Level tab: Quake III/OpenArena lightmaps lit by odinray (--bake)
+level_bake: bool          // --bake: Quake III/OpenArena lightmaps lit by odinray, as the scene's own choice does
 want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
 level_play_status: string
@@ -264,6 +263,22 @@ toggle_sounds_setting :: proc(path: string) -> (enabled: bool, saved: bool) {
 	sound.set_enabled(enabled)
 	if path != "" do saved = sound.save_settings(path, settings)
 	return
+}
+
+// Keep the Level drawer's game folder and engine in the settings file, for next time.
+save_level_paths_setting :: proc(folder, engine: string) {
+	path := sound.settings_path()
+	defer delete(path)
+	save_level_paths_to(path, folder, engine)
+}
+
+// The same, to the settings file at path, leaving its other settings as they are.
+save_level_paths_to :: proc(path, folder, engine: string) -> bool {
+	if path == "" do return false
+	settings := sound.load_settings(path)
+	sound.set_settings_game_folder(&settings, folder)
+	sound.set_settings_engine(&settings, engine)
+	return sound.save_settings(path, settings)
 }
 
 // Keep the palette name in the settings file at path, leaving its other settings as they are.
@@ -1031,7 +1046,7 @@ main :: proc() {
 			fmt.eprintf("odinray: --level %s needs an output .bsp path\n%s", level_game, USAGE)
 			os.exit(2)
 		}
-		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir, bake = level_bake)
+		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir, bake = level_bake || s.level.bake)
 		if !ok {
 			fmt.eprintf("odinray: level export: %s\n", lmsg)
 			os.exit(1)
@@ -1062,7 +1077,7 @@ main :: proc() {
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
-			if s.render_mode == .Game do view.game_glass = game_glass_opacity(export_game)
+			if s.render_mode == .Game do view.game_glass = game_glass_opacity(s.level.game)
 			raster.draw(&view, &s)
 		}
 		if with_panel {   // the interface as it would look with the second node selected
@@ -1102,6 +1117,11 @@ main :: proc() {
 			settings := sound.load_settings(settings_path)
 			sound.set_enabled(settings.enabled)
 			if !palette_given do ui.set_palette(ui.palette_index(sound.settings_palette(&settings)))
+			// The game folder and engine chosen last time on this computer; --game-dir wins.
+			if game_len == 0 {
+				game_len = copy(game_buf[:len(game_buf) - 1], sound.settings_game_folder(&settings))
+			}
+			engine_len = copy(engine_buf[:len(engine_buf) - 1], sound.settings_engine(&settings))
 		}
 		delete(settings_path)
 		audio_open = sound.open_device()
@@ -1388,6 +1408,7 @@ main :: proc() {
 			case .Set_Game_Folder:
 				game_len = min(len(outcome.path), len(game_buf) - 1)
 				for i in 0 ..< game_len do game_buf[i] = outcome.path[i]
+				save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len]))
 				notice = fmt.bprintf(notice_buf[:], "game folder: %s", outcome.path)
 				notice_until = time.time_add(time.now(), 4 * time.Second)
 				changed = true
@@ -1396,6 +1417,7 @@ main :: proc() {
 			case .Set_Engine_Path:
 				engine_len = min(len(outcome.path), len(engine_buf) - 1)
 				for i in 0 ..< engine_len do engine_buf[i] = outcome.path[i]
+				save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len]))
 				level_play_status = fmt.bprintf(level_play_status_buf[:], "Engine: %s", outcome.path)
 				changed = true
 				redraw_next = true
@@ -1506,8 +1528,8 @@ main :: proc() {
 			want_export = false
 			if !export_job_running(&export_job) {
 				out_path := level_output_path()
-				game := game_code_for_index(export_game)
-				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), level_bake) {
+				game := game_code_for_index(s.level.game)
+				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
 					notice = "an export is already running"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
 					sound.play(.Error)
@@ -1534,7 +1556,7 @@ main :: proc() {
 				play_path_buf: [256]u8
 				bsp_path := export_job_out_path_copy(&export_job, play_path_buf[:])
 				if bsp_path != "" {
-					game := game_code_for_index(export_game)
+					game := game_code_for_index(s.level.game)
 					custom := string(engine_buf[:engine_len])
 					found := find_engine(game, custom)
 					if found.source == .None {
@@ -1996,7 +2018,7 @@ main :: proc() {
 		} else {
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
-			game_glass := game_glass_opacity(export_game) if s.render_mode == .Game else nil
+			game_glass := game_glass_opacity(s.level.game) if s.render_mode == .Game else nil
 			if game_glass != view.game_glass do view.game_glass, changed_glass = game_glass, true
 			if changed_glass || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||

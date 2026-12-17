@@ -15,7 +15,9 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	CY :: panellayout.CONTENT_Y
 
 	ui.label(c, X, panellayout.LEVEL_GAME_LABEL_Y, "Game")
-	export_game = ui.dropdown(c, 210, X, panellayout.LEVEL_GAME_Y, W, 18, GAME_NAMES[:], export_game)
+	// The game and Light with odinray are saved with the scene; changing them is one undo step.
+	level := s.level
+	level.game = ui.dropdown(c, 210, X, panellayout.LEVEL_GAME_Y, W, 18, GAME_NAMES[:], level.game)
 	ui.tooltip(c, X, panellayout.LEVEL_GAME_Y, W, 18, "Which game format to export this level for")
 
 	ui.label(c, X, panellayout.LEVEL_FOLDER_LABEL_Y, "Game folder")
@@ -39,11 +41,13 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, W), game_len == 0, &path_clip)
 
 	// Quake III Arena and OpenArena can have their lightmaps lit by odinray's own raytracer.
-	q3_family := export_game == GAME_Q3 || export_game == GAME_OA
+	q3_family := level.game == GAME_Q3 || level.game == GAME_OA
 	if q3_family {
-		level_bake = ui.toggle(c, 216, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light with odinray", level_bake)
+		level.bake = ui.toggle(c, 216, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light with odinray", level.bake)
 		ui.tooltip(c, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light the level with odinray's raytracer (sun, sky, glow, bounce) instead of q3map2; slower")
 	}
+
+	scene.set_level_settings(s, history, level)
 
 	// Export or Cancel: one button in the same row so the window never freezes.
 	if export_job_running(&export_job) {
