@@ -56,11 +56,13 @@ Imported_Item :: struct {
 }
 
 Imported_Level :: struct {
-	models:   [dynamic]Imported_Model,
-	textures: [dynamic]Imported_Texture,
-	spawns:   [dynamic]Imported_Spawn,
-	items:    [dynamic]Imported_Item,
-	lights:   [dynamic]Imported_Light,
+	models:        [dynamic]Imported_Model,
+	textures:      [dynamic]Imported_Texture,
+	spawns:        [dynamic]Imported_Spawn,
+	items:         [dynamic]Imported_Item,
+	lights:        [dynamic]Imported_Light,
+	sky_color:     scene.Vec3,
+	have_sky_color: bool,
 }
 
 destroy_imported_level :: proc(l: ^Imported_Level) {
@@ -253,6 +255,17 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		delete(names)
 	}
 	from := history.at if history != nil else 0
+	if imp.have_sky_color {
+		sky := s.sky
+		sky.top = imp.sky_color
+		sky.horizon = imp.sky_color
+		if history != nil {
+			scene.set_sky(s, history, sky)
+		} else {
+			s.sky = sky
+			scene.touch(s)
+		}
+	}
 	white := scene.Material_ID(0)
 	if len(meshes) > 0 || len(imp.spawns) > 0 || len(imp.items) > 0 {
 		white = scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 0.7})
