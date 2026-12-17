@@ -269,3 +269,56 @@ paint_never_overwrites_a_foreign_picture :: proc(t: ^testing.T) {
 	img := scene.find_mesh(&s, id).group_images[0]
 	testing.expectf(t, img != foreign_target && os.exists(img), "group image points at a new saved PNG: %s", img)
 }
+
+@(test)
+paint_prepare_relays_overlapping_uvs_and_keeps_the_picture :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	// Two quads apart in space, both laid over the whole texture: paint on one shows on the other.
+	m: scene.Mesh
+	append(&m.positions, [3]f32{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0})
+	append(&m.positions, [3]f32{3, 0, 0}, {4, 0, 0}, {4, 1, 0}, {3, 1, 0})
+	_ = scene.mesh_add_face(&m, {0, 1, 2, 3})
+	_ = scene.mesh_add_face(&m, {4, 5, 6, 7})
+	full := [4][2]f32{{0, 0}, {1, 0}, {1, 1}, {0, 1}}
+	for &c, i in m.corners do c.uv = full[i % 4]
+	append(&m.groups, strings.clone("frog"))
+	append(&m.group_images, strings.clone("old.png"))
+	append(&m.group_texture_paths, strings.clone(""))
+	// The old picture: red, green / blue, yellow quarters.
+	old := new(texture.Texture)
+	old.width, old.height = 2, 2
+	old.pixels = make([]u8, 16)
+	copy(old.pixels, []u8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255})
+	texture.texture_alias("old.png", old)
+	id := scene.add_mesh(&s, m)
+	testing.expect(t, scene.mesh_uvs_overlap(scene.find_mesh(&s, id)^), "the test mesh starts overlapping")
+
+	tex, ok, msg := paint.paint_prepare(&s, &h, id, 0)
+	testing.expectf(t, ok && tex != nil, "prepare: %s", msg)
+	if !ok do return
+	mesh := scene.find_mesh(&s, id)
+	testing.expect(t, !scene.mesh_uvs_overlap(mesh^), "faces have their own places after preparing")
+	testing.expect(t, mesh.group_images[0] != "old.png", "the group shows the carried-over picture")
+	// Near corner 0 each face still shows red, near corner 2 yellow.
+	for f in mesh.faces {
+		uv := mesh.corners[f.first:][:4]
+		near0 := uv[0].uv * 0.7 + uv[1].uv * 0.1 + uv[2].uv * 0.1 + uv[3].uv * 0.1
+		near2 := uv[0].uv * 0.1 + uv[1].uv * 0.1 + uv[2].uv * 0.7 + uv[3].uv * 0.1
+		p0 := paint_px(tex, int(near0.x * f32(tex.width)), int(near0.y * f32(tex.height)))
+		p2 := paint_px(tex, int(near2.x * f32(tex.width)), int(near2.y * f32(tex.height)))
+		testing.expectf(t, p0 == [4]u8{255, 0, 0, 255}, "red kept near corner 0: %v", p0)
+		testing.expectf(t, p2 == [4]u8{255, 255, 0, 255}, "yellow kept near corner 2: %v", p2)
+	}
+	// One undo brings back the old layout and picture.
+	scene.undo(&s, &h)
+	mesh = scene.find_mesh(&s, id)
+	testing.expect(t, mesh.group_images[0] == "old.png", "undo restores the old picture")
+	testing.expect(t, scene.mesh_uvs_overlap(mesh^), "undo restores the old layout")
+}

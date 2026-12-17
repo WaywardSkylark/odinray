@@ -213,3 +213,43 @@ mesh_unwrap_step :: proc(s: ^Scene, h: ^History, id: Mesh_ID, margin: f32 = 0.02
 	mesh_edit_commit(s, h, id, before)
 	return true
 }
+
+// Whether two faces share texture space, or a texture place lies outside the square, so paint on
+// one face would also show on another. Checked on a coarse grid of sample points.
+mesh_uvs_overlap :: proc(m: Mesh) -> bool {
+	GRID :: 128
+	owner := make([]i32, GRID * GRID, context.temp_allocator)
+	for &o in owner do o = -1
+	for f, fi in m.faces {
+		if f.count < 3 do continue
+		for k in 0 ..< f.count {
+			uv := m.corners[f.first + k].uv
+			if uv.x < -0.001 || uv.x > 1.001 || uv.y < -0.001 || uv.y > 1.001 do return true
+		}
+		a := m.corners[f.first].uv
+		for k in 1 ..< f.count - 1 {
+			b := m.corners[f.first + k].uv
+			c := m.corners[f.first + k + 1].uv
+			area := (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+			if abs(area) < 1e-12 do continue
+			x0 := max(int(min(a.x, b.x, c.x) * GRID), 0)
+			x1 := min(int(max(a.x, b.x, c.x) * GRID), GRID - 1)
+			y0 := max(int(min(a.y, b.y, c.y) * GRID), 0)
+			y1 := min(int(max(a.y, b.y, c.y) * GRID), GRID - 1)
+			for y in y0 ..= y1 {
+				for x in x0 ..= x1 {
+					p := [2]f32{(f32(x) + 0.5) / GRID, (f32(y) + 0.5) / GRID}
+					w0 := ((b.x - p.x) * (c.y - p.y) - (c.x - p.x) * (b.y - p.y)) / area
+					w1 := ((c.x - p.x) * (a.y - p.y) - (a.x - p.x) * (c.y - p.y)) / area
+					w2 := 1 - w0 - w1
+					// Strictly inside, so neighbours that only share an edge do not count.
+					if w0 <= 1e-4 || w1 <= 1e-4 || w2 <= 1e-4 do continue
+					cell := &owner[y * GRID + x]
+					if cell^ >= 0 && cell^ != i32(fi) do return true
+					cell^ = i32(fi)
+				}
+			}
+		}
+	}
+	return false
+}

@@ -86,6 +86,13 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
 	}
+	if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id); !rok do return nil, false, rmsg
+	m = scene.find_mesh(s, mesh_id)
+	if m == nil do return nil, false, "mesh does not exist"
+	img = m.group_images[group]
+	if img != "" && texture.texture_is_painted(img) {
+		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
+	}
 	existing_tex: ^texture.Texture
 	if img != "" {
 		t, tok, tmsg := texture.load_mesh_group(m, group)
@@ -126,6 +133,113 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	m.version += 1
 	scene.touch(s)
 	return new_tex, true, ""
+}
+
+// Lay a mesh's texture out again when its places overlap or leave the square (meshes made before
+// shapes got their own layout, or imported that way), so a stroke on one face cannot show on
+// another. Pictures already on it are carried over to the new layout, so it looks the same.
+// One undo step, which also brings the old pictures back.
+@(private)
+paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID) -> (ok: bool, message: string) {
+	m := scene.find_mesh(s, mesh_id)
+	if m == nil do return false, "mesh does not exist"
+	if !mesh_has_uvs(m^) || !scene.mesh_uvs_overlap(m^) do return true, ""
+	old_tex := make([]^texture.Texture, len(m.groups), context.temp_allocator)
+	for g in 0 ..< min(len(m.groups), len(m.group_images)) {
+		if m.group_images[g] == "" do continue
+		t, tok, tmsg := texture.load_mesh_group(m, g)
+		if !tok do return false, tmsg
+		old_tex[g] = t
+	}
+	old_uv := make([][2]f32, len(m.corners), context.temp_allocator)
+	for c, i in m.corners do old_uv[i] = c.uv
+	before: scene.Mesh
+	if h != nil do before = scene.mesh_edit_begin(s, mesh_id)
+	if !scene.mesh_unwrap(m, 0.02) {
+		if h != nil do scene.mesh_destroy(&before)
+		return false, "could not lay out the mesh's texture for painting"
+	}
+	for t, g in old_tex {
+		if t == nil do continue
+		pixels := paint_transfer(m^, g, old_uv, t)
+		paint_serial += 1
+		name := fmt.aprintf("paint-mesh%d-group%d-%d.png", mesh_id, g, paint_serial)
+		new_tex := texture.texture_register_painted(name, max(t.width, PAINT_SIZE), max(t.height, PAINT_SIZE), pixels)
+		new_tex.owner_scene = s
+		new_tex.owner_mesh = mesh_id
+		new_tex.paint_dirty = true
+		delete(m.group_images[g])
+		m.group_images[g] = name
+		if g < len(m.group_texture_paths) {
+			delete(m.group_texture_paths[g])
+			m.group_texture_paths[g] = strings.clone("")
+		}
+	}
+	m.version += 1
+	if h != nil do scene.mesh_edit_commit(s, h, mesh_id, before)
+	scene.touch(s)
+	return true, ""
+}
+
+// A new picture for group g in the mesh's current layout: every face's texels copied from where
+// that face was in the old picture (old_uv, one per corner), then grown a few texels past the
+// face edges so filtering at the seams picks up the face's own colour.
+@(private)
+paint_transfer :: proc(m: scene.Mesh, g: int, old_uv: [][2]f32, old: ^texture.Texture) -> []u8 {
+	// Faces get less room each in the new layout, so never go below the usual paint size.
+	w, hgt := max(old.width, PAINT_SIZE), max(old.height, PAINT_SIZE)
+	pixels := make([]u8, w * hgt * 4)
+	if len(pixels) > 0 do mem.set(&pixels[0], 255, len(pixels))
+	filled := make([]bool, w * hgt, context.temp_allocator)
+	for f in m.faces {
+		if int(f.group) != g || f.count < 3 do continue
+		ia := f.first
+		a := m.corners[ia].uv * [2]f32{f32(w), f32(hgt)}
+		for k in 1 ..< f.count - 1 {
+			ib, ic := f.first + k, f.first + k + 1
+			b := m.corners[ib].uv * [2]f32{f32(w), f32(hgt)}
+			c := m.corners[ic].uv * [2]f32{f32(w), f32(hgt)}
+			area := (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)
+			if abs(area) < 1e-9 do continue
+			x0 := max(int(min(a.x, b.x, c.x)), 0)
+			x1 := min(int(max(a.x, b.x, c.x)), w - 1)
+			y0 := max(int(min(a.y, b.y, c.y)), 0)
+			y1 := min(int(max(a.y, b.y, c.y)), hgt - 1)
+			for y in y0 ..= y1 {
+				for x in x0 ..= x1 {
+					p := [2]f32{f32(x) + 0.5, f32(y) + 0.5}
+					w0 := ((b.x - p.x) * (c.y - p.y) - (c.x - p.x) * (b.y - p.y)) / area
+					w1 := ((c.x - p.x) * (a.y - p.y) - (a.x - p.x) * (c.y - p.y)) / area
+					w2 := 1 - w0 - w1
+					if w0 < 0 || w1 < 0 || w2 < 0 do continue
+					src := old_uv[ia] * w0 + old_uv[ib] * w1 + old_uv[ic] * w2
+					sx := clamp(int((src.x - math.floor(src.x)) * f32(old.width)), 0, old.width - 1)
+					sy := clamp(int((src.y - math.floor(src.y)) * f32(old.height)), 0, old.height - 1)
+					copy(pixels[(y * w + x) * 4:][:4], old.pixels[(sy * old.width + sx) * 4:][:4])
+					filled[y * w + x] = true
+				}
+			}
+		}
+	}
+	// Grow the faces into the padding around them.
+	for _ in 0 ..< 4 {
+		grown := make([]bool, len(filled), context.temp_allocator)
+		copy(grown, filled)
+		for y in 0 ..< hgt {
+			for x in 0 ..< w {
+				if filled[y * w + x] do continue
+				for d in ([4][2]int{{1, 0}, {-1, 0}, {0, 1}, {0, -1}}) {
+					nx, ny := x + d.x, y + d.y
+					if nx < 0 || ny < 0 || nx >= w || ny >= hgt || !filled[ny * w + nx] do continue
+					copy(pixels[(y * w + x) * 4:][:4], pixels[(ny * w + nx) * 4:][:4])
+					grown[y * w + x] = true
+					break
+				}
+			}
+		}
+		filled = grown
+	}
+	return pixels
 }
 
 // Make sure a mesh group has a paintable texture. If it has no picture, a white 1024x1024

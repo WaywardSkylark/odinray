@@ -46,4 +46,4 @@ language in the scene file.
 - The viewport keeps a linear copy of each texture at 16 bytes per texel.
 - A painted texture keeps a raw pointer into the scene.
 - glTF blend-mode transparency draws solid; an imported model has one colour.
-- Painting a model whose texture layout reuses one area on several faces paints all of them. New meshes give every face its own area; models made with odinray before 1.0.0 or imported with shared areas keep theirs.
+- When painting starts on a model whose texture layout reuses one area on several faces (models made before 1.0.0, or imported that way), odinray lays the texture out again so every face has its own area, and carries the picture already on it across so it looks the same. Ctrl+Z puts the old layout back. The model's file is rewritten with the new layout when the scene is saved.
