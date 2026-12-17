@@ -76,8 +76,11 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	ui.title_strip(c, {0, 0, c.w, panellayout.TOP_H})
 	name := filepath.stem(string(path_buf[:path_len])) if path_len > 0 else "untitled"
 	title := fmt.tprintf("%s%s", name, "*" if dirty else "")
-	ui.text_at(c, ui.viewport(c), 6, 6, "odinray", ui.COLORS.title_text)
-	title_clip := ui.Rect{6 + ui.text_width("odinray "), 0, panellayout.TOP_FILE_X - 10 - ui.text_width("odinray "), panellayout.TOP_H}
+	// The app's name in the display font, with a shadow: the light is top left.
+	ui.display_text_at(c, ui.viewport(c), 5, 6, "odinray", ui.COLORS.border)
+	ui.display_text_at(c, ui.viewport(c), 4, 5, "odinray", ui.COLORS.title_text)
+	name_x := 4 + ui.display_width("odinray") + 5
+	title_clip := ui.Rect{name_x, 0, panellayout.TOP_FILE_X - 1 - name_x, panellayout.TOP_H}
 	ui.text_at(c, title_clip, title_clip.x, 6, ui.path_end(title, title_clip.w), ui.COLORS.hover)
 
 	file_labels: [7]string

@@ -5,6 +5,7 @@ package ui
 
 import "core:fmt"
 import "core:strconv"
+import "core:strings"
 import "src:sound"
 
 Pointer :: struct {
@@ -76,9 +77,13 @@ Rect :: struct { x, y, w, h: int }
 Colors :: struct {
 	background, border, text, dim, hover, pressed, accent: u32,
 	bevel_light, bevel_dark, title, title_left, title_right, title_text, button, field, key: u32,
+	editing: u32,   // a field while you type in it
 }
 
-COLORS :: Colors{
+// The panel palette in use: Sky unless the settings file or --palette chooses Mint.
+COLORS := PALETTE_SKY
+
+PALETTE_SKY :: Colors{
 	// A bright late-90s edutainment palette of our own: pale blue desktop, chunky
 	// cornflower controls, orange selection and lemon hover.
 	background = 0x004FC8C0,
@@ -97,6 +102,36 @@ COLORS :: Colors{
 	button      = 0x00FFD84F,
 	field       = 0x00FFF6D8,
 	key         = 0x00103040,
+	editing     = 0x00FFFFFF,
+}
+
+// Mint: green panels, peach buttons.
+PALETTE_MINT :: Colors{
+	background = 0x004CC890, border = 0x000A2018, text = 0x000A2018, dim = 0x000A2A1C,
+	hover = 0x00FFF07A, pressed = 0x00FF7FBF, accent = 0x00FF9A3A,
+	bevel_light = 0x00E0FFF0, bevel_dark = 0x00186A48,
+	title = 0x000A4A3A, title_left = 0x000A4A3A, title_right = 0x00B0381A, title_text = 0x00FFFFFF,
+	button = 0x00FFD0A0, field = 0x00F0FFF6, key = 0x000A2A1C, editing = 0x00FFFFFF,
+}
+
+PALETTES := [2]Colors{PALETTE_SKY, PALETTE_MINT}
+PALETTE_NAMES := [2]string{"Sky", "Mint"}
+PALETTE_KEYS := [2]string{"sky", "mint"}   // as written in the settings file and given to --palette
+
+// The palette named by key ("sky" or "mint", any case), or -1.
+palette_index :: proc(key: string) -> int {
+	for k, i in PALETTE_KEYS do if strings.equal_fold(k, key) do return i
+	return -1
+}
+
+set_palette :: proc(index: int) {
+	if index >= 0 && index < len(PALETTES) do COLORS = PALETTES[index]
+}
+
+// Which palette is in use, or 0 when COLORS has been changed by hand.
+current_palette :: proc() -> int {
+	for p, i in PALETTES do if p == COLORS do return i
+	return 0
 }
 
 ROW_H :: 11
@@ -177,7 +212,16 @@ draw_title_bar :: proc(c: ^Context, clip: Rect, r: Rect, title: string, text_y: 
 		fill_at(c, clip, x0 + x, y0, 1, h, col)
 	}
 	fill_at(c, clip, x0, y0 + h - 1, w, 1, COLORS.hover)
-	if title != "" do text_at(c, clip, x0 + PAD, text_y, title, COLORS.title_text)
+	if title == "" do return
+	tx := x0 + 2
+	if ic := icon_for("odinray"); ic != nil {
+		_, ih := icon_size(ic)
+		draw_pixel_icon(c, clip, tx, y0 + (h - 1 - ih) / 2, ic)
+		tx += 13
+	}
+	ty := y0 + (h - 1 - 7) / 2
+	display_text_at(c, clip, tx + 1, ty + 1, title, COLORS.border)   // shadow: the light is top left
+	display_text_at(c, clip, tx, ty, title, COLORS.title_text)
 }
 
 panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
@@ -186,7 +230,11 @@ panel :: proc(c: ^Context, x, y, w, h: int, title: string, clip: ^Rect = nil) {
 	if r.w <= 0 || r.h <= 0 do return
 	if inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	draw_bevel(c, cr, r, COLORS.background, true)
-	if title != "" do draw_title_bar(c, r, r, title, r.y + PAD)
+	if title != "" {
+		// A window frame: a dark line inside the raised bevel, so the panel reads as one window.
+		draw_border(c, cr, Rect{r.x + 2, r.y + 2, r.w - 4, r.h - 4}, COLORS.bevel_dark)
+		draw_title_bar(c, r, r, title, r.y + PAD)
+	}
 }
 
 // A path cut to w pixels by keeping its end, so the file's own name shows: "...levels/room.bsp".
@@ -237,9 +285,34 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 		fill = COLORS.hover
 	}
 	draw_bevel(c, cr, r, fill, !pressed)
-	tw := text_width(text)
-	text_at(c, r, r.x + (r.w - tw) / 2, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text if enabled else COLORS.dim)
+	button_label(c, r, text, enabled, pressed)
 	return fired
+}
+
+// A button's face: its icon (when it has one) then its label in the display font, centred; the
+// body font when the display font does not fit. Pressed, the face moves one pixel down and right,
+// as if pushed in.
+button_label :: proc(c: ^Context, r: Rect, text: string, enabled, pressed: bool) {
+	ic := icon_for(text)
+	iw, ih := icon_size(ic)
+	gap := 3 if ic != nil else 0
+	inner := r.w - 6
+	tw := display_width(text)
+	display := iw + gap + tw <= inner && r.h >= 11
+	if !display do tw = text_width(text)
+	if iw + gap + tw > inner || r.h < ih + 4 {
+		ic = nil
+		iw, gap = 0, 0
+	}
+	push := 1 if pressed else 0
+	x := r.x + (r.w - (iw + gap + tw)) / 2 + push
+	color := COLORS.text if enabled else COLORS.dim
+	if ic != nil do draw_pixel_icon(c, r, x, r.y + (r.h - ih) / 2 + push, ic, !enabled)
+	if display {
+		display_text_at(c, r, x + iw + gap, r.y + (r.h - 7) / 2 + push, text, color)
+	} else {
+		text_at(c, r, x + iw + gap, r.y + (r.h - GLYPH_H) / 2 + push, text, color)
+	}
 }
 
 toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^Rect = nil) -> bool {
@@ -266,8 +339,17 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	if pressed do fill = COLORS.pressed
 	else if hit do fill = COLORS.hover
 	if on do fill = COLORS.accent
-	draw_bevel(c, cr, r, fill, !pressed)
-	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
+	// On is pushed in and ticked, so it reads without its colour.
+	down := pressed || on
+	draw_bevel(c, cr, r, fill, !down)
+	push := 1 if down else 0
+	box := Rect{r.x + 3 + push, r.y + (r.h - 9) / 2 + push, 9, 9}
+	draw_bevel(c, r, box, COLORS.field, false)
+	if on {
+		tick := [?][2]int{{2, 4}, {3, 5}, {4, 6}, {5, 5}, {6, 4}, {7, 3}, {8, 2}}
+		for p in tick do fill_at(c, r, box.x + p[0] - 1, box.y + p[1] - 1, 2, 2, COLORS.text)
+	}
+	text_at(c, r, box.x + box.w + 3, r.y + (r.h - GLYPH_H) / 2 + push, text, COLORS.text)
 	if changed {
 		sound.play(.Toggle_On if !on else .Toggle_Off)
 		return !on
@@ -462,10 +544,16 @@ drag_number :: proc(
 		}
 	}
 
-	draw_bevel(c, r, r, COLORS.field, false)
-	border := COLORS.border
-	if (c.active == id && c.pointer.down) || c.focus_id == id do border = COLORS.accent
-	draw_border(c, r, r, border)
+	// Raised at rest: the value can be changed. While typing it sinks in, turns white and gets an
+	// orange frame two pixels thick, so the editing state shows without relying on colour alone.
+	editing := c.focus_id == id
+	draw_bevel(c, r, r, COLORS.editing if editing else COLORS.field, !editing)
+	if editing {
+		draw_border(c, r, r, COLORS.accent)
+		draw_border(c, r, Rect{r.x + 1, r.y + 1, r.w - 2, r.h - 2}, COLORS.accent)
+	} else if c.active == id && c.pointer.down {
+		draw_border(c, r, r, COLORS.accent)
+	}
 	text_at(c, r, r.x + label_y, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
 	if c.focus_id == id {
 		text := string(c.number_buf[:c.number_len])

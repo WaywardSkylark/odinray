@@ -35,7 +35,11 @@ dropdown :: proc(
 	draw_bevel(c, r, r, COLORS.hover if hit else COLORS.button, !(open && c.pointer.down))
 	label := names[current] if current >= 0 && current < len(names) else ""
 	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, label, COLORS.text)
-	text_at(c, r, r.x + r.w - PAD - GLYPH_W, r.y + (r.h - GLYPH_H) / 2, "v", COLORS.dim)
+	// A raised arrow button at the right end: the list opens downwards.
+	ab := Rect{r.x + r.w - 14, r.y + 2, 12, r.h - 4}
+	draw_bevel(c, r, ab, COLORS.button, !(open && c.pointer.down))
+	ax, ay := ab.x + 2, ab.y + (ab.h - 4) / 2
+	for k in 0 ..< 4 do fill_at(c, r, ax + k, ay + k, 8 - 2 * k, 1, COLORS.text)
 	if open {
 		c.overlay = Overlay{active = true, id = id, rect = r, clip = cr, current = current}
 		c.overlay.count = min(len(names), MAX_DROPDOWN_ROWS)

@@ -55,7 +55,7 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		ui.text_at(c, card, card.x + 5, row_y + 4, "nothing yet: click a", ui.COLORS.text)
 		ui.text_at(c, card, card.x + 5, row_y + 14, "thing in the picture", ui.COLORS.text)
 	} else {
-		ui.draw_icon(c, card, node_icon(n), card.x + 13, row_y + 6, node_tint(s, n))
+		ui.draw_icon(c, card, node_icon(n), card.x + 13, row_y + 6, node_tint(s, n), small = true)
 		name_clip := ui.Rect{card.x + 25, row_y, card.w - 30, ui.GLYPH_H + 4}
 		ui.text_at(c, name_clip, name_clip.x, row_y + 3, n.name, ui.COLORS.text)
 		fix := ui.Rect{card.x + 4, card.y + card.h - panellayout.PAINT_FIX_H - 4, card.w - 8 - ui.SHADOW, panellayout.PAINT_FIX_H}

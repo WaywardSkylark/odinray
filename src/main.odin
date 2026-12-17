@@ -34,6 +34,7 @@ import "src:texture"
 
 FB_W :: 640
 FB_H :: 360
+SPLASH_SECONDS :: f32(1.5)
 
 USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
@@ -46,6 +47,8 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
+  --splash         with --shot: draw the startup splash
+  --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      Quake/Quake II palette folder (id1/ or baseq2/ pak0.pak); may be unused for Q3/OA (optional)
@@ -260,6 +263,14 @@ toggle_sounds_setting :: proc(path: string) -> (enabled: bool, saved: bool) {
 	sound.set_enabled(enabled)
 	if path != "" do saved = sound.save_settings(path, settings)
 	return
+}
+
+// Keep the palette name in the settings file at path, leaving its other settings as they are.
+save_palette_setting :: proc(path, name: string) -> bool {
+	if path == "" do return false
+	settings := sound.load_settings(path)
+	sound.set_settings_palette(&settings, name)
+	return sound.save_settings(path, settings)
 }
 
 // Only the real window opens audio; --shot, --level, --save and tests never do.
@@ -858,6 +869,8 @@ main :: proc() {
 	shot, scene_path, save_path, import_path, level_game, level_out, game_dir: string
 	use_trace := false
 	with_panel := false
+	shot_splash := false
+	palette_given := false   // --palette wins over the settings file
 	w, h := FB_W, FB_H
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -872,6 +885,16 @@ main :: proc() {
 			level_bake = true
 		case "--panel":
 			with_panel = true
+		case "--splash":   // with --shot: draw the startup splash
+			shot_splash = true
+		case "--palette":   // the panel colours for this run: sky or mint
+			if i + 1 >= len(args) || ui.palette_index(args[i + 1]) < 0 {
+				fmt.eprintf("odinray: --palette needs sky or mint\n%s", USAGE)
+				os.exit(2)
+			}
+			i += 1
+			ui.set_palette(ui.palette_index(args[i]))
+			palette_given = true
 		case "--tab1":   // with --panel: show the Look tab
 			panel_tab = panellayout.TAB_LOOK
 		case "--tab3":   // with --panel: show the Sky tab
@@ -1025,6 +1048,10 @@ main :: proc() {
 			}
 			draw_panel(&c, &s, &h, 2)
 		}
+		if shot_splash {
+			c := ui.Context{framebuffer = pixels, w = w, h = h, pointer = {x = -1, y = -1}}
+			ui.draw_splash(&c, 1, "Ready")
+		}
 		if !save_png(shot, pixels, w, h) {
 			fmt.eprintf("odinray: could not write %s\n", shot)
 			os.exit(1)
@@ -1047,6 +1074,7 @@ main :: proc() {
 		if settings_path != "" {
 			settings := sound.load_settings(settings_path)
 			sound.set_enabled(settings.enabled)
+			if !palette_given do ui.set_palette(ui.palette_index(sound.settings_palette(&settings)))
 		}
 		delete(settings_path)
 		audio_open = sound.open_device()
@@ -1109,6 +1137,19 @@ main :: proc() {
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
 	defer edit_destroy()
 	defer export_job_shutdown(&export_job)
+	// The splash, for a moment at start or until a click or Esc.
+	splash_start := time.now()
+	for {
+		shown := f32(time.duration_seconds(time.since(splash_start)))
+		if shown >= SPLASH_SECONDS do break
+		raw := platform.poll(&win, typing = false)
+		if raw.quit do return
+		if raw.pressed || raw.escape do break
+		sc := ui.Context{framebuffer = screen, w = w, h = h, pointer = {x = -1, y = -1}}
+		ui.draw_splash(&sc, shown / SPLASH_SECONDS, "Starting")
+		platform.present(&win, screen)
+		platform.rest(16)
+	}
 	for {
 		rig_weight_cache_ready := false   // each frame prepares the weight brush cache once
 		job_state_before := export_job_current_state(&export_job)

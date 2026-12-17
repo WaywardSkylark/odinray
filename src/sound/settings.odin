@@ -10,8 +10,20 @@ import sdl "vendor:sdl3"
 
 SETTINGS_FILE_NAME :: "settings.txt"
 
+// The file also keeps the panel palette's name, so one settings file serves the whole app.
 Settings :: struct {
 	enabled: bool,
+	palette: [16]u8,   // "sky" or "mint"; empty means the default
+	palette_len: int,
+}
+
+settings_palette :: proc(s: ^Settings) -> string {
+	return string(s.palette[:s.palette_len])
+}
+
+set_settings_palette :: proc(s: ^Settings, name: string) {
+	s.palette_len = min(len(name), len(s.palette))
+	copy(s.palette[:], name[:s.palette_len])
 }
 
 default_settings :: proc() -> Settings {
@@ -60,7 +72,9 @@ load_settings :: proc(path: string) -> Settings {
 		value = strings.trim_space(value)
 		if len(key) == 0 || len(value) == 0 do continue
 
-		if strings.equal_fold(key, "enabled") || strings.equal_fold(key, "sounds") {
+		if strings.equal_fold(key, "palette") {
+			set_settings_palette(&settings, value)
+		} else if strings.equal_fold(key, "enabled") || strings.equal_fold(key, "sounds") {
 			if parsed, ok := parse_bool(value); ok {
 				settings.enabled = parsed
 			}
@@ -76,8 +90,15 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	if dir != "" && dir != "." {
 		if err := os.make_directory_all(dir); err != nil && !os.is_dir(dir) do return false
 	}
-	text := "enabled=true\n" if settings.enabled else "enabled=false\n"
-	return os.write_entire_file(path, transmute([]u8)text) == nil
+	settings := settings
+	b := strings.builder_make(context.temp_allocator)
+	strings.write_string(&b, "enabled=true\n" if settings.enabled else "enabled=false\n")
+	if p := settings_palette(&settings); p != "" {
+		strings.write_string(&b, "palette=")
+		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	return os.write_entire_file(path, b.buf[:]) == nil
 }
 
 // Full path of odinray's settings file under SDL's preference directory. Returns a string
