@@ -131,7 +131,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, fmt.tprintf("level game %s bake %s", keys[clamp(s.level.game, 0, len(keys) - 1)], "on" if s.level.bake else "off"))
 		wline(w)
 	}
-	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 {
+	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 || k.exposure != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
 		wstr(w, " glow ")
@@ -140,6 +140,10 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wfloat(w, k.horizon_glow)
 		wstr(w, " haze ")
 		wfloat(w, k.haze)
+		if k.exposure != 0 {
+			wstr(w, " exposure ")
+			wfloat(w, k.exposure)
+		}
 		wline(w)
 	}
 	for l in s.lights {
@@ -694,12 +698,37 @@ item_kind_from_name :: proc(name: string) -> (kind: scene.Item_Kind, ok: bool) {
 }
 
 read_atmosphere :: proc(r: ^Reader, s: ^scene.Scene) {
-	if !need(r, 9) || !words(r, 1, "sun") || !words(r, 3, "glow") || !words(r, 5, "horizon") || !words(r, 7, "haze") do return
+	if r.err != "" do return
+	if len(r.fields) != 9 && len(r.fields) != 11 {
+		fail(r, fmt.tprintf("expected 9 fields, got %d", len(r.fields)))
+		return
+	}
+	if !words(r, 1, "sun") || !words(r, 3, "glow") || !words(r, 5, "horizon") || !words(r, 7, "haze") do return
 	s.sky.sun_disc = integer(r, 2) != 0
 	s.sky.sun_glow = num(r, 4)
 	s.sky.horizon_glow = num(r, 6)
 	s.sky.haze = num(r, 8)
 	if s.sky.sun_glow < 0 || s.sky.horizon_glow < 0 || s.sky.haze < 0 do fail(r, "atmosphere values must not be negative")
+	if r.err != "" do return
+	if len(r.fields) == 11 {
+		if !words(r, 9, "exposure") do return
+		v, ok := strconv.parse_f32(r.fields[10])
+		if !ok {
+			fail(r, fmt.tprintf("bad exposure \"%s\"", r.fields[10]))
+			return
+		}
+		if math.is_nan(v) || math.is_inf(v, 0) {
+			fail(r, "exposure must be a finite number")
+			return
+		}
+		if v < -3 || v > 5 {
+			fail(r, "exposure must be between -3 and 5 stops")
+			return
+		}
+		s.sky.exposure = v
+	} else {
+		s.sky.exposure = 0
+	}
 }
 
 // pattern M checker|stripes|noise color R G B scale S

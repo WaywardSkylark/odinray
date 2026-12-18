@@ -305,9 +305,12 @@ settle_check :: proc(r: ^Renderer) -> bool {
 		cur.samples = make([]u32, nx * ny)
 	}
 	inv := 1 / f32(r.full_samples)
+	stops := r.snap.scene.sky.exposure
 	for sy in 0 ..< ny {
 		for sx in 0 ..< nx {
-			cur.samples[sy * nx + sx] = maths.pack_rgb(r.snap.accum[(sy * 4) * r.w + sx * 4] * inv)
+			c := r.snap.accum[(sy * 4) * r.w + sx * 4] * inv
+			if stops != 0 do c = scene.exposure_color(c, stops)
+			cur.samples[sy * nx + sx] = maths.pack_rgb(c)
 		}
 	}
 	cur.pass = r.full_samples
@@ -508,11 +511,14 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 		return
 	}
 	inv := 1 / f32(max(r.passes, 1))
+	stops := r.snap.scene.sky.exposure
 	tw, th := r.w, r.h
 	if r.scale == 1 {
 		for y in 0 ..< r.out_h {
 			for x in 0 ..< r.out_w {
-				out[y * r.out_w + x] = maths.pack_rgb(r.snap.accum[y * tw + x] * inv)
+				c := r.snap.accum[y * tw + x] * inv
+				if stops != 0 do c = scene.exposure_color(c, stops)
+				out[y * r.out_w + x] = maths.pack_rgb(c)
 			}
 		}
 		return
@@ -528,7 +534,9 @@ resolve :: proc(r: ^Renderer, out: []u32) {
 			c01 := r.snap.accum[y1 * tw + x0]
 			c11 := r.snap.accum[y1 * tw + x1]
 			c := (c00 * (1 - wx) + c10 * wx) * (1 - wy) + (c01 * (1 - wx) + c11 * wx) * wy
-			out[y * r.out_w + x] = maths.pack_rgb(c * inv)
+			c *= inv
+			if stops != 0 do c = scene.exposure_color(c, stops)
+			out[y * r.out_w + x] = maths.pack_rgb(c)
 		}
 	}
 }

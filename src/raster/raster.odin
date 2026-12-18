@@ -273,6 +273,22 @@ draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID)
 	}
 }
 
+// Picture exposure is a post pass over the finished preview: decode the sRGB bytes back to
+// linear, apply the same tone curve as the raytracer, and repack. Exposure 0 skips this whole
+// pass, so the preview stays byte-identical.
+@(private)
+apply_exposure :: proc(t: ^Target, stops: f32) {
+	if stops == 0 do return
+	for p, i in t.color {
+		c := maths.Vec3{
+			SRGB_INV[int((p >> 16) & 0xff)],
+			SRGB_INV[int((p >> 8) & 0xff)],
+			SRGB_INV[int(p & 0xff)],
+		}
+		t.color[i] = pack_rgb_fast(scene.exposure_color(c, stops))
+	}
+}
+
 draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile, hover: scene.Node_ID = 0) {
 	t0: time.Tick
 	if profile != nil do t0 = time.tick_now()
@@ -371,6 +387,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		profile.haze = time.duration_milliseconds(time.tick_diff(t0, now))
 		t0 = now
 	}
+	if s.sky.exposure != 0 do apply_exposure(t, s.sky.exposure)
 	t.sel_visible = false
 	if hover != 0 && hover != selected do hover_ring(t, hover, s)
 	if selected != 0 do outline(t, selected, s)

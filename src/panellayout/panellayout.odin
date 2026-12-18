@@ -222,10 +222,10 @@ PAINT_SWATCH_W :: 28
 PAINT_SWATCH_STEP :: 32
 
 // Sky tab rows: the dome/compass handle, the four original sun controls, Sun from here,
-// the sun colour field, its Strength slider and the render-quality hint. Everything fits
-// between CONTENT_Y (58) and tray_y(360) = 316; the last hint line ends at 312.
+// the sun colour field, its Strength and Exposure sliders and the one-line render-quality
+// hint. Everything fits between CONTENT_Y (58) and tray_y(360) = 316; the hint ends at 312.
 SKY_DOME_Y :: CONTENT_Y
-SKY_DOME_H :: 54
+SKY_DOME_H :: 46
 SKY_ROW_H :: 16
 SKY_SUN_DISC_Y :: SKY_DOME_Y + SKY_DOME_H + 1
 SKY_GLOW_Y :: SKY_SUN_DISC_Y + SKY_ROW_H + 1
@@ -236,9 +236,12 @@ SKY_FROM_HERE_H :: 18
 SKY_COLOR_Y :: SKY_FROM_HERE_Y + SKY_FROM_HERE_H + 2
 SKY_STRENGTH_Y :: SKY_COLOR_Y + ui.COLOR_FIELD_H + 1
 SKY_STRENGTH_H :: 16
-SKY_HINT_Y :: SKY_STRENGTH_Y + SKY_STRENGTH_H + 2
-SKY_HINT_LINE2_Y :: SKY_HINT_Y + ui.GLYPH_H
-SKY_LAST_ROW_END :: SKY_HINT_LINE2_Y + ui.GLYPH_H
+SKY_EXPOSURE_Y :: SKY_STRENGTH_Y + SKY_STRENGTH_H + 1
+SKY_EXPOSURE_H :: 16
+SKY_HINT_Y :: SKY_EXPOSURE_Y + SKY_EXPOSURE_H + 1
+SKY_LAST_ROW_END :: SKY_HINT_Y + ui.GLYPH_H
+SKY_EXPOSURE_MIN :: -3   // stops: 0 is normal, +1 twice as bright, -1 half
+SKY_EXPOSURE_MAX :: 5
 
 SKY_SUN_DISC_LABEL :: "Sun disc"
 SKY_GLOW_LABEL :: "Glow"
@@ -246,9 +249,9 @@ SKY_HORIZ_LABEL :: "Horiz"
 SKY_HAZE_LABEL :: "Haze"
 SKY_COLOR_LABEL :: "Sun"
 SKY_STRENGTH_LABEL :: "Strength"
+SKY_EXPOSURE_LABEL :: "Exposure"
 SKY_FROM_HERE_LABEL :: "Sun from here"
-SKY_HINT_LINE1 :: "Render quality: pick"
-SKY_HINT_LINE2 :: "it in the tray below"
+SKY_HINT_LINE1 :: "Quality is in the tray"
 
 // Rig tab rows: a scrollable bone list, rename field, toggle row, weight-brush or pose
 // controls, and two hint/status lines, all between the tab content start (138) and
