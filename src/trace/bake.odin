@@ -23,11 +23,11 @@ Baker :: struct {
 BAKE_SAMPLES :: 64
 
 // Take the copy on the thread that owns the scene. samples rays per point; the seed fixes the result.
-bake_prepare :: proc(s: ^scene.Scene, samples := BAKE_SAMPLES, seed: u64 = 1) -> ^Baker {
+bake_prepare :: proc(s: ^scene.Scene, samples := BAKE_SAMPLES, seed: u64 = 1, lamp_exhaustive := false) -> ^Baker {
 	b := new(Baker)
 	b.samples = max(samples, 1)
 	b.seed = seed
-	b.snap = make_snapshot(1, 1, s, s.edit_count, nil, true, true, &b.heights, 4, &b.meshes)
+	b.snap = make_snapshot(1, 1, s, s.edit_count, nil, true, true, &b.heights, 4, &b.meshes, lamp_exhaustive)
 	b.snap.scene.bake = true
 	return b
 }

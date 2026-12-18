@@ -109,6 +109,7 @@ Flat_Scene :: struct {
 	bake:      bool,   // lightmap bake: the sky arrives only through rays that escape (see bake_prepare)
 	has_glass: bool,
 	lamp_samples: int,
+	lamp_exhaustive: bool,   // sample every lamp (tests and reference); false = importance sampled
 	lamps:    []Flat_Lamp,   // Lamp nodes, sampled at every diffuse hit
 	patterns: []Material_Pattern,
 	sun_dir:   Vec3,
@@ -122,6 +123,11 @@ Flat_Scene :: struct {
 Flat_Lamp :: struct {
 	pos, aim: Vec3,
 	lamp:     scene.Lamp,
+	// Cheap importance-sampling weight terms, filled once when the snapshot is made.
+	power:    f32,   // brightness times the brightest colour channel
+	radius2:  f32,
+	cos_inner, cos_outer: f32,
+	spot_on:  bool,
 }
 
 // What a ray found. Tests use this too, so the hit code has one home.
@@ -211,6 +217,7 @@ Renderer :: struct {
 	coarse:      bool,
 	settle:      bool,
 	lamp_samples: int,
+	lamp_exhaustive: bool,
 	settled:     bool,
 	settle_frames: [5]Settle_Frame,
 	preview:     []u32,

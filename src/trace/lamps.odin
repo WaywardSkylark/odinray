@@ -269,26 +269,150 @@ emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Fl
 	return true
 }
 
-// Light from every lamp at a diffuse hit at p facing n: one shadow ray each, to a random point on
-// the lamp's ball, so a bigger lamp gives softer shadows. Falls off with the square of the
-// distance (never nearer than the ball's radius) and with a spot's cone; glass tints it.
+// At most this many lamps are sampled directly at one diffuse hit; brighter lamps are given
+// proportionally more picks and the few dominant ones are always included.
+@(private)
+LAMP_PICKS :: 4
+
+// The spot cone using cosines cached on the snapshot lamp, matching scene.lamp_cone.
+@(private)
+lamp_weight_cone :: proc(l: Flat_Lamp, dir_from_lamp: Vec3) -> f32 {
+	if !l.spot_on do return 1
+	c := dot(l.aim, dir_from_lamp)
+	if c <= l.cos_outer do return 0
+	if c >= l.cos_inner do return 1
+	f := (c - l.cos_outer) / (l.cos_inner - l.cos_outer)
+	return f * f * (3 - 2 * f)
+}
+
+// A cheap estimate of a lamp's possible contribution, using no rays. It is only a sampling
+// weight: any positive value independent of the random ball point keeps the estimator unbiased.
+@(private)
+lamp_weight :: proc(l: Flat_Lamp, p, n: Vec3) -> f32 {
+	if l.power <= 0 do return 0
+	to := l.pos - p
+	d2 := dot(to, to)
+	if d2 < 1e-8 do return 0
+	nd := dot(n, to)
+	if nd <= -l.lamp.radius do return 0
+	cone := f32(1)
+	if l.spot_on {
+		cone = lamp_weight_cone(l, -to / math.sqrt(d2))
+		if cone <= 0 do return 0
+	}
+	// The exact contribution has nd / (d * d2); dropping 1/d keeps the weight cheap and still
+	// tracks the same falloff and horizon side. The radius adds a safe positive floor.
+	cos_w := max(nd, 0) + l.lamp.radius
+	return l.power * cone * cos_w / max(d2, l.radius2)
+}
+
+// The exact contribution of one lamp: one random point on its ball so a bigger lamp gives
+// softer shadows, square falloff (never nearer than the ball's radius), spot cone, glass tint.
+@(private)
+lamp_contribution :: proc(fs: ^Flat_Scene, p, n: Vec3, l: Flat_Lamp, rng: ^maths.Rng) -> Vec3 {
+	q := l.pos + random_unit(rng) * l.lamp.radius
+	to := q - p
+	d2 := dot(to, to)
+	if d2 < 1e-8 do return {}
+	d := math.sqrt(d2)
+	dir := to / d
+	cos_s := dot(n, dir)
+	if cos_s <= 0 do return {}
+	center := l.pos - p
+	cl := maths.length(center)
+	if cl < 1e-12 do return {}
+	cone := lamp_weight_cone(l, -center / cl)
+	if cone <= 0 do return {}
+	vis := lamp_vis(fs, p + n * surface_offset(p), dir, d)
+	if vis == {} do return {}
+	return vis * l.lamp.color * (l.lamp.brightness * cos_s * cone / max(d2, l.radius2))
+}
+
+@(private)
+lamp_is_certain :: proc(cert: []int, index: int) -> bool {
+	for c in cert do if c == index do return true
+	return false
+}
+
+// Light from lamps at a diffuse hit at p facing n. Small counts sample every lamp. With many
+// lamps, the cheap distance/cone/brightness estimate gives each a weight; clearly dominant lamps
+// are always sampled, and the rest are picked by systematic probability-proportional-to-size
+// sampling. Every pick is divided by its inclusion probability, so the mean is unchanged while
+// only a handful of shadow rays are traced.
 @(private)
 direct_lamps :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
+	if len(fs.lamps) == 0 do return {}
+	if fs.lamp_exhaustive || len(fs.lamps) <= LAMP_PICKS {
+		out := Vec3{}
+		for l in fs.lamps do out += lamp_contribution(fs, p, n, l, rng)
+		return out
+	}
+	WEIGHT_CACHE :: 256
+	weights: [WEIGHT_CACHE]f32
+	cached := len(fs.lamps) <= WEIGHT_CACHE
+	total := f32(0)
+	top_w: [LAMP_PICKS]f32
+	top_i: [LAMP_PICKS]int
+	for i in 0 ..< LAMP_PICKS {
+		top_w[i] = -1
+		top_i[i] = -1
+	}
+	for l, i in fs.lamps {
+		w := lamp_weight(l, p, n)
+		if cached do weights[i] = w
+		if w <= 0 do continue
+		total += w
+		if w > top_w[LAMP_PICKS - 1] {
+			pos := LAMP_PICKS - 1
+			for pos > 0 && w > top_w[pos - 1] do pos -= 1
+			for j := LAMP_PICKS - 1; j > pos; j -= 1 {
+				top_w[j] = top_w[j - 1]
+				top_i[j] = top_i[j - 1]
+			}
+			top_w[pos] = w
+			top_i[pos] = i
+		}
+	}
+	if total <= 0 do return {}
+
+	// Pull out dominant lamps as certainties until every remaining weight fits a grid step.
+	slots := LAMP_PICKS
+	remaining := total
+	cert: [LAMP_PICKS]int
+	cert_n := 0
+	for c in 0 ..< LAMP_PICKS {
+		if slots <= 0 || top_i[c] < 0 do break
+		if top_w[c] * f32(slots) > remaining {
+			cert[cert_n] = top_i[c]
+			cert_n += 1
+			slots -= 1
+			remaining -= top_w[c]
+		} else {
+			break
+		}
+	}
 	out := Vec3{}
-	for l in fs.lamps {
-		q := l.pos + random_unit(rng) * l.lamp.radius
-		to := q - p
-		d2 := dot(to, to)
-		if d2 < 1e-8 do continue
-		d := math.sqrt(d2)
-		dir := to / d
-		cos_s := dot(n, dir)
-		if cos_s <= 0 do continue
-		cone := scene.lamp_cone(l.lamp, l.aim, maths.normalize(p - l.pos))
-		if cone <= 0 do continue
-		vis := lamp_vis(fs, p + n * surface_offset(p), dir, d)
-		if vis == {} do continue
-		out += vis * l.lamp.color * (l.lamp.brightness * cos_s * cone / max(d2, l.lamp.radius * l.lamp.radius))
+	for c in 0 ..< cert_n do out += lamp_contribution(fs, p, n, fs.lamps[cert[c]], rng)
+	if slots <= 0 || remaining <= 0 do return out
+
+	// Systematic PPS over the remaining lamps: each lamp's inclusion probability is
+	// slots * weight / remaining, so its contribution is divided by that.
+	step := remaining / f32(slots)
+	next_t := maths.rng_f32(rng) * step
+	cum := f32(0)
+	picked := 0
+	for l, i in fs.lamps {
+		if lamp_is_certain(cert[:cert_n], i) do continue
+		w := weights[i] if cached else lamp_weight(l, p, n)
+		if w <= 0 do continue
+		cum += w
+		if picked < slots && cum >= next_t {
+			p_i := f32(slots) * w / remaining
+			if p_i > 1 do p_i = 1
+			out += lamp_contribution(fs, p, n, l, rng) / p_i
+			picked += 1
+			next_t += step
+		}
 	}
 	return out
 }
