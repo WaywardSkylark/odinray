@@ -189,7 +189,7 @@ extruding_and_deleting_faces_can_be_undone_and_an_edited_mesh_is_saved_with_its_
 	{
 		m := scene.find_mesh(&s, id)
 		own := m.source
-		m.source = "/nowhere/someones-model.glb"
+		m.source = strings.clone("/nowhere/someones-model.glb")
 		m.version += 1
 		glb := strings.concatenate({dir, "/odinray-test-edited-mesh1.glb"}, context.temp_allocator)
 		defer os.remove(glb)

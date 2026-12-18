@@ -11,6 +11,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
+import "src:savefile"
 import "src:scene"
 import "src:texture"
 
@@ -507,7 +508,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 				all_ok = false
 				continue
 			}
-			if os.write_entire_file(candidate, png) != nil {
+			if savefile.write(candidate, png) != nil {
 				all_ok = false
 				continue
 			}

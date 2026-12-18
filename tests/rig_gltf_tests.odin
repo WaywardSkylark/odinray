@@ -270,7 +270,7 @@ rig_gltf_save_scene_meshes_writes_side_glb_and_keeps_user_file :: proc(t: ^testi
 	user_data := "# a user's model that must not be overwritten\n"
 	_ = os.write_entire_file(user_obj, transmute([]u8)string(user_data))
 	m := rig_gltf_box()
-	m.source = user_obj
+	m.source = strings.clone(user_obj)
 	m.saved = m.version - 1
 	s: scene.Scene
 	defer scene.destroy(&s)
@@ -294,7 +294,7 @@ rig_gltf_save_scene_meshes_writes_side_glb_and_keeps_user_file :: proc(t: ^testi
 	user_glb_data := "not written by odinray"
 	_ = os.write_entire_file(user_glb, transmute([]u8)string(user_glb_data))
 	m2 := rig_gltf_box()
-	m2.source = user_glb
+	m2.source = strings.clone(user_glb)
 	m2.saved = m2.version - 1
 	id2 := scene.add_mesh(&s, m2)
 	scene.add_node(&s, "Rig2", scene.Shape(scene.Mesh_Ref{mesh = id2}), {0, 0, 0}, 0)

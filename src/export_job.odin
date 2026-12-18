@@ -27,7 +27,7 @@ Export_Job_State :: struct {
 	stage:            Export_Stage,
 	message_buf:      [256]u8,
 	message_len:      int,
-	out_buf:          [256]u8,
+	out_buf:          [PATH_CAP]u8,
 	out_len:          int,
 }
 

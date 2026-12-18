@@ -6,19 +6,23 @@ package sound
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "src:savefile"
 import sdl "vendor:sdl3"
 
 SETTINGS_FILE_NAME :: "settings.txt"
 
 // The file also keeps the panel palette's name, and the Level drawer's game folder and engine,
 // which belong to this computer rather than to a scene: one settings file serves the whole app.
+// The longest file path odinray keeps; a longer one is refused rather than cut short.
+PATH_CAP :: 1024
+
 Settings :: struct {
 	enabled: bool,
 	palette: [16]u8,   // "sky" or "mint"; empty means the default
 	palette_len: int,
-	game_folder: [160]u8,
+	game_folder: [PATH_CAP]u8,
 	game_folder_len: int,
-	engine: [160]u8,
+	engine: [PATH_CAP]u8,
 	engine_len: int,
 }
 
@@ -64,11 +68,18 @@ parse_bool :: proc(text: string) -> (value: bool, ok: bool) {
 // Read `path` as whitespace-tolerant key=value text with # or ; comments. A missing, unreadable,
 // garbled or invalid file silently yields the defaults instead of failing.
 load_settings :: proc(path: string) -> Settings {
-	settings := default_settings()
-	if path == "" do return settings
+	settings, _ := read_settings(path)
+	return settings
+}
+
+// The same, and whether the file could be read: false when it exists but can't be (locked, say),
+// so a save must not write the defaults over it. A missing file reads fine as the defaults.
+read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
+	settings = default_settings()
+	if path == "" || !os.exists(path) do return settings, true
 
 	data, read_err := os.read_entire_file(path, context.allocator)
-	if read_err != nil do return settings
+	if read_err != nil do return settings, false
 	defer delete(data)
 
 	text := string(data)
@@ -105,7 +116,7 @@ load_settings :: proc(path: string) -> Settings {
 			}
 		}
 	}
-	return settings
+	return settings, true
 }
 
 // Write the settings as plain text key=value lines, creating the parent directory if needed.
@@ -133,7 +144,7 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 		strings.write_string(&b, p)
 		strings.write_byte(&b, '\n')
 	}
-	return os.write_entire_file(path, b.buf[:]) == nil
+	return savefile.write(path, b.buf[:]) == nil
 }
 
 // Full path of odinray's settings file under SDL's preference directory. Returns a string

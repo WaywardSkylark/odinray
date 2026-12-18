@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
+import "src:savefile"
 import "src:scene"
 import "src:texture"
 
@@ -613,7 +614,7 @@ save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) 
 	if !wok do return false, wmsg
 	defer delete(bytes)
 	native := meshio_native_path(path)
-	if os.write_entire_file(native, bytes) != nil do return false, "could not write the file"
+	if savefile.write(native, bytes) != nil do return false, "could not write the file"
 	return true, ""
 }
 
@@ -622,6 +623,6 @@ save_gltf :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3)
 	if !wok do return false, wmsg
 	defer delete(text)
 	native := meshio_native_path(path)
-	if os.write_entire_file(native, transmute([]u8)text) != nil do return false, "could not write the file"
+	if savefile.write(native, transmute([]u8)text) != nil do return false, "could not write the file"
 	return true, ""
 }
