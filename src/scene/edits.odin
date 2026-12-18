@@ -447,6 +447,9 @@ same_kind :: proc(a, b: Node_Kind) -> bool {
 	case Arrival:
 		_, ok := b.(Arrival)
 		return ok
+	case Lamp:
+		kb, ok := b.(Lamp)
+		return ok && ka == kb
 	}
 	return b == nil
 }

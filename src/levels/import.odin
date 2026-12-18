@@ -300,13 +300,9 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		append(&result.nodes, node)
 	}
 	for li in imp.lights {
-		// A lamp the size of the Level room's, glowing so it exports back to the same light.
-		lamp := scene.ROOM_LAMP_RADIUS
-		em := li.color * (max(li.brightness, 0.05) / (LIGHT_PER_AREA * 4 * math.PI * lamp * lamp))
-		mat := scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 1, emission = em})
-		append(&result.materials, mat)
-		kind := scene.Node_Kind(scene.Shape(scene.Sphere{radius = lamp}))
-		node := scene.add_node_step(s, history, "Light", kind, options.at + li.position, mat) if history != nil else scene.add_node(s, "Light", kind, options.at + li.position, mat)
+		// A Lamp as bright as the light, so it exports back to the same light value.
+		kind := scene.Node_Kind(scene.Lamp{color = li.color, brightness = max(li.brightness, 0.05) / LAMP_LIGHT, radius = scene.LAMP_DEFAULT.radius})
+		node := scene.add_node_step(s, history, "Light", kind, options.at + li.position, white) if history != nil else scene.add_node(s, "Light", kind, options.at + li.position, white)
 		append(&result.nodes, node)
 	}
 	if history != nil do scene.one_action(history, from)

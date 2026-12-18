@@ -257,6 +257,12 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			"Sculpt this terrain's heights")
 		hint_clip := ui.Rect{X, panellayout.TERRAIN_HINT_Y, W, ui.GLYPH_H}
 		ui.label(c, X, panellayout.TERRAIN_HINT_Y, panellayout.TERRAIN_HINT, true, &hint_clip)
+	} else if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {
+		lamp_controls(c, s, history, selected, lamp)
+		if ui.button(c, 55, X, CY + 172, W, 18, "Delete") {
+			if scene.remove_node(s, history, selected) do sound.play(.Delete)
+			selected = 0
+		}
 	} else {
 		item, is_item := n.kind.(scene.Item)
 		v := scene.node_values(n)
@@ -423,4 +429,46 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	}
 	return selected
+}
+
+// A lamp's rows in the Shape drawer, between the name and Delete: its height, colour (hue and
+// how vivid, with a swatch), brightness, size and spot, then Turn and Tilt to aim a spot. A
+// lamp is moved sideways by dragging it in the picture. Dragging a field is one undo step.
+lamp_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, lamp: scene.Lamp) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	CY :: panellayout.CONTENT_Y
+	v := scene.node_values(scene.find_node(s, selected))
+	l := lamp
+	v.xform.position.y = ui.drag_number(c, 20, X, CY + 20, W, 18, "Height", v.xform.position.y, -1000, 1000, 0.02)
+	hsv := ui.hsv_from_linear(l.color / max(l.color.x, l.color.y, l.color.z, 1e-6))
+	if hsv[1] < 1e-4 && c.hue_id == 48 do hsv[0] = c.hue_value   // white has no hue: keep the one being dragged
+	SWATCH :: 20
+	hue := ui.slider(c, 48, X, CY + 39, W - SWATCH - 2, 18, "Hue", hsv[0], 0, 360)
+	ui.swatch(c, X + W - SWATCH, CY + 41, SWATCH, 14, ui.linear_rgb_u32(l.color / max(l.color.x, l.color.y, l.color.z, 1e-6)))
+	vivid := ui.slider(c, 49, X, CY + 58, W, 18, "Vivid", hsv[1], 0, 1)
+	if hue != hsv[0] || vivid != hsv[1] {
+		c.hue_id, c.hue_value = 48, hue
+		l.color = ui.linear_from_hsv({hue, vivid, 1})
+	}
+	ui.tooltip(c, X, CY + 58, W, 18, "0 is white light, 1 is the full colour")
+	l.brightness = ui.slider(c, 50, X, CY + 77, W, 18, "Bright", l.brightness, 0, 100)
+	ui.tooltip(c, X, CY + 77, W, 18, "How much light it gives")
+	l.radius = ui.slider(c, 51, X, CY + 96, W, 18, "Size", l.radius, 0.02, 2)
+	ui.tooltip(c, X, CY + 96, W, 18, "A bigger lamp gives softer shadows")
+	spot := ui.slider(c, 52, X, CY + 115, W, 18, "Spot", math.to_degrees(l.spot), 0, 90)
+	if spot != math.to_degrees(l.spot) do l.spot = math.to_radians(spot)
+	ui.tooltip(c, X, CY + 115, W, 18, "0 shines all round; above 0, a cone this many degrees from its middle")
+	turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
+	turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0
+	if now := ui.drag_number(c, 53, X, CY + 134, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+		v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
+	}
+	if now := ui.drag_number(c, 54, X, CY + 153, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+		v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
+	}
+	v.xform.rotation = linalg.normalize(v.xform.rotation)
+	ui.tooltip(c, X, CY + 153, W, 18, "Tip a spot away from straight down")
+	v.kind = l
+	scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
 }

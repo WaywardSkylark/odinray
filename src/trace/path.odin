@@ -115,6 +115,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	}
 	lit += sky_diffuse(fs, n)
 	if fs.has_emitters do lit += direct_emitters(fs, h.point, n, rng, sample)
+	lit += direct_lamps(fs, h.point, n, rng)
 	out := h.color * lit
 	if fs.diffuse_bounce && can_diffuse && depth + 1 < MAX_BOUNCES {
 		f := f64(sample)
@@ -170,6 +171,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		if h.transmission <= 0 && h.metal <= 0 {
 			out += throughput * h.color * sky_diffuse(fs, n)
 			if fs.has_emitters do out += throughput * h.color * direct_emitters(fs, h.point, n, rng, sample)
+			out += throughput * h.color * direct_lamps(fs, h.point, n, rng)
 			if coated {
 				throughput = body * coat_f
 				ray = Ray{h.point + n * eps, coat_dir}

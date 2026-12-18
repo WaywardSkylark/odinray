@@ -378,6 +378,20 @@ ICONS := [?]Pixel_Icon{
 		"kOOOOOOOOOOk",
 		".kkkkkkkkkk.",
 	}, ""},
+	{"Lamp", {
+		"....kkkk....",
+		"..kkeeeykk..",
+		".kewweeyyYk.",
+		".kewyyyyyYk.",
+		".keyyyyyyYk.",
+		"..kyyyyyYk..",
+		"...kyyyYk...",
+		"....kssk....",
+		"....kSSk....",
+		"....kssk....",
+		"....kSSk....",
+		".....kk.....",
+	}, ""},
 	{"Group", {
 		"............",
 		".kkkk.......",
@@ -437,7 +451,7 @@ SMALL_ICON_NAMES := [Icon]string{
 	.Plane = "Plane", .Mesh = "Mesh box", .Terrain = "Terrain", .Room = "Level room",
 	.Player = "Player start", .Item = "Game item", .Model = "Import...", .Group = "Group",
 	.Light = "Sky", .Draft = "Sphere", .Normal = "Sphere", .Fine = "Sphere",
-	.Jump_Pad = "Jump pad", .Teleporter = "Teleporter", .Arrival = "Arrival",
+	.Jump_Pad = "Jump pad", .Teleporter = "Teleporter", .Arrival = "Arrival", .Lamp = "Lamp",
 }
 
 // Draw picture `icon` centred on cx, cy: the 18 px one, or with small the 12 px one (for the

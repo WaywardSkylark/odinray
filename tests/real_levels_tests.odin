@@ -195,11 +195,9 @@ real_import_level :: proc(t: ^testing.T, label, archive_path, entry, game_dir: s
 	for n in s.nodes {
 		switch k in n.kind {
 		case scene.Shape:
-			if _, is_mesh := k.(scene.Mesh_Ref); is_mesh {
-				stats.meshes += 1
-			} else if _, is_sphere := k.(scene.Sphere); is_sphere {
-				stats.lights += 1
-			}
+			if _, is_mesh := k.(scene.Mesh_Ref); is_mesh do stats.meshes += 1
+		case scene.Lamp:
+			stats.lights += 1
 		case scene.Player_Start:
 			stats.starts += 1
 		case scene.Item:

@@ -59,6 +59,7 @@ bake_point :: proc(b: ^Baker, p, n: Vec3, index: u64) -> Vec3 {
 			if nl := dot(n, sun); nl > 0 do sum += fs.sun_color * nl * shadow_vis(fs, p, n, eps, sun)
 		}
 		if fs.has_emitters do sum += direct_emitters(fs, p, n, &rng, sample)
+		sum += direct_lamps(fs, p, n, &rng)
 		// Stratified over the hemisphere, jittered inside each cell.
 		u1, u2: f32
 		if side * side == k {

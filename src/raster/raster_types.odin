@@ -26,8 +26,9 @@ Hf_Cache :: struct {
 	cells:      []Hf_Cell,
 }
 
-Point_Light :: struct { pos, color: maths.Vec3 }
-Point_Lights :: struct { items: [4]Point_Light, count: int }
+// A glowing shape's light, or with is_lamp a Lamp's: lamp holds its size and spot, aim its way.
+Point_Light :: struct { pos, color: maths.Vec3, is_lamp: bool, lamp: scene.Lamp, aim: maths.Vec3 }
+Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int }   // glows: how many are glowing shapes
 
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {

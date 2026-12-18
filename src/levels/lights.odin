@@ -53,6 +53,10 @@ pending_light_support :: proc(pl: Pending_Light, dir: scene.Vec3) -> f32 {
 // close to q3map2's own (see tests/light_bake_tests.odin).
 LIGHT_PER_AREA :: f32(1.0 / (20 * math.PI))
 
+// A Lamp's brightness is its light one unit away, like a glowing ball's emission times pi times
+// its radius squared, so a Lamp exports the light a glowing ball of the same strength would.
+LAMP_LIGHT :: 4 * LIGHT_PER_AREA
+
 // The glowing surface area of a lamp shape, in square odinray units; 0 when not known.
 @(private)
 pending_light_area :: proc(pl: Pending_Light) -> f32 {

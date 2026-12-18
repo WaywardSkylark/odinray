@@ -96,6 +96,9 @@ The drawer has:
   Move the arrival anywhere: the jump pad throws the player in an arc that lands there, shown in
   the view, and the teleporter sends the player there, facing the way the arrival is turned.
   Deleting a pad or teleporter takes its arrival with it. Exported for all four games.
+- **Lamp**: a light two units above where the camera is looking, shown in the view as a wire bulb
+  in its colour. It lights the render with soft shadows and the view too, and becomes a light in
+  exported levels. Click the bulb to select it and drag to move it; set it up in the Shape drawer.
 
 ## Shape
 
@@ -122,6 +125,11 @@ The Shape drawer moves, sizes and turns the selected thing.
   on **Play** to run them at 10 a second. Looking changes nothing in the model.
 - For a Game item: X, Y and Z set where it stands and **Kind** picks a health, armor, weapon or
   ammo pickup. There is no Scale, Turn or Tilt.
+- For a Lamp: **Height**; its colour as **Hue** and **Vivid** (0 is white light), with a swatch;
+  **Bright**, how much light it gives (it falls off with the square of the distance); **Size**,
+  how big the glowing ball is (bigger gives softer shadows); and **Spot**, 0 to shine all round or
+  the angle from the middle of its cone to the edge. A spot points straight down; **Turn** and
+  **Tilt** aim it, and the view draws its cone. Drag the bulb in the view to move it sideways.
 - **Look at it** (or F): turn the camera onto the selected thing.
 
 ## Editing a shape
@@ -302,7 +310,7 @@ it.
   Player start and Game item things. With the Level drawer's game folder set, its texture
   pictures are found there; otherwise each texture gets a flat colour.
 - A `.map` source file, turned into meshes the same way, with its player starts, its pickups and
-  its lights as glowing spheres. Quake III curved patches and brush primitives are skipped, and
+  its lights as Lamps. Quake III curved patches and brush primitives are skipped, and
   the helper's bubble says so.
 
 Each import is one undo step.
@@ -325,7 +333,7 @@ Each import is one undo step.
   `<name>.aas` file bots need; without it the level still exports and the helper says so.
 - **Light with odinray** in the Level drawer (or `--bake` with `--level q3` or `--level oa`)
   lights a Quake III Arena or OpenArena level with odinray's own raytracer instead of q3map2's:
-  the sun with soft shadows, the sky, glowing materials and one bounce, as in the Fine render,
+  the sun with soft shadows, the sky, glowing materials, Lamps and one bounce, as in the Fine render,
   so the level looks like odinray's picture. It takes longer; the helper's bubble shows how far
   it has got.
 - Glass (any material with Clear above 0) is exported as each game can show it, whatever Game
@@ -340,8 +348,10 @@ Each import is one undo step.
   inside the games' limits. Tori, booleans and meshes are left out, with one message naming them.
 - Lights: a glowing shape becomes a light about as strong as it is in odinray's own render
   (the Level room's lamp comes out at 600). A glowing sphere becomes only its light; glowing
-  boxes, cylinders and cones stay solid and put their light just outside. The first sun becomes
-  the game's sunlight.
+  boxes, cylinders and cones stay solid and put their light just outside. A Lamp becomes a light
+  of its colour (Bright 20 comes out at 382); in Quake III Arena and OpenArena a spot stays a
+  spot, aimed at a target, while Quake and Quake II light all round. The first sun becomes the
+  game's sunlight.
 - Material patterns are painted into the exported textures, at the same size as in odinray.
 - A sealed box of sky surrounds the level so the compilers don't report a leak.
 - Game data is never part of odinray: the palette is read from your own game folder when you

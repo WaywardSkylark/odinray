@@ -228,7 +228,16 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		v10 := local_point(n, {-h, 0,  h}, 1)
 		v11 := local_point(n, { h, 0,  h}, 1)
 		pn := local_normal(n, maths.Vec3{0, 1, 0})
-		col := shade_node_lit(s, lights, n, pn, n.xform.position)
+		// One colour for the whole plane: a lamp near its middle would light all of it, so lamps
+		// are left out. shortcut: no lamp pools on plane floors in the viewport; split the plane
+		// into a grid to show them.
+		glows: Point_Lights
+		for i in 0 ..< lights.count do if !lights.items[i].is_lamp {
+			glows.items[glows.count] = lights.items[i]
+			glows.count += 1
+		}
+		glows.glows = lights.glows
+		col := shade_node_lit(s, glows, n, pn, n.xform.position)
 		add_tri(out, count, flat_tri(v00, v10, v01, pn, col, true))
 		add_tri(out, count, flat_tri(v01, v10, v11, pn, col, true))
 	case scene.Box:
@@ -599,6 +608,10 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		if _, is_pad := n.kind.(scene.Jump_Pad); is_pad do h = hu32(h, 23)
 		if _, is_tele := n.kind.(scene.Teleporter); is_tele do h = hu32(h, 24)
 		if _, is_arrival := n.kind.(scene.Arrival); is_arrival do h = hu32(h, 25)
+		if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {   // lamps light the vertex colours
+			h = hu32(h, 26)
+			h = hvec(h, lamp.color); h = hf32(h, lamp.brightness); h = hf32(h, lamp.radius); h = hf32(h, lamp.spot)
+		}
 		h = hu32(h, u32(scene.link_target(n)))
 		if item, is_item := n.kind.(scene.Item); is_item {
 			h = hu32(h, 22)

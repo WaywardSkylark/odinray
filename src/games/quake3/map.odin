@@ -2,6 +2,9 @@
 // Quake III Arena / OpenArena .map exporter hooks for the shared id Tech map builder.
 package quake3
 
+import "core:fmt"
+import "core:math"
+import "core:math/linalg"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
@@ -57,6 +60,14 @@ q3_write_light :: proc(b: ^strings.Builder, l: quake.Map_Light) {
 	quake.wfloat(b, l.color.y / mx)
 	strings.write_byte(b, ' ')
 	quake.wfloat(b, l.color.z / mx)
+	if l.spot > 0 && linalg.length(l.aim) > 0.5 {
+		// A spot: q3map2 aims a light at its target, the cone `radius` units across there.
+		REACH :: f32(256)
+		fmt.sbprintf(b, "\"\n\"target\" \"odinray_spot_%d\"\n\"radius\" \"", l.index)
+		quake.wfloat(b, REACH * math.tan(min(l.spot, math.to_radians(f32(80)))))
+		fmt.sbprintf(b, "\"\n}}\n{{\n\"classname\" \"info_null\"\n\"targetname\" \"odinray_spot_%d\"\n\"origin\" \"", l.index)
+		quake.wvec3(b, l.origin + l.aim * REACH)
+	}
 	strings.write_string(b, "\"\n}\n")
 }
 

@@ -33,32 +33,43 @@ shade_point_lit :: proc(s: ^scene.Scene, lights: Point_Lights, color, normal, po
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	amb := POINT_AMBIENT if lights.count > 0 else AMBIENT
+	amb := POINT_AMBIENT if lights.glows > 0 else AMBIENT
 	out := color * (maths.Vec3{amb, amb, amb} + light_col * d)
-	for i in 0 ..< lights.count {
-		p := lights.items[i]
-		v := p.pos - point
-		d2 := maths.dot(v, v)
-		if d2 < 1e-6 do continue
-		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += color * p.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
-	}
+	for i in 0 ..< lights.count do out += color * lights.items[i].color * point_light_at(lights.items[i], point, normal)
 	return out
+}
+
+// How strongly a point light lights a surface at `point` facing `normal`, before its colour. A
+// lamp falls off with the square of the distance (never nearer than its own radius) and its
+// spot cone; a glowing shape keeps the viewport's softer curve.
+point_light_at :: proc(pl: Point_Light, point, normal: maths.Vec3) -> f32 {
+	v := pl.pos - point
+	d2 := maths.dot(v, v)
+	if d2 < 1e-6 do return 0
+	d := math.sqrt(d2)
+	nl := max(maths.dot(normal, v) / d, 0)
+	if !pl.is_lamp do return nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2)
+	return nl * scene.lamp_cone(pl.lamp, pl.aim, -v / d) / max(d2, pl.lamp.radius * pl.lamp.radius)
 }
 
 collect_point_lights :: proc(s: ^scene.Scene) -> Point_Lights {
 	out: Point_Lights
 	for &n in s.nodes {
-		if n.hidden do continue
+		if n.hidden || out.count >= len(out.items) do continue
+		if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {
+			xf := scene.node_world_xform(s, &n)
+			out.items[out.count] = {xf.position, lamp.color * lamp.brightness, true, lamp, scene.lamp_aim(xf.rotation)}
+			out.count += 1
+			continue
+		}
 		i := int(n.material)
 		if i < 0 || i >= len(s.materials) do continue
 		e := s.materials[i].emission
 		if maths.length(e) < 1e-6 do continue
 		xf := scene.node_world_xform(s, &n)
-		if out.count < len(out.items) {
-			out.items[out.count] = {xf.position, e}
-			out.count += 1
-		}
+		out.items[out.count] = {pos = xf.position, color = e}
+		out.count += 1
+		out.glows += 1
 	}
 	return out
 }
@@ -113,7 +124,7 @@ shade_node_local_lit :: proc(
 		light_col = s.lights[0].color
 	}
 	d := max(maths.dot(normal, light), 0)
-	amb := POINT_AMBIENT if lights.count > 0 else AMBIENT
+	amb := POINT_AMBIENT if lights.glows > 0 else AMBIENT
 	ambient := maths.Vec3{amb, amb, amb}
 	if _, is_hf := scene.as_heightfield(n^); is_hf {
 		slope := clamp(1 - abs(normal.y), 0, 1)
@@ -121,14 +132,7 @@ shade_node_local_lit :: proc(
 		ambient = ambient * (1 - slope) + sky * (0.22 * slope)
 	}
 	out := base * (ambient + light_col * d)
-	for pi in 0 ..< lights.count {
-		pl := lights.items[pi]
-		v := pl.pos - point
-		d2 := maths.dot(v, v)
-		if d2 < 1e-6 do continue
-		nl := max(maths.dot(normal, v) / math.sqrt(d2), 0)
-		out += base * pl.color * (nl * POINT_STRENGTH / (1 + POINT_FALLOFF * d2))
-	}
+	for pi in 0 ..< lights.count do out += base * lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
 	if m.metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
 		half := maths.normalize(light + eye)
