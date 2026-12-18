@@ -102,7 +102,7 @@ quake3_texture_assets_and_shader :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expectf(t, err == nil && len(data) == 18 + 64 * 64 * 3, "TGA is 18 + 64x64x3 bytes, got %d", len(data))
 	if err == nil && len(data) >= 18 + 3 {
-		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0 && data[17] == 0x20, "TGA is uncompressed true-colour with no palette and top-left origin")
+		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0 && data[17] == 0, "TGA is uncompressed true-colour with no palette, rows bottom first")
 		testing.expect(t, data[12] == 64 && data[13] == 0 && data[14] == 64 && data[15] == 0, "TGA is 64x64")
 		r := u8(maths.to_srgb8(lvl.materials[0].color.x))
 		g := u8(maths.to_srgb8(lvl.materials[0].color.y))
@@ -368,4 +368,15 @@ quake3_sphere_level_gets_aas :: proc(t: ^testing.T) {
 	if !ok do return
 	aas_data, aerr := os.read_entire_file(strings.concatenate({root, "/level.aas"}, context.temp_allocator), context.temp_allocator)
 	testing.expect(t, aerr == nil && len(aas_data) >= 4 && string(aas_data[:4]) == "EAAS", "sphere level has an AAS file")
+}
+
+// ioquake3 ignores a TGA's top-down flag, so level textures are stored bottom row first.
+@(test)
+q3_tga_rows_are_stored_bottom_first :: proc(t: ^testing.T) {
+	data := quake3.build_gradient_tga({1, 1, 1}, {0, 0, 0}, 4, 4)
+	defer delete(data)
+	testing.expect(t, len(data) == 18 + 4 * 4 * 3, "an uncompressed 4x4 picture")
+	if len(data) != 18 + 4 * 4 * 3 do return
+	testing.expect(t, data[17] & 0x20 == 0, "the header does not claim top-down rows")
+	testing.expect(t, data[18] == 0 && data[len(data) - 1] == 255, "the black bottom row comes first, the white top row last")
 }
