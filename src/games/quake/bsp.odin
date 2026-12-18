@@ -116,7 +116,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 
 	for mi in 0 ..< model_count {
 		owner := bsp_model_owner(ents[:], mi)
-		if mi > 0 && owner < 0 do continue
+		if mi > 0 && (owner < 0 || bsp_model_is_trigger(ents[:], owner)) do continue
 		first_face := int(i32(read_le32(models, mi * 64 + 56)))
 		num_faces := int(i32(read_le32(models, mi * 64 + 60)))
 		if first_face < 0 || num_faces < 0 || first_face > face_count do continue

@@ -63,6 +63,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&part.group_alpha_invert, ..m.group_alpha_invert[:])
 	append(&part.group_emission, ..m.group_emission[:])
+	append(&part.group_opacity, ..m.group_opacity[:])
 	for g in m.group_fullbright do append(&part.group_fullbright, strings.clone(g))
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
@@ -123,6 +124,10 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 			append(&dst.group_alpha_invert, src_invert)
 			for len(dst.group_emission) < idx do append(&dst.group_emission, Vec3{})
 			if src_glow != {} do append(&dst.group_emission, src_glow)
+			if gi < len(src.group_opacity) && src.group_opacity[gi] > 0 {
+				for len(dst.group_opacity) < idx do append(&dst.group_opacity, 0)
+				append(&dst.group_opacity, src.group_opacity[gi])
+			}
 			if gi < len(src.group_fullbright) && src.group_fullbright[gi] != "" {
 				for len(dst.group_fullbright) < idx do append(&dst.group_fullbright, strings.clone(""))
 				append(&dst.group_fullbright, strings.clone(src.group_fullbright[gi]))

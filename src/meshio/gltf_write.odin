@@ -367,18 +367,22 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 				}
 			}
 		}
-		if p.has_image || p.alpha_cutoff > 0 || has_factor || fb_idx >= 0 {
+		// a see-through group (an imported level's glass): blended at its opacity
+		opacity := m.group_opacity[p.group] if p.group >= 0 && p.group < len(m.group_opacity) else 0
+		if p.has_image || p.alpha_cutoff > 0 || has_factor || fb_idx >= 0 || opacity > 0 {
 			mb := strings.builder_make(context.temp_allocator)
 			strings.write_string(&mb, "{\"pbrMetallicRoughness\":{")
-			if has_factor {
-				fmt.sbprintf(&mb, "\"baseColorFactor\":[%v,%v,%v,1]", clamp(factor.x, 0, 1), clamp(factor.y, 0, 1), clamp(factor.z, 0, 1))
+			if has_factor || opacity > 0 {
+				f := factor if has_factor else {1, 1, 1}
+				fmt.sbprintf(&mb, "\"baseColorFactor\":[%v,%v,%v,%v]", clamp(f.x, 0, 1), clamp(f.y, 0, 1), clamp(f.z, 0, 1), opacity if opacity > 0 else 1)
 			}
 			if p.has_image {
-				if has_factor do strings.write_byte(&mb, ',')
+				if has_factor || opacity > 0 do strings.write_byte(&mb, ',')
 				fmt.sbprintf(&mb, "\"baseColorTexture\":{{\"index\":%d}}", tex_idx)
 			}
 			strings.write_byte(&mb, '}')
 			if p.alpha_cutoff > 0 do fmt.sbprintf(&mb, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%v", clamp(p.alpha_cutoff, 0, 1))
+			else if opacity > 0 do strings.write_string(&mb, ",\"alphaMode\":\"BLEND\"")
 			if fb_idx >= 0 do fmt.sbprintf(&mb, ",\"emissiveTexture\":{{\"index\":%d}},\"emissiveFactor\":[1,1,1]", fb_idx)
 			strings.write_byte(&mb, '}')
 			mat_idx = len(mat_s)

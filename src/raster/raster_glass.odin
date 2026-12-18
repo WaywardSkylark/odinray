@@ -45,6 +45,10 @@ Glass :: struct {
 }
 
 glass_for_triangle :: proc(t: ^Target, s: ^scene.Scene, tri: World_Tri, view: maths.Mat4) -> (g: Glass, ok: bool) {
+	if tri.glass_opacity > 0 {   // an imported level's see-through surface, as its game blends it
+		g.opacity = tri.glass_opacity
+		return g, true
+	}
 	n := scene.find_node(s, scene.Node_ID(tri.node))
 	if n == nil || int(n.material) < 0 || int(n.material) >= len(s.materials) do return
 	m := s.materials[int(n.material)]

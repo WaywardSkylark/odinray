@@ -21,9 +21,11 @@ Q3_Surface_Light :: struct {
 	rgb:     scene.Vec3,   // q3map_lightRGB, when has_rgb
 	has_rgb: bool,
 	image:   string,       // qer_editorimage, else the first stage's map: the shader's picture
+	alpha:   f32,          // a stage's alphaGen const: how opaque a blended (see-through) shader draws; 0 when none
 }
 
-// Read every shader with q3map_surfacelight in `text` into `out`, keyed by lower-case name.
+// Read every shader with q3map_surfacelight or alphaGen const in `text` into `out`, keyed by
+// lower-case name.
 // Names and images live in temp memory.
 q3_parse_surface_lights :: proc(text: string, out: ^map[string]Q3_Surface_Light) {
 	rest := text
@@ -66,7 +68,7 @@ q3_parse_surface_lights :: proc(text: string, out: ^map[string]Q3_Surface_Light)
 			depth += 1
 		case tok == "}":
 			depth = max(depth - 1, 0)
-			if depth == 0 && current.value > 0 && name != "" do out[strings.to_lower(name, context.temp_allocator)] = current
+			if depth == 0 && (current.value > 0 || current.alpha > 0) && name != "" do out[strings.to_lower(name, context.temp_allocator)] = current
 		case depth == 0:
 			name = tok
 		case depth == 1 && strings.equal_fold(tok, "q3map_surfacelight"):
@@ -76,6 +78,8 @@ q3_parse_surface_lights :: proc(text: string, out: ^map[string]Q3_Surface_Light)
 			current.has_rgb = true
 		case depth == 1 && strings.equal_fold(tok, "qer_editorimage"):
 			current.image, _ = next(&rest)
+		case depth == 2 && strings.equal_fold(tok, "alphagen"):
+			if kind, _ := next(&rest); strings.equal_fold(kind, "const") do current.alpha = number(&rest)
 		case depth == 2 && current.image == "" && strings.equal_fold(tok, "map"):
 			img, _ := next(&rest)
 			if !strings.has_prefix(img, "$") do current.image = img
@@ -112,7 +116,8 @@ q3_resolver_surface_lights :: proc(r: ^Q3_Texture_Resolver) -> map[string]Q3_Sur
 	return out
 }
 
-// Give each imported texture whose shader is a surface light its glow: the light's colour (its
+// Give each imported see-through texture its shader's alphaGen const, and each texture whose
+// shader is a surface light its glow: the light's colour (its
 // q3map_lightRGB, else the average of its picture, else its flat colour) times its strength.
 @(private="package")
 q3_apply_surface_lights :: proc(r: ^Q3_Texture_Resolver, textures: []levels.Imported_Texture) {
@@ -121,6 +126,8 @@ q3_apply_surface_lights :: proc(r: ^Q3_Texture_Resolver, textures: []levels.Impo
 	for &tex in textures {
 		sl, has := lights[strings.to_lower(tex.name, context.temp_allocator)]
 		if !has do continue
+		if tex.opacity > 0 && sl.alpha > 0 do tex.opacity = clamp(sl.alpha, 0.01, 1)   // see-through: its own blend
+		if sl.value <= 0 do continue
 		color := tex.color
 		if sl.has_rgb {
 			color = sl.rgb

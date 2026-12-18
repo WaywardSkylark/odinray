@@ -53,8 +53,7 @@ q3_valid_drawvert_pos :: proc(p: scene.Vec3) -> bool {
 // lit by its vertex colours, one sample of their average.
 @(private)
 Q3_Light :: struct {
-	x, y:       int,   // where the block sits in the atlas
-	lx, ly:     int,   // its corner in the 128 x 128 page
+	x, y:       int,   // where the page (or a vertex-lit surface's one sample) sits in the atlas
 	flat:       bool,
 }
 
@@ -78,26 +77,28 @@ q3_light_rgb :: proc(r, g, b: u8) -> [3]u8 {
 	return {u8(f32(r) * s), u8(f32(g) * s), u8(f32(b) * s)}
 }
 
+// A surface's light: its lightmap page, put in the atlas whole the first time a surface of this
+// model uses it (pages: page -> where it sits), and read through each drawvert's lightmap UV as
+// the game does. (q3map2 often leaves a surface's lightmap X/Y/W/H at 0, so those are not used.)
 @(private)
-q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, lightmaps, surface_data, drawverts: []u8, sbase, first_vert, num_verts: int, full := false) -> (l: Q3_Light, ok: bool) {
+q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, pages: ^map[int][2]int, lightmaps, surface_data, drawverts: []u8, sbase, first_vert, num_verts: int, full := false) -> (l: Q3_Light, ok: bool) {
 	page := int(i32(quake.read_le32(surface_data, sbase + 28)))
 	page_bytes := Q3_LIGHTMAP_SIZE * Q3_LIGHTMAP_SIZE * 3
 	if page >= 0 && (page + 1) * page_bytes <= len(lightmaps) {
-		lx := int(i32(quake.read_le32(surface_data, sbase + 32)))
-		ly := int(i32(quake.read_le32(surface_data, sbase + 36)))
-		lw := int(i32(quake.read_le32(surface_data, sbase + 40)))
-		lh := int(i32(quake.read_le32(surface_data, sbase + 44)))
-		if lx >= 0 && ly >= 0 && lw > 0 && lh > 0 && lx + lw <= Q3_LIGHTMAP_SIZE && ly + lh <= Q3_LIGHTMAP_SIZE {
-			rgb := make([]u8, lw * lh * 3, context.temp_allocator)
-			for y in 0 ..< lh do for x in 0 ..< lw {
-				s := page * page_bytes + ((ly + y) * Q3_LIGHTMAP_SIZE + lx + x) * 3
+		at, placed := pages[page]
+		if !placed {
+			rgb := make([]u8, page_bytes, context.temp_allocator)
+			for i in 0 ..< Q3_LIGHTMAP_SIZE * Q3_LIGHTMAP_SIZE {
+				s := page * page_bytes + i * 3
 				c := q3_light_rgb(lightmaps[s], lightmaps[s + 1], lightmaps[s + 2])
-				d := (y * lw + x) * 3
-				rgb[d], rgb[d + 1], rgb[d + 2] = c[0], c[1], c[2]
+				rgb[i * 3], rgb[i * 3 + 1], rgb[i * 3 + 2] = c[0], c[1], c[2]
 			}
-			ax, ay, aok := levels.lightmap_atlas_add(atlas, lw, lh, rgb)
-			return Q3_Light{x = ax, y = ay, lx = lx, ly = ly}, aok
+			ax, ay, aok := levels.lightmap_atlas_add(atlas, Q3_LIGHTMAP_SIZE, Q3_LIGHTMAP_SIZE, rgb)
+			if !aok do return {}, false
+			at = {ax, ay}
+			pages[page] = at
 		}
+		return Q3_Light{x = at.x, y = at.y}, true
 	}
 	// No lightmap and drawn at full light (surfaceparm nolightmap: glows, flames)
 	if full {
@@ -125,7 +126,7 @@ q3_light_px :: proc(l: Q3_Light, drawverts: []u8, index: int) -> [2]f32 {
 	base := index * 44
 	u := quake.read_f32(drawverts, base + 20) * Q3_LIGHTMAP_SIZE
 	v := quake.read_f32(drawverts, base + 24) * Q3_LIGHTMAP_SIZE
-	return {f32(l.x) + u - f32(l.lx), f32(l.y) + v - f32(l.ly)}
+	return {f32(l.x) + u, f32(l.y) + v}
 }
 
 @(private)
@@ -185,6 +186,7 @@ q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Importe
 
 Q3_SURF_SKY :: u32(0x4)
 Q3_SURF_NOLIGHTMAP :: u32(0x400)
+Q3_CONTENTS_TRANSLUCENT :: u32(0x20000000)
 
 @(private)
 q3_shader_surface_flags :: proc(shader_data: []u8, index: int) -> u32 {
@@ -239,7 +241,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	local_of := make([]u32, drawvert_count, context.temp_allocator)
 	for mi in 0 ..< model_count {
 		owner := quake.bsp_model_owner(ents[:], mi)
-		if mi > 0 && owner < 0 do continue
+		if mi > 0 && (owner < 0 || quake.bsp_model_is_trigger(ents[:], owner)) do continue
 		base := mi * 40
 		first_surface := int(i32(quake.read_le32(model_data, base + 24)))
 		num_surfaces := int(i32(quake.read_le32(model_data, base + 28)))
@@ -249,6 +251,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			entity_index = owner,
 		}
 		for &v in local_of do v = 0xFFFFFFFF
+		pages := make(map[int][2]int, context.temp_allocator)   // this model's lightmap pages in its atlas
 		if first_surface >= 0 && first_surface < surface_count && num_surfaces > 0 {
 			if num_surfaces > surface_count - first_surface do num_surfaces = surface_count - first_surface
 			for si in first_surface ..< first_surface + num_surfaces {
@@ -267,7 +270,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				light: Maybe(Q3_Light)
 				if len(lightmap_data) > 0 && (surface_type == 1 || surface_type == 2 || surface_type == 3) {
 					full := (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_NOLIGHTMAP) != 0
-					if l, lok := q3_surface_light(&model.lightmap, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts, full); lok {
+					if l, lok := q3_surface_light(&model.lightmap, &pages, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts, full); lok {
 						light = l
 						if l.flat && !full do append(&vertex_lit, Q3_Vertex_Lit{model = len(out.models), shader = shader_num, x = l.x, y = l.y})
 					}
@@ -339,6 +342,14 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 		append(&out.models, model)
 	}
 
+	// See-through shaders (surfaceparm trans) are blended; their scripts' alphaGen const says how
+	// much, below. shortcut: without the scripts half opaque, a guess; read the texture's alpha to do better
+	for &tex in out.textures {
+		for si in 0 ..< shader_count do if strings.equal_fold(q3_shader_name(shader_data, si), tex.name) {
+			if quake.read_le32(shader_data, si * 72 + 68) & Q3_CONTENTS_TRANSLUCENT != 0 do tex.opacity = 0.5
+			break
+		}
+	}
 	if strings.trim_space(game_dir) != "" {
 		resolver: Q3_Texture_Resolver
 		q3_resolver_init(&resolver, game_dir)

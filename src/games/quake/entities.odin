@@ -159,6 +159,13 @@ bsp_model_owner :: proc(ents: []map[string]string, model_index: int) -> int {
 	return -1
 }
 
+// A model the games never draw: a trigger_* brush entity's (jump pads, teleporters, hurt and
+// push volumes are invisible in play, whatever their brushes are textured with).
+bsp_model_is_trigger :: proc(ents: []map[string]string, entity_index: int) -> bool {
+	if entity_index < 0 || entity_index >= len(ents) do return false
+	return strings.has_prefix(strings.to_lower(bsp_entity_get(ents[entity_index], "classname"), context.temp_allocator), "trigger_")
+}
+
 // Name a model node after its owning entity: targetname, then classname, then model number.
 // Caller owns the returned string.
 bsp_model_name :: proc(ents: []map[string]string, model_index, entity_index: int) -> string {

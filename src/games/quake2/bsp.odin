@@ -120,7 +120,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 
 	for mi in 0 ..< model_count {
 		owner := quake.bsp_model_owner(entities[:], mi)
-		if mi > 0 && owner < 0 do continue
+		if mi > 0 && (owner < 0 || quake.bsp_model_is_trigger(entities[:], owner)) do continue
 		model := levels.Imported_Model{
 			name = quake.bsp_model_name(entities[:], mi, owner),
 			model_index = mi,
@@ -206,6 +206,11 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			for n < 32 && raw_name[n] != 0 do n += 1
 			tex_name := strings.trim_space(string(raw_name[:n]))
 			tex_idx := levels.imported_add_texture(&out, tex_name)
+			// see-through faces: Quake II blends them a third or two thirds opaque
+			// (shortcut: kept per texture name, as groups are; a name used both ways takes the see-through one)
+			surf_flags := quake.read_le32(texinfo_data, tbase + 32)
+			if surf_flags & Q2_SURF_TRANS33 != 0 do out.textures[tex_idx].opacity = 0.33
+			else if surf_flags & Q2_SURF_TRANS66 != 0 do out.textures[tex_idx].opacity = 0.66
 			for len(tex_widths) <= tex_idx {
 				append(&tex_widths, 64)
 				append(&tex_heights, 64)
