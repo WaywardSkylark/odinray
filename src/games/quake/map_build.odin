@@ -124,6 +124,10 @@ add_seal :: proc(b: ^Map_Builder) {
 		ilo = {-256, -256, -32}
 		ihi = {256, 256, 256}
 	}
+	// On whole units: q3map2's sun does not pass a sky ceiling at a fractional height (260.8),
+	// which left everything the sun reaches through the ceiling black
+	ilo = {math.floor(ilo.x), math.floor(ilo.y), math.floor(ilo.z)}
+	ihi = {math.ceil(ihi.x), math.ceil(ihi.y), math.ceil(ihi.z)}
 	t := SEAL_THICKNESS
 	olo := ilo - {t, t, t}
 	ohi := ihi + {t, t, t}

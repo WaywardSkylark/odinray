@@ -384,6 +384,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					tri = flat_tri(pw[0], pw[1], pw[2], face, base, false)
 					tri.light = light_tex
 					if int(f.group) < len(bright_tex) do tri.bright = bright_tex[f.group]
+					if int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
 					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
 				} else if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
@@ -401,7 +402,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		}
 		for i in mesh_start ..< count^ {
 			out[i].two_sided = true
-			out[i].back_dark = true
+			out[i].back_dark = out[i].glass_opacity == 0   // the games draw glass alike from both sides
 		}
 		delete(point_n)
 	case scene.Cone:
@@ -699,7 +700,7 @@ tessellate_scene_node :: proc(
 		}
 		for i in start ..< count^ {
 			out[i].ghost = ghost
-			out[i].transmissive = transmissive
+			out[i].transmissive = transmissive || out[i].glass_opacity > 0
 		}
 		// Children of a shape (such as a node attached to one of its mesh tags) sit under
 		// the shape's world transform.

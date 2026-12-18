@@ -40,6 +40,7 @@ Imported_Texture :: struct {
 	image_path: string,   // resolved file path or data: URI; "" means flat colour
 	color:      scene.Vec3,   // flat fallback colour (linear)
 	glow:       scene.Vec3,   // light its surfaces give off in the raytracer (a Quake III surface light)
+	opacity:    f32,      // how opaque the game draws it see-through, 0 for solid
 	fullbright: string,   // data: URI of the texels the game draws unlit (Quake's fullbright colours), or ""
 }
 
@@ -207,6 +208,10 @@ build_imported_meshes :: proc(imp: ^Imported_Level) -> (meshes: []scene.Mesh, na
 				if tex.glow != {} {
 					for len(m.group_emission) < gi do append(&m.group_emission, scene.Vec3{})
 					append(&m.group_emission, tex.glow)
+				}
+				if tex.opacity > 0 {
+					for len(m.group_opacity) < gi do append(&m.group_opacity, 0)
+					append(&m.group_opacity, tex.opacity)
 				}
 				if tex.fullbright != "" {
 					for len(m.group_fullbright) < gi do append(&m.group_fullbright, strings.clone(""))

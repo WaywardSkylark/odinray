@@ -246,6 +246,7 @@ Gltf_Pending :: struct {
 	group:        string,
 	image:        string,
 	fullbright:   string,
+	opacity:      f32,
 	alpha_cutoff: f32,
 	target_names: [dynamic]string,
 	has_skin:     bool,
@@ -345,6 +346,7 @@ Gltf_Material_Info :: struct {
 	has_color:   bool,
 	alpha_cutoff: f32,
 	fullbright:  string,   // the emissive texture (temp): odinray keeps Quake's fullbright texels there
+	opacity:     f32,      // alphaMode BLEND: the base colour's alpha (a see-through group); 0 otherwise
 }
 
 @(private)
@@ -360,9 +362,11 @@ gltf_primitive_material :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (i
 	// glTF's default base colour is white, so any material overrides the importer's grey.
 	info.color = {1, 1, 1}
 	info.has_color = true
+	blend := false
 	if am, has_am := mobj["alphaMode"]; has_am {
 		s, sok := gltf_string(am)
 		if !sok do return info, false, "a material alphaMode is not a string"
+		blend = s == "BLEND"
 		if s == "MASK" {
 			cutoff := f32(0.5)
 			if ac, has_ac := mobj["alphaCutoff"]; has_ac {
@@ -399,6 +403,9 @@ gltf_primitive_material :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (i
 			vals[i] = v
 		}
 		info.color = {vals[0], vals[1], vals[2]}
+		if blend && len(arr) >= 4 {
+			if a, aok2 := gltf_f32(arr[3]); aok2 && a < 1 do info.opacity = clamp(a, 0.01, 1)
+		}
 	}
 	bc_val, has_bc := pbr["baseColorTexture"]
 	if !has_bc do return info, true, ""
@@ -688,6 +695,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	if !iok do return false, imsg
 	pending.image = mi_info.image
 	pending.fullbright = mi_info.fullbright
+	pending.opacity = mi_info.opacity
 	pending.alpha_cutoff = mi_info.alpha_cutoff
 	if !ctx.has_import_color && mi_info.has_color {
 		ctx.has_import_color = true
@@ -994,6 +1002,10 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		gi := len(m.groups)
 		append(&m.groups, strings.clone(p.group))
 		append(&m.group_images, strings.clone(p.image))
+		if p.opacity > 0 {
+			for len(m.group_opacity) < gi do append(&m.group_opacity, 0)
+			append(&m.group_opacity, p.opacity)
+		}
 		if p.fullbright != "" {
 			for len(m.group_fullbright) < gi do append(&m.group_fullbright, strings.clone(""))
 			append(&m.group_fullbright, strings.clone(p.fullbright))

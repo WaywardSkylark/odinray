@@ -3,6 +3,8 @@
 // Quake and Quake II face samples), save it with the mesh, and the view can draw it.
 package tests
 
+import "core:math"
+import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -20,7 +22,7 @@ import "src:texture"
 // samples sit every 16 units: 5 x 5 of them. q2: a Quake II BSP38, else a Quake BSP29. light: the
 // lighting lump (grey bytes for Quake, RGB for Quake II); style 255 marks a face with no light.
 @(private = "file")
-square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0) -> []u8 {
+square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0, trigger := false, surf_flags: u32 = 0) -> []u8 {
 	lump_count := 19 if q2 else 15
 	head := (8 if q2 else 4) + lump_count * 8
 	out: [dynamic]u8
@@ -42,7 +44,8 @@ square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0) -> []u8 
 	f32le :: proc(b: ^[dynamic]u8, v: f32) { le32(b, transmute(u32)v) }
 	le16 :: proc(b: ^[dynamic]u8, v: u16) { append(b, u8(v), u8(v >> 8)) }
 
-	ents := "{\n\"classname\" \"worldspawn\"\n}\n"
+	// trigger: a trigger_push brush entity (model 1, the same face) the games never draw
+	ents := "{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"trigger_push\"\n\"model\" \"*1\"\n}\n" if trigger else "{\n\"classname\" \"worldspawn\"\n}\n"
 	verts, edges, surfedges, texinfo, faces, models, textures: [dynamic]u8
 	defer { delete(verts); delete(edges); delete(surfedges); delete(texinfo); delete(faces); delete(models); delete(textures) }
 	// (clockwise seen from above, as BSPs keep a face's front)
@@ -51,7 +54,7 @@ square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0) -> []u8 
 	for k in 1 ..= 4 do le32(&surfedges, u32(k))
 	for v in ([8]f32{1, 0, 0, 0, 0, 1, 0, 0}) do f32le(&texinfo, v)
 	if q2 {
-		le32(&texinfo, 0); le32(&texinfo, 0)   // flags, value
+		le32(&texinfo, surf_flags); le32(&texinfo, 0)   // flags, value
 		name := "e1u1/floor"
 		for k in 0 ..< 32 do append(&texinfo, name[k] if k < len(name) else 0)
 		le32(&texinfo, 0xFFFFFFFF)   // next frame
@@ -68,13 +71,15 @@ square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0) -> []u8 
 	le16(&faces, 0); le16(&faces, 0); le32(&faces, 0); le16(&faces, 4); le16(&faces, 0)
 	append(&faces, style, 255, 255, 255)
 	le32(&faces, 0)   // lightofs
-	if q2 {
-		for _ in 0 ..< 9 do f32le(&models, 0)   // mins, maxs, origin
-		le32(&models, 0); le32(&models, 0); le32(&models, 1)   // headnode, first face, face count
-	} else {
-		for _ in 0 ..< 9 do f32le(&models, 0)
-		for _ in 0 ..< 4 do le32(&models, 0)   // headnodes
-		le32(&models, 0); le32(&models, 0); le32(&models, 1)   // visleafs, first face, face count
+	for _ in 0 ..< (2 if trigger else 1) {
+		if q2 {
+			for _ in 0 ..< 9 do f32le(&models, 0)   // mins, maxs, origin
+			le32(&models, 0); le32(&models, 0); le32(&models, 1)   // headnode, first face, face count
+		} else {
+			for _ in 0 ..< 9 do f32le(&models, 0)
+			for _ in 0 ..< 4 do le32(&models, 0)   // headnodes
+			le32(&models, 0); le32(&models, 0); le32(&models, 1)   // visleafs, first face, face count
+		}
 	}
 	add(&out, q2, 0, transmute([]u8)ents)
 	if q2 {
@@ -193,7 +198,8 @@ quake3_surfaces_read_their_lightmap_page :: proc(t: ^testing.T) {
 		page[at], page[at + 1], page[at + 2] = c[0], c[1], c[2]
 	}
 	// Rebuild the file with the page as its lightmap lump (14), the surfaces pointing into it,
-	// and each drawvert's lightmap UV at its sample's centre.
+	// and each drawvert's lightmap UV at its sample's centre. Their lightmap X/Y/W/H stay 0, as
+	// q3map2 writes them: the drawverts alone say where the light is.
 	lumps_at :: proc(d: []u8, i: int) -> (int, int) { return int(quake.read_le32(d, 8 + i * 8)), int(quake.read_le32(d, 12 + i * 8)) }
 	out: [dynamic]u8
 	defer delete(out)
@@ -205,7 +211,7 @@ quake3_surfaces_read_their_lightmap_page :: proc(t: ^testing.T) {
 	so, sl := lumps_at(out[:], 13)
 	for s := so; s + 104 <= so + sl; s += 104 {
 		quake.write_le32(out[:], s + 28, 0)
-		for v, k in ([4]u32{4, 8, 2, 2}) do quake.write_le32(out[:], s + 32 + k * 4, v)
+		for k in 0 ..< 4 do quake.write_le32(out[:], s + 32 + k * 4, 0)
 	}
 	vo, _ := lumps_at(out[:], 10)
 	corner_sample := [4][2]int{{0, 0}, {1, 0}, {1, 1}, {0, 1}}   // drawverts (0,0,0) (64,0,0) (64,0,64) (0,0,64)
@@ -415,4 +421,169 @@ quake3_glowing_and_nolightmap_surfaces_keep_full_light :: proc(t: ^testing.T) {
 	lit := light_of(t, out[:], game)
 	defer delete(lit)
 	testing.expectf(t, lit["textures/base_floor/skylight_spec"] == {128, 128, 128}, "a glowing surface without a lightmap is at full light: %v", lit["textures/base_floor/skylight_spec"])
+}
+
+@(test)
+level_export_seal_sits_on_whole_units :: proc(t: ^testing.T) {
+	// A floor 0.4 thick puts the seal's floor and ceiling at fractional heights unless snapped;
+	// q3map2's sun does not pass such a sky ceiling (everything under it came out black)
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.6, 0.6, 0.6}, roughness = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {20, 0.4, 20}}), {0, -0.2, 0}, mat)
+	scene.add_node(&s, "Platform", scene.Shape(scene.Box{size = {4, 2, 4}}), {0, 1, -6}, mat)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	res := quake3.build_map(&lvl)
+	defer delete(res.text)
+	sky, fractional := 0, 0
+	for line in strings.split_lines(res.text, context.temp_allocator) {
+		face, ok := quake.read_map_face(strings.trim_space(line))
+		if !ok || !strings.has_suffix(face.texture, "/sky") do continue
+		sky += 1
+		// each seal face is axis-aligned: its plane's distance must be a whole number
+		n := linalg.normalize(linalg.cross(face.p2 - face.p1, face.p3 - face.p1))
+		d := linalg.dot(n, face.p1)
+		if abs(d - math.round(d)) > 1e-3 do fractional += 1
+	}
+	testing.expectf(t, sky == 36 && fractional == 0, "36 sky faces, all on whole units: %d faces, %d off", sky, fractional)
+}
+
+// The mesh count and each group's opacity after importing `data` (game 1, 2 or 3).
+@(private = "file")
+imported_groups :: proc(data: []u8, game: int, game_dir := "") -> (meshes: int, opacity: map[string]f32) {
+	opacity = make(map[string]f32)
+	imp: levels.Imported_Level
+	ok: bool
+	msg: string
+	switch game {
+	case 1: imp, ok, msg = quake.read_bsp_level(data, game_dir)
+	case 2: imp, ok, msg = quake2.read_bsp_level(data, game_dir)
+	case: imp, ok, msg = quake3.read_bsp_level(data, game_dir)
+	}
+	if msg != "" do delete(msg)
+	if !ok do return -1, opacity
+	defer levels.destroy_imported_level(&imp)
+	ms, names, _, _ := levels.build_imported_meshes(&imp)
+	defer {
+		for &m in ms do scene.mesh_destroy(&m)
+		delete(ms)
+		for n in names do delete(n)
+		delete(names)
+	}
+	for m in ms do for g, gi in m.groups do opacity[g] = m.group_opacity[gi] if gi < len(m.group_opacity) else 0
+	return len(ms), opacity
+}
+
+@(test)
+trigger_brushes_are_not_drawn :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	light: [75]u8
+	q1 := square_bsp(false, light[:25], trigger = true)
+	defer delete(q1)
+	n1, o1 := imported_groups(q1, 1)
+	defer delete(o1)
+	testing.expectf(t, n1 == 1, "Quake: the world only, no trigger_push model: %d meshes", n1)
+	q2 := square_bsp(true, light[:], trigger = true)
+	defer delete(q2)
+	n2, o2 := imported_groups(q2, 2)
+	defer delete(o2)
+	testing.expectf(t, n2 == 1, "Quake II: the world only: %d meshes", n2)
+
+	// Quake III: a second model, the same surfaces, owned by a trigger_teleport
+	data := q3_test_bsp("", "{\n\"classname\" \"trigger_teleport\"\n\"model\" \"*1\"\n}\n")
+	defer delete(data)
+	out: [dynamic]u8
+	defer delete(out)
+	append(&out, ..data)
+	mo, ml := int(quake.read_le32(out[:], 8 + 7 * 8)), int(quake.read_le32(out[:], 12 + 7 * 8))
+	model := make([]u8, ml)
+	defer delete(model)
+	copy(model, out[mo:mo + ml])
+	for len(out) % 4 != 0 do append(&out, 0)
+	quake.write_le32(out[:], 8 + 7 * 8, u32(len(out)))
+	quake.write_le32(out[:], 12 + 7 * 8, u32(2 * ml))
+	append(&out, ..model)
+	append(&out, ..model)
+	n3, o3 := imported_groups(out[:], 3)
+	defer delete(o3)
+	testing.expectf(t, n3 == 1, "Quake III: the world only: %d meshes", n3)
+}
+
+@(test)
+see_through_surfaces_keep_their_game_opacity :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	light: [75]u8
+	for &v in light do v = 128
+	// Quake II: trans33 a third opaque, trans66 two thirds; a plain face solid
+	for c in ([3]struct{flags: u32, want: f32}{{0x10, 0.33}, {0x20, 0.66}, {0, 0}}) {
+		data := square_bsp(true, light[:], surf_flags = c.flags)
+		defer delete(data)
+		_, op := imported_groups(data, 2)
+		defer delete(op)
+		testing.expectf(t, op["e1u1/floor"] == c.want, "Quake II flags %x: opacity %v, got %v", c.flags, c.want, op["e1u1/floor"])
+	}
+
+	// Quake III: a translucent shader (surfaceparm trans) is blended, by its alphaGen const once
+	// the scripts are read
+	data := q3_test_bsp("")
+	defer delete(data)
+	out: [dynamic]u8
+	defer delete(out)
+	append(&out, ..data)
+	sh := int(quake.read_le32(out[:], 8 + 1 * 8))
+	quake.write_le32(out[:], sh + 2 * 72 + 68, 0x20000001)   // not_here: solid | translucent
+	_, plain := imported_groups(out[:], 3)
+	defer delete(plain)
+	testing.expectf(t, plain["textures/missing/not_here"] == 0.5 && plain["textures/base_floor/skylight_spec"] == 0, "translucent without scripts: half, others solid: %v", plain)
+	game := test_temp_path(t)
+	baseq3 := strings.concatenate({game, "/baseq3"}, context.temp_allocator)
+	_ = os.make_directory_all(baseq3)
+	script := "textures/missing/not_here\n{\n\tsurfaceparm trans\n\t{\n\t\tmap textures/missing/not_here.tga\n\t\tblendFunc blend\n\t\talphaGen const 0.3\n\t}\n}\n"
+	pk3 := quake3.build_pk3([]quake3.Zip_Entry{{name = "scripts/test.shader", data = transmute([]u8)script}})
+	defer delete(pk3)
+	_ = os.write_entire_file(strings.concatenate({baseq3, "/pak9.pk3"}, context.temp_allocator), pk3)
+	_, scripted := imported_groups(out[:], 3, game)
+	defer delete(scripted)
+	testing.expectf(t, abs(scripted["textures/missing/not_here"] - 0.3) < 1e-4, "its alphaGen const: %v", scripted["textures/missing/not_here"])
+
+	// Drawn in Game light, a third-opaque square shows the sky through it; saved and read back
+	// it keeps its opacity
+	draw :: proc(flags: u32) -> (red: int, opacity: f32) {
+		light: [75]u8
+		for &v in light do v = 128
+		data := square_bsp(true, light[:], surf_flags = flags)
+		defer delete(data)
+		imp, ok, _ := quake2.read_bsp_level(data, "")
+		if !ok do return -1, -1
+		defer levels.destroy_imported_level(&imp)
+		s: scene.Scene
+		defer scene.destroy(&s)
+		s.sky = scene.Sky{top = {0, 0, 0}, horizon = {0, 0, 0}}
+		s.render_mode = .Game_Light
+		res, aok, amsg := levels.add_imported_level(&s, nil, &imp)
+		defer levels.destroy_import_result(&res)
+		if amsg != "" do delete(amsg)
+		if !aok do return -1, -1
+		s.camera = scene.Camera{target = quake.from_quake({32, 32, 0}), yaw = 0, pitch = 1.5, distance = 3, fov_y = 0.8}
+		target := raster.target_make(32, 32)
+		defer raster.target_destroy(&target)
+		raster.draw(&target, &s)
+		bytes, _, _ := meshio.write_glb(s.meshes[0])
+		defer delete(bytes)
+		back, rok, _ := meshio.read_gltf_bytes(bytes, "")
+		defer scene.mesh_destroy(&back)
+		if rok && len(back.group_opacity) > 0 do opacity = back.group_opacity[0]
+		return int((target.color[16 * 32 + 16] >> 16) & 0xff), opacity
+	}
+	solid, _ := draw(0)
+	glass, saved := draw(0x10)
+	testing.expectf(t, solid > 0 && glass > 0 && glass < solid, "the see-through square is darker over a black sky: %d vs solid %d", glass, solid)
+	testing.expectf(t, abs(saved - 0.33) < 1e-4, "the opacity is saved in the .glb: %v", saved)
 }
