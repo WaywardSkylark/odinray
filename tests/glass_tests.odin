@@ -200,7 +200,7 @@ quake2_glass_compiles_translucent :: proc(t: ^testing.T) {
 	for at := 0; at + 76 <= len(texinfo); at += 76 {
 		flags := quake.read_le32(texinfo, at + 32)
 		name := string(texinfo[at + 40:at + 72])
-		if strings.has_prefix(name, "odinray/mat1") && flags & u32(quake2.Q2_SURF_TRANS33) != 0 do translucent = true
+		if strings.has_prefix(name, "odinray_level/mat1") && flags & u32(quake2.Q2_SURF_TRANS33) != 0 do translucent = true
 	}
 	testing.expect(t, translucent, "the compiled glass faces keep the 33 percent flag")
 }
@@ -232,7 +232,7 @@ quake3_glass_compiles_translucent :: proc(t: ^testing.T) {
 	found := false
 	for at := 0; at + 72 <= len(shaders); at += 72 {
 		name := string(shaders[at:at + 64])
-		if !strings.has_prefix(name, "textures/odinray/mat1\x00") do continue
+		if !strings.has_prefix(name, "textures/odinray_level/mat1\x00") do continue
 		found = true
 		surface := quake.read_le32(shaders, at + 64)
 		contents := quake.read_le32(shaders, at + 68)

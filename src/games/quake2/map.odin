@@ -13,11 +13,11 @@ ENTITY_PLAYER_START :: "info_player_start"
 ENTITY_LIGHT :: "light"
 
 @(private)
-q2_write_texture_name :: proc(material: int, b: ^strings.Builder) {
+q2_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
 	if material < 0 {
-		strings.write_string(b, SKY_NAME)
+		strings.write_string(b, sky_name(dir))
 	} else {
-		strings.write_string(b, material_name(material))
+		strings.write_string(b, material_name(dir, material))
 	}
 }
 

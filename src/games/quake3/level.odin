@@ -63,6 +63,10 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	// The level's textures, shaders and sky go under a folder of its own name, so another
+	// odinray level in the same game folder cannot replace them.
+	lvl.asset_dir = levels.asset_dir_for_stem(stem)
+	defer lvl.asset_dir = ""
 
 	res := build_map(lvl)
 	defer delete(res.text)
@@ -141,22 +145,23 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	// Pack the compiled map and all assets it references as a drop-in .pk3.
 	entries: [dynamic]Zip_Entry
 	entries.allocator = context.temp_allocator
+	dir := levels.asset_dir(lvl)
 	for suffix in SKYBOX_SUFFIXES {
-		path, _ := filepath.join({out_dir, "env", fmt.tprintf("odinray_%s.tga", suffix)}, context.temp_allocator)
+		path, _ := filepath.join({out_dir, skybox_name(dir, suffix)}, context.temp_allocator)
 		data, rerr := read_file_temp(path)
 		if !rerr do return false, fmt.aprintf("could not read %s", path)
-		append(&entries, Zip_Entry{name = skybox_name(suffix), data = data})
+		append(&entries, Zip_Entry{name = skybox_name(dir, suffix), data = data})
 	}
 	append(&entries, Zip_Entry{name = strings.concatenate({"maps/", bsp_file}, context.temp_allocator), data = bsp_data})
 	if aas_data != nil do append(&entries, Zip_Entry{name = aas_rel, data = aas_data})
-	shader_path, _ := filepath.join({out_dir, "scripts", "odinray.shader"}, context.temp_allocator)
+	shader_path, _ := filepath.join({out_dir, shader_file_name(dir)}, context.temp_allocator)
 	shader_data, shader_read := read_file_temp(shader_path)
 	if !shader_read do return false, fmt.aprintf("could not read %s", shader_path)
-	append(&entries, Zip_Entry{name = SKY_SHADER_FILE, data = shader_data})
+	append(&entries, Zip_Entry{name = shader_file_name(dir), data = shader_data})
 	material_count := max(len(lvl.materials), 1)
 	for i in 0 ..< material_count {
-		name := material_image_name(i)
-		path, _ := filepath.join({out_dir, "textures", "odinray", fmt.tprintf("mat%d.tga", i)}, context.temp_allocator)
+		name := material_image_name(dir, i)
+		path, _ := filepath.join({out_dir, name}, context.temp_allocator)
 		data, rerr := read_file_temp(path)
 		if !rerr do return false, fmt.aprintf("could not read %s", path)
 		append(&entries, Zip_Entry{name = name, data = data})

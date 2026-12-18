@@ -28,7 +28,8 @@ Q1_Light :: Map_Light
 Q1_Player :: Map_Player
 
 @(private)
-q1_write_texture_name :: proc(material: int, b: ^strings.Builder) {
+q1_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
+	_ = dir   // Quake's textures go inside the .bsp, so names need no folder
 	if material < 0 {
 		strings.write_string(b, "sky")
 	} else {

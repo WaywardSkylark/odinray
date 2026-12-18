@@ -206,9 +206,9 @@ quake3_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 	testing.expect(t, os.exists(out_bsp), "Q3 BSP written")
 	testing.expect(t, os.exists(strings.concatenate({root, "/level.map"}, context.temp_allocator)), "map written")
 	testing.expect(t, os.exists(strings.concatenate({root, "/level.pk3"}, context.temp_allocator)), "PK3 written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray/mat0.tga"}, context.temp_allocator)), "mat0 TGA written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/scripts/odinray.shader"}, context.temp_allocator)), "shader written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/env/odinray_rt.tga"}, context.temp_allocator)), "skybox TGA written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray_level/mat0.tga"}, context.temp_allocator)), "mat0 TGA written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/scripts/odinray_level.shader"}, context.temp_allocator)), "shader written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/env/odinray_level_rt.tga"}, context.temp_allocator)), "skybox TGA written")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/level.wad"}, context.temp_allocator)), "no WAD for Q3")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/.odinray-q3-stage-level"}, context.temp_allocator)), "build staging removed")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/maps/level.prt"}, context.temp_allocator)), "no portal file left")
@@ -235,7 +235,7 @@ quake3_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 		names, nok := q3_pk3_names(pk3_data)
 		testing.expect(t, nok, "PK3 has stored entries")
 		if nok {
-			for need in ([6]string{"maps/level.bsp", "scripts/odinray.shader", "textures/odinray/mat0.tga", "textures/odinray/mat1.tga", "env/odinray_rt.tga", "env/odinray_up.tga"}) {
+			for need in ([6]string{"maps/level.bsp", "scripts/odinray_level.shader", "textures/odinray_level/mat0.tga", "textures/odinray_level/mat1.tga", "env/odinray_level_rt.tga", "env/odinray_level_up.tga"}) {
 				found := false
 				for n in names do if n == need do found = true
 				testing.expectf(t, found, "PK3 contains %s", need)
@@ -284,7 +284,7 @@ quake3_compile_openarena_skips_without_tools :: proc(t: ^testing.T) {
 		names, nok := q3_pk3_names(pk3_data)
 		testing.expect(t, nok, "OpenArena PK3 has stored entries")
 		if nok {
-			for need in ([3]string{"maps/level.bsp", "scripts/odinray.shader", "textures/odinray/mat0.tga"}) {
+			for need in ([3]string{"maps/level.bsp", "scripts/odinray_level.shader", "textures/odinray_level/mat0.tga"}) {
 				found := false
 				for n in names do if n == need do found = true
 				testing.expectf(t, found, "OpenArena PK3 contains %s", need)

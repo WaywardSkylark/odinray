@@ -13,13 +13,13 @@ ENTITY_PLAYER_START :: "info_player_start"
 ENTITY_LIGHT :: "light"
 
 @(private)
-q3_write_texture_name :: proc(material: int, b: ^strings.Builder) {
+q3_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
 	if material == CLIP_MATERIAL {
-		strings.write_string(b, CLIP_MAP_NAME)
+		strings.write_string(b, clip_map_name(dir))
 	} else if material < 0 {
-		strings.write_string(b, SKY_MAP_NAME)
+		strings.write_string(b, sky_map_name(dir))
 	} else {
-		strings.write_string(b, material_map_name(material))
+		strings.write_string(b, material_map_name(dir, material))
 	}
 }
 
@@ -102,7 +102,7 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 		grids, ok := build_curve_grids(curve, material_scale)
 		if ok {
 			for &grid in grids {
-				write_patch_def2(b, &grid, curve.material)
+				write_patch_def2(b, &grid, curve.material, levels.asset_dir(ctx.lvl))
 				bld.patches += 1
 			}
 		}

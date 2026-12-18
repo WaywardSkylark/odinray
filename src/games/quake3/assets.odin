@@ -13,11 +13,13 @@ write_asset_file :: proc(path: string, data: []u8) -> bool {
 	return os.write_entire_file(path, data) == nil
 }
 
-// Write textures/odinray/matN.tga, scripts/odinray.shader and env/odinray_*.tga below out_dir.
+// Write textures/<dir>/matN.tga, scripts/<dir>.shader and env/<dir>_*.tga below out_dir, where
+// <dir> is the level's asset folder.
 // On failure message is a plain error owned by the caller; "" on success.
 write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
-	tex_dir, te := filepath.join({out_dir, "textures", TEXTURE_DIR}, context.temp_allocator)
+	dir := levels.asset_dir(lvl)
+	tex_dir, te := filepath.join({out_dir, "textures", dir}, context.temp_allocator)
 	script_dir, se := filepath.join({out_dir, "scripts"}, context.temp_allocator)
 	env_dir, ee := filepath.join({out_dir, "env"}, context.temp_allocator)
 	if te != .None || se != .None || ee != .None do return false, fmt.aprintf("bad output folder %s", out_dir)
@@ -46,10 +48,10 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 		if !written do return false, fmt.aprintf("could not write %s", path)
 	}
 	shader := build_shader(lvl)
-	shader_path, spe := filepath.join({script_dir, "odinray.shader"}, context.temp_allocator)
+	shader_path, spe := filepath.join({out_dir, shader_file_name(dir)}, context.temp_allocator)
 	if spe != .None {
 		delete(shader)
-		return false, fmt.aprintf("could not write %s", SKY_SHADER_FILE)
+		return false, fmt.aprintf("could not write %s", shader_file_name(dir))
 	}
 	written := write_asset_file(shader_path, transmute([]u8)shader)
 	delete(shader)
@@ -57,7 +59,7 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 	sky_color := lvl.background_color
 	if sky_color == {} do sky_color = scene.Vec3{0.25, 0.4, 0.65}
 	for suffix in SKYBOX_SUFFIXES {
-		path, pe := filepath.join({env_dir, fmt.tprintf("odinray_%s.tga", suffix)}, context.temp_allocator)
+		path, pe := filepath.join({out_dir, skybox_name(dir, suffix)}, context.temp_allocator)
 		if pe != .None do return false, fmt.aprintf("could not write skybox %s", suffix)
 		data := build_solid_tga(sky_color)
 		written = write_asset_file(path, data)

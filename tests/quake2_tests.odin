@@ -164,7 +164,7 @@ quake2_wal_layout_and_palette :: proc(t: ^testing.T) {
 		testing.expectf(t, err == nil && len(data) == 5540, "WAL %s is 5540 bytes, got %d", name, len(data))
 		if err != nil || len(data) < 100 do continue
 		hdr, hok := quake2.read_wal_header(data)
-		want_name := "odinray/mat0" if i == 0 else ("odinray/mat1" if i == 1 else quake2.SKY_NAME)
+		want_name := "odinray/mat0" if i == 0 else ("odinray/mat1" if i == 1 else quake2.sky_name("odinray"))
 		testing.expectf(t, hok && hdr.name == want_name, "WAL name %s, got %s", want_name, hdr.name)
 		testing.expect(t, hdr.width == 64 && hdr.height == 64, "WAL is 64x64")
 		testing.expect(t, hdr.offsets == [4]int{100, 4196, 5220, 5476}, "WAL mip offsets")
@@ -237,9 +237,9 @@ quake2_compile_room_skips_without_tools :: proc(t: ^testing.T) {
 	if !ok do return
 	testing.expect(t, os.exists(out_bsp), "BSP written")
 	testing.expect(t, os.exists(strings.concatenate({root, "/level.map"}, context.temp_allocator)), "map written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray/mat0.wal"}, context.temp_allocator)), "mat0 WAL written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray/mat1.wal"}, context.temp_allocator)), "mat1 WAL written")
-	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray/sky.wal"}, context.temp_allocator)), "sky WAL written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray_level/mat0.wal"}, context.temp_allocator)), "mat0 WAL written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray_level/mat1.wal"}, context.temp_allocator)), "mat1 WAL written")
+	testing.expect(t, os.exists(strings.concatenate({root, "/textures/odinray_level/sky.wal"}, context.temp_allocator)), "sky WAL written")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/level.wad"}, context.temp_allocator)), "no WAD written for Quake II")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/level.log"}, context.temp_allocator)), "qbsp log cleaned up")
 	testing.expect(t, !os.exists(strings.concatenate({root, "/level-light.log"}, context.temp_allocator)), "light log cleaned up")

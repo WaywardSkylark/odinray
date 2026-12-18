@@ -8,6 +8,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "src:levels"
 
 // Where the engine looks for things outside the level itself. home and appdata are the HOME and
 // APPDATA environment variables; flatpak is the engine's Flatpak id, "" when it is not one.
@@ -91,8 +92,9 @@ play_setup :: proc(game, bsp_path: string, p: Play_Place) -> (setup: Play_Setup,
 		root := filepath.dir(data)
 		if game == "q2" {
 			// The level's own textures, written beside it by the export.
-			from, _ := filepath.join({out_dir, "textures", "odinray"}, context.temp_allocator)
-			to, _ := filepath.join({data, "textures", "odinray"}, context.temp_allocator)
+			dir := levels.asset_dir_for_stem(stem)
+			from, _ := filepath.join({out_dir, "textures", dir}, context.temp_allocator)
+			to, _ := filepath.join({data, "textures", dir}, context.temp_allocator)
 			if entries, err := os.read_all_directory_by_path(from, context.temp_allocator); err == nil {
 				for e in entries do if strings.has_suffix(strings.to_lower(e.name, context.temp_allocator), ".wal") {
 					if !copy_into(from, to, e.name) do return {}, false, fmt.tprintf("could not copy %s into %s", e.name, to)

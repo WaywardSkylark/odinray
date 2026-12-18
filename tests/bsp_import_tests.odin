@@ -264,8 +264,8 @@ bsp_import_quake2_room_skips_without_tools :: proc(t: ^testing.T) {
 		testing.expectf(t, len(meshes) == 1, "one mesh for the world model, got %d", len(meshes))
 		if len(meshes) == 1 {
 			m := &meshes[0]
-			testing.expect(t, bsp_import_has_texture(m, "odinray/mat0") && bsp_import_has_texture(m, "odinray/mat1"), "Quake II material texture groups present")
-			testing.expect(t, bsp_import_has_texture(m, "odinray/sky"), "Quake II sky texture group present")
+			testing.expect(t, bsp_import_has_texture(m, "odinray_level/mat0") && bsp_import_has_texture(m, "odinray_level/mat1"), "Quake II material texture groups present")
+			testing.expect(t, bsp_import_has_texture(m, "odinray_level/sky"), "Quake II sky texture group present")
 			scene.mesh_destroy(m)
 		}
 		for n in names do delete(n)
@@ -280,7 +280,7 @@ bsp_import_quake2_room_skips_without_tools :: proc(t: ^testing.T) {
 	if tok {
 		found_image := false
 		for tex in imp_tex.textures {
-			if tex.name == "odinray/mat0" && strings.has_prefix(tex.image_path, "data:image/png;base64,") do found_image = true
+			if tex.name == "odinray_level/mat0" && strings.has_prefix(tex.image_path, "data:image/png;base64,") do found_image = true
 		}
 		testing.expect(t, found_image, "Quake II texture WAL found through game folder")
 		levels.destroy_imported_level(&imp_tex)
@@ -326,8 +326,8 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 		testing.expectf(t, len(meshes) == 1, "one mesh for the world model, got %d", len(meshes))
 		if len(meshes) == 1 {
 			m := &meshes[0]
-			testing.expect(t, bsp_import_has_texture(m, "textures/odinray/mat0") && bsp_import_has_texture(m, "textures/odinray/mat1"), "Quake III shader groups present")
-			gi := bsp_import_group_index(m, "textures/odinray/mat0")
+			testing.expect(t, bsp_import_has_texture(m, "textures/odinray_level/mat0") && bsp_import_has_texture(m, "textures/odinray_level/mat1"), "Quake III shader groups present")
+			gi := bsp_import_group_index(m, "textures/odinray_level/mat0")
 			if gi >= 0 && gi < len(m.group_texture_paths) {
 				testing.expect(t, strings.has_prefix(m.group_texture_paths[gi], "data:image/png;base64,"), "no game folder gives a flat colour group image")
 			}
@@ -345,7 +345,7 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 	if tok {
 		found_image := false
 		for tex in imp_tex.textures {
-			if tex.name == "textures/odinray/mat0" && tex.image_path != "" do found_image = true
+			if tex.name == "textures/odinray_level/mat0" && tex.image_path != "" do found_image = true
 		}
 		testing.expect(t, found_image, "Quake III texture image found through game folder")
 		levels.destroy_imported_level(&imp_tex)
@@ -369,7 +369,7 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 		if pok {
 			found_image := false
 			for tex in imp_pk3.textures {
-				if tex.name == "textures/odinray/mat0" && strings.has_prefix(tex.image_path, "data:image/") do found_image = true
+				if tex.name == "textures/odinray_level/mat0" && strings.has_prefix(tex.image_path, "data:image/") do found_image = true
 			}
 			testing.expect(t, found_image, "Quake III texture image found inside PK3 archive")
 			// The resolved data URI must decode through the normal texture loader.
@@ -380,7 +380,7 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 				defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 				texture.texture_cache_clear()
 				defer texture.texture_cache_clear()
-				gi := bsp_import_group_index(&meshes[0], "textures/odinray/mat0")
+				gi := bsp_import_group_index(&meshes[0], "textures/odinray_level/mat0")
 				if gi >= 0 {
 					tex, tok2, tmsg2 := texture.load_mesh_group(&meshes[0], gi)
 					testing.expectf(t, tok2 && tex != nil, "imported group image decodes: %s", tmsg2)

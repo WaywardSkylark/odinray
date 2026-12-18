@@ -32,13 +32,17 @@ read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP
 }
 
 // Export a plain level description as a Quake II level. Writes <stem>.map and
-// textures/odinray/*.wal beside bsp_path, runs qbsp, vis and light from tools/bin, and leaves
+// textures/<asset folder>/*.wal beside bsp_path, runs qbsp, vis and light from tools/bin, and leaves
 // <stem>.bsp there. On success message may list skipped objects ("skipped: ...", owned by the
 // caller when not ""). On failure message is a short plain error, owned by the caller.
 export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", progress: quake.Progress_Proc = nil) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	// The level's textures, shaders and sky go under a folder of its own name, so another
+	// odinray level in the same game folder cannot replace them.
+	lvl.asset_dir = levels.asset_dir_for_stem(stem)
+	defer lvl.asset_dir = ""
 	map_path, _ := filepath.join({out_dir, strings.concatenate({stem, ".map"}, context.temp_allocator)}, context.temp_allocator)
 
 	pal := palette_for_dir(game_dir)

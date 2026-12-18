@@ -108,6 +108,7 @@ Level :: struct {
 	skipped:         Skipped_Counts,
 	skipped_message: string,
 	terrain_prisms:  int,
+	asset_dir:       string,   // set by an export from the level's file name; see asset_dir()
 }
 
 destroy_level :: proc(l: ^Level) {
