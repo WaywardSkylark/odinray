@@ -302,7 +302,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		t.cache_ready = false
 		t.cache_partial_ok = false
 		hf_cache_clear(t)
-		for set in t.tex_cache do delete(set.groups)
+		for set in t.tex_cache { delete(set.groups); delete(set.bright) }
 		clear(&t.tex_cache)
 		for g in t.tex_groups {
 			delete(g.linear)
@@ -391,10 +391,13 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	t.sel_visible = false
 	if hover != 0 && hover != selected do hover_ring(t, hover, s)
 	if selected != 0 do outline(t, selected, s)
-	draw_player_starts(t, s, selected)
-	draw_game_items(t, s, selected)
-	draw_level_links(t, s, selected)
-	draw_lamps(t, s, selected)
+	// Game light is a look at the game, not the working view: no editing markers
+	if s.render_mode != .Game_Light {
+		draw_player_starts(t, s, selected)
+		draw_game_items(t, s, selected)
+		draw_level_links(t, s, selected)
+		draw_lamps(t, s, selected)
+	}
 	if profile != nil {
 		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}

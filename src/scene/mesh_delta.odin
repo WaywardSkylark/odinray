@@ -103,6 +103,7 @@ Mesh_Shape_Delta :: struct {
 	group_alpha_cutoff: Mesh_Array_Delta(f32),
 	group_alpha_invert: Mesh_Array_Delta(bool),
 	group_emission: Mesh_Array_Delta(Vec3),
+	group_fullbright: Mesh_String_Delta,
 	frames:             Mesh_Frames_Delta,
 	tags:               Mesh_Tags_Delta,
 	bones:              Mesh_Bones_Delta,
@@ -143,6 +144,7 @@ mesh_shape_delta_make :: proc(before, after: ^Mesh) -> Mesh_Shape_Delta {
 		group_alpha_cutoff = mesh_array_delta_make(before.group_alpha_cutoff[:], after.group_alpha_cutoff[:]),
 		group_alpha_invert = mesh_array_delta_make(before.group_alpha_invert[:], after.group_alpha_invert[:]),
 		group_emission = mesh_array_delta_make(before.group_emission[:], after.group_emission[:]),
+		group_fullbright = mesh_string_delta_make(before.group_fullbright[:], after.group_fullbright[:]),
 		frames = mesh_frames_delta_make(before.frames[:], after.frames[:]),
 		tags = mesh_tags_delta_make(before.tags[:], after.tags[:]),
 		bones = mesh_bones_delta_make(before.bones[:], after.bones[:]),
@@ -164,6 +166,7 @@ mesh_shape_delta_destroy :: proc(d: ^Mesh_Shape_Delta) {
 	mesh_array_delta_destroy(&d.group_alpha_cutoff)
 	mesh_array_delta_destroy(&d.group_alpha_invert)
 	mesh_array_delta_destroy(&d.group_emission)
+	mesh_string_delta_destroy(&d.group_fullbright)
 	mesh_frames_delta_destroy(&d.frames)
 	mesh_tags_delta_destroy(&d.tags)
 	mesh_bones_delta_destroy(&d.bones)
@@ -186,6 +189,7 @@ mesh_shape_edit_bytes :: proc(e: Edit) -> int {
 	n += mesh_array_delta_bytes(&d.group_alpha_cutoff)
 	n += mesh_array_delta_bytes(&d.group_alpha_invert)
 	n += mesh_array_delta_bytes(&d.group_emission)
+	n += mesh_string_delta_bytes(&d.group_fullbright)
 	n += mesh_frames_delta_bytes(&d.frames)
 	n += mesh_tags_delta_bytes(&d.tags)
 	n += mesh_bones_delta_bytes(&d.bones)
@@ -205,6 +209,7 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	mesh_array_delta_apply(&m.group_alpha_cutoff, &d.group_alpha_cutoff, after)
 	mesh_array_delta_apply(&m.group_alpha_invert, &d.group_alpha_invert, after)
 	mesh_array_delta_apply(&m.group_emission, &d.group_emission, after)
+	mesh_string_delta_apply(&m.group_fullbright, &d.group_fullbright, after)
 	mesh_frames_delta_apply(&m.frames, &d.frames, after)
 	mesh_tags_delta_apply(&m.tags, &d.tags, after)
 	mesh_bones_delta_apply(&m.bones, &d.bones, after)
@@ -278,6 +283,7 @@ mesh_shape_delta_layout_matches :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: b
 	if len(m.group_alpha_cutoff) != mesh_array_delta_side_len(&d.group_alpha_cutoff, after) do return false
 	if len(m.group_alpha_invert) != mesh_array_delta_side_len(&d.group_alpha_invert, after) do return false
 	if len(m.group_emission) != mesh_array_delta_side_len(&d.group_emission, after) do return false
+	if len(m.group_fullbright) != mesh_string_delta_side_len(&d.group_fullbright, after) do return false
 	tail := len(d.frames.after_tail) if after else len(d.frames.before_tail)
 	if len(m.frames) != d.frames.prefix + len(d.frames.pairs) + d.frames.suffix + tail do return false
 	if len(m.tags) != mesh_tags_delta_side_len(&d.tags, after) do return false
@@ -371,6 +377,7 @@ mesh_shape_delta_matches_side :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: boo
 	if !mesh_array_delta_matches_side(&d.group_alpha_cutoff, m.group_alpha_cutoff[:], after) do return false
 	if !mesh_array_delta_matches_side(&d.group_alpha_invert, m.group_alpha_invert[:], after) do return false
 	if !mesh_array_delta_matches_side(&d.group_emission, m.group_emission[:], after) do return false
+	if !mesh_string_delta_matches_side(&d.group_fullbright, m.group_fullbright[:], after) do return false
 	if !mesh_frames_delta_matches_side(&d.frames, m.frames[:], after) do return false
 	if !mesh_tags_delta_matches_side(&d.tags, m.tags[:], after) do return false
 	if !mesh_bones_delta_matches_side(&d.bones, m.bones[:], after) do return false
@@ -384,7 +391,7 @@ mesh_snapshot_is_empty :: proc(m: Mesh) -> bool {
 		len(m.positions) == 0 && len(m.corners) == 0 && len(m.faces) == 0 && len(m.groups) == 0 &&
 		len(m.frames) == 0 && len(m.frame_names) == 0 && len(m.group_images) == 0 &&
 		len(m.group_texture_paths) == 0 && len(m.group_alpha_cutoff) == 0 &&
-		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&
+		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && len(m.group_fullbright) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&
 		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 &&
 		len(m.posed) == 0
 }

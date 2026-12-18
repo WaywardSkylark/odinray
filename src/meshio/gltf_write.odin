@@ -351,7 +351,23 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			tex_idx = len(tex_s)
 			append(&tex_s, fmt.aprintf("{{\"source\":%d}}", img_idx, allocator = context.temp_allocator))
 		}
-		if p.has_image || p.alpha_cutoff > 0 || has_factor {
+		// Quake's fullbright texels, kept as the emissive picture
+		fb_idx := -1
+		if p.group >= 0 && p.group < len(m.group_fullbright) && m.group_fullbright[p.group] != "" {
+			if fb, fok, _ := texture.texture_load(m.group_fullbright[p.group]); fok {
+				if png_data, pok := texture.texture_png(fb); pok {
+					gltf_pad4(&bin)
+					fb_off := len(bin)
+					append(&bin, ..png_data)
+					append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", fb_off, len(png_data), allocator = context.temp_allocator))
+					append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"image/png\"}}", view_count, allocator = context.temp_allocator))
+					view_count += 1
+					fb_idx = len(tex_s)
+					append(&tex_s, fmt.aprintf("{{\"source\":%d}}", len(img_s) - 1, allocator = context.temp_allocator))
+				}
+			}
+		}
+		if p.has_image || p.alpha_cutoff > 0 || has_factor || fb_idx >= 0 {
 			mb := strings.builder_make(context.temp_allocator)
 			strings.write_string(&mb, "{\"pbrMetallicRoughness\":{")
 			if has_factor {
@@ -363,6 +379,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			}
 			strings.write_byte(&mb, '}')
 			if p.alpha_cutoff > 0 do fmt.sbprintf(&mb, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%v", clamp(p.alpha_cutoff, 0, 1))
+			if fb_idx >= 0 do fmt.sbprintf(&mb, ",\"emissiveTexture\":{{\"index\":%d}},\"emissiveFactor\":[1,1,1]", fb_idx)
 			strings.write_byte(&mb, '}')
 			mat_idx = len(mat_s)
 			append(&mat_s, strings.to_string(mb))
