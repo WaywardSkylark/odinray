@@ -343,3 +343,105 @@ export_job_out_path_copy :: proc(job: ^Export_Job, buf: []u8) -> string {
 	for i in 0 ..< n do buf[i] = job.state.out_buf[i]
 	return string(buf[:n])
 }
+
+// Game! -------------------------------------------------------------------------------------
+// The title bar's Game! button compiles the scene for the Level drawer's game into a private
+// temp folder, reads the compiled level back into a scene of its own, and shows that in place
+// of the working scene until Back. These procs are the pure part: what each press, cancel and
+// finish does, and when the snapshot no longer matches the scene.
+
+Game_View_State :: enum { Off, Compiling, Showing }
+
+// Which version of the scene a snapshot was made from: the open scene (New and Open count
+// one up) and its undo history's position and step count. Turning the camera changes none.
+Game_Key :: struct {
+	scene_number: u64,
+	serial:       u64,
+	at:           int,
+}
+
+Game_View :: struct {
+	state:       Game_View_State,
+	canceling:   bool,       // Cancel was pressed; the compile is stopping
+	building:    Game_Key,   // the scene the compile under way started from
+	has_snap:    bool,       // a compiled snapshot is loaded
+	snap:        Game_Key,   // the scene the loaded snapshot was made from
+	shown:       Game_Key,   // the scene when the snapshot went on screen
+	error_buf:   [256]u8,
+	error_len:   int,
+}
+
+// Game! pressed: true when a compile has to start. A snapshot that still matches the scene is
+// shown again at once; while one shows the button reads Back, and while compiling Cancel.
+game_view_press :: proc(g: ^Game_View, now: Game_Key) -> (compile: bool) {
+	switch g.state {
+	case .Compiling:
+		game_view_cancel(g)
+		return false
+	case .Showing:
+		g.state = .Off
+		return false
+	case .Off:
+	}
+	g.error_len = 0
+	if g.has_snap && g.snap == now {
+		g.state, g.shown = .Showing, now
+		return false
+	}
+	g.state, g.canceling, g.building = .Compiling, false, now
+	return true
+}
+
+game_view_cancel :: proc(g: ^Game_View) {
+	if g.state == .Compiling do g.canceling = true
+}
+
+// The compile ended (ok: and its level was read back). now: the scene at this moment, which
+// edits made while compiling may have moved on from; the snapshot still shows, marked stale.
+game_view_finish :: proc(g: ^Game_View, ok: bool, message: string, now: Game_Key) {
+	if g.state != .Compiling do return
+	if g.canceling {
+		g.state, g.canceling = .Off, false
+		return
+	}
+	if !ok {
+		g.state = .Off
+		g.error_len = copy(g.error_buf[:], message)
+		return
+	}
+	g.state, g.has_snap, g.snap, g.shown = .Showing, true, g.building, now
+}
+
+game_view_back :: proc(g: ^Game_View) {
+	if g.state == .Showing do g.state = .Off
+}
+
+// The loaded snapshot is older than the scene: Game! compiles again.
+game_view_stale :: proc(g: ^Game_View, now: Game_Key) -> bool {
+	return g.has_snap && g.snap != now
+}
+
+// Called every frame: a change to the scene while the snapshot shows goes back to the scene.
+game_view_scene_changed :: proc(g: ^Game_View, now: Game_Key) {
+	if g.state == .Showing && g.shown != now do g.state = .Off
+}
+
+// Why the last compile failed, in the compiler's words, or "".
+game_view_error :: proc(g: ^Game_View) -> string {
+	return string(g.error_buf[:g.error_len])
+}
+
+// What the helper says about Game!, or "" when there is nothing to say. job_text: the compile's
+// own progress line while it runs.
+game_view_text :: proc(g: ^Game_View, now: Game_Key, job_text: string, buf: []u8) -> string {
+	switch g.state {
+	case .Compiling:
+		if g.canceling do return fmt.bprintf(buf, "Game!: canceling...")
+		return fmt.bprintf(buf, "Game!: %s   Cancel or Esc stops it", job_text)
+	case .Showing:
+		if game_view_stale(g, now) do return fmt.bprintf(buf, "As the game lights it (from before your last change). Back, R or Esc: your scene")
+		return fmt.bprintf(buf, "As the game lights it. Back, R or Esc: your scene")
+	case .Off:   // a failure is said once, as a notice (game_view_error)
+	}
+	return ""
+}

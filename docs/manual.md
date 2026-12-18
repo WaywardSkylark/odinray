@@ -14,8 +14,9 @@ starts again whenever you move the camera.
 ## The window
 
 - **Title bar** (top): odinray's name, the scene's name (a `*` after it means unsaved changes),
-  the **File** menu, **Undo** and **Redo**, and on the right **Render!** (the same as R; it reads
-  **Back** while the render shows) and **Keys** (the same as F1).
+  the **File** menu, **Undo** and **Redo**, and on the right **Game!** (see **Seeing it as the
+  game does** under Level), **Render!** (the same as R; it reads **Back** while the render shows)
+  and **Keys** (the same as F1).
 - **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Rig, Sky
   and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
@@ -45,7 +46,7 @@ F1, or **Keys** in the title bar, shows this list over the picture.
 | Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
 | Click the ground or sky | select nothing |
-| R | switch between the fast view and the raytraced picture |
+| R | switch between the fast view and the raytraced picture; back from Game! |
 | F | turn the camera onto the selection (in edit mode, onto the picked parts) |
 | Delete | remove the selection, as the drawer's **Delete** does (Ctrl+Z brings it back). Not while you are typing in a field |
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
@@ -53,7 +54,7 @@ F1, or **Keys** in the title bar, shows this list over the picture.
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
 | F1 | show or hide the list of keys |
-| Esc | leave edit mode; otherwise quit |
+| Esc | leave edit mode; back from Game! (or stop its compile); otherwise quit |
 
 Edit mode adds its own keys; they are listed under **Editing a shape** below.
 
@@ -309,6 +310,27 @@ it.
   - It looks for Quakespasm, Yamagi Quake II, ioquake3 or OpenArena on your PATH or installed as a
     Flatpak. **Engine...** picks another program, remembered on this computer. The drawer says when no engine
     was found.
+
+### Seeing it as the game does
+
+**Game!** in the title bar compiles the scene for the game chosen in the Level drawer, then
+shows the compiled level in the view, from the same camera, in place of your scene. It is the
+same compile as **Export level** (with **Light with odinray** if that is on), but into a private
+temporary folder: the level beside your scene file is left alone, and the folder is removed when
+odinray closes.
+
+- While it compiles you can keep working. The helper shows each step, and the button reads
+  **Cancel** (Esc does the same). If a compiler fails, the helper says what it reported.
+- While the compiled level shows, you can turn and zoom the camera, but editing waits: the
+  drawer, the shelf, the stamps, File, Undo and Redo do nothing, and a click in the picture picks
+  nothing.
+  **Back**, R or Esc return to your scene.
+- Press **Game!** again without changing anything and the same level shows at once. After any
+  change it compiles again. If you changed the scene while it compiled, the helper says the level
+  shown is from before your last change.
+- Game! and Export level take turns: each waits until the other has finished compiling.
+- For now the compiled level is drawn as an imported level is, under odinray's own light, with
+  glass as the game shows it; the game's own baked lighting is not shown yet.
 
 ## Importing
 

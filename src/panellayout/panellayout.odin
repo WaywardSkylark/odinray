@@ -7,8 +7,8 @@ package panellayout
 
 import "src:ui"
 
-// The title bar: the scene's name, File, Undo and Redo on the left; Render!, Keys and Help on
-// the right.
+// The title bar: the scene's name, File, Undo and Redo on the left; Game!, Render!, Keys and
+// Help on the right.
 TOP_H :: 20
 TOP_BUTTON_Y :: 3
 TOP_BUTTON_H :: 15
@@ -20,8 +20,15 @@ TOP_REDO_X :: TOP_UNDO_X + TOP_UNDO_W + 4
 TOP_REDO_W :: 38
 TOP_RENDER_W :: 60
 TOP_KEYS_W :: 36
+TOP_GAME_W :: 48
 TOP_HELP_W :: 20       // the ? that tells the helper to explain the tool
 TOP_RIGHT_GAP :: 4
+
+// Where the right-hand title bar buttons start in a window w wide: Keys at the edge, Render!
+// left of it, Game! left of that.
+top_keys_x :: proc(w: int) -> int { return w - TOP_RIGHT_GAP - 2 - TOP_KEYS_W }
+top_render_x :: proc(w: int) -> int { return top_keys_x(w) - TOP_RIGHT_GAP - TOP_RENDER_W }
+top_game_x :: proc(w: int) -> int { return top_render_x(w) - TOP_RIGHT_GAP - TOP_GAME_W }
 
 // The tool column: one big picture button per tool, top to bottom.
 TOOL_W :: 44
