@@ -2,6 +2,7 @@
 package trace
 
 import "core:mem"
+import "core:math"
 import "core:math/linalg"
 import "src:maths"
 import "src:scene"
@@ -153,7 +154,7 @@ flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 }
 
 @(private)
-make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1, mesh_cache: ^[dynamic]Mesh_Cache = nil) -> ^Snapshot {
+make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1, mesh_cache: ^[dynamic]Mesh_Cache = nil, lamp_exhaustive := false) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
 		snap = new(Snapshot)
@@ -176,13 +177,26 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
 	snap.scene.lamp_samples = lamp_samples
+	snap.scene.lamp_exhaustive = lamp_exhaustive
 	delete(snap.scene.lamps)
 	lamps := make([dynamic]Flat_Lamp)
 	for &n in s.nodes {
 		lamp, is_lamp := n.kind.(scene.Lamp)
 		if !is_lamp || lamp.brightness <= 0 || !visible_node(s, n) do continue
 		xf := scene.node_world_xform(s, &n)
-		append(&lamps, Flat_Lamp{xf.position, scene.lamp_aim(xf.rotation), lamp})
+		spot_on := lamp.spot > 0
+		cos_outer, cos_inner := f32(1), f32(1)
+		if spot_on {
+			sp := min(lamp.spot, f32(math.PI))
+			cos_outer = math.cos(sp)
+			cos_inner = math.cos(sp * 0.75)
+		}
+		power := lamp.brightness * max(lamp.color.x, max(lamp.color.y, lamp.color.z))
+		append(&lamps, Flat_Lamp{
+			pos = xf.position, aim = scene.lamp_aim(xf.rotation), lamp = lamp,
+			power = power, radius2 = lamp.radius * lamp.radius,
+			cos_inner = cos_inner, cos_outer = cos_outer, spot_on = spot_on,
+		})
 	}
 	snap.scene.lamps = lamps[:]
 	delete(snap.scene.patterns)

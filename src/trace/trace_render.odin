@@ -194,7 +194,7 @@ make_renderer_quality :: proc(w, h: int, q: Quality) -> Renderer {
 	return make_renderer(w, h, true, true, passes, 0, diffuse, scale, refine, 4, settle, lamps)
 }
 
-make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true, lamp_samples := 1) -> Renderer {
+make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_PASSES, seed: u64 = 0, diffuse_bounce := false, scale := 1, refine := false, draft_passes := 4, settle := true, lamp_samples := 1, lamp_exhaustive := false) -> Renderer {
 	s := scale
 	if s != 2 && s != 4 do s = 1
 	tw := max(1, w / s)
@@ -205,6 +205,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.max_passes = max_passes
 	r.seed = seed
 	r.diffuse_bounce = diffuse_bounce
+	r.lamp_exhaustive = lamp_exhaustive
 	r.refine = refine
 	r.draft_passes = max(1, draft_passes)
 	r.coarse = coarse
@@ -421,7 +422,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		old := r.snap
 		r.job_token += 1
 		sync.atomic_store(r.edit_now, r.job_token)
-		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples, &r.mesh_cache)
+		r.snap = make_snapshot(r.w, r.h, s, s.edit_count, r.spare, r.use_bvh, r.diffuse_bounce, &r.height_cache, r.lamp_samples, &r.mesh_cache, r.lamp_exhaustive)
 		r.spare = nil
 		if old != nil {
 			sync.atomic_sub(&old.refs, 1)
