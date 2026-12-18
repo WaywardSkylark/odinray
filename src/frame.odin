@@ -86,8 +86,8 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	title_clip := ui.Rect{name_x, 0, panellayout.TOP_FILE_X - 1 - name_x, panellayout.TOP_H}
 	ui.text_at(c, title_clip, title_clip.x, 6, ui.path_end(title, title_clip.w), ui.COLORS.hover)
 
-	file_labels: [7]string
-	file_menu_labels(&file_labels)   // the Sounds item shows its current setting
+	file_labels: [8]string
+	file_menu_labels(&file_labels)   // the Sounds and Colours items show their current settings
 	file_pick := ui.dropdown(c, ID_FILE, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H, file_labels[:], 0)
 	ui.tooltip(c, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H,
 		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")

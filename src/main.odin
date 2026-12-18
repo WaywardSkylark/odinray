@@ -92,12 +92,13 @@ play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
-FILE_MENU_LABELS :: [7]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On"}
+FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Colours: Sky"}
 
-// The File menu's labels with the Sounds item showing the current setting.
-file_menu_labels :: proc(labels: ^[7]string) {
+// The File menu's labels with the Sounds and Colours items showing the current settings.
+file_menu_labels :: proc(labels: ^[8]string) {
 	labels^ = FILE_MENU_LABELS
 	labels[6] = "Sounds: On" if sound.is_enabled() else "Sounds: Off"
+	labels[7] = "Colours: Mint" if ui.current_palette() == 1 else "Colours: Sky"
 }
 
 // Paint tab brush settings and the stroke currently being dragged in the viewport.
@@ -835,6 +836,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"R", "raytrace / back to viewport"},
 			{"Tab", "a shape: edit its points, edges, faces"},
 			{"F", "look at the selection"},
+			{"Delete", "remove the selection"},
 			{"Shift+click", "editing: add to the picks"},
 			{"Shift+drag", "editing: pick all inside a box"},
 			{"Double-click", "editing: pick an edge or face loop"},
@@ -844,6 +846,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"X Y Z", "while moving parts: one axis only"},
 			{"Ctrl+drag", "editing: move in tidy steps"},
 			{"G", "editing: x-ray, see hidden parts"},
+			{"Delete", "editing: remove the picks"},
 			{"Ctrl+Z", "undo"},
 			{"Ctrl+Y", "redo"},
 			{"Ctrl+N", "new scene"},
@@ -1240,6 +1243,7 @@ main :: proc() {
 			input.leave = false
 			input.edit_mode = false
 			input.help = false
+			input.delete = false
 			input.undo = false
 			input.redo = false
 			input.new_scene = false
@@ -1319,7 +1323,7 @@ main :: proc() {
 			outcome_buf: [160]u8
 			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
 			switch outcome.kind {
-			case .None, .Toggle_Sounds:
+			case .None, .Toggle_Sounds, .Next_Palette:
 			case .Cancelled:
 				pending_after_save = .None
 				notice = "canceled"
@@ -1486,6 +1490,15 @@ main :: proc() {
 				}
 				changed = true
 				status_at = {}
+			} else if plan.immediate.kind == .Next_Palette {
+				// The panel colours, Sky or Mint, kept in the settings file.
+				pick := (ui.current_palette() + 1) % len(ui.PALETTE_KEYS)
+				ui.set_palette(pick)
+				settings_path := sound.settings_path()
+				save_palette_setting(settings_path, ui.PALETTE_KEYS[pick])
+				delete(settings_path)
+				changed = true
+				status_at = {}
 			} else if plan.immediate.kind == .Toggle_Sounds {
 				settings_path := sound.settings_path()
 				enabled, _ := toggle_sounds_setting(settings_path)
@@ -1518,6 +1531,18 @@ main :: proc() {
 		}
 		// Not mid-stroke: the stroke's before-values would no longer match what undo put back.
 		stroking := sculpt_painting || rig_weight_painting || rig_dragging || paint_active.on
+		// Delete: as the drawer's Delete button (an item or pad takes its arrival along); in edit
+		// mode the picks. Not mid-drag: the thing being moved must stay.
+		if input.delete && !stroking && !input.held {
+			if edit.on {
+				edit_delete_picks(&s, &history)
+			} else if selected != 0 {
+				scene.remove_node(&s, &history, selected)
+				selected = 0
+			}
+			ui.clear_number_focus(&panel)
+			status_at = {}
+		}
 		if input.undo && !stroking {
 			scene.undo(&s, &history)
 			ui.clear_number_focus(&panel)

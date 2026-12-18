@@ -40,6 +40,7 @@ Input :: struct {
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
 	help:          bool,   // F1
+	delete:        bool,   // Delete: remove the selection, or in edit mode the picks
 	edit_mode:     bool,   // Tab
 	focus:         bool,   // F: look at the selection
 	xray:          bool,   // G: edit x-ray
@@ -193,6 +194,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_MINUS, sdl.K_KP_MINUS:            input.shrink_pick = true
 			case sdl.K_L:      input.connected_pick = true
 			case sdl.K_F1:     input.help = true
+			case sdl.K_DELETE: input.delete = true
 			}
 		}
 	}

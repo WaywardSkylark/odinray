@@ -95,7 +95,7 @@ SCULPT_HINT :: "Drag terrain to sculpt"
 // Terrain settings on the Shape tab while a heightfield is selected outside sculpt mode.
 // Position X/Y/Z and Width/Depth/Height/Detail/Seed/Roughness are 14 px drag_number rows
 // on a 15 px step; Detail shares its row with a label and dropdown. Start over shares a
-// row with its label and Flat/Hills buttons, then Delete/Sculpt, a hint line and Look at it.
+// row with its label and Flat/Hills buttons and the hint line under it, then Delete/Sculpt and Look at it.
 TERRAIN_NAME_Y :: CONTENT_Y
 TERRAIN_NAME_H :: 18
 TERRAIN_X_Y :: CONTENT_Y + 20
@@ -108,8 +108,8 @@ TERRAIN_DETAIL_Y :: CONTENT_Y + 110
 TERRAIN_SEED_Y :: CONTENT_Y + 125
 TERRAIN_ROUGHNESS_Y :: CONTENT_Y + 140
 TERRAIN_START_Y :: CONTENT_Y + 155
-TERRAIN_DELETE_Y :: CONTENT_Y + 170
-TERRAIN_HINT_Y :: CONTENT_Y + 186
+TERRAIN_HINT_Y :: CONTENT_Y + 171   // under Start over, which it explains
+TERRAIN_DELETE_Y :: CONTENT_Y + 181
 TERRAIN_LOOK_Y :: LOOK_Y
 TERRAIN_LOOK_H :: LOOK_H
 TERRAIN_ROW_H :: 14
@@ -145,6 +145,7 @@ ADD_ROW_STEP :: 22
 ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
 ADD_GAME_ITEM_Y :: ADD_PLAYER_Y + ADD_ROW_STEP   // Game item, when Import whole player does not show
 ADD_BUTTON_H :: 18
+ADD_ITEM_BTN_W :: 78   // Game item, with the pickup dropdown beside it
 ADD_LAST_Y :: ADD_PLAYER_Y + 3 * ADD_ROW_STEP  // Level room, when Import whole player and Game item show
 
 // Shape tab rows for a selected game item: position X/Y/Z, then Kind beside its dropdown, then
@@ -183,10 +184,10 @@ PANEL_TAB_CONTENT_Y :: CONTENT_Y
 // Level tab rows. Everything fits between the content row and PANEL_BOTTOM.
 LEVEL_GAME_LABEL_Y :: CONTENT_Y
 LEVEL_GAME_Y :: CONTENT_Y + 12
-LEVEL_FOLDER_LABEL_Y :: CONTENT_Y + 34
-LEVEL_FOLDER_Y :: CONTENT_Y + 46
+LEVEL_LOOK_Y :: CONTENT_Y + 33           // Game look: glass as the chosen game shows it
+LEVEL_FOLDER_Y :: CONTENT_Y + 55
 LEVEL_FOLDER_BTN_W :: 62
-LEVEL_FOLDER_PATH_Y :: CONTENT_Y + 66
+LEVEL_FOLDER_PATH_Y :: LEVEL_FOLDER_Y + 5   // beside the Folder... button
 LEVEL_BAKE_Y :: CONTENT_Y + 82            // Light with odinray (Quake III Arena and OpenArena)
 LEVEL_BAKE_H :: 16
 LEVEL_EXPORT_Y :: CONTENT_Y + 102
@@ -240,12 +241,12 @@ RIG_STRENGTH_Y :: CONTENT_Y + 140
 RIG_SOFT_Y :: CONTENT_Y + 160
 RIG_SLIDER_H :: 18
 
-// Pose controls, shown when Weights is off.
+// Pose controls, shown when Weights is off: Add bone beside Delete, the two resets together,
+// then Keep pose as frame and Auto weights.
 RIG_ADD_Y :: CONTENT_Y + 96
-RIG_DELETE_Y :: CONTENT_Y + 114
-RIG_AUTO_Y :: CONTENT_Y + 132
-RIG_RESET_POSE_Y :: CONTENT_Y + 150
-RIG_KEEP_Y :: CONTENT_Y + 168
+RIG_RESET_Y :: CONTENT_Y + 114
+RIG_KEEP_Y :: CONTENT_Y + 132
+RIG_AUTO_Y :: CONTENT_Y + 150
 RIG_HINT_Y :: CONTENT_Y + 188
 RIG_STATUS_Y :: CONTENT_Y + 198
 

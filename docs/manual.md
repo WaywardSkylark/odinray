@@ -47,6 +47,7 @@ F1, or **Keys** in the title bar, shows this list over the picture.
 | Click the ground or sky | select nothing |
 | R | switch between the fast view and the raytraced picture |
 | F | turn the camera onto the selection (in edit mode, onto the picked parts) |
+| Delete | remove the selection, as the drawer's **Delete** does (Ctrl+Z brings it back). Not while you are typing in a field |
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
@@ -69,6 +70,9 @@ when there are unsaved changes.
 toggle going on or off, an error, and a chime when a level export finishes. The setting is
 remembered between sessions.
 
+**Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
+Mint (green). The 3D view keeps its own colours. The choice is remembered between sessions.
+
 ## Add
 
 The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the tray
@@ -83,8 +87,8 @@ The drawer has:
   head. Choosing one of those files in Import... already does this.
 - **Player start**: where the player begins in an exported level, placed on the ground where the
   camera is looking. Its Turn in the Shape drawer is the way it faces.
-- **Game item**: a pickup for the level (health to begin with; choose its Kind in the Shape
-  drawer).
+- **Game item**: a pickup for the level, of the kind chosen in the list beside it (health,
+  armor, a weapon or ammo). Its Kind can be changed later in the Shape drawer.
 - **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp
   and a player start, grouped so it moves as one: a quick start for a level. One undo step.
 - **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
@@ -140,6 +144,7 @@ goes back.
 | L | pick the whole connected piece under the pointer (Shift+L adds it) |
 | G, or **X-ray** | see through the shape, so hidden parts show; Shift+drag then picks hidden parts too |
 | F, or **Look at it** | turn the camera onto the picked parts (the whole shape when none are picked) |
+| Delete | picked faces: as **Delete**; picked edges: as **Dissolve**; picked points: nothing |
 
 With parts picked, the **X**, **Y**, **Z** fields show where the middle of the picked points is:
 type a number, or drag on the letter, to move them all there exactly.
@@ -238,9 +243,10 @@ The Rig tool poses a model with bones.
 - **Add bone**: press it, then click the model where the new joint should sit. The new bone
   becomes a child of the selected bone, or the first bone when none is selected.
 - Rename a bone in the text box above the buttons; Enter or a click elsewhere keeps the name.
-- **Auto weights** makes the nearby points follow each bone. **Keep pose as frame** stores the
-  pose as a new animation frame. **Reset bone** and **Reset pose** clear one bone's pose or every
-  bone's pose, and **Delete** removes the selected bone. Every change can be undone.
+- **Delete**, beside Add bone, removes the selected bone. **Reset bone** and **Reset pose**, side
+  by side, clear one bone's pose or every bone's pose. **Keep pose as frame** stores the pose as a
+  new animation frame. **Auto weights** makes the nearby points follow each bone. Every change can
+  be undone.
 - **Weights** shows the selected bone's weights as a colour map on the model; drag on the model to
   paint them, and the pose follows as you paint. **Add**, **Subtract** and **Smooth** choose what
   the brush does; **Size** sets the brush circle's width in screen pixels, **Strength** how fast
@@ -255,8 +261,6 @@ The Rig tool poses a model with bones.
 - The tray's **Draft**, **Normal** and **Fine** stamps choose the render quality: Draft is fast
   and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp
   light.
-- **Panel colours**: **Sky** (the usual blue) or **Mint** (green). The 3D view keeps its own
-  colours. The choice is remembered between sessions.
 
 ## Level
 
@@ -264,15 +268,15 @@ The Level drawer exports the scene as a game level. See **Quake levels** below f
 it.
 
 - **Game** chooses Quake, Quake II, Quake III Arena or OpenArena. The game and **Light with odinray** are saved with the scene.
-- **Folder...** chooses the game's folder (id1 for Quake, baseq2 for Quake II), shown under
-  **Game folder**. Quake and Quake II use it for their texture colours, or a grey ramp without
-  it; Quake III Arena and OpenArena need none. It is also where imported levels find their
-  texture pictures. The folder is remembered on this computer.
-- **Game look** (saved with the scene) changes how glass looks in the view. Off, the default:
-  glass bends what is behind it, takes the material's tint and reflects the sky toward its edges.
-  On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena and
-  OpenArena (about 30 percent opaque when fully clear) and Quake II (33 or 66 percent), solid for
-  Quake. The raytraced render keeps real glass either way.
+- **Game look** (under Game, saved with the scene) changes how glass looks in the view. Off, the
+  default: glass bends what is behind it, takes the material's tint and reflects the sky toward
+  its edges. On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena
+  and OpenArena (about 30 percent opaque when fully clear) and Quake II (33 or 66 percent), solid
+  for Quake. The raytraced render keeps real glass either way.
+- **Folder...** chooses the game's folder (id1 for Quake, baseq2 for Quake II), shown beside the
+  button. Quake and Quake II use it for their texture colours, or a grey ramp without it; Quake
+  III Arena and OpenArena need none. It is also where imported levels find their texture
+  pictures. The folder is remembered on this computer.
 - **Light with odinray** (Quake III Arena and OpenArena): see below.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
   folder for a scene that has not been saved) while you keep working. The drawer shows each step;

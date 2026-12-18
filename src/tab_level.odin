@@ -17,28 +17,30 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_GAME_LABEL_Y, "Game")
 	// The game and Light with odinray are saved with the scene; changing them is one undo step.
 	level := s.level
+	// Under the game: preview glass as that game shows it, or with the full look.
+	game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, W, 18, "Game look", s.render_mode == .Game)
+	scene.set_render_mode(s, history, .Game if game_look else .Artistic)
+	ui.tooltip(c, X, panellayout.LEVEL_LOOK_Y, W, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
+	// Drawn after Game look, so its list opens over it.
 	level.game = ui.dropdown(c, 210, X, panellayout.LEVEL_GAME_Y, W, 18, GAME_NAMES[:], level.game)
 	ui.tooltip(c, X, panellayout.LEVEL_GAME_Y, W, 18, "Which game format to export this level for")
 
-	ui.label(c, X, panellayout.LEVEL_FOLDER_LABEL_Y, "Game folder")
+	// The game folder: the button, and beside it the folder chosen.
 	folder_w := panellayout.LEVEL_FOLDER_BTN_W
 	if ui.button(c, 211, X, panellayout.LEVEL_FOLDER_Y, folder_w, 18, "Folder...") {
 		request_file_dialog(.Game_Folder, "")
 	}
 	ui.tooltip(c, X, panellayout.LEVEL_FOLDER_Y, folder_w, 18, "Choose the game folder (Quake id1, Quake II baseq2); Q3/OA need none")
-	// Beside the folder button: preview glass as this game shows it, or with the full look.
-	look_x := X + folder_w + 4
-	game_look := ui.toggle(c, 217, look_x, panellayout.LEVEL_FOLDER_Y, W - folder_w - 4, 18, "Game look", s.render_mode == .Game)
-	scene.set_render_mode(s, history, .Game if game_look else .Artistic)
-	ui.tooltip(c, look_x, panellayout.LEVEL_FOLDER_Y, W - folder_w - 4, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
 	folder_path := ""
 	if game_len > 0 {
 		folder_path = string(game_buf[:game_len])
 	} else {
 		folder_path = "(no folder)"
 	}
-	path_clip := ui.Rect{X, panellayout.LEVEL_FOLDER_PATH_Y, W, ui.GLYPH_H}
-	ui.label(c, X, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, W), game_len == 0, &path_clip)
+	path_x := X + folder_w + 4
+	path_w := W - folder_w - 4
+	path_clip := ui.Rect{path_x, panellayout.LEVEL_FOLDER_PATH_Y, path_w, ui.GLYPH_H}
+	ui.label(c, path_x, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, path_w), game_len == 0, &path_clip)
 
 	// Quake III Arena and OpenArena can have their lightmaps lit by odinray's own raytracer.
 	q3_family := level.game == GAME_Q3 || level.game == GAME_OA

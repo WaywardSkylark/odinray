@@ -65,16 +65,14 @@ rig_panel_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
 		"the rename field clears the Weights/X-ray toggle row")
 	testing.expectf(t, panellayout.RIG_TOGGLE_Y + panellayout.RIG_TOGGLE_H <= panellayout.RIG_ADD_Y,
 		"the toggle row clears Add bone")
-	testing.expectf(t, panellayout.RIG_ADD_Y + panellayout.RIG_BTN_H <= panellayout.RIG_DELETE_Y,
-		"Add bone clears Delete and Reset bone")
-	testing.expectf(t, panellayout.RIG_DELETE_Y + panellayout.RIG_BTN_H <= panellayout.RIG_AUTO_Y,
-		"Delete and Reset bone clear Auto weights")
-	testing.expectf(t, panellayout.RIG_AUTO_Y + panellayout.RIG_BTN_H <= panellayout.RIG_RESET_POSE_Y,
-		"Auto weights clears Reset pose")
-	testing.expectf(t, panellayout.RIG_RESET_POSE_Y + panellayout.RIG_BTN_H <= panellayout.RIG_KEEP_Y,
-		"Reset pose clears Keep pose as frame")
-	testing.expectf(t, panellayout.RIG_KEEP_Y + panellayout.RIG_BTN_H <= panellayout.RIG_HINT_Y,
-		"Keep pose as frame clears the hint line")
+	testing.expectf(t, panellayout.RIG_ADD_Y + panellayout.RIG_BTN_H <= panellayout.RIG_RESET_Y,
+		"Add bone and Delete clear Reset bone and Reset pose")
+	testing.expectf(t, panellayout.RIG_RESET_Y + panellayout.RIG_BTN_H <= panellayout.RIG_KEEP_Y,
+		"the resets clear Keep pose as frame")
+	testing.expectf(t, panellayout.RIG_KEEP_Y + panellayout.RIG_BTN_H <= panellayout.RIG_AUTO_Y,
+		"Keep pose as frame clears Auto weights")
+	testing.expectf(t, panellayout.RIG_AUTO_Y + panellayout.RIG_BTN_H <= panellayout.RIG_HINT_Y,
+		"Auto weights clears the hint line")
 	testing.expectf(t, panellayout.RIG_HINT_Y + ui.GLYPH_H <= panellayout.RIG_STATUS_Y,
 		"the hint line clears the status line")
 	testing.expectf(t, panellayout.RIG_STATUS_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM,

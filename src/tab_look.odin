@@ -31,8 +31,11 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	ui.tooltip(c, X, y + 60, W, 18, "Makes it give off light")
 	m.emission = m.color * glow
 	if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
-	if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 80, W, 18, "Size", m.pattern.scale, 0.05, 4)
-	kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 100, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain", "Zigzag"}, int(m.pattern.kind)))
+	// The pattern, then its Size under it. The slider is drawn first so the dropdown's list
+	// opens over it.
+	if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 100, W, 18, "Size", m.pattern.scale, 0.05, 4)
+	kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 80, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain", "Zigzag"}, int(m.pattern.kind)))
+	ui.tooltip(c, X, y + 80, W, 18, "A pattern on top of the colour; Size under it scales it")
 	if kind != m.pattern.kind {
 		m.pattern.kind = kind
 		if m.pattern.scale <= 0 do m.pattern.scale = 1
