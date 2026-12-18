@@ -369,3 +369,14 @@ quake3_sphere_level_gets_aas :: proc(t: ^testing.T) {
 	aas_data, aerr := os.read_entire_file(strings.concatenate({root, "/level.aas"}, context.temp_allocator), context.temp_allocator)
 	testing.expect(t, aerr == nil && len(aas_data) >= 4 && string(aas_data[:4]) == "EAAS", "sphere level has an AAS file")
 }
+
+// ioquake3 ignores a TGA's top-down flag, so level textures are stored bottom row first.
+@(test)
+q3_tga_rows_are_stored_bottom_first :: proc(t: ^testing.T) {
+	data := quake3.build_gradient_tga({1, 1, 1}, {0, 0, 0}, 4, 4)
+	defer delete(data)
+	testing.expect(t, len(data) == 18 + 4 * 4 * 3, "an uncompressed 4x4 picture")
+	if len(data) != 18 + 4 * 4 * 3 do return
+	testing.expect(t, data[17] & 0x20 == 0, "the header does not claim top-down rows")
+	testing.expect(t, data[18] == 0 && data[len(data) - 1] == 255, "the black bottom row comes first, the white top row last")
+}

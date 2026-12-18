@@ -27,6 +27,18 @@ encode_tga :: proc(rgb: [dynamic]u8, w, h: int) -> []u8 {
 		delete(out)
 		return nil
 	}
+	// core:image/tga writes rows top first and says so in the header; ioquake3 ignores that flag
+	// and would draw the picture upside down. Store rows bottom first, the TGA default.
+	HEADER :: 18
+	row := w * 3
+	if len(out) == HEADER + row * h {
+		for y in 0 ..< h / 2 {
+			top := out[HEADER + y * row:][:row]
+			bottom := out[HEADER + (h - 1 - y) * row:][:row]
+			for i in 0 ..< row do top[i], bottom[i] = bottom[i], top[i]
+		}
+		out[17] &~= 0x20
+	}
 	return out[:]
 }
 
