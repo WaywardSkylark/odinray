@@ -84,7 +84,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		detail = export_job_message_copy(&export_job, detail_buf[:])
 		if detail == "" do detail = ui.path_end(filepath.dir(export_job_out_path_copy(&export_job, detail_buf[:])), W)
 	} else if job_state == .Failed {
-		detail = "(the reason is in the line below)"
+		detail = "(see the line below)"
 	}
 	detail_clip := ui.Rect{X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)

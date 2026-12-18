@@ -1335,9 +1335,11 @@ main :: proc() {
 		platform.present(&win, screen)
 		platform.rest(16)
 	}
+	// The export worker finishes on its own thread, at any point in a frame: compare with the state
+	// last handled, not with the start of this frame, or a quick failure goes unannounced.
+	job_state_seen := export_job_current_state(&export_job)
 	for {
 		rig_weight_cache_ready := false   // each frame prepares the weight brush cache once
-		job_state_before := export_job_current_state(&export_job)
 		export_job_poll(&export_job)
 		export_job_poll(&game_job)
 		poll_engine_process()
@@ -1455,7 +1457,8 @@ main :: proc() {
 			changed = true
 		}
 		job_state_now := export_job_current_state(&export_job)
-		if job_state_now != job_state_before {
+		if job_state_now != job_state_seen {
+			job_state_seen = job_state_now
 			changed = true
 			redraw_next = true
 			status_at = {}
@@ -1735,6 +1738,7 @@ main :: proc() {
 					sound.play(.Error)
 				} else {
 					level_play_status = ""
+					job_state_seen = .Running   // so a second quick failure is announced again
 				}
 				changed = true
 				redraw_next = true
