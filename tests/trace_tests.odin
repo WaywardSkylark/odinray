@@ -1969,3 +1969,25 @@ lamp_occlusion_blocks_with_the_bvh :: proc(t: ^testing.T) {
 	testing.expectf(t, blocked < clear * 0.5, "blocker cuts the lamp (%v vs %v)", blocked, clear)
 	defer scene.destroy(&s)
 }
+
+@(test)
+an_empty_mesh_does_not_blank_the_render :: proc(t: ^testing.T) {
+	// An imported level's trigger brush can be a mesh with no faces; it once spoiled the scene's
+	// bounds tree so every ray missed everything.
+	s: scene.Scene
+	defer scene.destroy(&s)
+	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0, pitch = 0, distance = 4, fov_y = 0.8}
+	s.sky = scene.Sky{top = {0.2, 0.4, 0.9}, horizon = {0.2, 0.4, 0.9}}
+	red := scene.add_material(&s, scene.Material{color = {0.9, 0.1, 0.1}, roughness = 1})
+	scene.add_node(&s, "Ball", scene.Node_Kind(scene.Shape(scene.Sphere{radius = 1})), {0, 0, 0}, red)
+	empty := scene.add_mesh(&s, scene.Mesh{})
+	scene.add_node(&s, "trigger", scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = empty})), {5, 1, -3}, red)
+	r := trace.make_renderer(32, 32, true, true, 2, 0, false, 1, false, 4, false)
+	defer trace.destroy(&r)
+	for !trace.done(&r) do _ = trace.step(&r, &s)
+	out := make([]u32, 32 * 32)
+	defer delete(out)
+	trace.resolve(&r, out)
+	mid := out[16 * 32 + 16]
+	testing.expectf(t, (mid >> 16 & 255) > (mid & 255), "the middle pixel shows the red ball, got %x", mid)
+}

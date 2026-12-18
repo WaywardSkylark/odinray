@@ -259,7 +259,12 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		append(&result.materials, white)
 	}
 	for &m, mi in meshes {
-		// Every model becomes its own mesh; an empty model still gets an (empty) mesh node.
+		// Every model with faces becomes its own mesh. A model with none (a trigger brush) is
+		// left out: there is nothing to draw, and a saved empty mesh file would not open again.
+		if len(m.faces) == 0 {
+			scene.mesh_destroy(&m)
+			continue
+		}
 		id := scene.add_mesh(s, m)
 		m = {}   // ownership moved to the scene
 		append(&result.meshes, id)

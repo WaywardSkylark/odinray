@@ -63,9 +63,13 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 			sh.params.y = shape.minor
 			return sh, true
 		case scene.Mesh_Ref:
+			// A mesh with no faces (an imported level's trigger brush) has nothing to hit, and its
+			// empty bounds would spoil the whole scene's bounds tree.
+			m := scene.find_mesh(s, shape.mesh)
+			if m == nil || len(m.faces) == 0 do return sh, false
 			sh.kind = .Mesh
 			sh.mesh_id = shape.mesh
-			if m := scene.find_mesh(s, shape.mesh); m != nil do sh.mesh_version = m.version
+			sh.mesh_version = m.version
 			return sh, true
 		case scene.Heightfield:
 			sh.kind = .Heightfield
