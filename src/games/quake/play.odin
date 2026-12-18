@@ -60,6 +60,17 @@ game_data_dir :: proc(game, chosen: string) -> string {
 	return chosen
 }
 
+// Whether Play may write name into dest: it is not there yet, or it is a level odinray made
+// (its .bsp's worldspawn or its .pk3's asset folders carry "odinray").
+@(private = "file")
+play_may_replace :: proc(dest, name: string) -> bool {
+	path, _ := filepath.join({dest, name}, context.temp_allocator)
+	if !os.exists(path) do return true
+	if info, serr := os.stat(path, context.temp_allocator); serr != nil || info.size > 256 << 20 do return false   // a game's own pak, not a level
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	return err == nil && strings.contains(string(data), "odinray")
+}
+
 // Copy the level exported to bsp_path where the engine reads it. On failure message is one plain
 // line saying what is missing. Everything returned is temp-allocated.
 play_setup :: proc(game, bsp_path: string, p: Play_Place) -> (setup: Play_Setup, ok: bool, message: string) {
@@ -74,6 +85,9 @@ play_setup :: proc(game, bsp_path: string, p: Play_Place) -> (setup: Play_Setup,
 		home := q3_home(game, p)
 		if home == "" do return {}, false, fmt.tprintf("Play needs the engine's home folder, and %s is not set", "APPDATA" if p.windows && p.flatpak == "" else "HOME")
 		dest, _ := filepath.join({home, base}, context.temp_allocator)
+		if !play_may_replace(dest, strings.concatenate({stem, ".pk3"}, context.temp_allocator)) {
+			return {}, false, fmt.tprintf("%s.pk3 in %s is not an odinray level: save the scene under another name", stem, dest)
+		}
 		if !copy_into(out_dir, dest, strings.concatenate({stem, ".pk3"}, context.temp_allocator)) {
 			return {}, false, fmt.tprintf("could not copy %s.pk3 into %s", stem, dest)
 		}
@@ -86,6 +100,9 @@ play_setup :: proc(game, bsp_path: string, p: Play_Place) -> (setup: Play_Setup,
 		data := game_data_dir(game, p.game_dir)
 		if !os.is_dir(data) do return {}, false, fmt.tprintf("the game folder %s is not there", data)
 		maps, _ := filepath.join({data, "maps"}, context.temp_allocator)
+		if !play_may_replace(maps, strings.concatenate({stem, ".bsp"}, context.temp_allocator)) {
+			return {}, false, fmt.tprintf("maps/%s.bsp in %s is not an odinray level: save the scene under another name", stem, data)
+		}
 		if !copy_into(out_dir, maps, strings.concatenate({stem, ".bsp"}, context.temp_allocator)) {
 			return {}, false, fmt.tprintf("could not copy %s.bsp into %s", stem, maps)
 		}

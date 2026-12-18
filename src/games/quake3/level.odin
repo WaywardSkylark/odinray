@@ -63,6 +63,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	if mine, why := quake.level_files_ours(out_dir, stem, {".bsp", ".aas", ".pk3"}); !mine do return false, why
 	// The level's textures, shaders and sky go under a folder of its own name, so another
 	// odinray level in the same game folder cannot replace them.
 	lvl.asset_dir = levels.asset_dir_for_stem(stem)

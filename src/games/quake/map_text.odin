@@ -165,6 +165,7 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 	strings.write_string(b, bld.format.worldspawn_class)
 	strings.write_string(b, "\"\n")
 	bld.format.write_worldspawn_keys(b, wad_name)
+	strings.write_string(b, "\"_generator\" \"odinray\"\n")   // compiled into the .bsp: Play can tell its own copies
 	if bld.have_sun {
 		if bld.format.write_worldspawn_sun != nil {
 			bld.format.write_worldspawn_sun(b, bld.sun)
@@ -231,6 +232,7 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 
 write_map :: proc(bld: ^Map_Builder, wad_name: string = "") -> string {
 	b := strings.builder_make(context.allocator)
+	strings.write_string(&b, MAP_MARK)
 	write_entities(&b, bld, wad_name)
 	return strings.to_string(b)
 }

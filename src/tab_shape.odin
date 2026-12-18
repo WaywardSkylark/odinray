@@ -378,10 +378,10 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					combine_with = ui.dropdown(c, 90, X + 34, CY + 158, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
 				}
 			}
-		} else if !is_item && n.parent == 0 && !is_flat(n^) && !is_player_start(n^) {
+		} else if !is_item && n.parent == 0 && can_combine(n) {
 			others := make([dynamic]string, context.temp_allocator)
 			other_ids := make([dynamic]scene.Node_ID, context.temp_allocator)
-			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && !is_flat(o) && !is_player_start(o) {
+			for &o in s.nodes do if !o.hidden && o.parent == 0 && o.id != selected && can_combine(&o) {
 				if _, other_is_mesh := mesh_ref_of(&o); other_is_mesh do continue   // booleans do not take models yet
 				append(&others, o.name)
 				append(&other_ids, o.id)

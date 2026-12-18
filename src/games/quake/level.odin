@@ -37,6 +37,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, quake_dir: string = "
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	out_dir, stem, out_ok, out_msg := level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	if mine, why := level_files_ours(out_dir, stem, {".bsp", ".wad"}); !mine do return false, why
 	wad_file := strings.concatenate({stem, ".wad"}, context.temp_allocator)
 	map_path, _ := filepath.join({out_dir, strings.concatenate({stem, ".map"}, context.temp_allocator)}, context.temp_allocator)
 	wad_path, _ := filepath.join({out_dir, wad_file}, context.temp_allocator)
