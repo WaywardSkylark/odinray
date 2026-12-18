@@ -37,6 +37,7 @@ Imported_Texture :: struct {
 	name:       string,   // texture or shader name as stored in the BSP
 	image_path: string,   // resolved file path or data: URI; "" means flat colour
 	color:      scene.Vec3,   // flat fallback colour (linear)
+	glow:       scene.Vec3,   // light its surfaces give off in the raytracer (a Quake III surface light)
 }
 
 Imported_Spawn :: struct {
@@ -48,6 +49,8 @@ Imported_Light :: struct {
 	position:   scene.Vec3,
 	color:      scene.Vec3,   // hue with the largest component at 1
 	brightness: f32,          // relative emission strength
+	aim:        scene.Vec3,   // a spot's way, odinray space, unit length
+	spot:       f32,          // a spot's cone half-angle in radians; 0 all round
 }
 
 Imported_Item :: struct {
@@ -193,6 +196,10 @@ build_imported_meshes :: proc(imp: ^Imported_Level) -> (meshes: []scene.Mesh, na
 				append(&m.group_texture_paths, group_image_for(tex))
 				append(&m.group_alpha_cutoff, 0)
 				append(&m.group_alpha_invert, false)
+				if tex.glow != {} {
+					for len(m.group_emission) < gi do append(&m.group_emission, scene.Vec3{})
+					append(&m.group_emission, tex.glow)
+				}
 				group_for_tex[face.texture] = gi
 			}
 			gi := group_for_tex[face.texture]
@@ -301,8 +308,19 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 	}
 	for li in imp.lights {
 		// A Lamp as bright as the light, so it exports back to the same light value.
-		kind := scene.Node_Kind(scene.Lamp{color = li.color, brightness = max(li.brightness, 0.05) / LAMP_LIGHT, radius = scene.LAMP_DEFAULT.radius})
+		kind := scene.Node_Kind(scene.Lamp{color = li.color, brightness = max(li.brightness, 0.05) / LAMP_LIGHT, radius = scene.LAMP_DEFAULT.radius, spot = li.spot})
 		node := scene.add_node_step(s, history, "Light", kind, options.at + li.position, white) if history != nil else scene.add_node(s, "Light", kind, options.at + li.position, white)
+		// A spot is turned so its -Y axis, the way a lamp shines, points along the light's aim; as
+		// for player starts, the turn is its own step in the same undo action.
+		if li.spot > 0 {
+			v := scene.node_values(scene.find_node(s, node))
+			v.xform.rotation = linalg.quaternion_between_two_vector3(scene.Vec3{0, -1, 0}, li.aim)
+			if history != nil {
+				scene.set_node(s, history, node, v)
+			} else {
+				scene.find_node(s, node).xform = v.xform
+			}
+		}
 		append(&result.nodes, node)
 	}
 	if history != nil do scene.one_action(history, from)

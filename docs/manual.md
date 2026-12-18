@@ -306,9 +306,11 @@ it.
   models are scaled from Quake units (about 32 to a metre). glTF brings in shapes, materials,
   textures and cut-outs, morph targets, and skinned rigs with their animations.
 - A compiled Quake, Quake II or Quake III/OpenArena `.bsp` level, brought in where it was built:
-  one mesh per part of the level, one group per texture, and its player starts and pickups as
-  Player start and Game item things. With the Level drawer's game folder set, its texture
-  pictures are found there; otherwise each texture gets a flat colour.
+  one mesh per part of the level, one group per texture, its player starts and pickups as
+  Player start and Game item things, and its lights as Lamps (a light aimed at a target becomes a
+  spot). With the Level drawer's game folder set, its texture pictures are found there;
+  otherwise each texture gets a flat colour. Quake III surfaces whose shader gives off light
+  (`q3map_surfacelight`, such as lava and light panels) glow in the raytracer.
 - A `.map` source file, turned into meshes the same way, with its player starts, its pickups and
   its lights as Lamps. Quake III curved patches and brush primitives are skipped, and
   the helper's bubble says so.

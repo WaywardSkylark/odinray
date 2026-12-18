@@ -32,7 +32,7 @@ q3_test_add_lump :: proc(out: ^[dynamic]u8, index: int, bytes: []u8) {
 // "sky", a SURF_SKY shader with an arbitrary name, and a missing texture), three triangle
 // surfaces over one quad, one player start, and a lightmap lump.
 @(private)
-q3_test_bsp :: proc(world_color := "") -> []u8 {
+q3_test_bsp :: proc(world_color := "", extra_entities := "") -> []u8 {
 	out: [dynamic]u8
 	out.allocator = context.allocator
 	header := 8 + quake3.BSP_LUMP_COUNT * 8
@@ -50,6 +50,7 @@ q3_test_bsp :: proc(world_color := "") -> []u8 {
 		append(&ents, ..q3_test_lump_bytes("{\n\"classname\" \"worldspawn\"\n}\n"))
 	}
 	append(&ents, ..q3_test_lump_bytes("{\n\"classname\" \"info_player_deathmatch\"\n\"origin\" \"0 0 0\"\n}\n"))
+	append(&ents, ..q3_test_lump_bytes(extra_entities))
 	q3_test_add_lump(&out, 0, ents[:])
 
 	shader_names := [3]string{"textures/base_floor/skylight_spec", "textures/skies/odd_sky_name", "textures/missing/not_here"}

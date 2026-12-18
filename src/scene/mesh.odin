@@ -44,6 +44,7 @@ Mesh :: struct {
 	group_texture_paths: [dynamic]string,   // per group: load-time resolved plain image path, "" when unknown
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
 	group_alpha_invert: [dynamic]bool,  // per group: cut alpha at or above the cutoff instead
+	group_emission: [dynamic]Vec3,  // per group: light it gives off in the raytracer (a Quake III surface light); may be shorter than groups
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
 	import_scale:   f32,    // uniform scale applied when imported; 0 means 1
@@ -89,6 +90,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.group_texture_paths)
 	delete(m.group_alpha_cutoff)
 	delete(m.group_alpha_invert)
+	delete(m.group_emission)
 	for t in m.tags {
 		delete(t.name)
 		delete(t.frames)
@@ -126,6 +128,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	for g in m.group_texture_paths do append(&out.group_texture_paths, strings.clone(g))
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
+	append(&out.group_emission, ..m.group_emission[:])
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])

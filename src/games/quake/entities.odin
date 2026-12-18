@@ -4,6 +4,7 @@ package quake
 
 import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import "core:strconv"
 import "core:strings"
 import "src:levels"
@@ -223,4 +224,43 @@ bsp_entity_spawn :: proc(e: map[string]string) -> levels.Imported_Spawn {
 		position = from_quake(origin),
 		forward = {math.cos(rad), 0, -math.sin(rad)},
 	}
+}
+
+// A light entity ("light", "light_fluoro", Quake's torches...) as an imported light: its origin,
+// its "light" (or "_light") value, 300 when unset, and its _color. One that targets another
+// entity is a spot aimed there, its cone "radius" units across at the target (64 when unset, as
+// in the games' light compilers). `all` holds every entity, to find the target.
+bsp_entity_light :: proc(e: map[string]string, all: []map[string]string) -> (light: levels.Imported_Light, ok: bool) {
+	classname := bsp_entity_get(e, "classname")
+	if len(classname) < 5 || !strings.equal_fold(classname[:5], "light") do return {}, false
+	origin_q: scene.Vec3
+	if o, ook := entity_parse_vec3(bsp_entity_get(e, "origin")); ook do origin_q = o
+	value := f32(300)
+	s := bsp_entity_get(e, "light")
+	if s == "" do s = bsp_entity_get(e, "_light")
+	if s != "" {
+		if v, vok := entity_parse_first_f32(s); vok do value = v
+	}
+	color := scene.Vec3{1, 1, 1}
+	color_str := bsp_entity_get(e, "_color")
+	if color_str == "" do color_str = bsp_entity_get(e, "color")
+	if c, cok := entity_parse_vec3(color_str); cok {
+		if mx := max(c.x, c.y, c.z); mx > 0 do color = c / mx   // 0..1 or 0..255 alike
+	}
+	light = levels.Imported_Light{position = from_quake(origin_q), color = color, brightness = clamp(value, 0, 10000) / 300}
+	if target := bsp_entity_get(e, "target"); target != "" {
+		for other in all {
+			if bsp_entity_get(other, "targetname") != target do continue
+			to_q, tok := entity_parse_vec3(bsp_entity_get(other, "origin"))
+			if !tok do break
+			dist := linalg.length(to_q - origin_q)
+			if dist < 1e-3 do break
+			radius := f32(64)
+			if r, rok := entity_parse_first_f32(bsp_entity_get(e, "radius")); rok && r > 0 do radius = r
+			light.aim = linalg.normalize(from_quake(to_q) - light.position)
+			light.spot = math.atan(radius / dist)
+			break
+		}
+	}
+	return light, true
 }

@@ -93,6 +93,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 		if kind, ok := item_kind_for_classname(class); ok {
 			append(&out.items, levels.Imported_Item{kind = kind, position = quake.bsp_entity_origin(e)})
 		}
+		if l, is_light := quake.bsp_entity_light(e, entities[:]); is_light do append(&out.lights, l)
 	}
 
 	finder: quake.Wal_Texture_Finder
