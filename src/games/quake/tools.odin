@@ -43,6 +43,15 @@ find_error_line :: proc(text: string) -> string {
 	for i in 0 ..= len(text) {
 		if i == len(text) || text[i] == '\n' {
 			line := strings.trim_space(text[start:i])
+			// ericw-tools print a "**** ERROR ****" banner and the message on the next line.
+			if strings.trim(line, "* ") == "ERROR" {
+				rest := text[i:]
+				for next in strings.split_lines_iterator(&rest) {
+					next := strings.trim_space(next)
+					if next == "" do continue
+					return next[:min(len(next), 180)]
+				}
+			}
 			if len(line) > 0 && (strings.contains(line, "ERROR") || strings.contains(line, "Error") || strings.contains(line, "error")) {
 				// bspc prints its error after progress counters on the same line; start at the error word.
 				if e := strings.index(line, "ERROR"); e > 0 do line = line[e:]
@@ -65,10 +74,15 @@ run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, 
 	cmd := make([]string, len(args) + 1, context.temp_allocator)
 	cmd[0] = tool
 	copy(cmd[1:], args)
-	log, log_err := os.create_temp_file("", "odinray-tool-*.log")
-	if log_err != nil do return false, fmt.aprintf("%s could not run: no temp file", name)
-	log_path := strings.clone(os.name(log), context.temp_allocator)
+	made, made_err := os.create_temp_file("", "odinray-tool-*.log")
+	if made_err != nil do return false, fmt.aprintf("%s could not run: no temp file", name)
+	log_path := strings.clone(os.name(made), context.temp_allocator)
+	os.close(made)
 	defer os.remove(log_path)
+	// Opened again as inheritable: on Windows the tool cannot write to a handle it does not inherit,
+	// and its output (with the error line) would be lost.
+	log, log_err := os.open(log_path, {.Write, .Inheritable})   // (new and empty; Windows refuses .Trunc here)
+	if log_err != nil do return false, fmt.aprintf("%s could not run: no temp file", name)
 	process, err := os.process_start(os.Process_Desc{working_dir = dir, command = cmd, stdout = log, stderr = log})
 	if err != nil {
 		os.close(log)

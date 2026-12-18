@@ -119,19 +119,34 @@ stop_now :: proc() -> bool { return true }
 // (and with it Cancel and quitting).
 @(test)
 hung_tool_is_killed_on_stop :: proc(t: ^testing.T) {
-	when ODIN_OS == .Windows do return
 	quake.tool_stop = stop_now
 	defer quake.tool_stop = nil
 	start := time.now()
-	ok, msg := quake.run_tool("/bin/sleep", "sleep", {"30"}, "")
+	when ODIN_OS == .Windows {
+		ok, msg := quake.run_tool("C:\\Windows\\System32\\ping.exe", "ping", {"-n", "30", "127.0.0.1"}, "")
+	} else {
+		ok, msg := quake.run_tool("/bin/sleep", "sleep", {"30"}, "")
+	}
 	testing.expectf(t, !ok && msg == "export canceled", "stopped: %s", msg)
 	delete(msg)
 	testing.expect(t, time.since(start) < 5 * time.Second, "killed, not waited for")
 	// Without a stop the tool runs to the end, and its output still names the error.
 	quake.tool_stop = nil
-	ok, msg = quake.run_tool("/bin/sh", "sh", {"-c", "echo '*** ERROR: bad brush'; exit 1"}, "")
+	// (On Windows the tool writes to the log only if the log's handle is inheritable.)
+	when ODIN_OS == .Windows {
+		ok, msg = quake.run_tool("C:\\Windows\\System32\\cmd.exe", "cmd", {"/c", "echo *** ERROR: bad brush & exit 1"}, "")
+	} else {
+		ok, msg = quake.run_tool("/bin/sh", "sh", {"-c", "echo '*** ERROR: bad brush'; exit 1"}, "")
+	}
 	testing.expectf(t, !ok && strings.contains(msg, "bad brush"), "the error line is read: %s", msg)
 	delete(msg)
+}
+
+// ericw-tools print a banner line and the message below it: the message is what is shown.
+@(test)
+error_banner_gives_the_line_below :: proc(t: ^testing.T) {
+	text := "---- LoadMapFile ----\r\n************ ERROR ************\r\nparse_plane_def: broken.map[line 5]: Invalid brush plane format\r\n"
+	testing.expect_value(t, quake.find_error_line(text), "parse_plane_def: broken.map[line 5]: Invalid brush plane format")
 }
 
 @(test)
