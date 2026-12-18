@@ -108,7 +108,9 @@ q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, pages: ^map[int][2]int, 
 	// No lightmap (lit by vertex): the average of its vertex colours.
 	sum: [3]int
 	n := 0
-	for vi in first_vert ..< first_vert + num_verts {
+	lo := max(first_vert, 0)
+	hi := min(lo + max(num_verts, 0), len(drawverts) / 44)
+	for vi in lo ..< hi {
 		if vi < 0 || (vi + 1) * 44 > len(drawverts) do continue
 		for k in 0 ..< 3 do sum[k] += int(drawverts[vi * 44 + 40 + k])
 		n += 1

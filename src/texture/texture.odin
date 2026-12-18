@@ -37,6 +37,8 @@ texture_cache: map[string]^Texture
 @(private)
 texture_lock: sync.Mutex
 @(private)
+texture_retired: [dynamic]^Texture
+@(private)
 texture_generation: u64
 
 // True when any pixel has alpha below opaque; used to alpha-test model skins.
@@ -60,20 +62,29 @@ texture_cache_ensure :: proc() {
 
 texture_cache_clear :: proc() {
 	sync.mutex_lock(&texture_lock)
+	seen := make(map[^Texture]bool, context.temp_allocator)
 	if texture_cache != nil {
-		seen := make(map[^Texture]bool, context.temp_allocator)
 		for key, tex in texture_cache {
-			if !seen[tex] {
+			if tex != nil && !seen[tex] {
 				seen[tex] = true
 				delete(tex.pixels)
 				free(tex)
 			}
 			delete(key)
 		}
-		delete(seen)
 		delete(texture_cache)
 		texture_cache = nil
 	}
+	for tex in texture_retired {
+		if tex != nil && !seen[tex] {
+			seen[tex] = true
+			delete(tex.pixels)
+			free(tex)
+		}
+	}
+	delete(texture_retired)
+	texture_retired = nil
+	delete(seen)
 	texture_generation += 1
 	sync.mutex_unlock(&texture_lock)
 }
@@ -87,9 +98,118 @@ texture_cache_generation :: proc() -> u64 {
 }
 
 @(private)
+texture_peek_le16 :: proc(data: []u8, at: int) -> int {
+	return int(data[at]) | (int(data[at + 1]) << 8)
+}
+
+@(private)
+texture_peek_le32 :: proc(data: []u8, at: int) -> u32 {
+	return u32(data[at]) | (u32(data[at + 1]) << 8) | (u32(data[at + 2]) << 16) | (u32(data[at + 3]) << 24)
+}
+
+@(private)
+texture_peek_be32 :: proc(data: []u8, at: int) -> int {
+	return (int(data[at]) << 24) | (int(data[at + 1]) << 16) | (int(data[at + 2]) << 8) | int(data[at + 3])
+}
+
+@(private)
+texture_peek_png :: proc(data: []u8) -> (width, height: int, known: bool) {
+	if len(data) < 24 do return 0, 0, false
+	if data[0] != 0x89 || data[1] != 'P' || data[2] != 'N' || data[3] != 'G' ||
+	   data[4] != '\r' || data[5] != '\n' || data[6] != 0x1a || data[7] != '\n' {
+		return 0, 0, false
+	}
+	if texture_peek_be32(data, 8) != 13 do return 0, 0, false
+	if data[12] != 'I' || data[13] != 'H' || data[14] != 'D' || data[15] != 'R' do return 0, 0, false
+	width = texture_peek_be32(data, 16)
+	height = texture_peek_be32(data, 20)
+	return width, height, true
+}
+
+@(private)
+texture_peek_jpeg :: proc(data: []u8) -> (width, height: int, known: bool) {
+	if len(data) < 4 do return 0, 0, false
+	if data[0] != 0xFF || data[1] != 0xD8 do return 0, 0, false
+	pos := 2
+	for pos < len(data) {
+		if data[pos] != 0xFF do return 0, 0, false
+		for pos < len(data) && data[pos] == 0xFF do pos += 1
+		if pos >= len(data) do return 0, 0, false
+		marker := data[pos]
+		pos += 1
+		switch marker {
+		case 0x00, 0xD9, 0xDA:
+			return 0, 0, false
+		case 0x01, 0xD0 ..= 0xD8:
+			continue
+		}
+		if pos + 2 > len(data) do return 0, 0, false
+		seg_len := (int(data[pos]) << 8) | int(data[pos + 1])
+		if seg_len < 2 do return 0, 0, false
+		is_sof := (marker >= 0xC0 && marker <= 0xC3) || (marker >= 0xC5 && marker <= 0xC7) ||
+		          (marker >= 0xC9 && marker <= 0xCB) || (marker >= 0xCD && marker <= 0xCF)
+		if is_sof {
+			if seg_len < 7 || pos + 7 > len(data) do return 0, 0, false
+			height = (int(data[pos + 3]) << 8) | int(data[pos + 4])
+			width = (int(data[pos + 5]) << 8) | int(data[pos + 6])
+			return width, height, true
+		}
+		if seg_len > len(data) - pos do return 0, 0, false
+		pos += seg_len
+	}
+	return 0, 0, false
+}
+
+@(private)
+texture_peek_bmp :: proc(data: []u8) -> (width, height: int, known: bool) {
+	if len(data) < 18 do return 0, 0, false
+	if data[0] != 'B' || data[1] != 'M' do return 0, 0, false
+	dib := int(texture_peek_le32(data, 14))
+	if dib == 12 {
+		if len(data) < 22 do return 0, 0, false
+		width = texture_peek_le16(data, 18)
+		height = texture_peek_le16(data, 20)
+		return width, height, true
+	}
+	if dib < 16 || len(data) < 26 do return 0, 0, false
+	width = int(transmute(i32)texture_peek_le32(data, 18))
+	height = int(transmute(i32)texture_peek_le32(data, 22))
+	return width, height, true
+}
+
+@(private)
+texture_peek_tga :: proc(data: []u8) -> (width, height: int, known: bool) {
+	if len(data) < 18 do return 0, 0, false
+	image_type := data[2]
+	if image_type != 1 && image_type != 2 && image_type != 3 &&
+	   image_type != 9 && image_type != 10 && image_type != 11 {
+		return 0, 0, false
+	}
+	width = texture_peek_le16(data, 12)
+	height = texture_peek_le16(data, 14)
+	return width, height, true
+}
+
+@(private)
+texture_peek_dimensions :: proc(data: []u8) -> (width, height: int, known: bool) {
+	if len(data) >= 8 && data[0] == 0x89 && data[1] == 'P' && data[2] == 'N' && data[3] == 'G' &&
+	   data[4] == '\r' && data[5] == '\n' && data[6] == 0x1a && data[7] == '\n' {
+		return texture_peek_png(data)
+	}
+	if len(data) >= 2 && data[0] == 0xFF && data[1] == 0xD8 do return texture_peek_jpeg(data)
+	if len(data) >= 2 && data[0] == 'B' && data[1] == 'M' do return texture_peek_bmp(data)
+	return texture_peek_tga(data)
+}
+
+@(private)
 texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, message: string) {
 	if len(data) == 0 do return nil, false, fmt.tprintf("%s: the file is empty", label)
 	if len(data) > MAX_FILE_BYTES do return nil, false, fmt.tprintf("%s: the image file is too large", label)
+	if w, h, known := texture_peek_dimensions(data); known {
+		if w <= 0 || h <= 0 || w > MAX_DIMENSION || h > MAX_DIMENSION || (i64(w) * i64(h)) > i64(MAX_PIXELS) {
+			return nil, false, fmt.tprintf("%s: the image is too large (%dx%d)", label, w, h)
+		}
+	}
 	img, err := image.load_from_bytes(data, {.alpha_add_if_missing}, context.allocator)
 	if err != nil || img == nil do return nil, false, fmt.tprintf("%s: not a readable PNG, TGA, JPEG or BMP image", label)
 	defer image.destroy(img)
@@ -211,14 +331,20 @@ texture_alias :: proc(name: string, tex: ^Texture) {
 			other_key = true
 			break
 		}
-		if !other_key {
-			delete(old.pixels)
-			free(old)
+		if !other_key && old != nil {
+			retired := false
+			for r in texture_retired do if r == old {
+				retired = true
+				break
+			}
+			if !retired do append(&texture_retired, old)
 		}
 		texture_cache[name] = tex
+		texture_generation += 1
 		return
 	}
 	texture_cache[strings.clone(name)] = tex
+	texture_generation += 1
 }
 
 texture_mark_dirty :: proc(tex: ^Texture) {
