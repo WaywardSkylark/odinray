@@ -277,8 +277,10 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	point := maths.ray_at(r, best)
 	picture: ^texture.Texture
 	if int(tri.group) < len(g.textures) do picture = g.textures[tri.group]
+	geo_normal := normalize_or(mul4(sh.rot, div3(tri.face, sh.scale)), tri.face)
 	return Hit{
 		t = best, point = point, normal = normalize_or(mul4(sh.rot, div3(nl, sh.scale)), nl),
+		shadow_normal = geo_normal,
 		uv = uv, picture = picture, color = sh.color, emission = sh.emission,
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,

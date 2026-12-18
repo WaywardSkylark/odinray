@@ -122,7 +122,7 @@ Hit :: struct {
 	t:       f32,
 	point:   Vec3,
 	normal:  Vec3,
-	shadow_normal: Vec3,   // geometric normal for the shadow-ray offset (heightfields)
+	shadow_normal: Vec3,   // geometric surface normal for shadow/glass offsets (heightfields, meshes)
 	shadow_eps:    f32,
 	uv:      [2]f32,
 	picture: ^texture.Texture,   // mesh group texture, nil for untextured hits
