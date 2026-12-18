@@ -102,7 +102,7 @@ quake3_texture_assets_and_shader :: proc(t: ^testing.T) {
 	data, err := os.read_entire_file(path, context.temp_allocator)
 	testing.expectf(t, err == nil && len(data) == 18 + 64 * 64 * 3, "TGA is 18 + 64x64x3 bytes, got %d", len(data))
 	if err == nil && len(data) >= 18 + 3 {
-		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0 && data[17] == 0x20, "TGA is uncompressed true-colour with no palette and top-left origin")
+		testing.expect(t, data[2] == 2 && data[16] == 24 && data[1] == 0 && data[17] == 0, "TGA is uncompressed true-colour with no palette, rows bottom first")
 		testing.expect(t, data[12] == 64 && data[13] == 0 && data[14] == 64 && data[15] == 0, "TGA is 64x64")
 		r := u8(maths.to_srgb8(lvl.materials[0].color.x))
 		g := u8(maths.to_srgb8(lvl.materials[0].color.y))
