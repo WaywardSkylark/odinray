@@ -393,6 +393,11 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 	return started
 }
 
+// The splash closes on a click, Esc while the window is not typing (raw.leave), or a text-cancel Esc.
+splash_skipped :: proc(raw: platform.Input) -> bool {
+	return raw.pressed || raw.leave || raw.escape
+}
+
 // Reset the scene and editing state for New. Keeps path/safe buffers in their usual globals.
 perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID) {
 	if edit.on do edit_leave()
@@ -1254,6 +1259,7 @@ main :: proc() {
 	rendering := false
 	shots := 0
 	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
+	drawn_scene_number: u64 = game_scene_number
 	status_at: time.Time         // zero, so the first frame writes the status
 	status: string
 	status_buf: [256]u8
@@ -1323,7 +1329,7 @@ main :: proc() {
 		if shown >= SPLASH_SECONDS do break
 		raw := platform.poll(&win, typing = false)
 		if raw.quit do return
-		if raw.pressed || raw.escape do break
+		if splash_skipped(raw) do break
 		sc := ui.Context{framebuffer = screen, w = w, h = h, pointer = {x = -1, y = -1}}
 		ui.draw_splash(&sc, shown / SPLASH_SECONDS, "Starting")
 		platform.present(&win, screen)
@@ -2242,6 +2248,23 @@ main :: proc() {
 			sculpt_press_consumed = false
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
+
+		// New and Open replace the whole scene: drop the old renderer snapshot and viewport caches.
+		if drawn_scene_number != game_scene_number {
+			drawn_scene_number = game_scene_number
+			trace.destroy(&render)
+			render = trace.make_renderer_quality(w, h, quality)
+			render_quality = quality
+			raster.target_destroy(&view)
+			view = raster.target_make(w, h)
+			drawn_edit = 0
+			drawn_selected = 0
+			drawn_hover = 0
+			changed_glass = true
+			game_drawn = false
+			changed = true
+			redraw_next = true
+		}
 
 		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
 		hover = 0

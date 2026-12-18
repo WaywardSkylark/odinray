@@ -398,9 +398,10 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		}
 		if !has_tex do tex_changed = false
 	}
-	restarted := !r.started || r.seen_edit != s.edit_count || tex_changed
+	scene_changed := r.seen_edit != s.edit_count || r.seen_generation != s.generation
+	restarted := !r.started || scene_changed || tex_changed
 	if restarted {
-		if r.refine && r.base_scale > 1 && r.seen_edit != s.edit_count && (r.scale != r.base_scale || r.refined) {
+		if r.refine && r.base_scale > 1 && scene_changed && (r.scale != r.base_scale || r.refined) {
 			if r.spare != nil {
 				free_snapshot(r.spare)
 				r.spare = nil
@@ -417,6 +418,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		}
 		r.started = true
 		r.seen_edit = s.edit_count
+		r.seen_generation = s.generation
 		r.passes = 0
 		r.full_samples = 0
 		r.settled = false

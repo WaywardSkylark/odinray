@@ -962,6 +962,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 		return false, r.err
 	}
 	scene.touch(&tmp)
+	tmp.generation = scene.next_generation()
 	s^ = tmp
 	return true, reader_message(&r, skipped)
 }

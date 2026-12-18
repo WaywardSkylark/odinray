@@ -178,6 +178,7 @@ Snapshot :: struct {
 	accum:   []Vec3,   // completed passes, owned by the main thread
 	partial: []Vec3,   // the pass in flight, written only by workers
 	edit:    u64,      // the edit_count this copy was made from
+	generation: u64,   // the scene identity this copy was made from
 	height_cache: ^[dynamic]Height_Cache,
 	mesh_cache:   ^[dynamic]Mesh_Cache,
 
@@ -228,6 +229,7 @@ Renderer :: struct {
 	diffuse_bounce: bool,
 	has_glass: bool,
 	seen_edit:   u64,
+	seen_generation: u64,
 	tex_generation: u64,
 	job_token:   u64,
 	started:     bool,
