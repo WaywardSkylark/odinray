@@ -1460,6 +1460,11 @@ main :: proc() {
 			redraw_next = true
 			status_at = {}
 			if sound_name, play := export_state_sound(job_state_now); play do sound.play(sound_name)
+			// The drawer is too narrow for the reason: the status line shows it whole.
+			if job_state_now == .Failed {
+				notice = export_job_status_text(&export_job, notice_buf[:])
+				notice_until = time.time_add(time.now(), 10 * time.Second)
+			}
 		}
 		if export_job_running(&export_job) do changed = true
 
