@@ -342,6 +342,10 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
 		}
 		group_tex := mesh_group_textures(t, s, m, sh.mesh)
+		// Game light: a mesh with baked light is drawn in it alone, as the game does; one without
+		// keeps the usual preview
+		light_tex: ^Mesh_Group_Tex
+		if s.render_mode == .Game_Light && m.lightmap != "" do light_tex = mesh_light_texture(t, m, sh.mesh)
 		pts := scene.mesh_points(m^)
 		max_tris := 0
 		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
@@ -359,11 +363,12 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				ci := [3]int{int(tri_buf[ti * 3]), int(tri_buf[ti * 3 + 1]), int(tri_buf[ti * 3 + 2])}
 				pw: [3]maths.Vec3
 				nw: [3]maths.Vec3
-				uvs: [3][2]f32
+				uvs, luvs: [3][2]f32
 				for j in 0 ..< 3 {
 					c := m.corners[ci[j]]
 					pw[j] = local_point(n, pts[c.vertex], 1)
 					uvs[j] = c.uv
+					luvs[j] = c.light_uv
 					ln := point_n[c.vertex] if f.smooth else fn
 					if maths.length(ln) < 1e-9 do ln = fn
 					nw[j] = local_normal(n, ln)
@@ -371,7 +376,14 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				face := maths.normalize(maths.cross(pw[1] - pw[0], pw[2] - pw[0]))
 				if maths.dot(face, face_n) < 0 do face = -face
 				tri: World_Tri
-				if f.smooth {
+				if light_tex != nil {
+					// the material's own colour, unlit: the baked light is all the light there is
+					base := maths.Vec3{0.8, 0.8, 0.8}
+					if int(n.material) >= 0 && int(n.material) < len(s.materials) do base = s.materials[n.material].color
+					tri = flat_tri(pw[0], pw[1], pw[2], face, base, false)
+					tri.light = light_tex
+					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
+				} else if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
 						shade_node_lit(s, lights, n, nw[0], pw[0]),
 						shade_node_lit(s, lights, n, nw[1], pw[1]),
@@ -442,6 +454,7 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 		if set.mesh != mesh_id do continue
 		delete(set.groups)
 		set.version = m.version
+		set.light = nil
 		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
 		for g in 0 ..< len(m.groups) {
 			tex, ok, _ := texture.load_mesh_group(m, g)
@@ -456,6 +469,19 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 	}
 	append(&t.tex_cache, set)
 	return set.groups
+}
+
+// A mesh's lightmap, kept with its group pictures (so one load per mesh version); call after
+// mesh_group_textures, which makes the entry.
+mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> ^Mesh_Group_Tex {
+	for &set in t.tex_cache {
+		if set.mesh != mesh_id || set.version != m.version do continue
+		if set.light == nil {
+			if tex, ok, _ := texture.texture_load(m.lightmap); ok do set.light = cached_group_tex(t, tex)
+		}
+		return set.light
+	}
+	return nil
 }
 
 @(private)
@@ -550,6 +576,7 @@ hxf :: proc(h: u64, x: scene.Transform) -> u64 {
 
 scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 	h: u64 = 1469598103934665603
+	h = hu32(h, u32(s.render_mode))
 	for n in s.nodes {
 		h = hu32(h, u32(n.id))
 		h = hu32(h, u32(n.parent))

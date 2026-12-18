@@ -240,6 +240,7 @@ Gltf_Pending :: struct {
 	indices:      [dynamic]u32,
 	uvs:          [dynamic][2]f32,
 	has_uv:       bool,
+	luvs:         [dynamic][2]f32,   // TEXCOORD_1: where the mesh's lightmap is read (odinray's own files)
 	smooth:       bool,   // the file gave normals: the model is meant to look curved
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
@@ -399,38 +400,45 @@ gltf_primitive_material :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (i
 	if !has_source do return info, true, ""
 	si, siok := gltf_int(source_val)
 	if !siok || si < 0 do return info, false, "a texture source is not a valid image index"
+	img, iok, imsg := gltf_image_source(ctx, si)
+	if !iok do return info, false, imsg
+	info.image = img
+	return info, true, ""
+}
+
+// An image's uri, or its embedded bytes as a data: URI (temp memory).
+@(private)
+gltf_image_source :: proc(ctx: ^Gltf_Context, si: int) -> (image: string, ok: bool, message: string) {
 	images, iok := gltf_field_arr(ctx.root, "images")
-	if !iok || si >= len(images) do return info, false, "texture image index is out of range"
+	if !iok || si >= len(images) do return "", false, "texture image index is out of range"
 	img_obj, imgok := gltf_obj(images[si])
-	if !imgok do return info, false, "an image is not an object"
+	if !imgok do return "", false, "an image is not an object"
 	if uv, has_uri := img_obj["uri"]; has_uri {
 		s, sok := gltf_string(uv)
-		if !sok do return info, false, "an image uri is not a string"
-		info.image = strings.clone(s, context.temp_allocator)
-		return info, true, ""
+		if !sok do return "", false, "an image uri is not a string"
+		return strings.clone(s, context.temp_allocator), true, ""
 	}
 	if bv, has_bv := img_obj["bufferView"]; has_bv {
 		vi, viok := gltf_int(bv)
-		if !viok || vi < 0 do return info, false, "an image bufferView index is not a number"
+		if !viok || vi < 0 do return "", false, "an image bufferView index is not a number"
 		views, vok := gltf_field_arr(ctx.root, "bufferViews")
-		if !vok || vi >= len(views) do return info, false, "image bufferView index is out of range"
+		if !vok || vi >= len(views) do return "", false, "image bufferView index is out of range"
 		vobj, vok2 := gltf_obj(views[vi])
-		if !vok2 do return info, false, "an image bufferView is not an object"
+		if !vok2 do return "", false, "an image bufferView is not an object"
 		bi, bok := gltf_field_int(vobj, "buffer", -1)
 		off, ook := gltf_field_int(vobj, "byteOffset", 0)
 		length, lok := gltf_field_int(vobj, "byteLength", -1)
-		if !bok || !ook || !lok || bi < 0 || bi >= len(ctx.buffers) || off < 0 || length < 0 do return info, false, "an image bufferView has a bad range"
+		if !bok || !ook || !lok || bi < 0 || bi >= len(ctx.buffers) || off < 0 || length < 0 do return "", false, "an image bufferView has a bad range"
 		buf := ctx.buffers[bi]
-		if i64(off) + i64(length) > i64(buf.declared) || i64(off) + i64(length) > i64(len(buf.data)) do return info, false, "an image bufferView runs past its buffer"
+		if i64(off) + i64(length) > i64(buf.declared) || i64(off) + i64(length) > i64(len(buf.data)) do return "", false, "an image bufferView runs past its buffer"
 		mime := "image/png"
 		if mt, has_mt := img_obj["mimeType"]; has_mt {
 			if s, sok := gltf_string(mt); sok && s != "" do mime = s
 		}
 		b64, _ := base64.encode(buf.data[off:off + length], base64.ENC_TABLE, context.temp_allocator)
-		info.image = fmt.aprintf("data:%s;base64,%s", mime, b64, allocator = context.temp_allocator)
-		return info, true, ""
+		return fmt.aprintf("data:%s;base64,%s", mime, b64, allocator = context.temp_allocator), true, ""
 	}
-	return info, false, "a texture image has neither uri nor bufferView"
+	return "", false, "a texture image has neither uri nor bufferView"
 }
 
 @(private)
@@ -454,6 +462,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	pending.targets.allocator = context.temp_allocator
 	pending.indices.allocator = context.temp_allocator
 	pending.uvs.allocator = context.temp_allocator
+	pending.luvs.allocator = context.temp_allocator
 	pending.face_smooth.allocator = context.temp_allocator
 	pending.target_names.allocator = context.temp_allocator
 	pending.skin_bones.allocator = context.temp_allocator
@@ -522,6 +531,13 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 		if len(uvs) / 2 != count do return false, "TEXCOORD_0 count does not match POSITION"
 		for i in 0 ..< count do append(&pending.uvs, [2]f32{uvs[i * 2], uvs[i * 2 + 1]})
 		pending.has_uv = true
+	}
+	if tluv, has_luv := attrs["TEXCOORD_1"]; has_luv {
+		if luv_idx, lok := gltf_int(tluv); lok {
+			if luvs, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, luv_idx, 2); vok && len(luvs) / 2 == count {
+				for i in 0 ..< count do append(&pending.luvs, [2]f32{luvs[i * 2], luvs[i * 2 + 1]})
+			}
+		}
 	}
 	// Target names live in mesh.extras.targetNames.
 	if extras, eok := gltf_field_obj(mesh_obj, "extras"); eok {
@@ -990,7 +1006,9 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 			for k in 0 ..< 3 {
 				uv: [2]f32
 				if p.has_uv && int(idx[k]) < len(p.uvs) do uv = p.uvs[idx[k]]
-				append(&m.corners, scene.Mesh_Corner{base + idx[k], uv})
+				luv: [2]f32
+				if int(idx[k]) < len(p.luvs) do luv = p.luvs[idx[k]]
+				append(&m.corners, scene.Mesh_Corner{vertex = base + idx[k], uv = uv, light_uv = luv})
 			}
 			smooth := p.smooth
 			tri := i / 3
@@ -1018,6 +1036,14 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 	}
 	m.import_color = ctx.import_color
 	m.has_import_color = ctx.has_import_color
+	// odinray's own: a compiled level's baked light, named in the file's extras
+	if extras, eok := gltf_field_obj(ctx.root, "extras"); eok {
+		if li, has := extras["odinray_lightmap"]; has {
+			if idx, iok := gltf_int(li); iok && idx >= 0 {
+				if img, imok, _ := gltf_image_source(&ctx, idx); imok do m.lightmap = strings.clone(img)
+			}
+		}
+	}
 	m.version += 1
 	return m, true, ""
 }

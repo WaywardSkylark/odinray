@@ -14,6 +14,7 @@ PATCH_MAX_SIZE :: 31
 Patch_Point :: struct {
 	pos: scene.Vec3,
 	uv:  [2]f32,
+	luv: [2]f32,   // where its baked light is (an imported BSP's lightmap atlas, in atlas pixels)
 }
 
 // row-major control grid: point (row r, column c) is points[r * width + c]. width is the
@@ -26,6 +27,7 @@ Patch_Grid :: struct {
 Patch_Tess :: struct {
 	positions: []scene.Vec3,
 	uvs:       [][2]f32,
+	luvs:      [][2]f32,
 	triangles: [][3]u32,
 }
 
@@ -37,6 +39,7 @@ destroy_patch_grid :: proc(g: ^Patch_Grid) {
 destroy_patch_tess :: proc(t: ^Patch_Tess) {
 	delete(t.positions)
 	delete(t.uvs)
+	delete(t.luvs)
 	delete(t.triangles)
 	t^ = {}
 }
@@ -77,10 +80,12 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 	samples_v := spans_v * segments + 1
 	positions := make([]scene.Vec3, samples_u * samples_v, context.allocator)
 	uvs := make([][2]f32, samples_u * samples_v, context.allocator)
+	luvs := make([][2]f32, samples_u * samples_v, context.allocator)
 	defer {
 		if !ok {
 			delete(positions)
 			delete(uvs)
+			delete(luvs)
 		}
 	}
 	for iv in 0 ..< samples_v {
@@ -108,7 +113,7 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 			bu0, bu1, bu2 := patch_quad_weights(tu)
 			bu := [3]f32{bu0, bu1, bu2}
 			pos: scene.Vec3
-			uv: [2]f32
+			uv, luv: [2]f32
 			for a in 0 ..< 3 {
 				r := sv * 2 + a
 				for b in 0 ..< 3 {
@@ -117,10 +122,12 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 					w := bv[a] * bu[b]
 					pos += p.pos * w
 					uv += p.uv * w
+					luv += p.luv * w
 				}
 			}
 			positions[iv * samples_u + iu] = pos
 			uvs[iv * samples_u + iu] = uv
+			luvs[iv * samples_u + iu] = luv
 		}
 	}
 	tris: [dynamic][3]u32
@@ -135,7 +142,7 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 			if patch_tri_ok(positions[b], positions[d], positions[c]) do append(&tris, [3]u32{b, d, c})
 		}
 	}
-	tess = Patch_Tess{positions = positions, uvs = uvs, triangles = tris[:]}
+	tess = Patch_Tess{positions = positions, uvs = uvs, luvs = luvs, triangles = tris[:]}
 	return tess, true
 }
 

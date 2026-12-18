@@ -49,21 +49,87 @@ q3_valid_drawvert_pos :: proc(p: scene.Vec3) -> bool {
 	return true
 }
 
+// A surface's baked light in its model's atlas: its block of the lightmap page, or for a surface
+// lit by its vertex colours, one sample of their average.
 @(private)
-q3_add_corner :: proc(model: ^levels.Imported_Model, local_of: []u32, draw_index: int, pos: scene.Vec3, uv: [2]f32) {
+Q3_Light :: struct {
+	x, y:       int,   // where the block sits in the atlas
+	lx, ly:     int,   // its corner in the 128 x 128 page
+	flat:       bool,
+}
+
+Q3_LIGHTMAP_SIZE :: 128
+
+// Quake III brightens light by one overbright bit (x2) at load, scaling a colour down as a whole
+// when a channel would pass full; the draw doubles light, so this keeps it at half that.
+@(private)
+q3_light_rgb :: proc(r, g, b: u8) -> [3]u8 {
+	m := max(r, g, b)
+	if int(m) * 2 <= 255 do return {r, g, b}
+	s := 127.5 / f32(m)
+	return {u8(f32(r) * s), u8(f32(g) * s), u8(f32(b) * s)}
+}
+
+@(private)
+q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, lightmaps, surface_data, drawverts: []u8, sbase, first_vert, num_verts: int) -> (l: Q3_Light, ok: bool) {
+	page := int(i32(quake.read_le32(surface_data, sbase + 28)))
+	page_bytes := Q3_LIGHTMAP_SIZE * Q3_LIGHTMAP_SIZE * 3
+	if page >= 0 && (page + 1) * page_bytes <= len(lightmaps) {
+		lx := int(i32(quake.read_le32(surface_data, sbase + 32)))
+		ly := int(i32(quake.read_le32(surface_data, sbase + 36)))
+		lw := int(i32(quake.read_le32(surface_data, sbase + 40)))
+		lh := int(i32(quake.read_le32(surface_data, sbase + 44)))
+		if lx >= 0 && ly >= 0 && lw > 0 && lh > 0 && lx + lw <= Q3_LIGHTMAP_SIZE && ly + lh <= Q3_LIGHTMAP_SIZE {
+			rgb := make([]u8, lw * lh * 3, context.temp_allocator)
+			for y in 0 ..< lh do for x in 0 ..< lw {
+				s := page * page_bytes + ((ly + y) * Q3_LIGHTMAP_SIZE + lx + x) * 3
+				c := q3_light_rgb(lightmaps[s], lightmaps[s + 1], lightmaps[s + 2])
+				d := (y * lw + x) * 3
+				rgb[d], rgb[d + 1], rgb[d + 2] = c[0], c[1], c[2]
+			}
+			ax, ay, aok := levels.lightmap_atlas_add(atlas, lw, lh, rgb)
+			return Q3_Light{x = ax, y = ay, lx = lx, ly = ly}, aok
+		}
+	}
+	// No lightmap (lit by vertex): the average of its vertex colours.
+	sum: [3]int
+	n := 0
+	for vi in first_vert ..< first_vert + num_verts {
+		if vi < 0 || (vi + 1) * 44 > len(drawverts) do continue
+		for k in 0 ..< 3 do sum[k] += int(drawverts[vi * 44 + 40 + k])
+		n += 1
+	}
+	if n == 0 do return {}, false
+	c := q3_light_rgb(u8(sum[0] / n), u8(sum[1] / n), u8(sum[2] / n))
+	ax, ay, aok := levels.lightmap_atlas_add(atlas, 1, 1, c[:])
+	return Q3_Light{x = ax, y = ay, flat = true}, aok
+}
+
+// Where a drawvert's light is, in atlas pixels.
+@(private)
+q3_light_px :: proc(l: Q3_Light, drawverts: []u8, index: int) -> [2]f32 {
+	if l.flat do return {f32(l.x) + 0.5, f32(l.y) + 0.5}
+	base := index * 44
+	u := quake.read_f32(drawverts, base + 20) * Q3_LIGHTMAP_SIZE
+	v := quake.read_f32(drawverts, base + 24) * Q3_LIGHTMAP_SIZE
+	return {f32(l.x) + u - f32(l.lx), f32(l.y) + v - f32(l.ly)}
+}
+
+@(private)
+q3_add_corner :: proc(model: ^levels.Imported_Model, local_of: []u32, draw_index: int, pos: scene.Vec3, uv: [2]f32, luv: [2]f32 = {}) {
 	li := local_of[draw_index]
 	if li == 0xFFFFFFFF {
 		li = u32(len(model.positions))
 		local_of[draw_index] = li
 		append(&model.positions, pos)
 	}
-	append(&model.corners, levels.Imported_Corner{vertex = li, uv = uv})
+	append(&model.corners, levels.Imported_Corner{vertex = li, uv = uv, light_uv = luv})
 }
 
 // Tessellate an IBSP46 surfaceType 2 patch from its quadratic control grid into triangles.
 // Q3 patches store only control points (numIndexes is 0), so the triangles are generated here.
 @(private)
-q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Imported_Level, drawvert_data: []u8, drawvert_count: int, shader_data: []u8, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height: int) -> bool {
+q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Imported_Level, drawvert_data: []u8, drawvert_count: int, shader_data: []u8, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height: int, light: Maybe(Q3_Light) = nil) -> bool {
 	if shader_num < 0 || shader_num >= shader_count do return false
 	if !patch_valid_dims(patch_width, patch_height) do return false
 	count := patch_width * patch_height
@@ -75,6 +141,7 @@ q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Importe
 			q := q3_drawvert_pos(drawvert_data, di)
 			if !q3_valid_drawvert_pos(q) do return false
 			pts[r * patch_width + c] = Patch_Point{pos = q, uv = q3_drawvert_uv(drawvert_data, di)}
+			if l, lit := light.?; lit do pts[r * patch_width + c].luv = q3_light_px(l, drawvert_data, di)
 		}
 	}
 	grid := Patch_Grid{width = patch_width, height = patch_height, points = pts}
@@ -95,8 +162,7 @@ q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Importe
 				first_corner = -1
 				break
 			}
-			uv := tess.uvs[vi]
-			append(&model.corners, levels.Imported_Corner{vertex = u32(pos_base) + vi, uv = uv})
+			append(&model.corners, levels.Imported_Corner{vertex = u32(pos_base) + vi, uv = tess.uvs[vi], light_uv = tess.luvs[vi]})
 		}
 		if first_corner < 0 do continue
 		append(&model.faces, levels.Imported_Face{first = u32(first_corner), count = 3, texture = tex_idx})
@@ -133,6 +199,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	drawvert_data := data[lumps[10].offset:lumps[10].offset + lumps[10].length]
 	drawindex_data := data[lumps[11].offset:lumps[11].offset + lumps[11].length]
 	surface_data := data[lumps[13].offset:lumps[13].offset + lumps[13].length]
+	lightmap_data := data[lumps[14].offset:lumps[14].offset + lumps[14].length]
 
 	shader_count := len(shader_data) / 72
 	model_count := len(model_data) / 40
@@ -180,11 +247,20 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				// out of the imported mesh so the scene's sky shows through instead of a flat wall.
 				if shader_num < 0 || shader_num >= shader_count do continue
 				if (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_SKY) != 0 do continue
+				// (a level compiled without light has no lightmap lump: its meshes then have no lightmap)
+				light: Maybe(Q3_Light)
+				if len(lightmap_data) > 0 && (surface_type == 1 || surface_type == 2 || surface_type == 3) {
+					if l, lok := q3_surface_light(&model.lightmap, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts); lok do light = l
+				}
+				luv :: proc(light: Maybe(Q3_Light), drawverts: []u8, vi: int) -> [2]f32 {
+					l, lit := light.?
+					return q3_light_px(l, drawverts, vi) if lit else {}
+				}
 				if surface_type == 2 {
 					// Curved patch: control points live in drawverts; no drawindexes are stored.
 					patch_width := int(i32(quake.read_le32(surface_data, sbase + 96)))
 					patch_height := int(i32(quake.read_le32(surface_data, sbase + 100)))
-					_ = q3_add_patch_surface(&model, &out, drawvert_data, drawvert_count, shader_data, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height)
+					_ = q3_add_patch_surface(&model, &out, drawvert_data, drawvert_count, shader_data, shader_count, shader_num, first_vert, num_verts, patch_width, patch_height, light)
 					continue
 				}
 				if surface_type != 1 && surface_type != 3 do continue // skip billboards/flares and unknown
@@ -229,9 +305,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 					uv2 := q3_drawvert_uv(drawvert_data, vi2)
 					first_corner := len(model.corners)
 					// Drawindex winding is clockwise from the front; emit 0,2,1 for CCW.
-					q3_add_corner(&model, local_of, vi0, p0, uv0)
-					q3_add_corner(&model, local_of, vi2, p2, uv2)
-					q3_add_corner(&model, local_of, vi1, p1, uv1)
+					q3_add_corner(&model, local_of, vi0, p0, uv0, luv(light, drawvert_data, vi0))
+					q3_add_corner(&model, local_of, vi2, p2, uv2, luv(light, drawvert_data, vi2))
+					q3_add_corner(&model, local_of, vi1, p1, uv1, luv(light, drawvert_data, vi1))
 					append(&model.faces, levels.Imported_Face{
 						first = u32(first_corner),
 						count = 3,

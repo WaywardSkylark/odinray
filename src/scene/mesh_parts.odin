@@ -66,6 +66,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
 	part.import_scale = m.import_scale
+	part.lightmap = strings.clone(m.lightmap)
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -166,6 +167,11 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 	src_group_map := make([]int, len(src.groups), context.temp_allocator)
 	for &m in src_group_map do m = 0
 	mesh_attach_group(dst, src, src_group_map)
+	// Two meshes' baked light can't share one picture: the joined mesh goes without.
+	if dst.lightmap != src.lightmap {
+		delete(dst.lightmap)
+		dst.lightmap = ""
+	}
 	old_n := len(dst.positions)
 	base := u32(len(dst.positions))
 	for p in src.positions do append(&dst.positions, transform(xf, p))

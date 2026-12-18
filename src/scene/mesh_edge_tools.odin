@@ -25,7 +25,7 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 			next := m.corners[f.first + (k + 1) % f.count]
 			append(&corners, c)
 			if (c.vertex == a && next.vertex == b) || (c.vertex == b && next.vertex == a) {
-				append(&corners, Mesh_Corner{mid, (c.uv + next.uv) * 0.5})
+				append(&corners, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
 			}
 		}
 		f.first, f.count = first, u32(len(corners)) - first
@@ -74,7 +74,7 @@ mesh_split_edges :: proc(m: ^Mesh, corners: []int) -> bool {
 			next := m.corners[f.first + (k + 1) % f.count]
 			append(&corners_out, c)
 			if mid, has := mid_of[mesh_edge_key(c.vertex, next.vertex)]; has {
-				append(&corners_out, Mesh_Corner{mid, (c.uv + next.uv) * 0.5})
+				append(&corners_out, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
 			}
 		}
 		f.first, f.count = first, u32(len(corners_out)) - first
@@ -196,10 +196,10 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 			uv0 := [4][2]f32{uv[i0], (uv[i0] + uv[i1]) * 0.5, (uv[i2] + uv[i3]) * 0.5, uv[i3]}
 			uv1 := [4][2]f32{(uv[i0] + uv[i1]) * 0.5, uv[i1], uv[i2], (uv[i2] + uv[i3]) * 0.5}
 			first := u32(len(corners))
-			for k in 0 ..< 4 do append(&corners, Mesh_Corner{q0[k], uv0[k]})
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{vertex = q0[k], uv = uv0[k]})
 			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
 			first = u32(len(corners))
-			for k in 0 ..< 4 do append(&corners, Mesh_Corner{q1[k], uv1[k]})
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{vertex = q1[k], uv = uv1[k]})
 			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
 		} else {
 			first := u32(len(corners))
@@ -209,7 +209,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 				next := m.corners[f.first + (k + 1) % f.count]
 				key := mesh_edge_key(c.vertex, next.vertex)
 				if p, found := point_of[key]; found {
-					append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5})
+					append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
 				}
 			}
 			append(&faces, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})
@@ -451,9 +451,9 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 				// shortcut: the points taken in reuse this corner's texture position; interpolate
 				// along the edge if beveled textured models show smears.
 				b, hb, a, ha := keeps_point(m, edge_faces, offset, fi, k)
-				if hb do append(&corners, Mesh_Corner{b, c.uv})
+				if hb do append(&corners, Mesh_Corner{b, c.uv, c.light_uv})
 				if !(hb && ha) do append(&corners, c)
-				if ha do append(&corners, Mesh_Corner{a, c.uv})
+				if ha do append(&corners, Mesh_Corner{a, c.uv, c.light_uv})
 			} else {
 				append(&corners, c)
 			}
@@ -477,8 +477,8 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 		fa := offset[FV{ff, a}]; fb := offset[FV{ff, b}]
 		ga := offset[FV{gg, a}]; gb := offset[FV{gg, b}]
 		first := u32(len(corners))
-		append(&corners, Mesh_Corner{fb, offset_uv[FV{ff, b}]}, Mesh_Corner{fa, offset_uv[FV{ff, a}]},
-			Mesh_Corner{ga, offset_uv[FV{gg, a}]}, Mesh_Corner{gb, offset_uv[FV{gg, b}]})
+		append(&corners, Mesh_Corner{vertex = fb, uv = offset_uv[FV{ff, b}]}, Mesh_Corner{vertex = fa, uv = offset_uv[FV{ff, a}]},
+			Mesh_Corner{vertex = ga, uv = offset_uv[FV{gg, a}]}, Mesh_Corner{vertex = gb, uv = offset_uv[FV{gg, b}]})
 		append(&faces, Mesh_Face{first, 4, m.faces[ff].group, m.faces[ff].smooth})
 	}
 	// Close each touched vertex with a patch through its moved face corners.
@@ -543,9 +543,9 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 		}
 		first := u32(len(corners))
 		if linalg.dot(nrm, normal) < 0 {
-			for i := len(patch) - 1; i >= 0; i -= 1 do append(&corners, Mesh_Corner{patch[i], patch_uv[i]})
+			for i := len(patch) - 1; i >= 0; i -= 1 do append(&corners, Mesh_Corner{vertex = patch[i], uv = patch_uv[i]})
 		} else {
-			for i in 0 ..< len(patch) do append(&corners, Mesh_Corner{patch[i], patch_uv[i]})
+			for i in 0 ..< len(patch) do append(&corners, Mesh_Corner{vertex = patch[i], uv = patch_uv[i]})
 		}
 		append(&faces, Mesh_Face{first, u32(len(patch)), m.faces[cycle[0]].group, m.faces[cycle[0]].smooth})
 	}

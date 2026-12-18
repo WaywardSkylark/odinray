@@ -54,6 +54,7 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
 	locals: [3]maths.Vec3
 	uvs: [3][2]f32 = {tri.uv0, tri.uv1, tri.uv2}
+	luvs: [3][2]f32 = {tri.luv0, tri.luv1, tri.luv2}
 	if tri.pattern_pixel {
 		locals = {world_to_local(node, tri.a), world_to_local(node, tri.b), world_to_local(node, tri.c)}
 	}
@@ -66,19 +67,21 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 		lb := locals[(i + 1) % 3]
 		ua := uvs[i]
 		ub := uvs[(i + 1) % 3]
+		lua := luvs[i]
+		lub := luvs[(i + 1) % 3]
 		va := linalg.matrix_mul_vector(view, [4]f32{a.x, a.y, a.z, 1})
 		vb := linalg.matrix_mul_vector(view, [4]f32{b.x, b.y, b.z, 1})
 		ain := va.z <= -scene.NEAR
 		bin := vb.z <= -scene.NEAR
 		if ain {
-			poly[n] = Tri_Vertex{a, -va.z, ca, la, ua}
+			poly[n] = Tri_Vertex{a, -va.z, ca, la, ua, lua}
 			n += 1
 			if n >= MAX_POLY do return
 		}
 		if ain != bin {
 			k := (-scene.NEAR - va.z) / (vb.z - va.z)
 			p := a + (b - a) * k
-			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k, ua + (ub - ua) * k}
+			poly[n] = Tri_Vertex{p, scene.NEAR, ca + (cb - ca) * k, la + (lb - la) * k, ua + (ub - ua) * k, lua + (lub - lua) * k}
 			n += 1
 			if n >= MAX_POLY do return
 		}
@@ -94,7 +97,7 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, tri.light)
 	}
 }
 
@@ -102,6 +105,7 @@ draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost: bool, glass: ^Glass, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
 	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights,
+	light: ^Mesh_Group_Tex = nil,
 ) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
@@ -112,13 +116,16 @@ draw_projected :: proc(
 	ca, cb, cc := a.color, b.color, c.color
 	la, lb, lc := a.local, b.local, c.local
 	ua, ub, uc := a.uv, b.uv, c.uv
+	lua, lub, luc := a.luv, b.luv, c.luv
 	if area < 0 {
 		pb, pc = pc, pb
 		wb, wc = wc, wb
 		cb, cc = cc, cb
 		lb, lc = lc, lb
 		ub, uc = uc, ub
+		lub, luc = luc, lub
 	}
+	has_light := light != nil && light.w > 0 && light.h > 0 && len(light.linear) >= light.pw * light.ph
 	has_tex := tex != nil && tex.w > 0 && tex.h > 0 && len(tex.linear) >= tex.pw * tex.ph
 	col0 := maths.pack_rgb(ca)
 	col1 := maths.pack_rgb(cb)
@@ -129,7 +136,7 @@ draw_projected :: proc(
 	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
 	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
 	if miny > maxy do return
-	need_weights := pattern_pixel || has_tex
+	need_weights := pattern_pixel || has_tex || has_light
 	inv_wa, inv_wb, inv_wc := 1 / wa, 1 / wb, 1 / wc
 	db0_dx := (pb.y - pc.y) / den
 	db1_dx := (pc.y - pa.y) / den
@@ -187,11 +194,20 @@ draw_projected :: proc(
 			i := y * t.w + x
 			if ghost || iw > t.depth[i] {
 				if !ghost do t.depth[i] = iw
-				if has_tex && !pattern_pixel {
+				if (has_tex || has_light) && !pattern_pixel {
 					inv_sum := 1 / iw
-					u := ucx + (du0x * p0 + du1x * p1) * inv_sum
-					v := ucy + (du0y * p0 + du1y * p1) * inv_sum
-					tex_col := fast_texture_sample(tex, {u, v})
+					tex_col := maths.Vec3{1, 1, 1}
+					if has_tex {
+						u := ucx + (du0x * p0 + du1x * p1) * inv_sum
+						v := ucy + (du0y * p0 + du1y * p1) * inv_sum
+						tex_col = fast_texture_sample(tex, {u, v})
+					}
+					if has_light {
+						lu := luc.x + ((lua.x - luc.x) * p0 + (lub.x - luc.x) * p1) * inv_sum
+						lv := luc.y + ((lua.y - luc.y) * p0 + (lub.y - luc.y) * p1) * inv_sum
+						tex_col *= fast_texture_sample(light, {lu, lv}) * LIGHTMAP_GAIN
+						tex_col = {min(tex_col.x, 1), min(tex_col.y, 1), min(tex_col.z, 1)}
+					}
 					if flat_col {
 						t.color[i] = pack_rgb_fast(ca * tex_col)
 					} else {

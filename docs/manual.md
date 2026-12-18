@@ -287,6 +287,11 @@ it.
   its edges. On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena
   and OpenArena (about 30 percent opaque when fully clear) and Quake II (33 or 66 percent), solid
   for Quake. The raytraced render keeps real glass either way.
+- **Game light** (beside Game look, saved with the scene; the two are either-or) shows imported
+  compiled levels lit by the light baked into them, as the game draws it: texture times light,
+  doubled (Quake III Arena and OpenArena keep the colour's hue when that would pass full). The
+  scene's sun and lamps play no part. Models without baked light keep the usual view. A level
+  keeps its baked light when saved with the scene (in its `.glb`).
 - **Folder...** chooses the game's folder (id1 for Quake, baseq2 for Quake II), shown beside the
   button. Quake and Quake II use it for their texture colours, or a grey ramp without it; Quake
   III Arena and OpenArena need none. It is also where imported levels find their texture

@@ -425,7 +425,7 @@ mesh_smooth :: proc(m: ^Mesh) -> bool {
 			first := u32(len(corners))
 			q := [4]u32{a, u32(n + edge_map[mesh_edge_key(a, next)]), u32(n + len(edges) + fi), u32(n + edge_map[mesh_edge_key(before, a)])}
 			uv := [4][2]f32{uv0, (uv0 + uvn) * 0.5, face_uv, (uvp + uv0) * 0.5}
-			for j in 0 ..< 4 do append(&corners, Mesh_Corner{q[j], uv[j]})
+			for j in 0 ..< 4 do append(&corners, Mesh_Corner{vertex = q[j], uv = uv[j]})
 			append(&faces, Mesh_Face{first, 4, f.group, f.smooth})
 		}
 	}
@@ -606,7 +606,7 @@ mesh_tris_to_quads :: proc(m: ^Mesh, faces: []int) -> int {
 		if skip[fi] do continue
 		first := u32(len(corners))
 		if merged[fi].has {
-			for k in 0 ..< 4 do append(&corners, Mesh_Corner{merged[fi].quad[k], merged[fi].uv[k]})
+			for k in 0 ..< 4 do append(&corners, Mesh_Corner{vertex = merged[fi].quad[k], uv = merged[fi].uv[k]})
 			append(&faces_out, Mesh_Face{first, 4, f.group, f.smooth})
 		} else {
 			for k in 0 ..< f.count do append(&corners, m.corners[f.first + k])

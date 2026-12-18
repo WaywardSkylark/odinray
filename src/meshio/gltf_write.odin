@@ -65,6 +65,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		group:     int,
 		positions: [dynamic]scene.Vec3,
 		uvs:       [dynamic][2]f32,
+		luvs:      [dynamic][2]f32,
 		normals:   [dynamic]scene.Vec3,
 		indices:   [dynamic]u32,
 		old_vertex: [dynamic]u32,
@@ -88,6 +89,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			p: Group_Part
 			p.positions.allocator = context.temp_allocator
 			p.uvs.allocator = context.temp_allocator
+			p.luvs.allocator = context.temp_allocator
 			p.normals.allocator = context.temp_allocator
 			p.indices.allocator = context.temp_allocator
 			p.old_vertex.allocator = context.temp_allocator
@@ -134,6 +136,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		group:  int,
 		vertex: u32,
 		u, v:   f32,
+		lu, lv: f32,
 		nx, ny, nz: f32,
 		smooth: bool,
 	}
@@ -155,13 +158,14 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 						if gltf_len(nrm) < 1e-9 do nrm = fn
 					}
 				}
-				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, c.light_uv.x, c.light_uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
 				li, has := vmap[vk]
 				if !has {
 					li = u32(len(p.positions))
 					vmap[vk] = li
 					append(&p.positions, m.positions[c.vertex])
 					append(&p.uvs, c.uv)
+					append(&p.luvs, c.light_uv)
 					append(&p.normals, nrm)
 					append(&p.old_vertex, c.vertex)
 				}
@@ -269,6 +273,15 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		for uv in p.uvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
 		bv_uv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 		auv := add_acc(&acc_s, &acc_count, bv_uv, len(p.uvs), "VEC2", 5126, "")
+		// TEXCOORD_1: where the lightmap is read, when the mesh has one
+		aluv := -1
+		if m.lightmap != "" {
+			gltf_pad4(&bin)
+			off = len(bin)
+			for uv in p.luvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
+			bv_luv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			aluv = add_acc(&acc_s, &acc_count, bv_luv, len(p.luvs), "VEC2", 5126, "")
+		}
 		// NORMAL
 		gltf_pad4(&bin)
 		off = len(bin)
@@ -358,6 +371,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		mj := strings.builder_make(context.temp_allocator)
 		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d,\"NORMAL\":%d", gltf_json_string(p.name), apos, auv, anorm)
 		if len(m.bones) > 0 do fmt.sbprintf(&mj, ",\"JOINTS_0\":%d,\"WEIGHTS_0\":%d", ajoints, aweights)
+		if aluv >= 0 do fmt.sbprintf(&mj, ",\"TEXCOORD_1\":%d", aluv)
 		fmt.sbprintf(&mj, "}},\"indices\":%d", aidx)
 		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)
 		names_json := ""
@@ -467,13 +481,29 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		first_node = false
 		strings.write_string(&j, s2)
 	}
+	// The lightmap: one more image, named in the file's extras (glTF has no place of its own for it).
+	lightmap_img := -1
+	if m.lightmap != "" {
+		if tex, tok, _ := texture.texture_load(m.lightmap); tok {
+			if png_data, pok := texture.texture_png(tex); pok {
+				gltf_pad4(&bin)
+				img_off := len(bin)
+				append(&bin, ..png_data)
+				append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", img_off, len(png_data), allocator = context.temp_allocator))
+				lightmap_img = len(img_s)
+				append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"image/png\"}}", view_count, allocator = context.temp_allocator))
+				view_count += 1
+			}
+		}
+	}
 	strings.write_string(&j, "],\"meshes\":[")
 	for s, i in mesh_s {
 		if i > 0 do strings.write_string(&j, ",")
 		strings.write_string(&j, s)
 	}
 	strings.write_string(&j, "]")
-	if len(mat_s) > 0 {
+	if lightmap_img >= 0 do fmt.sbprintf(&j, ",\"extras\":{{\"odinray_lightmap\":%d}}", lightmap_img)
+	if len(mat_s) > 0 || len(img_s) > 0 {
 		strings.write_string(&j, ",\"materials\":[")
 		for s2, i in mat_s {
 			if i > 0 do strings.write_string(&j, ",")

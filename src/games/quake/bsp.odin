@@ -82,6 +82,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	texinfos := data[lumps[6].offset : lumps[6].offset + lumps[6].length]
 	models := data[lumps[14].offset : lumps[14].offset + lumps[14].length]
 	textures := data[lumps[2].offset : lumps[2].offset + lumps[2].length]
+	lighting := data[lumps[8].offset : lumps[8].offset + lumps[8].length]
 	model_count := len(models) / 64
 	face_count := len(faces) / 20
 	texinfo_count := len(texinfos) / 40
@@ -187,6 +188,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				t := p.x * t0 + p.y * t1 + p.z * t2 + t3
 				uvs[k] = {s / f32(w), 1 - t / f32(h)}
 			}
+			// (a level compiled without light has an empty lighting lump: no lightmap then)
+			light_px := make([][2]f32, len(qpos), context.temp_allocator)
+			if len(lighting) > 0 do face_light(&model.lightmap, lighting, faces, base + 12, base + 16, {s0, s1, s2, s3}, {t0, t1, t2, t3}, qpos[:], false, light_px)
 			// Reverse the clockwise BSP winding into CCW; share positions by BSP vertex.
 			first_corner := len(model.corners)
 			for k := len(qpos) - 1; k >= 0; k -= 1 {
@@ -197,7 +201,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 					local_of[vi_global] = li
 					append(&model.positions, from_quake(qpos[k]))
 				}
-				append(&model.corners, levels.Imported_Corner{vertex = li, uv = uvs[k]})
+				append(&model.corners, levels.Imported_Corner{vertex = li, uv = uvs[k], light_uv = light_px[k]})
 			}
 			append(&model.faces, levels.Imported_Face{first = u32(first_corner), count = u32(len(qpos)), texture = tex_idx})
 		}
