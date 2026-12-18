@@ -56,9 +56,9 @@ Polygon editing comes first, terrain second. Each part starts small and is built
   not planned.
 - **Levels.** Read and write each game's `.map` and `.bsp`. A `.map` is brushes (convex
   solids from planes), which suits the boolean and mesh code. Sculpted terrain becomes brushes
-  when a level is saved. odinray compiles the `.bsp` itself (splitting, visibility and light
-  baking) with the GPL map compilers built in (qbsp, vis and light for Quake and Quake II, q3map2
-  for Quake III), so a level is playable without outside tools. Quake III levels also carry curved
+  when a level is saved. odinray compiles the `.bsp` (splitting, visibility and light
+  baking) by running the GPL map compilers that `tools/get-tools` fetches (qbsp, vis and light for
+  Quake and Quake II, q3map2 and bspc for Quake III), so a level is playable in one step. Quake III levels also carry curved
   patches and lightmaps. Levels are tested in open-source engines.
 - **OpenArena** is its own target: a level made for it loads in OpenArena using only OpenArena's
   files.

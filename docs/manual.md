@@ -21,8 +21,8 @@ starts again whenever you move the camera.
   and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
   controls. Shape and Look ask you to click a thing first when nothing is selected.
-- **Things shelf** (right): everything in the scene, each with a little picture in the thing's
-  own colour; click one to select it, and use the mouse wheel when the list is long. The `>`
+- **Things shelf** (right): everything in the scene, each with a little picture (shapes
+  in their own colour); click one to select it, and use the mouse wheel when the list is long. The `>`
   button folds the shelf away for a bigger picture, and `<` brings it back.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
   paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
@@ -37,7 +37,7 @@ has been running for more than two seconds.
 
 ## Keys and mouse
 
-F1, or **Keys** in the title bar, shows this list over the picture.
+F1, or **Keys** in the title bar, shows a shorter list of these keys over the picture.
 
 | Do this | To |
 | --- | --- |
@@ -63,12 +63,12 @@ Closing the window or pressing Esc with unsaved changes asks first: **Save**, **
 
 ## File menu
 
-**New**, **Open...**, **Save**, **Save as...** and **Import...** use your system's file windows.
+**Open...**, **Save as...** and **Import...** use your system's file windows.
 Save writes to the file you opened, or asks for a name the first time. New and Open ask first
 when there are unsaved changes.
 
 **Sounds: On** / **Sounds: Off** turns the interface sounds on or off: a click, a tab changing, a
-toggle going on or off, an error, and a chime when a level export finishes. The setting is
+toggle going on or off, adding and deleting, undo and redo, an error, and a chime when a level export finishes. The setting is
 remembered between sessions.
 
 **Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
@@ -90,8 +90,8 @@ The drawer has:
   camera is looking. Its Turn in the Shape drawer is the way it faces.
 - **Game item**: a pickup for the level, of the kind chosen in the list beside it (health,
   armor, a weapon or ammo). Its Kind can be changed later in the Shape drawer.
-- **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a lamp
-  and a player start, grouped so it moves as one: a quick start for a level. One undo step.
+- **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a glowing
+  ball for light and a player start, grouped so it moves as one: a quick start for a level. One undo step.
 - **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
   its arrival a few steps ahead (**Landing** for a jump pad, **Destination** for a teleporter).
   Move the arrival anywhere: the jump pad throws the player in an arc that lands there, shown in
@@ -107,9 +107,9 @@ The Shape drawer moves, sizes and turns the selected thing.
 
 - The **name box** at the top: click it and type to rename. Enter or a click elsewhere keeps the
   name, Esc cancels.
-- **X**, **Y**, **Z**: drag left or right on one to move the thing along that axis; or click the
-  number, type a new one and press Enter (Esc keeps the old one).
-- **Scale**: drag to make it smaller or larger. **Turn** and **Tilt**: spin it about the upright
+- **X**, **Y**, **Z**: drag left or right on the letter to move the thing along that axis; or click
+  the number, type a new one and press Enter (Esc keeps the old one).
+- **Scale**: drag on the word to make it smaller or larger. **Turn** and **Tilt**: spin it about the upright
   axis, or lean it.
 - **Delete**: remove it (Ctrl+Z brings it back).
 - **Edit shape** (or Tab): edit its points, edges and faces. A sphere, box, cylinder, cone or
@@ -128,7 +128,8 @@ The Shape drawer moves, sizes and turns the selected thing.
   ammo pickup. There is no Scale, Turn or Tilt.
 - For a Lamp: **Height**; its colour as **Hue** and **Vivid** (0 is white light), with a swatch;
   **Bright**, how much light it gives (it falls off with the square of the distance); **Size**,
-  how big the glowing ball is (bigger gives softer shadows); and **Spot**, 0 to shine all round or
+  how big the light source is (bigger gives softer shadows; the lamp itself doesn't show in the
+  render); and **Spot**, 0 to shine all round or
   the angle from the middle of its cone to the edge. A spot points straight down; **Turn** and
   **Tilt** aim it, and the view draws its cone. Drag the bulb in the view to move it sideways.
 - **Look at it** (or F): turn the camera onto the selected thing.
@@ -247,10 +248,10 @@ The Rig tool poses a model with bones.
 
 - Select a model, then choose the Rig tool. The bone list shows each bone indented under its
   parent; click a bone in the list, or a joint dot on the model, to select it.
-- Drag on the model to turn the selected bone around its joint. Shift+drag moves the first bone,
-  and with it the whole model.
+- Drag on the model to turn the selected bone around its joint. Shift+drag on a bone
+  with no parent moves it, and with it everything that hangs from it.
 - **Add bone**: press it, then click the model where the new joint should sit. The new bone
-  becomes a child of the selected bone, or the first bone when none is selected.
+  becomes a child of the selected bone; with none selected it starts a new chain of its own.
 - Rename a bone in the text box above the buttons; Enter or a click elsewhere keeps the name.
 - **Delete**, beside Add bone, removes the selected bone. **Reset bone** and **Reset pose**, side
   by side, clear one bone's pose or every bone's pose. **Keep pose as frame** stores the pose as a
@@ -328,7 +329,8 @@ odinray closes.
 - Press **Game!** again without changing anything and the same level shows at once. After any
   change it compiles again. If you changed the scene while it compiled, the helper says the level
   shown is from before your last change.
-- Game! and Export level take turns: each waits until the other has finished compiling.
+- Game! and Export level can't run at once: while one is compiling, the other shows a short notice;
+  press it again when the first has finished.
 - The compiled level is drawn in **Game light**: with the light the compilers baked into it, and
   glass as the game shows it.
 
@@ -363,7 +365,7 @@ Each import is one undo step.
   (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on
   Linux, or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` on Windows.
 - Quake also writes `<name>.wad`. Quake II writes one 64 x 64 `.wal` picture per material, and
-  one for the sky, under `textures/odinray/` beside the map.
+  one for the sky, under `textures/odinray_<name>/` beside the map.
 - Quake III Arena and OpenArena write true-colour textures, a shader file with the sky, and
   skybox pictures, and pack them with the compiled map into a ready-to-use `<name>.pk3` for
   baseq3 or baseoa; the `.map` stays beside the `.bsp`. When `bspc` is installed it also makes the
@@ -382,7 +384,8 @@ Each import is one undo step.
   become many-sided solids (12 around by 6 rings) and cylinders and cones 16-sided ones; Quake
   III Arena and OpenArena make them smooth curved surfaces instead, with a solid core so players
   can't slip through. Terrain becomes sloped blocks, at most 8 x 8 per terrain so the level stays
-  inside the games' limits. Tori, booleans and meshes are left out, with one message naming them.
+  inside the games' limits. Tori, booleans, meshes and jump pads or
+  teleporters with no arrival are left out, with one message naming them.
 - Lights: a glowing shape becomes a light about as strong as it is in odinray's own render
   (the Level room's lamp comes out at 600). A glowing sphere becomes only its light; glowing
   boxes, cylinders and cones stay solid and put their light just outside. A Lamp becomes a light
@@ -408,7 +411,8 @@ Each import is one undo step.
 ## From the command line
 
 - `./odinray myscene.odinray` opens a scene file.
-- `--save other.odinray` writes the scene to a file and exits.
+- `--save other.odinray` writes the scene to a file and exits (with `--shot` or `--level` it does
+  those too, then exits).
 - `--import FILE` brings a model, a `.bsp` level, a `.map` file or an archive entry
   (`archive.pk3:maps/x.bsp`) into the scene first.
 - `--shot picture.png` draws the scene to a PNG without opening a window. Add `--trace` to

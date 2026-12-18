@@ -23,15 +23,16 @@ language in the scene file.
   Odin's own `core/` and `vendor/` folders are the reference to read before using a library call,
   because the language still changes monthly.
 - **Packages:** a folder is a package and packages can't import in a circle, so the compiler holds
-  the rule that the engine never touches the interface. The order is maths, then scene, then raster,
-  trace and scenefile, then ui, then main. Only `platform` and `main` import SDL. Project packages
+  the rule that the engine never touches the interface. The order is maths, then scene (with terrain),
+  then raster, trace, meshio and scenefile, then ui, then main. Only `platform` and `sound` import SDL. Project packages
   are imported as `src:maths` and so on (`-collection:src=src` in `build.sh`).
 - **Game support lives apart from the core.** Each game gets its own package under `src/games/`
-  (`src/games/quake` today). Formats, shader scripts, entity names and unit conversions stay there;
+  (`quake`, `quake2` and `quake3` today). Formats, shader scripts, entity names and unit conversions stay there;
   their results reach the rest of the program as plain settings and meshes, worked out when a file
   loads. The core packages (scene, raster, trace, texture, ui) never name a game. Level work goes in
   its own `levels` package, which hands plain meshes to the rest of the program.
-- **Files stay small.** A file that grows crowded is split by topic before more is added.
+- **Files stay small where they can.** A file that grows crowded is split by topic before more is
+  added; `main.odin` is the exception still waiting for that.
 - **One camera for both pictures:** `scene.camera_ray` is the only definition of what the camera
   sees. The viewport and the raytracer both use it, so their pictures line up.
 - **Every edit goes through `scene.touch`,** which bumps `edit_count`. The raytracer compares that

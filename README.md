@@ -25,13 +25,22 @@ If it suits what you want to make, enjoy it.
 
 ## Getting it
 
-odinray is built from source. Install [Odin](https://odin-lang.org) (the release named in
-`ODIN_VERSION`) and SDL3, then:
+odinray is built from source:
 
-- **Linux:** `./build.sh`, then `./odinray`. `tools/install-desktop.sh` adds it to your application
-  menu. `tools/get-tools.sh` fetches and builds the map compilers that level export uses.
-- **Windows:** `build.bat`, then `odinray.exe`. Run
-  `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` once for the map compilers.
+1. Get the code: `git clone https://github.com/WaywardSkylark/odinray` and go into the folder.
+2. Install [Odin](https://odin-lang.org/docs/install/), the release named in `ODIN_VERSION`, and put
+   it on your PATH. The build stops with a message if it finds a different release.
+3. Build and run:
+   - **Linux:** install SDL3 (the package is `sdl3` on Arch, `libsdl3-dev` on Debian and Ubuntu,
+     `SDL3-devel` on Fedora), then `./build.sh` and `./odinray`. `tools/install-desktop.sh` adds
+     it to your application menu.
+   - **Windows:** `build.bat`, then `odinray.exe`. SDL3 comes with Odin.
+
+Making game levels (**Export level** and **Game!**) also needs the map compilers, which are
+separate programs. `tools/get-tools.sh` (Linux) or
+`powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` (Windows, from the odinray
+folder) fetches and builds them into `tools/bin`; [tools/README.md](tools/README.md) lists what
+that needs. Everything else works without them.
 
 `./build.sh test` (or `build.bat test`) runs the self-test.
 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-windows.ps1` writes
