@@ -555,6 +555,32 @@ edit_connected :: proc(s: ^scene.Scene, px, py, w, h: int, add: bool) {
 }
 
 // The panel while editing: what to pick, and the face tools. Returns false when the user is done.
+// The Delete key and the Delete / Dissolve buttons: picked faces are deleted, picked edges
+// dissolved, as one undo step. Points have no such tool, so nothing happens to them.
+edit_delete_picks :: proc(s: ^scene.Scene, history: ^scene.History) {
+	n, m := edit_target(s)
+	if n == nil || m == nil || len(edit.selected) == 0 do return
+	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
+	switch edit.kind {
+	case .Point:
+		return
+	case .Face:
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		scene.mesh_delete_faces(m, edit.selected[:])   // one rebuild for all picked faces
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+	case .Edge:
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		if !scene.mesh_dissolve_edges(m, edit.selected[:]) {
+			scene.mesh_destroy(&before)
+			edit_message = "Dissolve needs edges with a different face on each side"
+			return
+		}
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+	}
+	clear(&edit.selected)
+	edit.changed = true
+}
+
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	CY :: panellayout.CONTENT_Y
 	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
@@ -629,12 +655,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Turn the faces round to look the other way")
-		if ui.button(c, 123, X, editlayout.ROW_Y[1], half, 18, "Delete") {
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			scene.mesh_delete_faces(m, edit.selected[:])   // one rebuild for all picked faces
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
-			clear(&edit.selected)
-		}
+		if ui.button(c, 123, X, editlayout.ROW_Y[1], half, 18, "Delete") do edit_delete_picks(s, history)
 		// One button: rounded shading if any picked face is flat, otherwise back to flat.
 		any_flat := false
 		for f in edit.selected do if !m.faces[f].smooth do any_flat = true
@@ -779,16 +800,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	if edit.kind == .Edge && len(edit.selected) > 0 {
 		half := (W - 2) / 2
-		if ui.button(c, 143, X, editlayout.ROW_Y[3], half, 18, "Dissolve") {
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			if scene.mesh_dissolve_edges(m, edit.selected[:]) {
-				scene.mesh_edit_commit(s, history, ref.mesh, before)
-				clear(&edit.selected)
-			} else {
-				scene.mesh_destroy(&before)
-				edit_message = "Dissolve needs edges with a different face on each side"
-			}
-		}
+		if ui.button(c, 143, X, editlayout.ROW_Y[3], half, 18, "Dissolve") do edit_delete_picks(s, history)
 		ui.tooltip(c, X, editlayout.ROW_Y[3], half, 18, "Remove the edges, joining the faces beside them")
 		if ui.button(c, 144, X + half + 2, editlayout.ROW_Y[3], W - half - 2, 18, "Extend") {
 			// Outwards in the faces' own plane, by half the edges' length; drag on from there.
@@ -862,7 +874,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 	}
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Build the other half across the middle")
-	if ui.button(c, 130, X, editlayout.ROW_Y[4], half_w, 18, "Pick all") {
+	if ui.button(c, 130, X, editlayout.ROW_Y[5], half_w, 18, "Pick all") {
 		clear(&edit.selected)
 		for i in 0 ..< scene.mesh_element_count(m^, edit.kind) do append(&edit.selected, i)
 		if edit.kind == .Edge {   // an edge shared by two faces is listed once, by its first corner
@@ -879,7 +891,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		}
 		edit.changed = true
 	}
-	if ui.button(c, 137, X, editlayout.ROW_Y[5], half_w, 18, "Round") {
+	if ui.button(c, 137, X, editlayout.ROW_Y[4], half_w, 18, "Round") {
 		// One round of Catmull-Clark smoothing over the whole shape: corners soften, faces x4.
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		scene.mesh_smooth(m)
@@ -887,7 +899,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
 		clear(&edit.selected)
 	}
-	ui.tooltip(c, X, editlayout.ROW_Y[5], half_w, 18, "Round the whole shape off (four times the faces)")
+	ui.tooltip(c, X, editlayout.ROW_Y[4], half_w, 18, "Round the whole shape off (four times the faces)")
 	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
 	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP

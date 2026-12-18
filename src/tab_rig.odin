@@ -113,13 +113,15 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			ui.tooltip(c, X, panellayout.RIG_SOFT_Y, W, panellayout.RIG_SLIDER_H,
 				"Softness of the brush edge")
 		} else {
-			rig_add_armed = ui.toggle(c, 182, X, panellayout.RIG_ADD_Y, W,
+			half := (W - panellayout.RIG_BTN_GAP) / 2
+			right_x := X + half + panellayout.RIG_BTN_GAP
+			right_w := W - half - panellayout.RIG_BTN_GAP
+			rig_add_armed = ui.toggle(c, 182, X, panellayout.RIG_ADD_Y, half,
 				panellayout.RIG_BTN_H, "Add bone", rig_add_armed)
-			ui.tooltip(c, X, panellayout.RIG_ADD_Y, W, panellayout.RIG_BTN_H,
+			ui.tooltip(c, X, panellayout.RIG_ADD_Y, half, panellayout.RIG_BTN_H,
 				"Click the model to place a bone at that point")
 
-			half := (W - panellayout.RIG_BTN_GAP) / 2
-			if ui.button(c, 183, X, panellayout.RIG_DELETE_Y, half,
+			if ui.button(c, 183, right_x, panellayout.RIG_ADD_Y, right_w,
 				panellayout.RIG_BTN_H, "Delete", nil, bone_ok) {
 				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) &&
 				   scene.mesh_delete_bone(s, history, ref.mesh, rig_selected_bone) {
@@ -130,16 +132,14 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 					if c.focus_id == RIG_NAME_FIELD do c.focus_id = 0
 				}
 			}
-			ui.tooltip(c, X, panellayout.RIG_DELETE_Y, half, panellayout.RIG_BTN_H,
+			ui.tooltip(c, right_x, panellayout.RIG_ADD_Y, right_w, panellayout.RIG_BTN_H,
 				"Remove the selected bone")
-			if ui.button(c, 184, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
-				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H, "Reset bone", nil, bone_ok) {
+			if ui.button(c, 184, X, panellayout.RIG_RESET_Y, half, panellayout.RIG_BTN_H, "Reset bone", nil, bone_ok) {
 				if rig_selected_bone >= 0 && rig_selected_bone < len(m.bones) {
 					scene.mesh_reset_bone(s, history, ref.mesh, rig_selected_bone)
 				}
 			}
-			ui.tooltip(c, X + half + panellayout.RIG_BTN_GAP, panellayout.RIG_DELETE_Y,
-				W - half - panellayout.RIG_BTN_GAP, panellayout.RIG_BTN_H,
+			ui.tooltip(c, X, panellayout.RIG_RESET_Y, half, panellayout.RIG_BTN_H,
 				"Clear the selected bone's turn and move")
 
 			if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
@@ -149,11 +149,11 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			ui.tooltip(c, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
 				"Weight points to the nearest bones")
 
-			if ui.button(c, 186, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+			if ui.button(c, 186, right_x, panellayout.RIG_RESET_Y, right_w, panellayout.RIG_BTN_H,
 				"Reset pose", nil, len(m.bones) > 0) {
 				scene.mesh_reset_pose(s, history, ref.mesh)
 			}
-			ui.tooltip(c, X, panellayout.RIG_RESET_POSE_Y, W, panellayout.RIG_BTN_H,
+			ui.tooltip(c, right_x, panellayout.RIG_RESET_Y, right_w, panellayout.RIG_BTN_H,
 				"Clear every bone's turn and move")
 
 			if ui.button(c, 187, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,

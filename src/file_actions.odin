@@ -8,7 +8,7 @@ import "src:games/quake3"
 import "src:games/quake2"
 import "src:games/quake"
 
-File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds }
+File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds, Colours }
 
 // Which platform dialog a queued result belongs to. The platform reports only the broad kind,
 // so the main loop remembers what it asked for.
@@ -35,6 +35,7 @@ File_Outcome_Kind :: enum {
 	Set_Game_Folder,
 	Set_Engine_Path,
 	Toggle_Sounds,
+	Next_Palette,   // File > Colours: the next panel palette
 }
 
 File_Outcome :: struct {
@@ -140,6 +141,8 @@ plan_file_action :: proc(action: File_Action, current_path: string, dirty: bool,
 		plan.dialog = .Import_Model
 	case .Sounds:
 		plan.immediate = File_Outcome{kind = .Toggle_Sounds}
+	case .Colours:
+		plan.immediate = File_Outcome{kind = .Next_Palette}
 	}
 	return plan
 }

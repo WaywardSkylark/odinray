@@ -134,11 +134,11 @@ sounds_cli_shot_path_and_error_notice_classification :: proc(t: ^testing.T) {
 sounds_file_menu_labels_show_state_and_fit_the_open_list :: proc(t: ^testing.T) {
 	old_enabled := sound.is_enabled()
 	defer sound.set_enabled(old_enabled)
-	labels: [7]string
+	labels: [8]string
 	sound.set_enabled(true)
 	app.file_menu_labels(&labels)
 	testing.expect(t, labels[0] == "File" && labels[6] == "Sounds: On", "File menu shows Sounds: On when enabled")
-	testing.expect(t, app.File_Action(6) == .Sounds, "the last File menu row maps to the Sounds action")
+	testing.expect(t, app.File_Action(6) == .Sounds, "the Sounds row maps to the Sounds action")
 	sound.set_enabled(false)
 	app.file_menu_labels(&labels)
 	testing.expect(t, labels[6] == "Sounds: Off", "File menu shows Sounds: Off when disabled")

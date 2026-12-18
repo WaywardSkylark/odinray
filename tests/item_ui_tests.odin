@@ -95,7 +95,7 @@ item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 
 @(private="file")
 item_ui_click_add_row :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, y: int) -> scene.Node_ID {
-	x := panellayout.CONTENT_X + (panellayout.PANEL_W - 8) / 2
+	x := panellayout.CONTENT_X + panellayout.ADD_ITEM_BTN_W / 2   // the left part of a row: Game item sits beside its dropdown
 	my := y + panellayout.ADD_BUTTON_H / 2
 	item_ui_press(c, x, my)
 	_ = app.add_tab(c, s, h, 0, nil)

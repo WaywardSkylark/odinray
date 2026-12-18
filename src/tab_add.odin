@@ -17,6 +17,8 @@ add_game_item :: proc(s: ^scene.Scene, history: ^scene.History, kind: scene.Item
 	return scene.add_node_step(s, history, scene.item_display_name(kind), scene.Node_Kind(scene.Item{kind = kind}), at, material)
 }
 
+add_item_kind: int   // the Add drawer's pickup choice, an index into ITEM_KINDS
+
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
 	X :: panellayout.CONTENT_X
@@ -60,13 +62,17 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Where the player starts in an exported Quake level")
 	y += panellayout.ADD_ROW_STEP
-	if ui.button(c, 65, X, y, W, panellayout.ADD_BUTTON_H, "Game item") {
-		// A health pickup standing just above the floor at the camera target; the Shape tab
-		// changes its kind to armor, a weapon or ammo.
+	// Game item adds the kind chosen beside it, standing just above the floor at the camera target.
+	item_w := panellayout.ADD_ITEM_BTN_W
+	if ui.button(c, 65, X, y, item_w, panellayout.ADD_BUTTON_H, "Game item") {
 		at := maths.Vec3{s.camera.target.x, 0.5, s.camera.target.z}
-		selected = add_game_item(s, history, .Health, at)
+		kinds := ITEM_KINDS
+		selected = add_game_item(s, history, kinds[clamp(add_item_kind, 0, len(kinds) - 1)], at)
 	}
-	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A pickup for exported levels: health, armor, weapons or ammo")
+	ui.tooltip(c, X, y, item_w, panellayout.ADD_BUTTON_H, "Add the pickup chosen beside it, for exported levels")
+	item_names: [len(ITEM_KINDS)]string
+	for kind, i in ITEM_KINDS do item_names[i] = scene.item_display_name(kind)
+	add_item_y := y
 	y += panellayout.ADD_ROW_STEP
 	if ui.button(c, 64, X, y, W, panellayout.ADD_BUTTON_H, "Level room") {
 		// A sealed starter room with its own light and player start, placed under the camera target.
@@ -95,5 +101,9 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		ui.tooltip(c, bx, y, bw, panellayout.ADD_BUTTON_H,
 			"A teleporter, and where it sends the player" if teleporter else "A jump pad, and where it lands the player")
 	}
+	// Last, so its list opens over the rows below.
+	kind_x := X + item_w + 2
+	add_item_kind = ui.dropdown(c, 58, kind_x, add_item_y, W - item_w - 2, panellayout.ADD_BUTTON_H, item_names[:], add_item_kind)
+	ui.tooltip(c, kind_x, add_item_y, W - item_w - 2, panellayout.ADD_BUTTON_H, "Which pickup Game item adds: health, armor, a weapon or ammo")
 	return selected
 }

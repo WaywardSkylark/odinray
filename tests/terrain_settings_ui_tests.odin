@@ -22,8 +22,8 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.TERRAIN_SEED_Y == panellayout.CONTENT_Y + 125, "Seed is 125 px below the content row, got %d", panellayout.TERRAIN_SEED_Y)
 	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y == panellayout.CONTENT_Y + 140, "Roughness is 140 px below the content row, got %d", panellayout.TERRAIN_ROUGHNESS_Y)
 	testing.expectf(t, panellayout.TERRAIN_START_Y == panellayout.CONTENT_Y + 155, "Start over is 155 px below the content row, got %d", panellayout.TERRAIN_START_Y)
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == panellayout.CONTENT_Y + 170, "Delete is 170 px below the content row, got %d", panellayout.TERRAIN_DELETE_Y)
-	testing.expectf(t, panellayout.TERRAIN_HINT_Y == panellayout.CONTENT_Y + 186, "the hint line is 186 px below the content row, got %d", panellayout.TERRAIN_HINT_Y)
+	testing.expectf(t, panellayout.TERRAIN_DELETE_Y == panellayout.CONTENT_Y + 181, "Delete is 181 px below the content row, got %d", panellayout.TERRAIN_DELETE_Y)
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y == panellayout.CONTENT_Y + 171, "the hint line is 171 px below the content row, got %d", panellayout.TERRAIN_HINT_Y)
 	testing.expectf(t, panellayout.TERRAIN_ROW_H == 14, "terrain rows are 14 px tall, got %d", panellayout.TERRAIN_ROW_H)
 	testing.expectf(t, panellayout.TERRAIN_STEP == 15, "terrain rows step by 15 px, got %d", panellayout.TERRAIN_STEP)
 	testing.expectf(t, panellayout.TERRAIN_LOOK_Y == panellayout.LOOK_Y && panellayout.TERRAIN_LOOK_H == panellayout.LOOK_H,
@@ -53,12 +53,12 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 		"Seed clears Roughness")
 	testing.expectf(t, panellayout.TERRAIN_ROUGHNESS_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_START_Y,
 		"Roughness clears Start over")
-	testing.expectf(t, panellayout.TERRAIN_START_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_DELETE_Y,
-		"Start over clears Delete and Sculpt")
-	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_HINT_Y,
-		"Delete and Sculpt clear the hint line")
-	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.LOOK_Y,
-		"the hint line clears Look at it")
+	testing.expectf(t, panellayout.TERRAIN_START_Y + panellayout.TERRAIN_ROW_H <= panellayout.TERRAIN_HINT_Y,
+		"Start over clears the hint line under it")
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.TERRAIN_DELETE_Y,
+		"the hint line clears Delete and Sculpt")
+	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.LOOK_Y,
+		"Delete and Sculpt clear Look at it")
 	testing.expectf(t, panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
 		"Look at it stays inside the panel bottom")
 	testing.expectf(t, panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
@@ -66,7 +66,7 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM,
 		"the terrain hint line stays inside the panel bottom")
 
-	rows := [11]int{
+	rows := [10]int{
 		panellayout.TERRAIN_X_Y,
 		panellayout.TERRAIN_Y_Y,
 		panellayout.TERRAIN_Z_Y,
@@ -76,8 +76,7 @@ terrain_settings_rows_clear_each_other_and_look_row :: proc(t: ^testing.T) {
 		panellayout.TERRAIN_DETAIL_Y,
 		panellayout.TERRAIN_SEED_Y,
 		panellayout.TERRAIN_ROUGHNESS_Y,
-		panellayout.TERRAIN_START_Y,
-		panellayout.TERRAIN_DELETE_Y,
+		panellayout.TERRAIN_START_Y,   // Delete follows the hint line under Start over, checked above
 	}
 	for row_y, i in rows {
 		testing.expectf(t, row_y >= panellayout.CONTENT_Y && row_y + panellayout.TERRAIN_ROW_H <= panellayout.PANEL_BOTTOM,
@@ -187,8 +186,8 @@ terrain_settings_hint_fits :: proc(t: ^testing.T) {
 		"the terrain hint explains Seed/Roughness need Hills, got %s", panellayout.TERRAIN_HINT)
 	testing.expectf(t, ui.text_width(panellayout.TERRAIN_HINT) <= inner,
 		"the terrain hint needs %d px, panel has %d px", ui.text_width(panellayout.TERRAIN_HINT), inner)
-	testing.expectf(t, panellayout.TERRAIN_HINT_Y >= panellayout.TERRAIN_DELETE_Y + panellayout.TERRAIN_ROW_H,
-		"the hint line clears the Delete and Sculpt row")
+	testing.expectf(t, panellayout.TERRAIN_HINT_Y >= panellayout.TERRAIN_START_Y + panellayout.TERRAIN_ROW_H,
+		"the hint line sits under Start over, which it explains")
 	testing.expectf(t, panellayout.TERRAIN_HINT_Y + ui.GLYPH_H <= panellayout.LOOK_Y,
 		"the hint line clears Look at it")
 }
