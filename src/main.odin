@@ -76,17 +76,18 @@ name_len: int
 name_for: scene.Node_ID   // whose name is in name_buf
 name_editing: bool
 NAME_FIELD :: 8
-path_buf: [160]u8  // the file the scene saves to, chosen through Open/Save dialogs
+PATH_CAP :: sound.PATH_CAP
+path_buf: [PATH_CAP]u8  // the file the scene saves to, chosen through Open/Save dialogs
 path_len: int
-safe_buf: [160]u8  // the file this scene was loaded from or last saved to: saving there needs no asking
+safe_buf: [PATH_CAP]u8  // the file this scene was loaded from or last saved to: saving there needs no asking
 safe_len: int
 save_armed: bool   // the file exists and isn't ours; one more Save replaces it
 want_file_action: File_Action   // the File menu pick, handled by the main loop
 dialog_pending: Dialog_Request  // which native dialog result we are waiting for
 pending_after_save: After_Save  // New/Open/Quit to continue once a prompted save succeeds
-game_buf: [160]u8  // Level tab game folder chosen with a folder dialog; remembered in the settings file
+game_buf: [PATH_CAP]u8  // Level tab game folder chosen with a folder dialog; remembered in the settings file
 game_len: int
-engine_buf: [160]u8  // optional engine executable; remembered in the settings file
+engine_buf: [PATH_CAP]u8  // optional engine executable; remembered in the settings file
 engine_len: int
 export_job: Export_Job
 want_export: bool         // the Export level button was pressed
@@ -313,25 +314,25 @@ notice_is_error :: proc(text: string) -> bool {
 // the settings file was saved. Tests pass a temp path so the real settings file is untouched.
 toggle_sounds_setting :: proc(path: string) -> (enabled: bool, saved: bool) {
 	enabled = !sound.is_enabled()
-	settings := sound.default_settings()
-	if path != "" do settings = sound.load_settings(path)
+	settings, read_ok := sound.read_settings(path)
 	settings.enabled = enabled
 	sound.set_enabled(enabled)
-	if path != "" do saved = sound.save_settings(path, settings)
+	if path != "" && read_ok do saved = sound.save_settings(path, settings)
 	return
 }
 
 // Keep the Level drawer's game folder and engine in the settings file, for next time.
-save_level_paths_setting :: proc(folder, engine: string) {
+save_level_paths_setting :: proc(folder, engine: string) -> bool {
 	path := sound.settings_path()
 	defer delete(path)
-	save_level_paths_to(path, folder, engine)
+	return save_level_paths_to(path, folder, engine)
 }
 
 // The same, to the settings file at path, leaving its other settings as they are.
 save_level_paths_to :: proc(path, folder, engine: string) -> bool {
 	if path == "" do return false
-	settings := sound.load_settings(path)
+	settings, read_ok := sound.read_settings(path)
+	if !read_ok do return false   // never write defaults over a file we could not read
 	sound.set_settings_game_folder(&settings, folder)
 	sound.set_settings_engine(&settings, engine)
 	return sound.save_settings(path, settings)
@@ -340,7 +341,8 @@ save_level_paths_to :: proc(path, folder, engine: string) -> bool {
 // Keep the palette name in the settings file at path, leaving its other settings as they are.
 save_palette_setting :: proc(path, name: string) -> bool {
 	if path == "" do return false
-	settings := sound.load_settings(path)
+	settings, read_ok := sound.read_settings(path)
+	if !read_ok do return false
 	sound.set_settings_palette(&settings, name)
 	return sound.save_settings(path, settings)
 }
@@ -1067,6 +1069,10 @@ main :: proc() {
 				os.exit(2)
 			}
 			game_dir = args[i + 1]
+			if len(game_dir) >= len(game_buf) {
+				fmt.eprintf("odinray: %s: path too long\n", game_dir)
+				os.exit(2)
+			}
 			game_len = copy(game_buf[:], game_dir)
 			i += 1
 		case "--shot", "--size", "--save", "--import":
@@ -1109,6 +1115,10 @@ main :: proc() {
 
 	s: scene.Scene
 	if scene_path != "" {
+		if len(scene_path) > len(path_buf) - len(".odinray") - 1 {
+			fmt.eprintf("odinray: %s: path too long\n", scene_path)
+			os.exit(2)
+		}
 		ok, message := scenefile.load(scene_path, &s)
 		if !ok {
 			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
@@ -1247,7 +1257,7 @@ main :: proc() {
 	quit_after := false
 	redraw_next := false
 	quit_ctx := ui.Context{w = w, h = h}
-	dialog_path_buf: [1024]u8
+	dialog_path_buf: [PATH_CAP + 1]u8   // one more than fits, so a longer path is seen and refused
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
 	notice_buf: [160]u8
 	notice_until: time.Time
@@ -1446,10 +1456,17 @@ main :: proc() {
 			for i in 0 ..< dn do dialog_path_buf[i] = dialog_path[i]
 			req := dialog_pending
 			dialog_pending = .None
-			outcome_buf: [160]u8
+			outcome_buf: [PATH_CAP]u8
 			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
 			switch outcome.kind {
 			case .None, .Toggle_Sounds, .Next_Palette:
+			case .Path_Too_Long:
+				pending_after_save = .None
+				notice = fmt.bprintf(notice_buf[:], "path too long (over %d characters): pick a shorter one", PATH_CAP - len(".odinray") - 1)
+				sound.play(.Error)
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				changed = true
+				status_at = {}
 			case .Cancelled:
 				pending_after_save = .None
 				notice = "canceled"
@@ -1540,8 +1557,11 @@ main :: proc() {
 			case .Set_Game_Folder:
 				game_len = min(len(outcome.path), len(game_buf) - 1)
 				for i in 0 ..< game_len do game_buf[i] = outcome.path[i]
-				save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len]))
-				notice = fmt.bprintf(notice_buf[:], "game folder: %s", outcome.path)
+				if save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len])) {
+					notice = fmt.bprintf(notice_buf[:], "game folder: %s", outcome.path)
+				} else {
+					notice = fmt.bprintf(notice_buf[:], "game folder: %s (not remembered: could not save the settings file)", outcome.path)
+				}
 				notice_until = time.time_add(time.now(), 4 * time.Second)
 				changed = true
 				redraw_next = true
@@ -1549,8 +1569,11 @@ main :: proc() {
 			case .Set_Engine_Path:
 				engine_len = min(len(outcome.path), len(engine_buf) - 1)
 				for i in 0 ..< engine_len do engine_buf[i] = outcome.path[i]
-				save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len]))
-				level_play_status = fmt.bprintf(level_play_status_buf[:], "Engine: %s", outcome.path)
+				if save_level_paths_setting(string(game_buf[:game_len]), string(engine_buf[:engine_len])) {
+					level_play_status = fmt.bprintf(level_play_status_buf[:], "Engine: %s", outcome.path)
+				} else {
+					level_play_status = fmt.bprintf(level_play_status_buf[:], "Engine: %s (not remembered: could not save the settings file)", outcome.path)
+				}
 				changed = true
 				redraw_next = true
 				status_at = {}
@@ -1725,7 +1748,8 @@ main :: proc() {
 		want_game_press = false   // a press under a dialog is dropped
 		if game_view.state == .Compiling && export_job_current_state(&game_job) != .Running {
 			state := export_job_current_state(&game_job)
-			message_buf, path_buf: [256]u8
+			message_buf: [256]u8
+			path_buf: [PATH_CAP]u8
 			message := export_job_message_copy(&game_job, message_buf[:])
 			ok := state == .Done
 			if ok {
@@ -1762,7 +1786,7 @@ main :: proc() {
 		if want_play {
 			want_play = false
 			if export_job_current_state(&export_job) == .Done {
-				play_path_buf: [256]u8
+				play_path_buf: [PATH_CAP]u8
 				bsp_path := export_job_out_path_copy(&export_job, play_path_buf[:])
 				if bsp_path != "" {
 					game := game_code_for_index(s.level.game)

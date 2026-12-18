@@ -10,6 +10,7 @@ import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 import "src:games/quake"
+import "src:savefile"
 import "src:paint"
 import "src:scene"
 import "src:texture"
@@ -278,11 +279,11 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 		for e in entries {
 			fmt.sbprintf(&mtl, "newmtl %s\nmap_Kd %s\n\n", e.material, e.image)
 		}
-		if os.write_entire_file(mtl_path, transmute([]u8)strings.to_string(mtl)) != nil do return false
+		if savefile.write(mtl_path, transmute([]u8)strings.to_string(mtl)) != nil do return false
 	}
 	text := write_obj(m, mtl_basename if len(entries) > 0 else "")
 	defer delete(text)
-	return os.write_entire_file(native, transmute([]u8)text) == nil
+	return savefile.write(native, transmute([]u8)text) == nil
 }
 
 // Before a scene is saved: write every mesh that has changed, or has never had a file, to its
@@ -324,18 +325,12 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			if rigged || embedded_images || m.lightmap != "" do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		}
-		// Never write over someone's glTF; rigged meshes cannot live in OBJ, so they also get a
-		// side .glb beside the scene unless the source is already that file.
+		// Never write over an imported file (OBJ, glTF, MD2, MD3, MDL): only this scene's own side
+		// files are rewritten; any other source moves to a side .glb beside the scene.
 		source_native := meshio_native_path(m.source)
-		lower := strings.to_lower(source_native, context.temp_allocator)
-		is_gltf := strings.has_suffix(lower, ".gltf") || strings.has_suffix(lower, ".glb")
 		side_target := fmt.aprintf("%s-mesh%d.glb", base, i + 1, allocator = context.temp_allocator)
-		needs_side_glb := false
-		if rigged {
-			needs_side_glb = source_native != side_target
-		} else {
-			needs_side_glb = is_gltf && !strings.has_prefix(source_native, base)
-		}
+		side_obj := fmt.aprintf("%s-mesh%d.obj", base, i + 1, allocator = context.temp_allocator)
+		needs_side_glb := source_native != side_target && (rigged || source_native != side_obj)
 		if needs_side_glb {
 			// Pictures beside the original are found from its folder: pin them before the move.
 			for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
@@ -353,6 +348,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 					}
 				}
 			}
+			delete(m.source)
 			m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 		}
 		color_arg: Maybe(scene.Vec3) = nil

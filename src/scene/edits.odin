@@ -795,7 +795,7 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 // comes after the shapes it holds). Children keep their order. The result is a separate scene;
 // free it with destroy.
 without_removed :: proc(s: ^Scene) -> Scene {
-	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
+	out := Scene{camera = s.camera, sky = s.sky, render_mode = s.render_mode, level = s.level, edit_count = s.edit_count}
 	out.sky.image = strings.clone(s.sky.image)   // each scene owns its own path
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])

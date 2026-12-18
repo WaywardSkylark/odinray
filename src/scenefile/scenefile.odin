@@ -8,6 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
+import "src:savefile"
 import "src:maths"
 import "src:meshio"
 import "src:scene"
@@ -1272,13 +1273,13 @@ save :: proc(path: string, s: ^scene.Scene) -> bool {
 		if join_err != .None do return false
 		data := make([]byte, count * size_of(f32))
 		for k in 0 ..< count do write_f32_le(data, k * 4, hf.samples[k])
-		write_err := os.write_entire_file(side_path, data)
+		write_err := savefile.write(side_path, data)
 		delete(data)
 		if write_err != nil do return false
 	}
 	text := write(s, context.allocator, dir, stem)
 	defer delete(text)
-	return os.write_entire_file(path, transmute([]byte)text) == nil
+	return savefile.write(path, transmute([]byte)text) == nil
 }
 
 load :: proc(path: string, s: ^scene.Scene) -> (ok: bool, message: string) {

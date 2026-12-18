@@ -36,6 +36,7 @@ File_Outcome_Kind :: enum {
 	Set_Engine_Path,
 	Toggle_Sounds,
 	Next_Palette,   // File > Colours: the next panel palette
+	Path_Too_Long,  // the picked path does not fit: refused, never cut short
 }
 
 File_Outcome :: struct {
@@ -151,6 +152,7 @@ plan_file_action :: proc(action: File_Action, current_path: string, dirty: bool,
 // normalized by adding .odinray when missing into buf.
 apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool, buf: []u8) -> File_Outcome {
 	if cancelled || path == "" do return File_Outcome{kind = .Cancelled}
+	if len(path) > len(buf) - len(".odinray") - 1 do return File_Outcome{kind = .Path_Too_Long, path = path}
 	switch request {
 	case .None:
 		return File_Outcome{kind = .Cancelled}
