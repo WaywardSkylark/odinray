@@ -17,6 +17,8 @@ sky_map_name :: proc(dir: string) -> string { return fmt.tprintf("%s/sky", dir) 
 sky_shader_name :: proc(dir: string) -> string { return fmt.tprintf("textures/%s/sky", dir) }
 clip_map_name :: proc(dir: string) -> string { return fmt.tprintf("%s/clip", dir) }
 clip_shader_name :: proc(dir: string) -> string { return fmt.tprintf("textures/%s/clip", dir) }
+trigger_map_name :: proc(dir: string) -> string { return fmt.tprintf("%s/trigger", dir) }
+trigger_shader_name :: proc(dir: string) -> string { return fmt.tprintf("textures/%s/trigger", dir) }
 shader_file_name :: proc(dir: string) -> string { return fmt.tprintf("scripts/%s.shader", dir) }
 skybox_prefix :: proc(dir: string) -> string { return fmt.tprintf("env/%s", dir) }
 
@@ -95,6 +97,10 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	strings.write_string(&b, "}\n\n")
 	strings.write_string(&b, clip_shader_name(dir))
 	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm noimpact\n\tsurfaceparm playerclip\n}\n")
+	// Jump pad and teleporter triggers: the game only needs their volume.
+	strings.write_string(&b, "\n")
+	strings.write_string(&b, trigger_shader_name(dir))
+	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm nonsolid\n\tsurfaceparm trans\n\tsurfaceparm trigger\n}\n")
 	return strings.to_string(b)
 }
 

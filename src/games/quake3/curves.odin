@@ -11,6 +11,7 @@ import "src:levels"
 import "src:scene"
 
 CLIP_MATERIAL :: -2
+TRIGGER_MATERIAL :: -3   // jump pad and teleporter triggers: never drawn, lit or solid
 CLIP_MIN_HALF :: f32(0.25)   // odinray units (8 Quake units)
 
 SPHERE_W :: 17
