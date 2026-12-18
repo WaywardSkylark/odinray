@@ -36,24 +36,35 @@ raster_node_visible :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
 	return true
 }
 
+// A depth-tested line; wide draws it two pixels thick. The part behind the eye is cut off.
 @(private)
-draw_line_3d :: proc(t: ^Target, vp: maths.Mat4, a, b: maths.Vec3, color: u32) {
-	pa, wa, oka := project(vp, a, t.w, t.h)
-	pb, wb, okb := project(vp, b, t.w, t.h)
-	if !oka || !okb || wa <= 1e-4 || wb <= 1e-4 do return
+draw_line_3d :: proc(t: ^Target, vp: maths.Mat4, a_in, b_in: maths.Vec3, color: u32, wide := false) {
+	a, b := a_in, b_in
+	NEAR_W :: f32(1e-3)
+	wa := linalg.matrix_mul_vector(vp, [4]f32{a.x, a.y, a.z, 1}).w
+	wb := linalg.matrix_mul_vector(vp, [4]f32{b.x, b.y, b.z, 1}).w
+	if wa <= NEAR_W && wb <= NEAR_W do return
+	if wa < NEAR_W do a = a + (b - a) * ((NEAR_W - wa) / (wb - wa))
+	if wb < NEAR_W do b = b + (a - b) * ((NEAR_W - wb) / (wa - wb))
+	pa, wa2, oka := project(vp, a, t.w, t.h)
+	pb, wb2, okb := project(vp, b, t.w, t.h)
+	if !oka || !okb do return
 	dx := pb.x - pa.x
 	dy := pb.y - pa.y
 	steps := int(max(abs(dx), abs(dy))) + 1
 	steps = clamp(steps, 1, 2000)
+	ia, ib := 1 / wa2, 1 / wb2   // 1/w is what runs straight across the screen
 	for k in 0 ..= steps {
 		f := f32(k) / f32(steps)
 		x := int(math.floor(pa.x + dx * f + 0.5))
 		y := int(math.floor(pa.y + dy * f + 0.5))
-		if x < 0 || x >= t.w || y < 0 || y >= t.h do continue
-		w := wa + (wb - wa) * f
-		inv := 1 / max(w, 1e-4)
-		i := y * t.w + x
-		if inv >= t.depth[i] - 0.0001 do t.color[i] = color
+		inv := ia + (ib - ia) * f
+		for d in 0 ..< (2 if wide else 1) {
+			px, py := x + d * int(abs(dy) >= abs(dx)), y + d * int(abs(dy) < abs(dx))
+			if px < 0 || px >= t.w || py < 0 || py >= t.h do continue
+			i := py * t.w + px
+			if inv >= t.depth[i] - 0.0001 do t.color[i] = color
+		}
 	}
 }
 
@@ -107,21 +118,26 @@ draw_game_items :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 	}
 }
 
-// Jump pads, teleporters and their arrivals, viewport-only like the markers above: a pad is a
-// green square on the floor with an arc to its landing, a teleporter a violet doorway with a
-// line to its destination, and an arrival a ring with an arrow pointing down onto it.
+// Jump pads, teleporters and their arrivals, viewport-only like the markers above, drawn two
+// pixels wide: a pad is a green square on the floor with an arc to its landing, a teleporter a
+// violet doorway frame on its floor square, facing its destination with a line to it, and an
+// arrival a standing post on a ring with an arrow the way it faces. Floor lines sit a little
+// above the floor so the floor does not hide them.
 draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)
+	LIFT :: scene.Vec3{0, 0.03, 0}
 	square :: proc(t: ^Target, vp: maths.Mat4, c: scene.Vec3, r: f32, col: u32) {
 		p := [4]scene.Vec3{c + {r, 0, r}, c + {-r, 0, r}, c + {-r, 0, -r}, c + {r, 0, -r}}
-		for i in 0 ..< 4 do draw_line_3d(t, vp, p[i], p[(i + 1) % 4], col)
+		for i in 0 ..< 4 do draw_line_3d(t, vp, p[i], p[(i + 1) % 4], col, true)
 	}
 	for &n in s.nodes {
 		if !scene.is_level_marker(&n) do continue
 		if _, is_player := n.kind.(scene.Player_Start); is_player do continue
 		if !raster_node_visible(s, &n) do continue
-		at := scene.node_world_xform(s, &n).position
+		xf := scene.node_world_xform(s, &n)
+		at := xf.position
+		facing := linalg.quaternion_mul_vector3(linalg.normalize(xf.rotation), scene.Vec3{1, 0, 0})
 		lit := n.id == selected
 		target: ^scene.Node
 		if id := scene.link_target(n); id != 0 {
@@ -130,8 +146,8 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 		switch _ in n.kind {
 		case scene.Jump_Pad:
 			col := u32(0x0080FF60) if lit else u32(0x0040C040)
-			square(t, vp, at, 1, col)
-			square(t, vp, at + {0, 0.05, 0}, 0.6, col)
+			square(t, vp, at + LIFT, 1, col)
+			square(t, vp, at + LIFT, 0.6, col)
 			if target == nil do break
 			// The jump's arc, peaking above the higher end.
 			to := scene.node_world_xform(s, target).position
@@ -143,23 +159,47 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 				// a parabola through from, the top and to: rises then falls, like the throw
 				h := from.y + (to.y - from.y) * u + 4 * (top - (from.y + to.y) / 2) * u * (1 - u)
 				p := scene.Vec3{from.x + (to.x - from.x) * u, h, from.z + (to.z - from.z) * u}
-				draw_line_3d(t, vp, prev, p, col)
+				draw_line_3d(t, vp, prev, p, col, true)
 				prev = p
 			}
 		case scene.Teleporter:
 			col := u32(0x00E0A0FF) if lit else u32(0x00A060E0)
-			square(t, vp, at, 0.75, col)
-			for c in ([4]scene.Vec3{{0.75, 0, 0.75}, {-0.75, 0, 0.75}, {-0.75, 0, -0.75}, {0.75, 0, -0.75}}) {
-				draw_line_3d(t, vp, at + c, at + c + {0, 2, 0}, col)
+			to: scene.Vec3
+			if target != nil {
+				to = scene.node_world_xform(s, target).position
+				facing = to - at
 			}
-			if target != nil do draw_line_3d(t, vp, at + {0, 1, 0}, scene.node_world_xform(s, target).position, col)
+			// The frame spans across the way through, which points at the destination.
+			side := maths.cross(scene.Vec3{facing.x, 0, facing.z}, scene.Vec3{0, 1, 0})
+			side = maths.normalize(side) if maths.length(side) > 1e-4 else scene.Vec3{0, 0, 1}
+			base := at + LIFT
+			square(t, vp, base, 0.75, col)   // the part of the floor that sends the player, seen from above
+			for r, i in ([2]f32{0.75, 0.6}) {   // outer and inner edge of the frame
+				top := 2.1 - f32(i) * 0.15
+				c := [4]scene.Vec3{base - side * r, base - side * r + {0, top, 0}, base + side * r + {0, top, 0}, base + side * r}
+				for k in 0 ..< 4 do draw_line_3d(t, vp, c[k], c[(k + 1) % 4], col, true)
+			}
+			if target != nil do draw_line_3d(t, vp, at + {0, 1, 0}, to, col, true)
 		case scene.Arrival:
 			col := u32(0x00FFC060) if lit else u32(0x00E09030)
-			feet := at - {0, 0.75, 0}
-			square(t, vp, feet, 0.4, col)
-			draw_line_3d(t, vp, at + {0, 0.6, 0}, feet, col)
-			draw_line_3d(t, vp, feet, feet + {0.2, 0.25, 0}, col)
-			draw_line_3d(t, vp, feet, feet + {-0.2, 0.25, 0}, col)
+			feet := at - {0, 0.75, 0} + LIFT
+			head := at + {0, 0.75, 0}
+			prev := feet + {0.4, 0, 0}
+			for i in 1 ..= 12 {   // a ring where the player's feet land
+				a := f32(i) * math.TAU / 12
+				p := feet + {0.4 * math.cos(a), 0, 0.4 * math.sin(a)}
+				draw_line_3d(t, vp, prev, p, col, true)
+				prev = p
+			}
+			draw_line_3d(t, vp, feet, head, col, true)
+			// an arrow at chest height the way the player will face
+			fwd := maths.normalize(scene.Vec3{facing.x, 0, facing.z}) if abs(facing.x) + abs(facing.z) > 1e-4 else scene.Vec3{1, 0, 0}
+			side := scene.Vec3{-fwd.z, 0, fwd.x}
+			mid := at + {0, 0.3, 0}
+			tip := mid + fwd * 0.5
+			draw_line_3d(t, vp, mid, tip, col, true)
+			draw_line_3d(t, vp, tip, tip - fwd * 0.18 + side * 0.14, col, true)
+			draw_line_3d(t, vp, tip, tip - fwd * 0.18 - side * 0.14, col, true)
 		case scene.Shape, scene.CSG_Op, scene.Group, scene.Player_Start, scene.Item:
 		}
 	}
