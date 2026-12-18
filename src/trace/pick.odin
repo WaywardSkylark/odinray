@@ -2,6 +2,7 @@
 // Which node is under a ray: the window uses this to select with a click.
 package trace
 
+import "core:math"
 import "src:scene"
 import "src:texture"
 
@@ -44,6 +45,13 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 			up = parent.parent
 		}
 		if in_boolean do continue
+		if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {   // a lamp is picked by its bulb in the viewport
+			if t, hit := ray_ball(r, scene.node_world_xform(s, &n).position, max(lamp.radius, 0.25)); hit && t < nearest {
+				nearest, point = t, r.origin + r.dir * t
+				id, child = top_node(s, n), n.id
+			}
+			continue
+		}
 		placed.xform = scene.node_world_xform(s, &n)
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane do continue
@@ -87,4 +95,18 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 pick :: proc(s: ^scene.Scene, r: Ray) -> (id: scene.Node_ID, point: Vec3) {
 	id, _, point = pick_part(s, r)
 	return
+}
+
+// The nearest t > 0 where a ray (unit direction) meets a ball.
+@(private)
+ray_ball :: proc(r: Ray, center: Vec3, radius: f32) -> (t: f32, hit: bool) {
+	oc := r.origin - center
+	b := dot(oc, r.dir)
+	c := dot(oc, oc) - radius * radius
+	disc := b * b - c
+	if disc < 0 do return 0, false
+	sq := math.sqrt(disc)
+	t = -b - sq
+	if t <= 1e-4 do t = -b + sq
+	return t, t > 1e-4
 }

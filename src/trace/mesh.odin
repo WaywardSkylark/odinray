@@ -24,6 +24,7 @@ Mesh_Geometry :: struct {
 	textures:    []^texture.Texture,   // one per mesh group; nil when missing
 	cutoffs:     []f32,                // alpha cutoff per group; 0 means opaque
 	cutoff_above: []bool,              // true: cut when alpha >= cutoff instead
+	glows:       []Vec3,               // light given off per group (Mesh.group_emission)
 	tex_generation: u64,               // texture cache generation this geometry belongs to
 }
 
@@ -132,9 +133,11 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g.textures = make([]^texture.Texture, len(m.groups))
 	g.cutoffs = make([]f32, len(m.groups))
 	g.cutoff_above = make([]bool, len(m.groups))
+	g.glows = make([]Vec3, len(m.groups))
 	for gi in 0 ..< len(m.groups) {
 		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
 		if gi < len(m.group_alpha_invert) do g.cutoff_above[gi] = m.group_alpha_invert[gi]
+		if gi < len(m.group_emission) do g.glows[gi] = m.group_emission[gi]
 		has_img := gi < len(m.group_images) && m.group_images[gi] != ""
 		has_path := gi < len(m.group_texture_paths) && m.group_texture_paths[gi] != ""
 		if !has_img && !has_path do continue
@@ -170,7 +173,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); delete(g.glows); free(g)
 }
 
 @(private)
@@ -277,11 +280,12 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	point := maths.ray_at(r, best)
 	picture: ^texture.Texture
 	if int(tri.group) < len(g.textures) do picture = g.textures[tri.group]
+	glow := g.glows[tri.group] if int(tri.group) < len(g.glows) else {}
 	geo_normal := normalize_or(mul4(sh.rot, div3(tri.face, sh.scale)), tri.face)
 	return Hit{
 		t = best, point = point, normal = normalize_or(mul4(sh.rot, div3(nl, sh.scale)), nl),
 		shadow_normal = geo_normal,
-		uv = uv, picture = picture, color = sh.color, emission = sh.emission,
+		uv = uv, picture = picture, color = sh.color, emission = sh.emission + glow,
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
 	}, true

@@ -51,7 +51,7 @@ triangle :: proc(c: ^Context, clip: Rect, a, b, p: [2]int, fill: u32) {
 Icon :: enum {
 	None,
 	Add, Shape, Look, Paint, Rig, Sky, Level, Edit,
-	Sphere, Box, Cylinder, Torus, Cone, Plane, Mesh, Terrain, Room, Player, Item, Model, Group, Light, Jump_Pad, Teleporter, Arrival,
+	Sphere, Box, Cylinder, Torus, Cone, Plane, Mesh, Terrain, Room, Player, Item, Model, Group, Light, Jump_Pad, Teleporter, Arrival, Lamp,
 	Draft, Normal, Fine,
 }
 

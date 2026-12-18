@@ -123,7 +123,40 @@ Teleporter :: struct { destination: Node_ID }
 // Where a jump pad lands the player or a teleporter sends them; at a player's standing height.
 Arrival :: struct {}
 
-Node_Kind :: union { Shape, CSG_Op, Group, Player_Start, Item, Jump_Pad, Teleporter, Arrival }   // a CSG node combines its children
+// A lamp: light from a glowing ball `radius` across (a bigger ball gives softer shadows), as
+// bright as `brightness` times `color` one unit away, falling off with the square of the
+// distance. A spot (`spot` above 0, the cone's half-angle in radians) shines along the node's
+// turned -Y axis, so an unturned spot points straight down; 0 shines all round. It has no
+// surface of its own: the raytracer, the viewport and exported levels light with it.
+Lamp :: struct {
+	color:      Vec3,
+	brightness: f32,
+	radius:     f32,
+	spot:       f32,
+}
+
+LAMP_DEFAULT :: Lamp{color = {1, 0.9, 0.75}, brightness = 20, radius = 0.15}   // about the Level room's lamp
+LAMP_LIFT :: f32(2)   // how far above where the camera looks Add puts a lamp
+
+// The way a spot lamp shines, from its node's world rotation.
+lamp_aim :: proc(rotation: quaternion128) -> Vec3 {
+	return linalg.quaternion_mul_vector3(linalg.normalize(rotation), Vec3{0, -1, 0})
+}
+
+// How much of a lamp's light reaches direction `dir` (unit, from the lamp outward): 1 all round;
+// for a spot 1 inside the inner three quarters of the cone, fading to 0 at its edge.
+lamp_cone :: proc(l: Lamp, aim, dir: Vec3) -> f32 {
+	if l.spot <= 0 do return 1
+	outer := math.cos(min(l.spot, math.PI))
+	inner := math.cos(min(l.spot, math.PI) * 0.75)
+	c := maths.dot(aim, dir)
+	if c <= outer do return 0
+	if c >= inner do return 1
+	f := (c - outer) / (inner - outer)
+	return f * f * (3 - 2 * f)
+}
+
+Node_Kind :: union { Shape, CSG_Op, Group, Player_Start, Item, Jump_Pad, Teleporter, Arrival, Lamp }   // a CSG node combines its children
 
 // The Arrival a jump pad or teleporter points at, or 0.
 link_target :: proc(n: Node) -> Node_ID {

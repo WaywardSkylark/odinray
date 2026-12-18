@@ -107,6 +107,14 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		ui.tooltip(c, bx, y, bw, panellayout.ADD_BUTTON_H,
 			"A teleporter, and where it sends the player" if teleporter else "A jump pad, and where it lands the player")
 	}
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, 59, X, y, W, panellayout.ADD_BUTTON_H, "Lamp") {
+		material := scene.Material_ID(0)
+		if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
+		selected = scene.add_node_step(s, history, "Lamp", scene.Node_Kind(scene.LAMP_DEFAULT), s.camera.target + {0, scene.LAMP_LIFT, 0}, material)
+		sound.play(.Add)
+	}
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A light for the render: pick its colour, brightness and spot in Shape")
 	// Last, so its list opens over the rows below.
 	kind_x := X + item_w + 2
 	add_item_kind = ui.dropdown(c, 58, kind_x, add_item_y, W - item_w - 2, panellayout.ADD_BUTTON_H, item_names[:], add_item_kind)

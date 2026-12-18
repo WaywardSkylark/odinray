@@ -42,6 +42,9 @@ Map_Light :: struct {
 	origin:     scene.Vec3,
 	color:      scene.Vec3,
 	brightness: f32,
+	aim:        scene.Vec3,   // a spot's way in Quake axes, unit length; spot is its half-angle in radians
+	spot:       f32,          // 0: all round
+	index:      int,          // its place among the lights, for naming a spot's target
 }
 
 Map_Player :: struct {

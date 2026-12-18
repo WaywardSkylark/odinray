@@ -176,6 +176,15 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	snap.scene.has_glass = false
 	snap.scene.diffuse_bounce = diffuse_bounce
 	snap.scene.lamp_samples = lamp_samples
+	delete(snap.scene.lamps)
+	lamps := make([dynamic]Flat_Lamp)
+	for &n in s.nodes {
+		lamp, is_lamp := n.kind.(scene.Lamp)
+		if !is_lamp || lamp.brightness <= 0 || !visible_node(s, n) do continue
+		xf := scene.node_world_xform(s, &n)
+		append(&lamps, Flat_Lamp{xf.position, scene.lamp_aim(xf.rotation), lamp})
+	}
+	snap.scene.lamps = lamps[:]
 	delete(snap.scene.patterns)
 	snap.scene.patterns = make([]Material_Pattern, len(s.materials))
 	for m, i in s.materials do snap.scene.patterns[i] = m.pattern
@@ -301,6 +310,7 @@ free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
 	free_meshes(&s.scene, s.mesh_cache)
 	delete(s.scene.patterns)
+	delete(s.scene.lamps)
 	delete(s.scene.sky_tex.pixels)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)

@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Direct sampling of emissive spheres: one area sample per diffuse hit.
+// Direct sampling of emissive shapes (one area sample per diffuse hit) and of Lamp nodes.
 package trace
 
 import "core:math"
 import "src:maths"
+import "src:scene"
 
 @(private)
 direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u64) -> Vec3 {
@@ -268,4 +269,41 @@ emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Fl
 	return true
 }
 
+// Light from every lamp at a diffuse hit at p facing n: one shadow ray each, to a random point on
+// the lamp's ball, so a bigger lamp gives softer shadows. Falls off with the square of the
+// distance (never nearer than the ball's radius) and with a spot's cone; glass tints it.
+@(private)
+direct_lamps :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
+	out := Vec3{}
+	for l in fs.lamps {
+		q := l.pos + random_unit(rng) * l.lamp.radius
+		to := q - p
+		d2 := dot(to, to)
+		if d2 < 1e-8 do continue
+		d := math.sqrt(d2)
+		dir := to / d
+		cos_s := dot(n, dir)
+		if cos_s <= 0 do continue
+		cone := scene.lamp_cone(l.lamp, l.aim, maths.normalize(p - l.pos))
+		if cone <= 0 do continue
+		vis := lamp_vis(fs, p + n * surface_offset(p), dir, d)
+		if vis == {} do continue
+		out += vis * l.lamp.color * (l.lamp.brightness * cos_s * cone / max(d2, l.lamp.radius * l.lamp.radius))
+	}
+	return out
+}
 
+// How much light gets from o along d over `distance`: 0 past anything solid, tinted by glass.
+@(private)
+lamp_vis :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32) -> Vec3 {
+	vis := Vec3{1, 1, 1}
+	from, left := o, distance
+	for _ in 0 ..< 4 {
+		h, ok := hit_copy(fs, Ray{from, d}, 1e-4)
+		if !ok || h.t >= left - 1e-4 do return vis
+		if h.transmission <= 0 do return {}
+		vis *= h.color
+		from, left = h.point + d * 1e-4, left - h.t
+	}
+	return vis
+}

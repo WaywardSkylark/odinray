@@ -311,6 +311,15 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		wstr(w, "teleporter")
 	} else if _, is_arrival := node.kind.(scene.Arrival); is_arrival {
 		wstr(w, "arrival")
+	} else if lamp, is_lamp := node.kind.(scene.Lamp); is_lamp {
+		wstr(w, "lamp color ")
+		wvec3(w, lamp.color)
+		wstr(w, " brightness ")
+		wfloat(w, lamp.brightness)
+		wstr(w, " radius ")
+		wfloat(w, lamp.radius)
+		wstr(w, " spot ")
+		wfloat(w, math.to_degrees(lamp.spot))
 	} else {
 		wstr(w, "group")
 	}
@@ -529,6 +538,15 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 		if !need(r, 1) do return false
 		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name,
 			kind = scene.Node_Kind(scene.Player_Start{}), xform = scene.IDENTITY})
+	case "lamp":
+		if !need(r, 11) || !words(r, 1, "color") || !words(r, 5, "brightness") || !words(r, 7, "radius") || !words(r, 9, "spot") { return false }
+		lamp := scene.Lamp{color = vec3(r, 2), brightness = num(r, 6), radius = num(r, 8), spot = math.to_radians(num(r, 10))}
+		if lamp.color.x < 0 || lamp.color.y < 0 || lamp.color.z < 0 do fail(r, "lamp color must not be negative")
+		if lamp.brightness < 0 do fail(r, "lamp brightness must not be negative")
+		valid_positive(r, lamp.radius, "lamp radius")
+		if lamp.spot < 0 || lamp.spot > math.PI do fail(r, "lamp spot must be 0 to 180 degrees")
+		if r.err != "" { return false }
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = name, kind = lamp, xform = scene.IDENTITY})
 	case "jump_pad", "teleporter", "arrival":
 		if !need(r, 1) do return false
 		k: scene.Node_Kind = scene.Arrival{}

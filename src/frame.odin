@@ -62,6 +62,7 @@ node_icon :: proc(n: ^scene.Node) -> ui.Icon {
 	case scene.Jump_Pad:     return .Jump_Pad
 	case scene.Teleporter:   return .Teleporter
 	case scene.Arrival:      return .Arrival
+	case scene.Lamp:         return .Lamp
 	}
 	return .Box
 }
@@ -70,6 +71,7 @@ node_icon :: proc(n: ^scene.Node) -> ui.Icon {
 node_tint :: proc(s: ^scene.Scene, n: ^scene.Node) -> u32 {
 	#partial switch _ in n.kind {
 	case scene.Player_Start, scene.Item, scene.CSG_Op, scene.Group, scene.Jump_Pad, scene.Teleporter, scene.Arrival: return 0
+	case scene.Lamp: return 0
 	}
 	if int(n.material) >= len(s.materials) do return 0
 	return ui.linear_rgb_u32(s.materials[n.material].color)

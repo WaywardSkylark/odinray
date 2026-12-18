@@ -109,12 +109,19 @@ Flat_Scene :: struct {
 	bake:      bool,   // lightmap bake: the sky arrives only through rays that escape (see bake_prepare)
 	has_glass: bool,
 	lamp_samples: int,
+	lamps:    []Flat_Lamp,   // Lamp nodes, sampled at every diffuse hit
 	patterns: []Material_Pattern,
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
 	sky_tex:   texture.Texture,   // the snapshot's own copy of the sky picture; no pixels when none
 	camera:    scene.Camera,
+}
+
+// A Lamp node in world space: where it is, the way a spot points, and its colour, brightness, size and cone.
+Flat_Lamp :: struct {
+	pos, aim: Vec3,
+	lamp:     scene.Lamp,
 }
 
 // What a ray found. Tests use this too, so the hit code has one home.

@@ -126,12 +126,7 @@ map_export_import_roundtrip_gives_same_boxes_and_items :: proc(t: ^testing.T) {
 			testing.expectf(t, abs(n.xform.position.x - 0.75) < 1e-3 && abs(n.xform.position.y - 0.5) < 1e-3 && abs(n.xform.position.z - 3) < 1e-3,
 				"player start round trips: %v", n.xform.position)
 		}
-		if shape, is_shape := n.kind.(scene.Shape); is_shape {
-			if _, is_sphere := shape.(scene.Sphere); is_sphere && int(n.material) < len(dst.materials) {
-				em := dst.materials[int(n.material)].emission
-				if max(em.x, max(em.y, em.z)) > 1e-4 do lights += 1
-			}
-		}
+		if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp && lamp.brightness > 0 do lights += 1
 	}
 	testing.expectf(t, starts == 1 && lights == 1, "player start and light round trip: starts %d lights %d", starts, lights)
 	testing.expect(t, h.at > 0 && scene.undo(&dst, &h), "map import is undoable")
@@ -250,14 +245,11 @@ map_entities_lights_and_q3_skips :: proc(t: ^testing.T) {
 		}
 		if n.name == "Light" {
 			light_found = true
-			shape, is_shape := n.kind.(scene.Shape)
-			is_sphere := false
-			if is_shape {
-				_, is_sphere = shape.(scene.Sphere)
-			}
-			testing.expect(t, is_sphere, "light is a glowing sphere")
-			em := s.materials[int(n.material)].emission
-			testing.expectf(t, em.x > em.y && em.y > em.z && em.x > 0.5, "light colour and brightness stored: %v", em)
+			lamp, is_lamp := n.kind.(scene.Lamp)
+			testing.expect(t, is_lamp, "light is a Lamp")
+			// "light" 600 comes in as the Lamp that exports back to 600
+			testing.expectf(t, lamp.color.x > lamp.color.y && lamp.color.y > lamp.color.z && abs(lamp.brightness * levels.LAMP_LIGHT * 300 - 600) < 1,
+				"light colour and brightness stored: %v", lamp)
 			testing.expectf(t, abs(n.xform.position.x - 2) < 1e-3 && abs(n.xform.position.y - 1.5) < 1e-3 && abs(n.xform.position.z) < 1e-3,
 				"light origin converted: %v", n.xform.position)
 		}

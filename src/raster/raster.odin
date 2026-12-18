@@ -200,7 +200,48 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 			draw_line_3d(t, vp, mid, tip, col, true)
 			draw_line_3d(t, vp, tip, tip - fwd * 0.18 + side * 0.14, col, true)
 			draw_line_3d(t, vp, tip, tip - fwd * 0.18 - side * 0.14, col, true)
-		case scene.Shape, scene.CSG_Op, scene.Group, scene.Player_Start, scene.Item:
+		case scene.Shape, scene.CSG_Op, scene.Group, scene.Player_Start, scene.Item, scene.Lamp:
+		}
+	}
+}
+
+// Each lamp as a wire bulb its own size (never too small to see) in its colour, drawn two pixels
+// wide, and a spot's cone two units long. Viewport-only: a lamp has no surface to render.
+draw_lamps :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
+	vp := viewport_matrix(s, f32(t.w) / f32(t.h))
+	for &n in s.nodes {
+		lamp, is_lamp := n.kind.(scene.Lamp)
+		if !is_lamp || !raster_node_visible(s, &n) do continue
+		xf := scene.node_world_xform(s, &n)
+		at := xf.position
+		tint := lamp.color / max(lamp.color.x, lamp.color.y, lamp.color.z, 1e-6)
+		if n.id != selected do tint = tint * 0.8
+		col := maths.pack_rgb(tint * 0.7 + 0.3)   // pale, so a dark-coloured lamp still shows
+		r := max(lamp.radius, 0.15)
+		ring :: proc(t: ^Target, vp: maths.Mat4, c, a, b: scene.Vec3, r: f32, col: u32) {
+			prev := c + a * r
+			for i in 1 ..= 16 {
+				ang := f32(i) * math.TAU / 16
+				p := c + (a * math.cos(ang) + b * math.sin(ang)) * r
+				draw_line_3d(t, vp, prev, p, col, true)
+				prev = p
+			}
+		}
+		ring(t, vp, at, {1, 0, 0}, {0, 0, 1}, r, col)
+		ring(t, vp, at, {1, 0, 0}, {0, 1, 0}, r, col)
+		ring(t, vp, at, {0, 0, 1}, {0, 1, 0}, r, col)
+		if lamp.spot <= 0 do continue
+		aim := scene.lamp_aim(xf.rotation)
+		side := maths.cross(aim, scene.Vec3{0, 1, 0} if abs(aim.y) < 0.99 else scene.Vec3{1, 0, 0})
+		side = maths.normalize(side)
+		up := maths.cross(side, aim)
+		LONG :: f32(2)
+		spread := LONG * math.tan(min(lamp.spot, 1.5))
+		end := at + aim * LONG
+		ring(t, vp, end, side, up, spread, col)
+		for k in 0 ..< 4 {
+			ang := f32(k) * math.TAU / 4
+			draw_line_3d(t, vp, at, end + (side * math.cos(ang) + up * math.sin(ang)) * spread, col, true)
 		}
 	}
 }
@@ -336,6 +377,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 	draw_player_starts(t, s, selected)
 	draw_game_items(t, s, selected)
 	draw_level_links(t, s, selected)
+	draw_lamps(t, s, selected)
 	if profile != nil {
 		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}

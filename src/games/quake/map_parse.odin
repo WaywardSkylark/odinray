@@ -48,6 +48,7 @@ Map_Document :: struct {
 	have_worldspawn:          bool,
 	have_wad_key:             bool,
 	have_sky_key:             bool,
+	all:                      [dynamic]map[string]string,   // every entity's keys, for lights and their targets
 }
 
 @(private)
@@ -322,35 +323,7 @@ map_p_parse_entity :: proc(p: ^Map_Text_Parser, doc: ^Map_Document) -> (ok: bool
 		if _, has := kvs["sky"]; has do doc.have_sky_key = true
 	}
 	if is_player do append(&doc.spawns, bsp_entity_spawn(kvs))
-	if is_light {
-		origin_q: scene.Vec3
-		if o, ook := entity_parse_vec3(bsp_entity_get(kvs, "origin")); ook do origin_q = o
-		light_value := f32(300)
-		if s := bsp_entity_get(kvs, "light"); s != "" {
-			if v, vok := entity_parse_first_f32(s); vok do light_value = v
-		}
-		color := scene.Vec3{1, 1, 1}
-		color_str := bsp_entity_get(kvs, "_color")
-		if color_str == "" do color_str = bsp_entity_get(kvs, "color")
-		if c, cok := entity_parse_vec3(color_str); cok {
-			mx := max(c.x, max(c.y, c.z))
-			if mx > 0 {
-				if mx > 1 do c /= 255
-				mx = max(c.x, max(c.y, c.z))
-				if mx > 0 {
-					c /= mx
-				} else {
-					c = {1, 1, 1}
-				}
-				color = c
-			}
-		}
-		append(&doc.lights, levels.Imported_Light{
-			position = from_quake(origin_q),
-			color = color,
-			brightness = clamp(light_value, 0, 10000) / 300,
-		})
-	}
+	append(&doc.all, kvs)   // lights are read once all are in: a spot's target may come later
 	if len(brushes) > 0 {
 		append(&doc.entities, Map_Source_Entity{classname = classname, brushes = brushes})
 	} else if !is_world && !is_player && !is_light && classname != "" {
@@ -372,6 +345,7 @@ map_parse_text :: proc(text: string) -> (doc: Map_Document, ok: bool, message: s
 	doc.ignored.allocator = context.temp_allocator
 	doc.points.allocator = context.temp_allocator
 	doc.wad_libs.allocator = context.temp_allocator
+	doc.all.allocator = context.temp_allocator
 	p := Map_Text_Parser{text = transmute([]u8)text, line = 1}
 	for {
 		map_p_skip(&p)
@@ -379,6 +353,7 @@ map_parse_text :: proc(text: string) -> (doc: Map_Document, ok: bool, message: s
 		if p.text[p.pos] != '{' do return doc, false, fmt.aprintf("line %d: expected '{' to start an entity", p.line)
 		if eok, emsg := map_p_parse_entity(&p, &doc); !eok do return doc, false, emsg
 	}
+	for e in doc.all do if l, is_light := bsp_entity_light(e, doc.all[:]); is_light do append(&doc.lights, l)
 	preferred := Item_Game.Quake3
 	if doc.have_wad_key {
 		preferred = .Quake1

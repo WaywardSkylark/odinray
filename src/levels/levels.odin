@@ -61,6 +61,8 @@ Point_Light :: struct {
 	position:   scene.Vec3,
 	color:      scene.Vec3,   // hue with the largest component at 1
 	brightness: f32,          // largest emission component
+	aim:        scene.Vec3,   // a spot lamp's way, with spot its cone's half-angle in radians
+	spot:       f32,          // 0: all round
 }
 
 Sun :: struct {
@@ -521,6 +523,12 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				l.skipped.unlinked += 1
 			}
 		case scene.Arrival:   // written with its jump pad or teleporter
+		case scene.Lamp:
+			mx := max(k.color.x, k.color.y, k.color.z)
+			if mx > 1e-5 && k.brightness > 0 {
+				append(&l.lights, Point_Light{position = xf.position, color = k.color / mx, brightness = k.brightness * mx * LAMP_LIGHT,
+					aim = scene.lamp_aim(xf.rotation), spot = k.spot})
+			}
 		case scene.Group:
 		case scene.CSG_Op:
 		}

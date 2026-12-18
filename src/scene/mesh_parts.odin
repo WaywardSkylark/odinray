@@ -62,6 +62,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for g in m.group_texture_paths do append(&part.group_texture_paths, strings.clone(g))
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&part.group_alpha_invert, ..m.group_alpha_invert[:])
+	append(&part.group_emission, ..m.group_emission[:])
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
 	part.import_scale = m.import_scale
@@ -106,6 +107,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 		}
 		src_cutoff := src.group_alpha_cutoff[gi] if gi < len(src.group_alpha_cutoff) else 0
 		src_invert := gi < len(src.group_alpha_invert) && src.group_alpha_invert[gi]
+		src_glow := src.group_emission[gi] if gi < len(src.group_emission) else {}
 		if idx < 0 {
 			idx = len(dst.groups)
 			append(&dst.groups, strings.clone(g))
@@ -117,6 +119,8 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 			append(&dst.group_texture_paths, strings.clone(texture_path))
 			append(&dst.group_alpha_cutoff, src_cutoff)
 			append(&dst.group_alpha_invert, src_invert)
+			for len(dst.group_emission) < idx do append(&dst.group_emission, Vec3{})
+			if src_glow != {} do append(&dst.group_emission, src_glow)
 		} else {
 			if idx < len(dst.group_images) && dst.group_images[idx] == "" {
 				img := ""

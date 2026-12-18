@@ -3,6 +3,7 @@
 package quake
 
 import "core:math"
+import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 import "src:levels"
@@ -171,10 +172,14 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		if brush.face_count > 0 do append(&b.brushes, brush)
 	}
 	for l in lvl.lights {
+		aim := to_quake(l.position + l.aim) - to_quake(l.position)
 		append(&b.lights, Map_Light{
 			origin = to_quake(l.position),
 			color = l.color,
 			brightness = math.round(clamp(l.brightness * 300, 50, 1000)),   // Quake light values are whole numbers
+			aim = linalg.normalize0(aim),
+			spot = l.spot,
+			index = len(b.lights),
 		})
 	}
 	for sp in lvl.spawns do append(&b.players, Map_Player{origin = to_quake(sp.position), angle = quake_yaw(sp.forward)})
