@@ -19,6 +19,8 @@ ENTITY_LIGHT :: "light"
 q3_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
 	if material == CLIP_MATERIAL {
 		strings.write_string(b, clip_map_name(dir))
+	} else if material == TRIGGER_MATERIAL {
+		strings.write_string(b, trigger_map_name(dir))
 	} else if material < 0 {
 		strings.write_string(b, sky_map_name(dir))
 	} else {
@@ -136,6 +138,7 @@ q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
 		teleport_is_point = false,
 		teleport_dest_class = "misc_teleporter_dest",
 		teleport_dest_drop = 0,   // the destination is the standing point
+		trigger_material = TRIGGER_MATERIAL,
 		write_light = q3_write_light,
 		write_worldspawn_sun = q3_write_worldspawn_sun,
 		keep_solid = q3_keep_solid,

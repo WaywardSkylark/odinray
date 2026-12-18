@@ -96,6 +96,9 @@ Map_Format :: struct {
 	teleport_is_point:     bool,
 	teleport_dest_class:   string,
 	teleport_dest_drop:    f32,
+	// The material jump pad and teleporter trigger brushes are written with. Quake and Quake II
+	// never draw a trigger's model, so 0 does there; Quake III gets an invisible trigger shader.
+	trigger_material:      int,
 	// Optional light entity writer; when nil the shared Quake 1/2 light entity is written.
 	write_light:           proc(b: ^strings.Builder, l: Map_Light),
 	// Optional worldspawn sun writer; when nil the shared Quake 1/2 _sunlight keys are written.

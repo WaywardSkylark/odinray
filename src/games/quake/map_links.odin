@@ -107,7 +107,7 @@ write_link_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder) {
 			wfloat(b, maths.length(v) / 10)
 			strings.write_string(b, "\"\n")
 		}
-		write_brush(b, axis_box_brush(lo, hi, 0), f)
+		write_brush(b, axis_box_brush(lo, hi, f.trigger_material), f)
 		strings.write_string(b, "}\n")
 		if f.jump_target_class != "" {
 			strings.write_string(b, "{\n")
@@ -126,7 +126,7 @@ write_link_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder) {
 			write_origin(b, t.origin + {0, 0, STAND_HEIGHT})   // its pad hangs 24 units below the origin
 		} else {
 			lo, hi := teleport_trigger(t)
-			write_brush(b, axis_box_brush(lo, hi, 0), f)
+			write_brush(b, axis_box_brush(lo, hi, f.trigger_material), f)
 		}
 		strings.write_string(b, "}\n{\n")
 		write_key(b, "classname", f.teleport_dest_class)
