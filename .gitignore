@@ -11,3 +11,4 @@ odinray-tests
 *.exe
 *.pdb
 SDL3.dll
+/dist/

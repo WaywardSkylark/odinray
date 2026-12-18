@@ -34,6 +34,9 @@ odinray is built from source. Install [Odin](https://odin-lang.org) (the release
   `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` once for the map compilers.
 
 `./build.sh test` (or `build.bat test`) runs the self-test.
+`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-windows.ps1` writes
+`dist\odinray-VERSION-windows-x64.zip`: the program with SDL3.dll, the map compilers, the
+examples, the licences and the docs, ready to unzip and run.
 
 ## Learning it
 
