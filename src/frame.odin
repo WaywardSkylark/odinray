@@ -13,6 +13,7 @@ import "src:scene"
 import "src:terrain"
 import "src:trace"
 import "src:ui"
+import "src:sound"
 
 shelf_open := true         // the Things shelf is open; its > button folds it to a strip
 shelf_scroll: int
@@ -95,9 +96,9 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 
 	can_undo := history.at > 0
 	can_redo := history.at < len(history.edits)
-	if ui.block_button(c, ID_UNDO, {panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H}, "Undo", enabled = can_undo) do scene.undo(s, history)
+	if ui.block_button(c, ID_UNDO, {panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H}, "Undo", enabled = can_undo) && scene.undo(s, history) do sound.play(.Undo)
 	ui.tooltip(c, panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H, "Undo (Ctrl+Z)")
-	if ui.block_button(c, ID_REDO, {panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H}, "Redo", enabled = can_redo) do scene.redo(s, history)
+	if ui.block_button(c, ID_REDO, {panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H}, "Redo", enabled = can_redo) && scene.redo(s, history) do sound.play(.Redo)
 	ui.tooltip(c, panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H, "Redo (Ctrl+Y)")
 
 	keys_x := c.w - panellayout.TOP_RIGHT_GAP - 2 - panellayout.TOP_KEYS_W
@@ -249,7 +250,10 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				if i >= room do break
 				sr := stamp(i, ty)
 				if ui.picture_button(c, ID_STAMP + i, sr, st.icon, st.label) {
-					if id := add_stamp_shape(s, history, i); id != 0 do selected = id
+					if id := add_stamp_shape(s, history, i); id != 0 {
+						selected = id
+						sound.play(.Add)
+					}
 				}
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, st.hint)
 				used = i + 1

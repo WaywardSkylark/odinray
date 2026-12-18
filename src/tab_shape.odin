@@ -9,6 +9,7 @@ import "src:scene"
 import "src:terrain"
 import "src:ui"
 import "src:panellayout"
+import "src:sound"
 
 // The item kinds in enum order, so the Kind dropdown matches the scene's Item_Kind order.
 ITEM_KINDS :: [17]scene.Item_Kind{
@@ -243,7 +244,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		other_half := W - half - gap
 		if ui.button(c, 228, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
 			panellayout.TERRAIN_DELETE_LABEL) {
-			scene.remove_node(s, history, selected)
+			if scene.remove_node(s, history, selected) do sound.play(.Delete)
 			selected = 0
 		}
 		ui.tooltip(c, X, panellayout.TERRAIN_DELETE_Y, half, panellayout.TERRAIN_ROW_H,
@@ -321,7 +322,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		can_edit := can_edit_shape(n)   // a mesh, or a shape with a mesh form, shares it with Edit shape
 		delete_y := panellayout.ITEM_DELETE_Y if is_item else CY + 136
 		if ui.button(c, 40, X, delete_y, W / 2 if can_split || can_edit else W, 18, "Delete") {
-			scene.remove_node(s, history, selected)
+			if scene.remove_node(s, history, selected) do sound.play(.Delete)
 			selected = 0
 		}
 		if is_item {

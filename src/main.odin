@@ -1198,6 +1198,7 @@ main :: proc() {
 	defer export_job_shutdown(&export_job)
 	// The splash, for a moment at start or until a click or Esc.
 	splash_start := time.now()
+	sound.play(.Splash)
 	for {
 		shown := f32(time.duration_seconds(time.since(splash_start)))
 		if shown >= SPLASH_SECONDS do break
@@ -1401,6 +1402,7 @@ main :: proc() {
 					node, message := quake.import_player(&s, &history, ipath)
 					if node != 0 {
 						selected = node
+						sound.play(.Add)
 						edit_message = fmt.bprintf(edit_message_buf[:], "imported whole player %s", ipath)
 					} else {
 						edit_message = fmt.bprintf(edit_message_buf[:], "could not import player %s: %s", ipath, message)
@@ -1409,6 +1411,7 @@ main :: proc() {
 					node, message := import_model(&s, &history, ipath, string(game_buf[:game_len]))
 					if node != 0 {
 						selected = node
+						sound.play(.Add)
 						// A .map import says what it skipped; other imports have no message.
 						edit_message = fmt.bprintf(edit_message_buf[:], "%s", message) if message != "" else fmt.bprintf(edit_message_buf[:], "imported %s", ipath)
 					} else {
@@ -1546,14 +1549,14 @@ main :: proc() {
 			if edit.on {
 				edit_delete_picks(&s, &history)
 			} else if selected != 0 {
-				scene.remove_node(&s, &history, selected)
+				if scene.remove_node(&s, &history, selected) do sound.play(.Delete)
 				selected = 0
 			}
 			ui.clear_number_focus(&panel)
 			status_at = {}
 		}
 		if input.undo && !stroking {
-			scene.undo(&s, &history)
+			if scene.undo(&s, &history) do sound.play(.Undo)
 			ui.clear_number_focus(&panel)
 			selected = scene.live_selection(&s, selected)
 			status_at = {}
@@ -1610,7 +1613,7 @@ main :: proc() {
 			}
 		}
 		if input.redo && !stroking {
-			scene.redo(&s, &history)
+			if scene.redo(&s, &history) do sound.play(.Redo)
 			ui.clear_number_focus(&panel)
 			selected = scene.live_selection(&s, selected)
 			status_at = {}

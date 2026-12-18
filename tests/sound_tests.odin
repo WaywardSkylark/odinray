@@ -104,5 +104,38 @@ sound_table_renders_quiet_non_clipping_pcm :: proc(t: ^testing.T) {
 		testing.expectf(t, max_abs > 0.01, "%v is not silent (max abs %v)", name, max_abs)
 		seen += 1
 	}
-	testing.expect(t, seen == int(sound.Sound_Name.Export_Done) + 1, "every sound enum entry was rendered")
+	testing.expect(t, seen == int(sound.Sound_Name.Splash) + 1, "every sound enum entry was rendered")
+}
+
+@(test)
+sound_new_ui_sounds_render_non_silent_quiet_pcm :: proc(t: ^testing.T) {
+	SAMPLE_RATE :: 44100
+	new_sounds := [?]sound.Sound_Name{.Add, .Delete, .Undo, .Redo, .Splash}
+	buf := make([]f32, SAMPLE_RATE)
+	defer delete(buf)
+
+	for name in new_sounds {
+		expected := sound.sound_samples(name, SAMPLE_RATE)
+		written := sound.render_pcm(name, SAMPLE_RATE, buf)
+		testing.expectf(t, expected > 0 && written > 0, "%v renders non-empty PCM", name)
+		testing.expectf(t, written == expected, "%v renders its expected %d samples, got %d", name, expected, written)
+		testing.expectf(t, written >= SAMPLE_RATE * 40 / 1000 && written <= SAMPLE_RATE * 150 / 1000,
+			"%v length %d samples is 40..150 ms at %d Hz", name, written, SAMPLE_RATE)
+
+		peak := f32(0)
+		energy := f64(0)
+		finite := true
+		for i in 0 ..< written {
+			v := buf[i]
+			if math.is_nan(v) || math.is_inf(v) do finite = false
+			av := abs(v)
+			if av > peak do peak = av
+			energy += f64(v) * f64(v)
+		}
+		testing.expectf(t, finite, "%v samples are all finite", name)
+		testing.expectf(t, peak > 0, "%v has a nonzero peak", name)
+		testing.expectf(t, energy > 0, "%v has nonzero energy", name)
+		testing.expectf(t, peak <= 0.15, "%v stays quiet (max abs %v)", name, peak)
+		testing.expectf(t, peak < 1.0, "%v does not clip (max abs %v)", name, peak)
+	}
 }
