@@ -264,6 +264,11 @@ The Rig tool poses a model with bones.
 
 ## Sky
 
+- Drag the sky dome to aim the sun: left and right set its heading, and up and down set its
+  height above the horizon. **Sun from here** puts the sun behind the camera, where you are
+  looking.
+- **Sun** picks the sun's colour; **Strength** (0 to 2) sets how bright it is. Each drag or change
+  is one undo step, and the sun and sky are saved with the scene.
 - **Sun disc** shows the sun, **Glow** the glow around it, **Horiz** brightens the horizon and
   **Haze** fades far things into the sky.
 - The tray's **Draft**, **Normal** and **Fine** stamps choose the render quality: Draft is fast
