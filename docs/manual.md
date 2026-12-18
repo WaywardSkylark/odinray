@@ -107,6 +107,10 @@ The Shape drawer moves, sizes and turns the selected thing.
 
 - The **name box** at the top: click it and type to rename. Enter or a click elsewhere keeps the
   name, Esc cancels.
+- The ground is selected from the Things shelf, not by clicking it in the view, and has no Scale,
+  Turn or Tilt. Player starts, jump pads, teleporters and arrivals have X, Y, Z and Turn only.
+- Clicking one part of a group, such as the Level room, selects the whole group. **Take apart**
+  splits it into its parts.
 - **X**, **Y**, **Z**: drag left or right on the letter to move the thing along that axis; or click
   the number, type a new one and press Enter (Esc keeps the old one).
 - **Scale**: drag on the word to make it smaller or larger. **Turn** and **Tilt**: spin it about the upright
@@ -303,11 +307,20 @@ it.
 - **Light with odinray** (Quake III Arena and OpenArena): see below.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
   folder for a scene that has not been saved) while you keep working. The drawer shows each step;
-  **Cancel** stops after the step that is running.
-- **Play**, after an export, copies the level where the game reads it and starts the game:
+  **Cancel** stops it: a compiler is stopped at once, and odinray's own lighting step finishes
+  first.
+  - Export only replaces files it made. If a `.map`, `.bsp`, `.wad`, `.aas` or `.pk3` with the
+    scene's name is already there and odinray did not write it, the export stops and says so:
+    save the scene under another name, or move that file. Levels exported by odinray 1.0 count as
+    not its own once; delete or move their old `.map`.
+- **Play**, after an export, copies the level where the game reads it and starts the game. It
+  uses the game chosen in the list now, so export again after changing it. It never replaces a
+  file in the game's folders that is not an odinray level:
   - Quake and Quake II: into maps/ in the game folder (Quake II also copies its textures). Play
     needs the game folder for these two.
-  - Quake III Arena and OpenArena: the .pk3 into baseq3 or baseoa in the game's home folder.
+  - Quake III Arena and OpenArena: the .pk3 into baseq3 or baseoa in the game's home folder
+    (`~/.q3a` or `~/.openarena` on Linux, the Flatpak's own folder under `~/.var/app/`, or
+    `%APPDATA%\Quake3` and `%APPDATA%\OpenArena` on Windows).
   - It looks for Quakespasm, Yamagi Quake II, ioquake3 or OpenArena on your PATH or installed as a
     Flatpak. **Engine...** picks another program, remembered on this computer. The drawer says when no engine
     was found.
@@ -358,6 +371,8 @@ Each import is one undo step.
 
 - Add a Player start from the Add drawer; without one, the point the camera looks at is used.
   Its Turn is the way the player faces.
+- Jump pads and teleporters are exported for every game, each with the arrival it points at. A
+  level you import does not bring its pads and teleporters back.
 - Game items become real pickups in every game: each health, armor, weapon and ammo kind becomes
   the closest pickup the game has.
 - **Export level**, or `./odinray scene.odinray --level q1|q2|q3|oa out.bsp` from a terminal,
@@ -406,7 +421,9 @@ Each import is one undo step.
   second and named `<animation> <n>`; very long ones are cut short (at most 512 frames and
   8,000,000 stored points in all).
 - A rigged model is saved as `<scene>-meshN.glb` beside the scene, in its rest pose with its
-  bones and weights. Your own glTF file is never overwritten.
+  bones and weights.
+- A model you imported and then changed (OBJ, glTF, MD2, MD3 or MDL) is also saved as
+  `<scene>-meshN.glb` beside the scene. The file you imported is never written over.
 
 ## From the command line
 

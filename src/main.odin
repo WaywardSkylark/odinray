@@ -36,19 +36,19 @@ FB_W :: 640
 FB_H :: 360
 SPLASH_SECONDS :: f32(1.5)
 
-USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
+USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
   --help, -h       print this help and exit
   --version        print the version and exit
-  --save SCENE     write the scene to this file and exit
+  --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
   --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
-  --size WxH       with --shot: the picture size (default 640x360)
+  --size WxH       the picture size (default 640x360); the window opens at twice this
   --splash         with --shot: draw the startup splash
   --tab1           with --panel: show the Look tab
   --tab2           with --panel: show the Add tab
@@ -61,7 +61,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
-  --quake DIR      Quake/Quake II palette folder (id1/ or baseq2/ pak0.pak); may be unused for Q3/OA (optional)
+  --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
 `
 
