@@ -8,6 +8,7 @@ import "src:scene"
 import "src:terrain"
 import "src:ui"
 import "src:panellayout"
+import "src:sound"
 import "src:games/quake"
 
 // Add a game item as one undo step. The node is named after the pickup, as exports show it.
@@ -42,6 +43,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				node, message := quake.import_player(s, history, path)
 				if node != 0 {
 					selected = node
+					sound.play(.Add)
 					edit_message = fmt.bprintf(edit_message_buf[:], "imported whole player %s", path)
 				} else {
 					edit_message = fmt.bprintf(edit_message_buf[:], "could not import player %s: %s", path, message)
@@ -57,6 +59,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		material := scene.Material_ID(0)
 		if len(s.materials) == 0 do material = scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
 		selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, material)
+		sound.play(.Add)
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Where the player starts in an exported Quake level")
 	y += panellayout.ADD_ROW_STEP
@@ -65,6 +68,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		// changes its kind to armor, a weapon or ammo.
 		at := maths.Vec3{s.camera.target.x, 0.5, s.camera.target.z}
 		selected = add_game_item(s, history, .Health, at)
+		sound.play(.Add)
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A pickup for exported levels: health, armor, weapons or ammo")
 	y += panellayout.ADD_ROW_STEP
@@ -74,6 +78,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		// Its own plain wall material, so the room never picks up a glass or mirror look.
 		material := scene.add_material(s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
 		selected = scene.add_room_node(s, history, at, material)
+		sound.play(.Add)
 		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
 		want_focus = true
 	}
@@ -91,6 +96,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			forward.y = 0
 			forward = maths.normalize(forward) if maths.length(forward) > 1e-4 else maths.Vec3{1, 0, 0}
 			selected = scene.add_link_pair(s, history, teleporter, s.camera.target, forward, material)
+			sound.play(.Add)
 		}
 		ui.tooltip(c, bx, y, bw, panellayout.ADD_BUTTON_H,
 			"A teleporter, and where it sends the player" if teleporter else "A jump pad, and where it lands the player")

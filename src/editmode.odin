@@ -19,6 +19,7 @@ import "src:snapping"
 import "src:editlayout"
 import "src:panellayout"
 import "src:numeric"
+import "src:sound"
 
 EDIT_WIRE :: 0x2A3038
 EDIT_POINT :: 0x101418
@@ -631,7 +632,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Turn the faces round to look the other way")
 		if ui.button(c, 123, X, editlayout.ROW_Y[1], half, 18, "Delete") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
-			scene.mesh_delete_faces(m, edit.selected[:])   // one rebuild for all picked faces
+			if scene.mesh_delete_faces(m, edit.selected[:]) do sound.play(.Delete)   // one rebuild for all picked faces
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 			clear(&edit.selected)
 		}
@@ -656,6 +657,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			before := scene.mesh_edit_begin(s, ref.mesh)
 			if copies, ok := scene.mesh_duplicate_faces(m, edit.selected[:]); ok {
 				scene.mesh_edit_commit(s, history, ref.mesh, before)
+				sound.play(.Add)
 				clear(&edit.selected)
 				append(&edit.selected, ..copies)   // the copies stay picked, ready to drag away
 				edit.changed = true
@@ -680,6 +682,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 				history.edits[history.at - 1].before = scene.node_values(nn)
 				history.edits[history.at - 1].before.hidden = true
 				scene.one_action(history, from)
+				sound.play(.Add)
 				clear(&edit.selected)
 				edit_message = fmt.bprintf(edit_message_buf[:], "Separated into %s", name)
 			} else {
