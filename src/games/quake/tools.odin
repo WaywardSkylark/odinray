@@ -6,6 +6,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
 
 @(private)
 TOOL_EXE_SUFFIX :: ".exe" when ODIN_OS == .Windows else ""
@@ -54,17 +55,41 @@ find_error_line :: proc(text: string) -> string {
 	return ""
 }
 
+// Asked while a tool runs on this thread; true kills the tool. The export worker sets it.
+@(thread_local)
+tool_stop: proc() -> bool
+
+// Run one compiler with its output in a temp file, waiting in short slices so a stop request
+// (tool_stop) can kill a tool that hangs.
 run_tool :: proc(tool, name: string, args: []string, dir: string) -> (ok: bool, message: string) {
 	cmd := make([]string, len(args) + 1, context.temp_allocator)
 	cmd[0] = tool
 	copy(cmd[1:], args)
-	state, out, errout, err := os.process_exec(os.Process_Desc{working_dir = dir, command = cmd}, context.allocator)
-	defer {
-		delete(out)
-		delete(errout)
+	log, log_err := os.create_temp_file("", "odinray-tool-*.log")
+	if log_err != nil do return false, fmt.aprintf("%s could not run: no temp file", name)
+	log_path := strings.clone(os.name(log), context.temp_allocator)
+	defer os.remove(log_path)
+	process, err := os.process_start(os.Process_Desc{working_dir = dir, command = cmd, stdout = log, stderr = log})
+	if err != nil {
+		os.close(log)
+		return false, fmt.aprintf("%s could not run", name)
 	}
-	if err != nil do return false, fmt.aprintf("%s could not run", name)
-	combined := strings.concatenate({string(out), "\n", string(errout)}, context.temp_allocator)
+	state: os.Process_State
+	for {
+		state, err = os.process_wait(process, 50 * time.Millisecond)
+		if state.exited || (err != nil && err != .Timeout) do break
+		if tool_stop != nil && tool_stop() {
+			_ = os.process_kill(process)
+			_, _ = os.process_wait(process)
+			os.close(log)
+			return false, fmt.aprintf("export canceled")
+		}
+	}
+	os.close(log)
+	if err != nil && !state.exited do return false, fmt.aprintf("%s could not run", name)
+	out, _ := os.read_entire_file(log_path, context.allocator)
+	defer delete(out)
+	combined := string(out)
 	if strings.contains(combined, "Reached occupant") || strings.contains(combined, "Leak file written") || strings.contains(combined, "leaked") {
 		return false, fmt.aprintf("%s leaked: the level is not sealed", name)
 	}
@@ -130,10 +155,39 @@ level_output :: proc(bsp_path: string) -> (out_dir, stem: string, ok: bool, mess
 	return out_dir, stem, true, ""
 }
 
-// Run qbsp (qbsp_args go before the map name), vis and light from tools/bin on <stem>.map in
+// The first line of every .map odinray writes: export only replaces files it can tell it wrote.
+MAP_MARK :: "// Written by odinray; export replaces this file.\n"
+
+// Whether export may write <stem> in out_dir. The rule: an existing <stem>.map must start with
+// MAP_MARK, and then the files the level compiles to (outputs: ".bsp", ".wad", ...) are its own;
+// with no .map, none of them may exist. On refusal message is owned by the caller.
+level_files_ours :: proc(out_dir, stem: string, outputs: []string) -> (ok: bool, message: string) {
+	file :: proc(out_dir, stem, suffix: string) -> string {
+		p, _ := filepath.join({out_dir, strings.concatenate({stem, suffix}, context.temp_allocator)}, context.temp_allocator)
+		return p
+	}
+	map_path := file(out_dir, stem, ".map")
+	if os.exists(map_path) {
+		f, err := os.open(map_path)
+		if err != nil do return false, fmt.aprintf("cannot read %s.map", stem)
+		head: [len(MAP_MARK)]u8
+		n, _ := os.read(f, head[:])
+		os.close(f)
+		if string(head[:n]) != MAP_MARK {
+			return false, fmt.aprintf("%s.map was not written by odinray: save the scene under another name, or move that file", stem)
+		}
+		return true, ""
+	}
+	for suffix in outputs do if os.exists(file(out_dir, stem, suffix)) {
+		return false, fmt.aprintf("%s%s was not made by odinray: save the scene under another name, or move that file", stem, suffix)
+	}
+	return true, ""
+}
+
+// Run qbsp (qbsp_args go before the map name), vis and light (light_args before the .bsp) from tools/bin on <stem>.map in
 // out_dir. Returns the compiled .bsp in temp memory; the tools' side files are always removed.
 // On failure message is a short plain error owned by the caller.
-compile_level :: proc(out_dir, stem: string, qbsp_args: []string, progress: Progress_Proc = nil) -> (bsp: []u8, ok: bool, message: string) {
+compile_level :: proc(out_dir, stem: string, qbsp_args: []string, progress: Progress_Proc = nil, light_args: []string = nil) -> (bsp: []u8, ok: bool, message: string) {
 	tools := find_tools_bin()
 	if tools == "" do return nil, false, fmt.aprintf("map tools not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	names := [3]string{"qbsp", "vis", "light"}
@@ -151,7 +205,10 @@ compile_level :: proc(out_dir, stem: string, qbsp_args: []string, progress: Prog
 	qbsp_cmd := make([dynamic]string, context.temp_allocator)
 	append(&qbsp_cmd, ..qbsp_args)
 	append(&qbsp_cmd, map_file)
-	steps := [3][]string{qbsp_cmd[:], {bsp_file}, {bsp_file}}
+	light_cmd := make([dynamic]string, context.temp_allocator)
+	append(&light_cmd, ..light_args)
+	append(&light_cmd, bsp_file)
+	steps := [3][]string{qbsp_cmd[:], {bsp_file}, light_cmd[:]}
 	for args, k in steps {
 		if progress != nil {
 			if !progress(k + 1, len(steps), names[k]) do return nil, false, fmt.aprintf("export canceled")

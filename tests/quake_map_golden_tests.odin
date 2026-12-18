@@ -29,9 +29,11 @@ node "Start" player_start
 `
 
 @(private)
-Q1_GOLDEN_MAP :: `{
+Q1_GOLDEN_MAP :: `// Written by odinray; export replaces this file.
+{
 "classname" "worldspawn"
 "wad" "golden.wad"
+"_generator" "odinray"
 "_sunlight" "200"
 "_sunlight_mangle" "0 -90 0"
 "_sunlight_color" "255 128 0"

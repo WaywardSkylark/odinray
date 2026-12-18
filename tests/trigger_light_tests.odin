@@ -9,6 +9,7 @@ import "core:strings"
 import "core:testing"
 import "src:levels"
 import "src:games/quake"
+import "src:games/quake2"
 import "src:games/quake3"
 import "src:scene"
 import "src:scenefile"
@@ -168,4 +169,63 @@ q3_level_with_triggers_keeps_its_world_lit :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expectf(t, floor >= 4 && lit * 10 >= floor * 8, "the floor is lit: %d of %d vertices", lit, floor)
+}
+
+// The mean light of the floor's top (faces up at height 0) in a Quake (version 29) or Quake II
+// (IBSP 38) level: its lightmap bytes, grey in Quake and RGB in Quake II.
+@(private = "file")
+q12_floor_light :: proc(data: []u8, q2: bool) -> (mean: f32, ok: bool) {
+	base := 8 if q2 else 4
+	lump :: proc(data: []u8, base, i: int) -> []u8 {
+		off, n := int(quake.read_le32(data, base + i * 8)), int(quake.read_le32(data, base + i * 8 + 4))
+		return data[off:][:n]
+	}
+	planes, faces, light := lump(data, base, 1), lump(data, base, 6 if q2 else 7), lump(data, base, 7 if q2 else 8)
+	sum, count := 0, 0
+	for k in 0 ..< len(faces) / 20 {
+		at := k * 20
+		plane, side := int(u16(faces[at]) | u16(faces[at + 1]) << 8), faces[at + 2]
+		ofs := int(i32(quake.read_le32(faces, at + 16)))
+		nz, dist := quake.read_f32(planes, plane * 20 + 8), quake.read_f32(planes, plane * 20 + 12)
+		if side != 0 do nz, dist = -nz, -dist
+		if nz < 0.99 || abs(dist) > 1 || ofs < 0 do continue
+		for b in light[ofs:][:min(48 if q2 else 16, len(light) - ofs)] do sum += int(b)
+		count += min(48 if q2 else 16, len(light) - ofs)
+	}
+	if count == 0 do return 0, false
+	return f32(sum) / f32(count), true
+}
+
+// With the map compilers present: the same sun lights the floor about as brightly in Quake II
+// as in Quake, as both games' engines show a lightmap byte alike. light's Quake II defaults
+// baked it twice as bright, and the level looked blown out.
+@(test)
+q2_level_is_lit_like_quake :: proc(t: ^testing.T) {
+	if quake.find_tools_bin() == "" do return
+	s: scene.Scene
+	defer scene.destroy(&s)
+	lvl, ok := trigger_light_level(t, &s)
+	if !ok do return
+	defer levels.destroy_level(&lvl)
+	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-q2-light"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	means: [2]f32
+	for q2 in ([2]bool{false, true}) {
+		out := strings.concatenate({root, "/q2.bsp" if q2 else "/q1.bsp"}, context.temp_allocator)
+		exported: bool
+		msg: string
+		if q2 do exported, msg = quake2.export_level(&lvl, out, "")
+		else do exported, msg = quake.export_level(&lvl, out, "")
+		testing.expectf(t, exported, "the level compiles: %s", msg)
+		if msg != "" do delete(msg)
+		if !exported do return
+		data, rerr := os.read_entire_file(out, context.temp_allocator)
+		if rerr != nil do return
+		mean, found := q12_floor_light(data, q2)
+		testing.expectf(t, found, "the floor has a lightmap (q2 %v)", q2)
+		means[int(q2)] = mean
+	}
+	testing.expectf(t, means[1] > means[0] * 0.75 && means[1] < means[0] * 1.33, "floor light: Quake %.0f, Quake II %.0f", means[0], means[1])
 }

@@ -20,7 +20,7 @@ play_temp :: proc(t: ^testing.T, name: string) -> string {
 put :: proc(dir, name: string) -> string {
 	_ = os.make_directory_all(dir)
 	p, _ := filepath.join({dir, name}, context.temp_allocator)
-	_ = os.write_entire_file(p, transmute([]u8)string("level"))
+	_ = os.write_entire_file(p, transmute([]u8)string("an odinray level"))   // as an exported level carries the name
 	return p
 }
 
@@ -148,7 +148,7 @@ play_fake_engine_reads_the_copied_level :: proc(t: ^testing.T) {
 	append(&cmd, ..setup.args)
 	state, stdout, _, err := os.process_exec({command = cmd[:]}, context.temp_allocator)
 	testing.expectf(t, err == nil && state.exit_code == 0, "fake engine: %v, exit %d", err, state.exit_code)
-	testing.expectf(t, string(stdout) == "level", "fake engine read %q", string(stdout))
+	testing.expectf(t, string(stdout) == "an odinray level", "fake engine read %q", string(stdout))
 }
 
 @(private = "file")

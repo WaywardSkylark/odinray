@@ -39,6 +39,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	if mine, why := quake.level_files_ours(out_dir, stem, {".bsp"}); !mine do return false, why
 	// The level's textures, shaders and sky go under a folder of its own name, so another
 	// odinray level in the same game folder cannot replace them.
 	lvl.asset_dir = levels.asset_dir_for_stem(stem)
@@ -64,7 +65,9 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	if wal_msg != "" do delete(wal_msg)
 
-	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"}, progress)
+	// light's Quake II defaults bake twice Quake's light (range 1, not 0.5), yet Quake II engines
+	// show a lightmap as bright as Quake's do: half range makes the level as bright as in Quake.
+	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"}, progress, light_args = {"-range", "0.5"})
 	if !built do return false, build_msg
 	version, _, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION {

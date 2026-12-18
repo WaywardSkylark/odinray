@@ -140,7 +140,8 @@ Export_Job :: struct {
 	fake_data:    rawptr,
 }
 
-@(private = "file")
+// The job this worker thread runs; each worker sets its own, so Export and Game! never share it.
+@(private = "file", thread_local)
 active_export_job: ^Export_Job
 
 export_job_cleanup :: proc(job: ^Export_Job) {
@@ -270,13 +271,20 @@ export_job_progress_cb :: proc(step, total: int, label: string) -> bool {
 @(private = "file")
 export_job_thread_proc :: proc(data: rawptr) {
 	job := cast(^Export_Job)data
+	active_export_job = job
+	quake.tool_stop = export_job_stop_requested
 	ok, message := export_level_description(&job.lvl, job.game, job.out_path, job.game_dir, export_job_progress_cb, job.baker)
 	sync.mutex_lock(&job.mutex)
 	canceled := job.state.cancel_requested || sync.atomic_load(&job.cancel_flag)
 	export_job_state_finish(&job.state, ok, message, canceled)
 	sync.mutex_unlock(&job.mutex)
 	delete(message)
-	active_export_job = nil
+}
+
+// True once this worker's job is asked to stop; a running compiler is then killed.
+@(private = "file")
+export_job_stop_requested :: proc() -> bool {
+	return active_export_job != nil && sync.atomic_load(&active_export_job.cancel_flag)
 }
 
 // Snapshot the scene and level description on the main thread, then run the export on a
@@ -306,10 +314,8 @@ export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game
 	export_job_state_start(&job.state, out_path)
 	sync.atomic_store(&job.cancel_flag, false)
 	sync.mutex_unlock(&job.mutex)
-	active_export_job = job
 	job.thread = thread.create_and_start_with_data(job, export_job_thread_proc)
 	if job.thread == nil {
-		active_export_job = nil
 		sync.mutex_lock(&job.mutex)
 		export_job_state_finish(&job.state, false, "could not start the export thread")
 		sync.mutex_unlock(&job.mutex)

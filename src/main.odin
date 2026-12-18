@@ -182,9 +182,13 @@ is_flat :: proc(n: scene.Node) -> bool {
 	return false
 }
 
-is_player_start :: proc(n: scene.Node) -> bool {
-	_, ok := n.kind.(scene.Player_Start)
-	return ok
+// Whether a top-level thing can take part in Join, Cut or Overlap: solid shapes only, not the
+// ground, terrain, lamps, items or level markers (player start, jump pad, teleporter, arrival).
+can_combine :: proc(n: ^scene.Node) -> bool {
+	#partial switch _ in n.kind {
+	case scene.Lamp, scene.Item: return false
+	}
+	return !is_flat(n^) && !scene.is_level_marker(n)
 }
 
 // Where the Level tab's Export level button writes: beside the scene file named in path_buf.
@@ -1061,6 +1065,11 @@ main :: proc() {
 			}
 			level_game = args[i + 1]
 			i += 1
+			// OUT.bsp follows the game, so it is not taken for the scene when no scene is given.
+			if next := i + 1; next < len(args) && !strings.has_prefix(args[next], "-") && !strings.has_suffix(strings.to_lower(args[next], context.temp_allocator), ".odinray") {
+				level_out = args[next]
+				i += 1
+			}
 		case "--quake", "--game-dir":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a folder\n%s", args[i], USAGE)
