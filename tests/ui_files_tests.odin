@@ -204,8 +204,8 @@ frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
 	// The top bar's left buttons clear each other and the right ones.
 	testing.expect(t, panellayout.TOP_FILE_X + panellayout.TOP_FILE_W + ui.SHADOW <= panellayout.TOP_UNDO_X, "File clears Undo")
 	testing.expect(t, panellayout.TOP_UNDO_X + panellayout.TOP_UNDO_W + ui.SHADOW <= panellayout.TOP_REDO_X, "Undo clears Redo")
-	right := w - panellayout.TOP_RIGHT_GAP - 2 - panellayout.TOP_KEYS_W - panellayout.TOP_RIGHT_GAP - panellayout.TOP_RENDER_W
-	testing.expect(t, panellayout.TOP_REDO_X + panellayout.TOP_REDO_W + ui.SHADOW <= right, "Redo clears Render!")
+	right := panellayout.top_game_x(w)
+	testing.expect(t, panellayout.TOP_REDO_X + panellayout.TOP_REDO_W + ui.SHADOW <= right, "Redo clears Game!")
 	testing.expect(t, panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + ui.SHADOW <= panellayout.TOP_H, "the buttons stay in the title bar")
 	// Stamps sit inside the tray and leave the helper its room.
 	room := panellayout.stamp_room(w)

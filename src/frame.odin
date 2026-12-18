@@ -18,6 +18,7 @@ import "src:sound"
 shelf_open := true         // the Things shelf is open; its > button folds it to a strip
 shelf_scroll: int
 want_render_toggle: bool   // the title bar's Render! button, acted on like the R key next frame
+want_game_press: bool      // the title bar's Game! (Cancel, Back) button, acted on next frame
 
 // Widget ids for the frame, clear of the tools' own (which stay below 300).
 ID_TOOL :: 600       // 600..606
@@ -25,6 +26,7 @@ ID_UNDO :: 610
 ID_REDO :: 611
 ID_RENDER :: 612
 ID_KEYS :: 613
+ID_GAME :: 614
 ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
 ID_STAMP :: 640      // 640..659: shape and quality stamps
@@ -77,8 +79,11 @@ node_tint :: proc(s: ^scene.Scene, n: ^scene.Node) -> u32 {
 	return ui.linear_rgb_u32(s.materials[n.material].color)
 }
 
-// The title bar: the scene's name, File, Undo and Redo, and on the right Render! and Keys.
-draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, dirty, rendering: bool) {
+// The title bar: the scene's name, File, Undo and Redo, and on the right Game!, Render! and Keys.
+// While Game! shows the compiled level everything but its Back button waits.
+draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, dirty, rendering: bool, game: Game_View_State = .Off) {
+	modal_before := c.modal
+	if game == .Showing do c.modal = true
 	ui.title_strip(c, {0, 0, c.w, panellayout.TOP_H})
 	name := filepath.stem(string(path_buf[:path_len])) if path_len > 0 else "untitled"
 	title := fmt.tprintf("%s%s", name, "*" if dirty else "")
@@ -103,8 +108,8 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	if ui.block_button(c, ID_REDO, {panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H}, "Redo", enabled = can_redo) && scene.redo(s, history) do sound.play(.Redo)
 	ui.tooltip(c, panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H, "Redo (Ctrl+Y)")
 
-	keys_x := c.w - panellayout.TOP_RIGHT_GAP - 2 - panellayout.TOP_KEYS_W
-	render_x := keys_x - panellayout.TOP_RIGHT_GAP - panellayout.TOP_RENDER_W
+	keys_x := panellayout.top_keys_x(c.w)
+	render_x := panellayout.top_render_x(c.w)
 	if ui.block_button(c, ID_RENDER, {render_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_RENDER_W, panellayout.TOP_BUTTON_H},
 		"Back" if rendering else "Render!", ui.COLORS.accent) {
 		want_render_toggle = true
@@ -113,6 +118,18 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 		"Back to the quick view (R)" if rendering else "Raytrace a proper picture (R)")
 	if ui.block_button(c, ID_KEYS, {keys_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_KEYS_W, panellayout.TOP_BUTTON_H}, "Keys") do show_help = !show_help
 	ui.tooltip(c, keys_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_KEYS_W, panellayout.TOP_BUTTON_H, "Every key and mouse move (F1)")
+	c.modal = modal_before
+	game_x := panellayout.top_game_x(c.w)
+	game_labels := [Game_View_State]string{.Off = "Game!", .Compiling = "Cancel", .Showing = "Back"}
+	game_tips := [Game_View_State]string{
+		.Off       = "See it as the game lights it: compiled for the Level drawer's game",
+		.Compiling = "Stop compiling (Esc)",
+		.Showing   = "Back to your scene (R or Esc)",
+	}
+	if ui.block_button(c, ID_GAME, {game_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_GAME_W, panellayout.TOP_BUTTON_H}, game_labels[game], ui.COLORS.accent) {
+		want_game_press = true
+	}
+	ui.tooltip(c, game_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_GAME_W, panellayout.TOP_BUTTON_H, game_tips[game])
 }
 
 // The tool column. While a shape is being edited the tools wait, greyed, with Shape chosen.

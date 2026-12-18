@@ -92,6 +92,13 @@ export_job: Export_Job
 want_export: bool         // the Export level button was pressed
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
+game_job: Export_Job      // Game!'s own compile, into a private temp folder, never beside the scene
+game_view: Game_View
+game_snap: scene.Scene    // the compiled level read back, shown instead of the scene while Game! is on
+game_scene_number: u64    // counts New and Open, so a snapshot of another scene is never shown as current
+game_temp_dir: string     // Game!'s private temp folder, made on first use and removed on quit
+// What the compiled level is drawn with: its own baked lightmaps, as the game lights it.
+GAME_VIEW_RENDER_MODE :: scene.Render_Mode.Game_Light
 level_bake: bool          // --bake: Quake III/OpenArena lightmaps lit by odinray, as the scene's own choice does
 want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
@@ -188,6 +195,45 @@ level_output_path :: proc() -> string {
 	if strings.has_suffix(lower, ".odinray") do path = path[:len(path) - len(".odinray")]
 	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") do return path
 	return strings.concatenate({path, ".bsp"}, context.temp_allocator)
+}
+
+// The scene's version as Game! sees it: which scene, and where its undo history stands.
+game_key :: proc(history: ^scene.History) -> Game_Key {
+	return Game_Key{scene_number = game_scene_number, serial = history.serial, at = history.at}
+}
+
+// Start Game!'s compile of the scene for the Level drawer's game into its private temp folder.
+// Returns "" or a message saying why it could not start.
+game_compile_start :: proc(s: ^scene.Scene) -> string {
+	if game_temp_dir == "" {
+		dir, err := os.make_directory_temp("", "odinray-game-*", context.allocator)
+		if err != nil do return "could not make a temp folder"
+		game_temp_dir = dir
+	}
+	out, _ := filepath.join({game_temp_dir, "game.bsp"}, context.temp_allocator)
+	if !export_job_start(&game_job, s, game_code_for_index(s.level.game), out, string(game_buf[:game_len]), s.level.bake) {
+		return "could not start compiling"
+	}
+	return ""
+}
+
+// Read Game!'s compiled level into a scene of its own, with the scene's camera and Level choices.
+// Quake's textures and palette come from the game folder; the others' textures were written
+// beside the level. Returns "" or an owned message.
+game_snapshot_load :: proc(out: ^scene.Scene, s: ^scene.Scene, bsp_path: string) -> string {
+	snap := scene.default_scene()
+	clear_starter_scene(&snap, nil)   // its sun and sky stay; the ground and ball are hidden
+	dir := string(game_buf[:game_len]) if game_code_for_index(s.level.game) == "q1" else game_temp_dir
+	if _, message := import_level_file(&snap, nil, bsp_path, dir); message != "" {
+		scene.destroy(&snap)
+		return message
+	}
+	snap.level = s.level
+	snap.render_mode = GAME_VIEW_RENDER_MODE
+	snap.camera = s.camera
+	scene.destroy(out)
+	out^ = snap
+	return ""
 }
 
 // Export an already-described level as the named game. Runs on the main thread for --level and
@@ -372,6 +418,7 @@ perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsav
 	safe_buf[0] = 0
 	save_armed = false
 	level_play_status = ""
+	game_scene_number += 1
 	unsaved.mark_clean(s, history, mark)
 }
 
@@ -406,6 +453,7 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	safe_len = copy(safe_buf[:], path_buf[:path_len])
 	save_armed = false
 	level_play_status = ""
+	game_scene_number += 1
 	unsaved.mark_clean(s, history, mark)
 	return true, lmsg
 }
@@ -833,7 +881,7 @@ draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
 // The whole interface over the picture: the title bar, tool column, drawer, Things shelf and
 // tray. `hint` is what the helper says. Returns the selection, which the shelf, the tools and
 // the stamps can change.
-draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false) -> scene.Node_ID {
+draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false, game: Game_View_State = .Off) -> scene.Node_ID {
 	selected := selected
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
@@ -842,7 +890,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	n := scene.find_node(s, selected)
 	if n != nil && n.hidden do n = nil
 	editing := edit.on && edit.node == selected
-	draw_top_bar(c, s, history, dirty, rendering)
+	draw_top_bar(c, s, history, dirty, rendering, game)
+	modal_before := c.modal
+	defer c.modal = modal_before
+	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
 	draw_tool_column(c, editing)
 	selected = draw_shelf(c, s, selected)
 	if editing {
@@ -1235,6 +1286,16 @@ main :: proc() {
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
 	defer edit_destroy()
 	defer export_job_shutdown(&export_job)
+	defer {
+		export_job_shutdown(&game_job)
+		scene.destroy(&game_snap)
+		if game_temp_dir != "" {
+			_ = os.remove_all(game_temp_dir)
+			delete(game_temp_dir)
+		}
+	}
+	game_drawn := false   // the picture shows the compiled level as it is now
+	game_drawn_camera: scene.Camera
 	// The splash, for a moment at start or until a click or Esc.
 	splash_start := time.now()
 	sound.play(.Splash)
@@ -1253,6 +1314,7 @@ main :: proc() {
 		rig_weight_cache_ready := false   // each frame prepares the weight brush cache once
 		job_state_before := export_job_current_state(&export_job)
 		export_job_poll(&export_job)
+		export_job_poll(&game_job)
 		poll_engine_process()
 		raw := platform.poll(&win, typing = panel.focus_id != 0)
 		force_changed := false
@@ -1265,7 +1327,7 @@ main :: proc() {
 				prompt_canceled = true
 				quit_ctx.active = 0
 			}
-		} else if raw.quit || (raw.leave && !edit.on) {
+		} else if raw.quit || (raw.leave && !edit.on && game_view.state == .Off) {
 			if unsaved.is_dirty(&s, &history, &save_mark) {
 				confirm_kind = .Quit
 				force_changed = true
@@ -1280,6 +1342,21 @@ main :: proc() {
 		if want_render_toggle {   // the title bar's Render! button, as if R was pressed
 			input.toggle_render = true
 			want_render_toggle = false
+		}
+		if confirm_kind == .None {
+			// Game!: R and Esc go back from the compiled level as Back does; Esc also stops a compile.
+			if game_view.state == .Showing && (input.toggle_render || input.leave) {
+				want_game_press = true
+				input.toggle_render, input.leave = false, false
+			} else if game_view.state == .Compiling && input.leave {
+				want_game_press = true
+				input.leave = false
+			}
+		}
+		if game_view.state == .Showing {   // editing waits while the compiled level shows
+			input.delete, input.undo, input.redo, input.edit_mode = false, false, false, false
+			input.new_scene, input.open_scene, input.focus, input.xray = false, false, false, false
+			input.grow_pick, input.shrink_pick, input.connected_pick = false, false, false
 		}
 		if prompt_canceled {
 			input.leave = false
@@ -1602,7 +1679,11 @@ main :: proc() {
 		}
 		if want_export {
 			want_export = false
-			if !export_job_running(&export_job) {
+			if export_job_running(&game_job) {
+				notice = "Export waits for Game! to finish compiling"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				sound.play(.Error)
+			} else if !export_job_running(&export_job) {
 				out_path := level_output_path()
 				game := game_code_for_index(s.level.game)
 				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
@@ -1617,6 +1698,58 @@ main :: proc() {
 				status_at = {}
 			}
 		}
+		if want_game_press && confirm_kind == .None {
+			was := game_view.state
+			if was == .Off && export_job_running(&export_job) {
+				notice = "Game! waits for the export to finish"
+				notice_until = time.time_add(time.now(), 3 * time.Second)
+				sound.play(.Error)
+			} else if game_view_press(&game_view, game_key(&history)) {
+				rendering = false
+				if edit.on do edit_leave()
+				if message := game_compile_start(&s); message != "" {
+					game_view_finish(&game_view, false, message, game_key(&history))
+					notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", message)
+					notice_until = time.time_add(time.now(), 12 * time.Second)
+					sound.play(.Error)
+				}
+			} else if was == .Compiling {
+				export_job_request_cancel(&game_job)
+			} else if game_view.state == .Showing {   // the snapshot still matched: shown at once
+				rendering = false
+				if edit.on do edit_leave()
+			}
+			game_drawn = false
+			changed, redraw_next, status_at = true, true, {}
+		}
+		want_game_press = false   // a press under a dialog is dropped
+		if game_view.state == .Compiling && export_job_current_state(&game_job) != .Running {
+			state := export_job_current_state(&game_job)
+			message_buf, path_buf: [256]u8
+			message := export_job_message_copy(&game_job, message_buf[:])
+			ok := state == .Done
+			if ok {
+				if err := game_snapshot_load(&game_snap, &s, export_job_out_path_copy(&game_job, path_buf[:])); err != "" {
+					ok = false
+					message = fmt.bprintf(message_buf[:], "%s", err)
+					delete(err)
+				}
+			}
+			game_view_finish(&game_view, ok, message, game_key(&history))
+			if game_view.state == .Showing do rendering = false
+			if game_view.error_len > 0 {   // the compiler's own words, in the helper for a while
+				notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", game_view_error(&game_view))
+				notice_until = time.time_add(time.now(), 12 * time.Second)
+				sound.play(.Error)
+			}
+			game_drawn = false
+			changed, redraw_next, status_at = true, true, {}
+		}
+		if game_view.state == .Showing {
+			game_view_scene_changed(&game_view, game_key(&history))
+			if game_view.state != .Showing do changed, redraw_next, status_at = true, true, {}
+		}
+		if game_view.state == .Compiling do changed = true   // the helper shows the compile's progress
 		if want_export_cancel {
 			want_export_cancel = false
 			if export_job_running(&export_job) {
@@ -1694,6 +1827,8 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
 			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}
+		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
+		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
 		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
 		sculpt_now := false
@@ -2077,7 +2212,7 @@ main :: proc() {
 
 		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
 		hover = 0
-		if !rendering && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+		if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
 			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
 		}
 		pixels := view.color
@@ -2087,11 +2222,22 @@ main :: proc() {
 			render_quality = quality
 			changed = true
 		}
-		if rendering {
+		if game_view.state == .Showing {
+			// The compiled level from the scene's camera, drawn again when the camera moves.
+			game_snap.camera = s.camera
+			if !game_drawn || game_drawn_camera != s.camera {
+				view.game_glass = game_glass_opacity(game_snap.level.game) if game_snap.render_mode != .Artistic else nil   // glass as the game shows it too
+				raster.draw(&view, &game_snap, 0, 0)
+				game_drawn, game_drawn_camera = true, s.camera
+				drawn_edit = 0   // the working scene is drawn again on Back
+				changed = true
+			}
+		} else if rendering {
 			if trace.step(&render, &s) do changed = true
 			trace.resolve(&render, traced)
 			pixels = traced
 		} else {
+			game_drawn = false
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
 			game_glass := game_glass_opacity(s.level.game) if s.render_mode == .Game else nil
@@ -2135,8 +2281,12 @@ main :: proc() {
 			case trace.done(&render):  mode = "Render finished."
 			case:                      mode = fmt.tprintf("Rendering %d%%.", int(trace.progress(&render) * 100))
 			}
+			game_job_buf, game_text_buf: [256]u8
+			game_text := game_view_text(&game_view, game_key(&history), export_job_status_text(&game_job, game_job_buf[:]), game_text_buf[:])
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+			} else if game_text != "" {
+				status = fmt.bprintf(status_buf[:], "%s", game_text)
 			} else if sculpt_now {
 				if sculpt_painting {
 					status = fmt.bprintf(status_buf[:], "%s   Sculpt: painting - release to finish the stroke", mode)
@@ -2200,7 +2350,7 @@ main :: proc() {
 			last_x, last_y = raw.mouse_x, raw.mouse_y
 			changed = true   // the panel and modal show hover and presses
 		}
-		working := export_job_running(&export_job) || (rendering && !trace.done(&render))
+		working := export_job_running(&export_job) || export_job_running(&game_job) || (rendering && !trace.done(&render))
 		if !working {
 			work_since = {}
 		} else if work_since == {} {
@@ -2209,7 +2359,7 @@ main :: proc() {
 		stroke_held := paint_active.on || paint_press_consumed || rig_press_consumed || rig_weight_painting ||
 			sculpt_press_consumed || sculpt_painting || edit.boxing
 		mx, my := int(input.mouse_x), int(input.mouse_y)
-		object_mode := !edit.on && !paint_mode && !rig_mode && !sculpt_now && !rendering   // view.ids is this picture
+		object_mode := !edit.on && !paint_mode && !rig_mode && !sculpt_now && !rendering && game_view.state != .Showing   // view.ids is this picture
 		platform.set_pointer(&win, platform.choose_pointer({
 			over_panel     = over_panel || confirm_kind != .None,
 			over_text      = panel.over_text,
@@ -2220,7 +2370,7 @@ main :: proc() {
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
-			if n := scene.find_node(&s, selected); n != nil && rendering do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
+			if n := scene.find_node(&s, selected); n != nil && rendering && game_view.state != .Showing do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
 			if !rendering do draw_axes_marker(screen, w, h, s.camera)
 			if !over_panel {
 				if rig_mode && rig_weights_on {
@@ -2251,8 +2401,8 @@ main :: proc() {
 			weights_before, xray_before := rig_weights_on, rig_xray
 			weight_mode_before, bone_before := rig_weight_mode, rig_selected_bone
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
-			if !rendering && !edit.on do draw_name_tag(&panel, &s, selected, &view)
-			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering)
+			if !rendering && !edit.on && game_view.state != .Showing do draw_name_tag(&panel, &s, selected, &view)
+			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering, game_view.state)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message
