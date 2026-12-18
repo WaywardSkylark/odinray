@@ -97,9 +97,8 @@ game_view: Game_View
 game_snap: scene.Scene    // the compiled level read back, shown instead of the scene while Game! is on
 game_scene_number: u64    // counts New and Open, so a snapshot of another scene is never shown as current
 game_temp_dir: string     // Game!'s private temp folder, made on first use and removed on quit
-// What the compiled level is drawn with: the one line to change once imported levels keep their
-// baked lightmaps (the 'Game light' mode).
-GAME_VIEW_RENDER_MODE :: scene.Render_Mode.Game
+// What the compiled level is drawn with: its own baked lightmaps, as the game lights it.
+GAME_VIEW_RENDER_MODE :: scene.Render_Mode.Game_Light
 level_bake: bool          // --bake: Quake III/OpenArena lightmaps lit by odinray, as the scene's own choice does
 want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
@@ -2227,7 +2226,7 @@ main :: proc() {
 			// The compiled level from the scene's camera, drawn again when the camera moves.
 			game_snap.camera = s.camera
 			if !game_drawn || game_drawn_camera != s.camera {
-				view.game_glass = game_glass_opacity(game_snap.level.game) if game_snap.render_mode == .Game else nil
+				view.game_glass = game_glass_opacity(game_snap.level.game) if game_snap.render_mode != .Artistic else nil   // glass as the game shows it too
 				raster.draw(&view, &game_snap, 0, 0)
 				game_drawn, game_drawn_camera = true, s.camera
 				drawn_edit = 0   // the working scene is drawn again on Back

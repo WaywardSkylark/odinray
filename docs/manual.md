@@ -329,8 +329,8 @@ odinray closes.
   change it compiles again. If you changed the scene while it compiled, the helper says the level
   shown is from before your last change.
 - Game! and Export level take turns: each waits until the other has finished compiling.
-- For now the compiled level is drawn as an imported level is, under odinray's own light, with
-  glass as the game shows it; the game's own baked lighting is not shown yet.
+- The compiled level is drawn in **Game light**: with the light the compilers baked into it, and
+  glass as the game shows it.
 
 ## Importing
 
