@@ -22,8 +22,8 @@ sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.tray_y(360) == 316, "the tray top is 316, got %d", panellayout.tray_y(360))
 
 	testing.expectf(t, panellayout.SKY_DOME_Y == panellayout.CONTENT_Y, "the dome starts at the content row, got %d", panellayout.SKY_DOME_Y)
-	testing.expectf(t, panellayout.SKY_DOME_H >= 54 && panellayout.SKY_DOME_H <= 60,
-		"the dome is 54..60 px tall, got %d", panellayout.SKY_DOME_H)
+	testing.expectf(t, panellayout.SKY_DOME_H >= 40 && panellayout.SKY_DOME_H <= 48,
+		"the dome is 40..48 px tall, got %d", panellayout.SKY_DOME_H)
 	testing.expectf(t, panellayout.SKY_ROW_H == 16, "sky rows are 16 px tall, got %d", panellayout.SKY_ROW_H)
 	testing.expectf(t, panellayout.SKY_DOME_Y + panellayout.SKY_DOME_H <= panellayout.SKY_SUN_DISC_Y, "the dome clears Sun disc")
 	testing.expectf(t, panellayout.SKY_SUN_DISC_Y + panellayout.SKY_ROW_H <= panellayout.SKY_GLOW_Y, "Sun disc clears Glow")
@@ -34,12 +34,12 @@ sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 		"Sun from here clears the colour field")
 	testing.expectf(t, panellayout.SKY_COLOR_Y + ui.COLOR_FIELD_H <= panellayout.SKY_STRENGTH_Y,
 		"the colour field clears Strength")
-	testing.expectf(t, panellayout.SKY_STRENGTH_Y + panellayout.SKY_STRENGTH_H <= panellayout.SKY_HINT_Y,
-		"Strength clears the render-quality hint")
-	testing.expectf(t, panellayout.SKY_HINT_LINE2_Y >= panellayout.SKY_HINT_Y + ui.GLYPH_H,
-		"the second hint line clears the first")
-	testing.expectf(t, panellayout.SKY_HINT_LINE2_Y + ui.GLYPH_H == panellayout.SKY_LAST_ROW_END,
-		"the last row end covers the second hint line")
+	testing.expectf(t, panellayout.SKY_STRENGTH_Y + panellayout.SKY_STRENGTH_H <= panellayout.SKY_EXPOSURE_Y,
+		"Strength clears Exposure")
+	testing.expectf(t, panellayout.SKY_EXPOSURE_Y + panellayout.SKY_EXPOSURE_H <= panellayout.SKY_HINT_Y,
+		"Exposure clears the render-quality hint")
+	testing.expectf(t, panellayout.SKY_HINT_Y + ui.GLYPH_H == panellayout.SKY_LAST_ROW_END,
+		"the last row end covers the single hint line")
 	testing.expectf(t, panellayout.SKY_LAST_ROW_END <= 312,
 		"the last Sky row ends at or above 312, got %d", panellayout.SKY_LAST_ROW_END)
 	testing.expectf(t, panellayout.SKY_LAST_ROW_END <= panellayout.tray_y(360),
@@ -55,6 +55,7 @@ sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 		panellayout.SKY_FROM_HERE_Y,
 		panellayout.SKY_COLOR_Y,
 		panellayout.SKY_STRENGTH_Y,
+		panellayout.SKY_EXPOSURE_Y,
 	}
 	heights := [?]int{
 		panellayout.SKY_DOME_H,
@@ -65,6 +66,7 @@ sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 		panellayout.SKY_FROM_HERE_H,
 		ui.COLOR_FIELD_H,
 		panellayout.SKY_STRENGTH_H,
+		panellayout.SKY_EXPOSURE_H,
 	}
 	for y, i in rows {
 		testing.expectf(t, y >= panellayout.CONTENT_Y && y + heights[i] <= panellayout.tray_y(360),
@@ -79,12 +81,15 @@ sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 	strength_name_w := ui.slider_name_width(panellayout.SKY_STRENGTH_LABEL)
 	strength_track_w := W - strength_name_w - ui.SLIDER_VALUE_W - 2 * ui.PAD
 	testing.expectf(t, strength_track_w >= 8, "the Strength track has room, got %d", strength_track_w)
+	exposure_name_w := ui.slider_name_width(panellayout.SKY_EXPOSURE_LABEL)
+	exposure_track_w := W - exposure_name_w - ui.SLIDER_VALUE_W - 2 * ui.PAD
+	testing.expectf(t, exposure_track_w >= 8, "the Exposure track has room, got %d", exposure_track_w)
 	testing.expectf(t, ui.text_width(panellayout.SKY_FROM_HERE_LABEL) <= W - 6,
 		"Sun from here fits its full-width button")
 	testing.expectf(t, ui.text_width(panellayout.SKY_COLOR_LABEL) + 40 <= W,
 		"the Sun label clears the colour swatch")
-	testing.expectf(t, ui.text_width(panellayout.SKY_HINT_LINE1) <= W && ui.text_width(panellayout.SKY_HINT_LINE2) <= W,
-		"the render-quality hint lines fit the drawer")
+	testing.expectf(t, ui.text_width(panellayout.SKY_HINT_LINE1) <= W,
+		"the render-quality hint fits the drawer")
 	testing.expectf(t, X >= panellayout.CONTENT_X && X + W <= panellayout.CONTENT_X + panellayout.CONTENT_W,
 		"the Sky content width is the drawer's inner width")
 }

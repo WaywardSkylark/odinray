@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Sky tab: aim the sun with a dome/compass handle, choose its colour and strength,
-// keep the sky and render-quality controls. Files and level export live in the File menu and Level tab.
+// The Sky tab: aim the sun with a dome/compass handle, choose its colour, strength and
+// exposure, keep the sky and render-quality controls. Files and level export live in the File menu and Level tab.
 package main
 
 import "core:math"
@@ -15,6 +15,7 @@ SKY_DOME_ID :: 82
 SKY_COLOR_ID :: 83       // 83 Hue, 84 Vivid, 85 Light
 SKY_STRENGTH_ID :: 86
 SKY_FROM_HERE_ID :: 87
+SKY_EXPOSURE_ID :: 88
 
 @(private)
 SKY_DEFAULT_SUN_DIR :: scene.Vec3{0.5, 0.8, 0.3}
@@ -185,10 +186,16 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	ui.tooltip(c, X, panellayout.SKY_STRENGTH_Y, W, panellayout.SKY_STRENGTH_H,
 		"How bright the sun shines, from 0 to 2")
 
+	// Exposure in stops: 0 leaves the picture as it was, +1 doubles the brightness.
+	k.exposure = ui.slider(c, SKY_EXPOSURE_ID, X, panellayout.SKY_EXPOSURE_Y, W,
+		panellayout.SKY_EXPOSURE_H, panellayout.SKY_EXPOSURE_LABEL, k.exposure,
+		panellayout.SKY_EXPOSURE_MIN, panellayout.SKY_EXPOSURE_MAX)
+	ui.tooltip(c, X, panellayout.SKY_EXPOSURE_Y, W, panellayout.SKY_EXPOSURE_H,
+		"Exposure in stops: 0 normal, +1 twice as bright, -1 half")
+
 	draw_sky_dome(c, s, dome_r, sun_dir, sun_color, c.active == SKY_DOME_ID && c.pointer.down)
 
 	ui.label(c, X, panellayout.SKY_HINT_Y, panellayout.SKY_HINT_LINE1, true)
-	ui.label(c, X, panellayout.SKY_HINT_LINE2_Y, panellayout.SKY_HINT_LINE2, true)
 
 	if sun_changed {
 		scene.set_sun(s, history, sun_dir, sun_color, dragging = dragging)
