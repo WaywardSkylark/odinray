@@ -189,10 +189,12 @@ PANEL_TAB_BLURBS := [7]string{
 PANEL_TAB_CONTENT_Y :: CONTENT_Y
 
 // Level tab rows. Everything fits between the content row and PANEL_BOTTOM.
-LEVEL_GAME_LABEL_Y :: CONTENT_Y
-LEVEL_GAME_Y :: CONTENT_Y + 12
-LEVEL_LOOK_Y :: CONTENT_Y + 33           // Game look: glass as the chosen game shows it
-LEVEL_FOLDER_Y :: CONTENT_Y + 55
+LEVEL_GAME_Y :: CONTENT_Y
+LEVEL_GAME_LABEL_Y :: LEVEL_GAME_Y + 5   // "Game" sits beside its list, which leaves a row each for the two toggles
+LEVEL_GAME_LABEL_W :: 28
+LEVEL_LOOK_Y :: CONTENT_Y + 20           // Game look: glass as the chosen game shows it
+LEVEL_LIGHT_Y :: CONTENT_Y + 40          // Game light: an imported level in its own baked light
+LEVEL_FOLDER_Y :: CONTENT_Y + 61
 LEVEL_FOLDER_BTN_W :: 62
 LEVEL_FOLDER_PATH_Y :: LEVEL_FOLDER_Y + 5   // beside the Folder... button
 LEVEL_BAKE_Y :: CONTENT_Y + 82            // Light with odinray (Quake III Arena and OpenArena)

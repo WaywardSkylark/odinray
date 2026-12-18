@@ -13,6 +13,7 @@ Q2_WAL_WIDTH :: 64
 Q2_WAL_HEADER_SIZE :: 100
 Q2_WAL_SIZE :: 5540
 Q2_SURF_SKY :: u32(4)
+Q2_SURF_NODRAW :: u32(0x80)
 
 // Texture names live under the level's own folder (levels.asset_dir), e.g. odinray_hall/mat0.
 sky_name :: proc(dir: string) -> string {

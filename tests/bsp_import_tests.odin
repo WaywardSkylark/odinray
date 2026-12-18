@@ -265,7 +265,7 @@ bsp_import_quake2_room_skips_without_tools :: proc(t: ^testing.T) {
 		if len(meshes) == 1 {
 			m := &meshes[0]
 			testing.expect(t, bsp_import_has_texture(m, "odinray_level/mat0") && bsp_import_has_texture(m, "odinray_level/mat1"), "Quake II material texture groups present")
-			testing.expect(t, bsp_import_has_texture(m, "odinray_level/sky"), "Quake II sky texture group present")
+			testing.expect(t, !bsp_import_has_texture(m, "odinray_level/sky"), "Quake II sky faces are left out, so the scene sky shows")
 			scene.mesh_destroy(m)
 		}
 		for n in names do delete(n)
