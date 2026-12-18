@@ -561,18 +561,54 @@ import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 	return import_level_data(s, history, data, game_dir)
 }
 
+// Remove the starter scene's ground and ball when nothing has been done to them yet. With history,
+// as undoable steps; returns whether anything was removed.
+clear_starter_scene :: proc(s: ^scene.Scene, history: ^scene.History) -> bool {
+	if history != nil && len(history.edits) > 0 do return false
+	starter := scene.default_scene()
+	defer scene.destroy(&starter)
+	if len(s.nodes) != len(starter.nodes) do return false
+	for n, i in s.nodes {
+		m := starter.nodes[i]
+		if n.name != m.name || n.hidden || n.xform != m.xform do return false
+	}
+	for i := len(s.nodes) - 1; i >= 0; i -= 1 {
+		if history != nil {
+			scene.remove_node(s, history, s.nodes[i].id)
+		} else {
+			s.nodes[i].hidden = true
+		}
+	}
+	return true
+}
+
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
 // A .bsp or .map file ending opens a whole level instead; a .map success message is its plain
 // import summary. With a history, adding it is an undo step. Returns the node, or an error message.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
 	lower := strings.to_lower(path, context.temp_allocator)
-	if strings.has_suffix(lower, ".map") {
-		node, ok, message := quake.import_map_scene(s, history, path, game_dir)
-		if !ok do return 0, message
+	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") {
+		// A whole level replaces the untouched starter scene's ground and ball rather than
+		// mixing with them (the ground would cut through the level's floors); one undo step.
+		from := history.at if history != nil else 0
+		cleared := clear_starter_scene(s, history)
+		node: scene.Node_ID
+		message: string
+		if strings.has_suffix(lower, ".map") {
+			ok: bool
+			node, ok, message = quake.import_map_scene(s, history, path, game_dir)
+			if !ok do node = 0
+		} else {
+			node, message = import_level_file(s, history, path, game_dir)
+		}
+		if history != nil && cleared {
+			if node != 0 {
+				scene.one_action(history, from)
+			} else {
+				for history.at > from do scene.undo(s, history)   // the import failed: the starter comes back
+			}
+		}
 		return node, message
-	}
-	if strings.has_suffix(lower, ".bsp") {
-		return import_level_file(s, history, path, game_dir)
 	}
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message

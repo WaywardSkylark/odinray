@@ -7,6 +7,7 @@ import "core:os"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import app "src:."
 import "src:games/quake"
 import "src:levels"
 import "src:scene"
@@ -433,4 +434,40 @@ map_bad_text_is_refused_plainly :: proc(t: ^testing.T) {
 	defer if esum != "" do delete(esum)
 	defer if emsg != "" do delete(emsg)
 	testing.expect(t, !eok && emsg != "", "empty map refused")
+}
+
+@(test)
+importing_a_level_replaces_the_untouched_starter :: proc(t: ^testing.T) {
+	root := test_temp_path(t, "odinray-map-starter")
+	_ = os.remove_all(root)
+	_ = os.make_directory(root)
+	defer os.remove_all(root)
+	path := strings.concatenate({root, "/room.map"}, context.temp_allocator)
+	text := strings.concatenate({`{"classname" "worldspawn"` + "\n{\n", map_test_brush("wall"), "\n}\n}\n"}, context.temp_allocator)
+	testing.expect(t, map_test_write(path, text), "map written")
+
+	shown :: proc(s: ^scene.Scene, name: string) -> bool {
+		for n in s.nodes do if n.name == name && !n.hidden do return true
+		return false
+	}
+	// Untouched starter: its ground and ball go, in the same undo step as the import.
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	node, msg := app.import_model(&s, &h, path, "")
+	testing.expectf(t, node != 0, "the level imports: %s", msg)
+	testing.expect(t, !shown(&s, "Ground") && !shown(&s, "Sphere"), "the starter ground and ball are gone")
+	scene.undo(&s, &h)
+	testing.expect(t, shown(&s, "Ground") && shown(&s, "Sphere"), "one undo brings the starter back")
+
+	// A scene with work in it keeps everything.
+	s2 := scene.default_scene()
+	defer scene.destroy(&s2)
+	h2: scene.History
+	defer scene.history_destroy(&h2)
+	scene.add_node_step(&s2, &h2, "Box", scene.Node_Kind(scene.Shape(scene.Box{size = {1, 1, 1}})), {3, 0.5, 0}, 0)
+	node2, msg2 := app.import_model(&s2, &h2, path, "")
+	testing.expectf(t, node2 != 0, "the level imports: %s", msg2)
+	testing.expect(t, shown(&s2, "Ground") && shown(&s2, "Sphere") && shown(&s2, "Box"), "a worked-on scene keeps its things")
 }
