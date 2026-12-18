@@ -509,7 +509,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_sun && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_sun && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && !h.edits[last].is_tag && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -795,7 +795,7 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 // comes after the shapes it holds). Children keep their order. The result is a separate scene;
 // free it with destroy.
 without_removed :: proc(s: ^Scene) -> Scene {
-	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count}
+	out := Scene{camera = s.camera, sky = s.sky, edit_count = s.edit_count, generation = s.generation}
 	out.sky.image = strings.clone(s.sky.image)   // each scene owns its own path
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])

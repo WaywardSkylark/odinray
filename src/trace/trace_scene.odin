@@ -170,6 +170,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	}
 	snap.refs = 1
 	snap.edit = edit
+	snap.generation = s.generation
 	snap.height_cache = cache
 	snap.mesh_cache = mesh_cache
 	snap.next_retired = nil

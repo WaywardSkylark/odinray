@@ -1,7 +1,7 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Fetch and build the Quake map compilers into tools/bin (Linux only for now).
-# Uses the system CMake, C/C++ compilers, make, Embree 4 and oneTBB; never uses root.
+# Uses the system CMake, C/C++ compilers, make or ninja, Embree 4 and oneTBB; never uses root.
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -38,7 +38,6 @@ have_cmake=0
 have_compiler=0
 have_c_compiler=0
 have_builder=0
-have_make=0
 cc_compiler=
 cmake_gen=
 
@@ -54,15 +53,11 @@ fi
 
 if command -v make >/dev/null 2>&1; then
     have_builder=1
-    have_make=1
 elif command -v ninja >/dev/null 2>&1; then
     have_builder=1
     cmake_gen=-G\ Ninja
 else
     missing="$missing make-or-ninja"
-fi
-if [ "$have_make" = 0 ] && [ "$have_builder" = 1 ]; then
-    missing="$missing make"
 fi
 
 for candidate in cc gcc clang; do
@@ -141,11 +136,11 @@ fi
 
 if [ -n "$missing" ]; then
     echo "tools/get-tools.sh: missing requirements:$missing" >&2
-    echo "Needs CMake >= 3.14, Embree 4, oneTBB, C and C++20 compilers, make," >&2
+    echo "Needs CMake >= 3.14, Embree 4, oneTBB, C and C++20 compilers, make or ninja," >&2
     echo "plus git, curl, sha256sum and 7z or bsdtar. This script never uses root." >&2
     echo "Install the system packages with your package manager." >&2
-    echo "Examples: Arch: cmake embree onetbb gcc make git curl p7zip." >&2
-    echo "          Debian/Ubuntu: cmake libembree-dev libtbb-dev g++ make git curl p7zip-full." >&2
+    echo "Examples: Arch: cmake embree onetbb gcc make git curl p7zip (or ninja)." >&2
+    echo "          Debian/Ubuntu: cmake libembree-dev libtbb-dev g++ make git curl p7zip-full (or ninja)." >&2
     if [ -s "$work/depscheck.log" ] && [ "$probe_done" = 0 ]; then
         tail -n 10 "$work/depscheck.log" >&2
     fi

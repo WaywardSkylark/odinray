@@ -5,6 +5,7 @@ package scene
 import "core:math"
 import "core:math/linalg"
 import "core:strings"
+import "core:sync"
 import "src:maths"
 
 Vec3 :: maths.Vec3
@@ -255,6 +256,7 @@ Scene :: struct {
 	render_mode: Render_Mode,
 	level:       Level_Settings,
 	edit_count: u64,   // bumped on every change; the renderer watches it
+	generation: u64,   // unique per loaded or new scene; edit_count can repeat across a swap
 	// Terrain heights an edit replaced. Older undo steps can still point at them (a move step
 	// keeps the whole shape), so they are freed only with the scene.
 	retired:    [dynamic][]f32,
@@ -268,6 +270,15 @@ IDENTITY :: Transform{scale = {1, 1, 1}, rotation = quaternion(w = 1, x = 0, y =
 
 // Every change to a scene goes through this, so the renderer knows to start again.
 touch :: proc(s: ^Scene) { s.edit_count += 1 }
+
+@(private)
+scene_generation_counter: u64
+
+// A fresh identity for a whole scene, so swapping in another one with the same edit_count
+// still restarts the renderer and viewport.
+next_generation :: proc() -> u64 {
+	return sync.atomic_add(&scene_generation_counter, u64(1)) + 1
+}
 
 add_node :: proc(s: ^Scene, name: string, kind: Node_Kind, position: Vec3, material: Material_ID) -> Node_ID {
 	id := Node_ID(len(s.nodes) + 1)
@@ -297,6 +308,7 @@ add_material :: proc(s: ^Scene, m: Material) -> Material_ID {
 // The first scene: a sphere standing on a ground plane under one sun.
 default_scene :: proc() -> Scene {
 	s: Scene
+	s.generation = next_generation()
 	ground := add_material(&s, Material{color = {0.55, 0.6, 0.5}, roughness = 1})
 	ball   := add_material(&s, Material{color = {0.85, 0.3, 0.25}, roughness = 0.6})
 	add_node(&s, "Ground", Shape(Plane{}), {0, 0, 0}, ground)

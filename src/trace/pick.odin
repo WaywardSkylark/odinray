@@ -24,6 +24,7 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 	// the mesh trees in it are used, so a click builds nothing.
 	snap: ^Snapshot
 	if reuse != nil && reuse.snap != nil && reuse.snap.edit == s.edit_count &&
+	   reuse.snap.generation == s.generation &&
 	   reuse.tex_generation == texture.texture_cache_generation() {
 		snap = reuse.snap
 	}
