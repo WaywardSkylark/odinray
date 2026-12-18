@@ -148,6 +148,8 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			if num_edge > surfedge_count - first_edge do continue
 			tbase := ti * 76
 			if tbase < 0 || tbase + 76 > len(texinfo_data) do continue
+			// Sky and no-draw faces are left out, so the scene's own sky shows instead of flat walls.
+			if quake.read_le32(texinfo_data, tbase + 32) & (Q2_SURF_SKY | Q2_SURF_NODRAW) != 0 do continue
 
 			qpos: [dynamic]scene.Vec3
 			qpos.allocator = context.temp_allocator

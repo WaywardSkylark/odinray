@@ -18,21 +18,21 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	// The game and Light with odinray are saved with the scene; changing them is one undo step.
 	level := s.level
 	// Under the game: preview glass as that game shows it, or with the full look.
-	// Beside it, Game light: an imported level in its own baked light. One of the two at a time.
-	HALF :: (W - 4) / 2
+	// Under it, Game light: an imported level in its own baked light. One of the two at a time.
+	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
 	mode := s.render_mode
-	if game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, HALF, 18, "Game look", mode == .Game); game_look != (mode == .Game) {
+	if game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, W, 18, "Game look", mode == .Game); game_look != (mode == .Game) {
 		mode = .Game if game_look else .Artistic
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_LOOK_Y, HALF, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
-	if game_light := ui.toggle(c, 218, X + HALF + 4, panellayout.LEVEL_LOOK_Y, HALF, 18, "Game light", mode == .Game_Light); game_light != (mode == .Game_Light) {
+	ui.tooltip(c, X, panellayout.LEVEL_LOOK_Y, W, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
+	if game_light := ui.toggle(c, 218, X, panellayout.LEVEL_LIGHT_Y, W, 18, "Game light", mode == .Game_Light); game_light != (mode == .Game_Light) {
 		mode = .Game_Light if game_light else .Artistic
 	}
-	ui.tooltip(c, X + HALF + 4, panellayout.LEVEL_LOOK_Y, HALF, 18, "Show imported levels in the light baked into them, as the game draws it (no sun or lamps); others as usual")
+	ui.tooltip(c, X, panellayout.LEVEL_LIGHT_Y, W, 18, "Show imported levels in the light baked into them, as the game draws it (no sun or lamps); others as usual")
 	scene.set_render_mode(s, history, mode)
 	// Drawn after Game look, so its list opens over it.
-	level.game = ui.dropdown(c, 210, X, panellayout.LEVEL_GAME_Y, W, 18, GAME_NAMES[:], level.game)
-	ui.tooltip(c, X, panellayout.LEVEL_GAME_Y, W, 18, "Which game format to export this level for")
+	level.game = ui.dropdown(c, 210, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_NAMES[:], level.game)
+	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, "Which game format to export this level for")
 
 	// The game folder: the button, and beside it the folder chosen.
 	folder_w := panellayout.LEVEL_FOLDER_BTN_W
