@@ -271,6 +271,8 @@ Gltf_Context :: struct {
 	has_skin:    bool,
 	joint_nodes: []int,
 	skin_remap:  []u16,
+	morph_max_targets: int,
+	total_positions:   int,
 }
 
 @(private)
@@ -570,31 +572,41 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 			}
 		}
 	}
+	target_list: []json.Value
 	if targets_val, has_targets := prim_obj["targets"]; has_targets {
 		targets, tok := gltf_arr(targets_val)
 		if !tok do return false, "primitive targets is not an array"
-		for t in targets {
-			tobj, tok2 := gltf_obj(t)
-			if !tok2 do return false, "a morph target is not an object"
-			delta: []f32
-			if tp, has_tp := tobj["POSITION"]; has_tp {
-				tpi, tpok := gltf_int(tp)
-				if !tpok do return false, "a morph target POSITION index is not a number"
-				d, dok, dmsg := gltf_read_floats(ctx.root, ctx.buffers, tpi, 3)
-				if !dok do return false, dmsg
-				if len(d) / 3 != count do return false, "morph target POSITION count does not match POSITION"
-				delta = d
-			}
-			frame: [dynamic]scene.Vec3
-			frame.allocator = context.temp_allocator
-			for i in 0 ..< count {
-				local := scene.Vec3{pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}
-				if delta != nil do local += scene.Vec3{delta[i * 3], delta[i * 3 + 1], delta[i * 3 + 2]}
-				append(&frame, gltf_transform_point(world, local))
-			}
-			append(&pending.targets, frame)
-		}
+		target_list = targets
 	}
+	if len(target_list) > GLTF_MAX_ANIM_FRAMES do return false, "too many morph target frames"
+	new_max_targets := max(ctx.morph_max_targets, len(target_list))
+	new_total_positions := ctx.total_positions + count
+	if new_max_targets > 0 && i64(new_max_targets) * i64(new_total_positions) > i64(GLTF_MAX_ANIM_POINTS) {
+		return false, "morph targets have too many points"
+	}
+	for t in target_list {
+		tobj, tok2 := gltf_obj(t)
+		if !tok2 do return false, "a morph target is not an object"
+		delta: []f32
+		if tp, has_tp := tobj["POSITION"]; has_tp {
+			tpi, tpok := gltf_int(tp)
+			if !tpok do return false, "a morph target POSITION index is not a number"
+			d, dok, dmsg := gltf_read_floats(ctx.root, ctx.buffers, tpi, 3)
+			if !dok do return false, dmsg
+			if len(d) / 3 != count do return false, "morph target POSITION count does not match POSITION"
+			delta = d
+		}
+		frame: [dynamic]scene.Vec3
+		frame.allocator = context.temp_allocator
+		for i in 0 ..< count {
+			local := scene.Vec3{pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}
+			if delta != nil do local += scene.Vec3{delta[i * 3], delta[i * 3 + 1], delta[i * 3 + 2]}
+			append(&frame, gltf_transform_point(world, local))
+		}
+		append(&pending.targets, frame)
+	}
+	ctx.morph_max_targets = new_max_targets
+	ctx.total_positions = new_total_positions
 	// Skin attributes: keep the four biggest valid influences and normalise them.
 	max_set := -1
 	has_j: [GLTF_MAX_SKIN_SETS]bool
