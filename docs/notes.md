@@ -47,3 +47,4 @@ language in the scene file.
 - A painted texture keeps a raw pointer into the scene.
 - glTF blend-mode transparency draws solid; an imported model has one colour.
 - When painting starts on a model whose texture layout reuses one area on several faces (models made before 1.0.0, or imported that way), odinray lays the texture out again so every face has its own area, and carries the picture already on it across so it looks the same. Ctrl+Z puts the old layout back. The model's file is rewritten with the new layout when the scene is saved.
+- Settings (sounds, colours, the Level drawer's game folder and engine) are kept in `~/.local/share/odinray/odinray/settings.txt` on Linux and `%APPDATA%\odinray\odinray\settings.txt` on Windows. `tools/install-desktop.sh` puts the program in `~/.local/opt/odinray`.

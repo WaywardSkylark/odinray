@@ -1,19 +1,23 @@
 #!/bin/sh
 # SPDX-License-Identifier: GPL-2.0-or-later
 # Install the built odinray for the current user: the program and its map compilers in
-# ~/.local/share/odinray, a command in ~/.local/bin, a menu entry and an icon. Never uses root.
+# ~/.local/opt/odinray, a command in ~/.local/bin, a menu entry and an icon. Never uses root.
 # Run ./build.sh first; run this again to update. Remove with: tools/install-desktop.sh --remove
 set -eu
 
 root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 data=${XDG_DATA_HOME:-$HOME/.local/share}
-app=$data/odinray
+app=$HOME/.local/opt/odinray
+# Before 1.1 the program lived in ~/.local/share/odinray, where odinray keeps its settings
+# (~/.local/share/odinray/odinray/settings.txt), so the program file blocked the settings folder.
+old=$data/odinray
 bin=$HOME/.local/bin
 desktop=$data/applications/odinray.desktop
 icons=$data/icons/hicolor
 
 if [ "${1:-}" = "--remove" ]; then
     rm -rf "$app"
+    [ -f "$old/odinray" ] && rm -f "$old/odinray" && rm -rf "$old/tools"
     rm -f "$bin/odinray" "$desktop"
     find "$icons" -name odinray.png -o -name odinray.svg | xargs -r rm -f
     echo "odinray removed"
@@ -22,6 +26,8 @@ fi
 
 [ -x "$root/odinray" ] || { echo "tools/install-desktop.sh: build odinray first with ./build.sh" >&2; exit 1; }
 mkdir -p "$app" "$bin" "$data/applications"
+# Move out of the old place, leaving the settings folder free (a running copy keeps its file).
+if [ -f "$old/odinray" ]; then rm -f "$old/odinray"; rm -rf "$old/tools"; fi
 
 # Copy beside the old program and rename over it, so a running odinray is never overwritten.
 cp "$root/odinray" "$app/odinray.new"
