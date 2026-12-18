@@ -39,6 +39,7 @@ SPLASH_SECONDS :: f32(1.5)
 USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
   SCENE            open this scene file instead of the first scene
+  --help, -h       print this help and exit
   --version        print the version and exit
   --save SCENE     write the scene to this file and exit
   --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
@@ -49,6 +50,14 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       with --shot: the picture size (default 640x360)
   --splash         with --shot: draw the startup splash
+  --tab1           with --panel: show the Look tab
+  --tab2           with --panel: show the Add tab
+  --tab3           with --panel: show the Sky tab
+  --tab4           with --panel: show the Paint tab
+  --tab5           with --panel: show the Rig tab
+  --tab6           with --panel: show the Level tab
+  --tab7           with --panel: show the Shape tab
+  --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
