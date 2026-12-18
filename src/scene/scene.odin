@@ -220,6 +220,7 @@ Sky :: struct {
 	sun_glow, horizon_glow, haze: f32,
 	image:        string,   // a picture tiled over the sky dome instead of the gradient; "" for none; the scene owns it
 	image_scale:  f32,      // how large one tile of the picture looks; 0 means 1
+	exposure:     f32,      // picture exposure in stops, -3..+5; 0 is as rendered before exposure
 }
 
 // An orbit camera: it looks at `target` from `distance` away. Angles in radians.
