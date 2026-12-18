@@ -52,6 +52,8 @@ Edit :: struct {
 	material_before, material_after: Material,
 	is_sky:        bool,
 	sky_before, sky_after: Sky,
+	is_sun:        bool,
+	sun_before, sun_after: Light,
 	is_render_mode: bool,
 	render_before, render_after: Render_Mode,
 	is_level:      bool,
@@ -504,7 +506,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_sun && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -542,6 +544,30 @@ set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 		h.at += 1
 	}
 	s.sky = sky
+	touch(s)
+	return true
+}
+
+// Aim the scene's sun and remember how to undo it. A zero direction is refused; a drag folds
+// consecutive sun changes into one step. Scenes always have one sun, so an empty lights list
+// gets the default sun first and the step covers lights[0] before and after.
+set_sun :: proc(s: ^Scene, h: ^History, dir, color: Vec3, dragging := false) -> bool {
+	l := maths.length(dir)
+	if !(l > 1e-12) do return false
+	if len(s.lights) == 0 {
+		append(&s.lights, Light{dir = maths.normalize(Vec3{0.5, 0.8, 0.3}), color = {1, 0.97, 0.9}})
+	}
+	after := Light{dir = dir / l, color = color}
+	before := s.lights[0]
+	if before == after do return true
+	drop_undone(h)
+	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_sun {
+		h.edits[last].sun_after = after
+	} else {
+		append(&h.edits, Edit{is_sun = true, sun_before = before, sun_after = after})
+		h.at += 1
+	}
+	s.lights[0] = after
 	touch(s)
 	return true
 }
@@ -624,6 +650,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_sky {
 		s.sky = e.sky_before
 		touch(s)
+	} else if e.is_sun {
+		s.lights[0] = e.sun_before
+		touch(s)
 	} else if e.is_render_mode {
 		s.render_mode = e.render_before
 		touch(s)
@@ -662,6 +691,9 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		apply_terrain_shape(s, e, true)
 	} else if e.is_sky {
 		s.sky = e.sky_after
+		touch(s)
+	} else if e.is_sun {
+		s.lights[0] = e.sun_after
 		touch(s)
 	} else if e.is_level {
 		s.level = e.level_after
