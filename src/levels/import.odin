@@ -14,8 +14,9 @@ import "src:scene"
 
 // One textured corner of an imported face. Positions are already in odinray units and axes.
 Imported_Corner :: struct {
-	vertex: u32,
-	uv:     [2]f32,
+	vertex:   u32,
+	uv:       [2]f32,
+	light_uv: [2]f32,   // in the model's lightmap atlas, in atlas pixels (see lightmap.odin)
 }
 
 Imported_Face :: struct {
@@ -31,6 +32,7 @@ Imported_Model :: struct {
 	positions:   [dynamic]scene.Vec3,
 	corners:     [dynamic]Imported_Corner,
 	faces:       [dynamic]Imported_Face,
+	lightmap:    Lightmap_Atlas,   // the baked light its faces read; empty when the level has none
 }
 
 Imported_Texture :: struct {
@@ -72,6 +74,7 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 		delete(m.positions)
 		delete(m.corners)
 		delete(m.faces)
+		lightmap_atlas_destroy(&m.lightmap)
 	}
 	delete(l.models)
 	for t in l.textures {
@@ -179,6 +182,9 @@ build_imported_meshes :: proc(imp: ^Imported_Level) -> (meshes: []scene.Mesh, na
 		m.has_import_color = true
 		m.version = 1
 		append(&m.positions, ..model.positions[:])
+		lit := model.lightmap.height > 0
+		if lit do m.lightmap = lightmap_atlas_uri(&imp.models[mi].lightmap)
+		atlas_size := [2]f32{f32(max(model.lightmap.width, 1)), f32(max(model.lightmap.height, 1))}
 		group_for_tex := make([]int, len(imp.textures), context.temp_allocator)
 		for &g in group_for_tex do g = -1
 		for face in model.faces {
@@ -211,7 +217,7 @@ build_imported_meshes :: proc(imp: ^Imported_Level) -> (meshes: []scene.Mesh, na
 					good = false
 					break
 				}
-				append(&m.corners, scene.Mesh_Corner{vertex = c.vertex, uv = c.uv})
+				append(&m.corners, scene.Mesh_Corner{vertex = c.vertex, uv = c.uv, light_uv = c.light_uv / atlas_size if lit else {}})
 			}
 			if !good {
 				resize(&m.corners, base_corner)

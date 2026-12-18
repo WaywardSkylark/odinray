@@ -207,7 +207,8 @@ Material :: struct {
 
 // How see-through materials are shown. Artistic is the full physical look; Game previews what
 // the chosen game can show (flat tinted see-through, or solid where it has no translucency).
-Render_Mode :: enum { Artistic, Game }
+// Game_Light: imported levels drawn in their own baked light (texture x lightmap), no sun or lamps.
+Render_Mode :: enum { Artistic, Game, Game_Light }
 
 // A sun: light arrives from `dir` (unit, pointing from the scene toward the light).
 Light :: struct { dir: Vec3, color: Vec3 }

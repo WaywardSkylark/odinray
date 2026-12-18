@@ -151,7 +151,7 @@ unwrap_50k_triangle_grid_is_under_100ms :: proc(t: ^testing.T) {
 			i1 := u32((z + 1) * (n + 1) + x)
 			i2 := u32((z + 1) * (n + 1) + x + 1)
 			i3 := u32(z * (n + 1) + x + 1)
-			append(&m.corners, scene.Mesh_Corner{i0, {}}, scene.Mesh_Corner{i1, {}}, scene.Mesh_Corner{i2, {}}, scene.Mesh_Corner{i3, {}})
+			append(&m.corners, scene.Mesh_Corner{vertex = i0, uv = {}}, scene.Mesh_Corner{vertex = i1, uv = {}}, scene.Mesh_Corner{vertex = i2, uv = {}}, scene.Mesh_Corner{vertex = i3, uv = {}})
 			append(&m.faces, scene.Mesh_Face{first, 4, 0, false})
 		}
 	}

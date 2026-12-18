@@ -10,7 +10,7 @@ Mesh_ID :: distinct u32   // 1-based place in Scene.meshes; 0 is "no mesh"
 
 // One corner of one face: which point, and where it sits on a texture. Texture positions live
 // on corners, not points, so two faces can meet at a point with different texture positions.
-Mesh_Corner :: struct { vertex: u32, uv: [2]f32 }
+Mesh_Corner :: struct { vertex: u32, uv: [2]f32, light_uv: [2]f32 }   // light_uv: into Mesh.lightmap
 
 // A face is `count` corners starting at `first` in Mesh.corners, counter-clockwise seen from outside.
 Mesh_Face :: struct {
@@ -44,6 +44,7 @@ Mesh :: struct {
 	group_texture_paths: [dynamic]string,   // per group: load-time resolved plain image path, "" when unknown
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
 	group_alpha_invert: [dynamic]bool,  // per group: cut alpha at or above the cutoff instead
+	lightmap:     string,   // a compiled level's baked light (path or data: URI), read through each corner's light_uv; "" for none
 	group_emission: [dynamic]Vec3,  // per group: light it gives off in the raytracer (a Quake III surface light); may be shorter than groups
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
@@ -91,6 +92,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.group_alpha_cutoff)
 	delete(m.group_alpha_invert)
 	delete(m.group_emission)
+	delete(m.lightmap)
 	for t in m.tags {
 		delete(t.name)
 		delete(t.frames)
@@ -129,6 +131,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
 	append(&out.group_emission, ..m.group_emission[:])
+	out.lightmap = strings.clone(m.lightmap)
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}
 		append(&c.frames, ..t.frames[:])
@@ -153,7 +156,7 @@ mesh_add_face :: proc(m: ^Mesh, vertices: []u32, uvs: [][2]f32 = nil, group: u16
 	for v, i in vertices {
 		uv: [2]f32
 		if i < len(uvs) do uv = uvs[i]
-		append(&m.corners, Mesh_Corner{v, uv})
+		append(&m.corners, Mesh_Corner{vertex = v, uv = uv})
 	}
 	append(&m.faces, Mesh_Face{first, u32(len(vertices)), group, smooth})
 	m.version += 1

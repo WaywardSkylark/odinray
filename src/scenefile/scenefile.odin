@@ -122,8 +122,13 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wfloat(w, s.sky.image_scale if s.sky.image_scale > 0 else 1)
 		wline(w)
 	}
-	if s.render_mode == .Game {   // Artistic, the default, writes nothing
+	switch s.render_mode {   // Artistic, the default, writes nothing
+	case .Artistic:
+	case .Game:
 		wstr(w, "render game")
+		wline(w)
+	case .Game_Light:
+		wstr(w, "render game-light")
 		wline(w)
 	}
 	if s.level != {} {   // Quake without Light with odinray, the default, writes nothing
@@ -895,6 +900,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			switch r.fields[1] {
 			case "artistic": tmp.render_mode = .Artistic
 			case "game":     tmp.render_mode = .Game
+			case "game-light": tmp.render_mode = .Game_Light
 			case:            fail(&r, fmt.tprintf("unknown render mode \"%s\"", r.fields[1]))
 			}
 		case "level":   // level game q1|q2|q3|oa bake on|off

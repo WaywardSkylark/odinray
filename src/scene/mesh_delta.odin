@@ -88,6 +88,7 @@ Mesh_Meta :: struct {
 	import_color:      Vec3,
 	has_import_color:  bool,
 	import_scale:      f32,
+	lightmap:          string,
 }
 
 Mesh_Shape_Delta :: struct {
@@ -116,12 +117,14 @@ mesh_meta_from :: proc(m: ^Mesh) -> Mesh_Meta {
 		import_color = m.import_color,
 		has_import_color = m.has_import_color,
 		import_scale = m.import_scale,
+		lightmap = strings.clone(m.lightmap),
 	}
 }
 
 @(private)
 mesh_meta_destroy :: proc(meta: ^Mesh_Meta) {
 	delete(meta.source)
+	delete(meta.lightmap)
 	meta^ = {}
 }
 
@@ -172,7 +175,7 @@ mesh_shape_delta_destroy :: proc(d: ^Mesh_Shape_Delta) {
 mesh_shape_edit_bytes :: proc(e: Edit) -> int {
 	d := e.mesh_shape
 	n := size_of(Mesh_Shape_Delta)
-	n += len(d.meta_before.source) + len(d.meta_after.source)
+	n += len(d.meta_before.source) + len(d.meta_after.source) + len(d.meta_before.lightmap) + len(d.meta_after.lightmap)
 	n += mesh_array_delta_bytes(&d.positions)
 	n += mesh_array_delta_bytes(&d.corners)
 	n += mesh_array_delta_bytes(&d.faces)
@@ -213,6 +216,10 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	m.import_color = meta.import_color
 	m.has_import_color = meta.has_import_color
 	m.import_scale = meta.import_scale
+	if m.lightmap != meta.lightmap {
+		delete(m.lightmap)
+		m.lightmap = strings.clone(meta.lightmap)
+	}
 }
 
 @(private)
@@ -346,7 +353,7 @@ mesh_frames_delta_matches_side :: proc(d: ^Mesh_Frames_Delta, frames: [][dynamic
 @(private)
 mesh_meta_matches :: proc(meta: ^Mesh_Meta, m: ^Mesh) -> bool {
 	return m.source == meta.source && m.saved == meta.saved && m.import_color == meta.import_color &&
-		m.has_import_color == meta.has_import_color && m.import_scale == meta.import_scale
+		m.has_import_color == meta.has_import_color && m.import_scale == meta.import_scale && m.lightmap == meta.lightmap
 }
 
 // True when m holds the chosen side of the delta, not merely the same lengths.
@@ -377,7 +384,7 @@ mesh_snapshot_is_empty :: proc(m: Mesh) -> bool {
 		len(m.positions) == 0 && len(m.corners) == 0 && len(m.faces) == 0 && len(m.groups) == 0 &&
 		len(m.frames) == 0 && len(m.frame_names) == 0 && len(m.group_images) == 0 &&
 		len(m.group_texture_paths) == 0 && len(m.group_alpha_cutoff) == 0 &&
-		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && m.import_color == {} && !m.has_import_color &&
+		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&
 		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 &&
 		len(m.posed) == 0
 }

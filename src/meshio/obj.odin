@@ -320,7 +320,8 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 					break
 				}
 			}
-			if rigged || embedded_images do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+			// (OBJ has no place for baked light: a mesh with a lightmap goes in a .glb)
+			if rigged || embedded_images || m.lightmap != "" do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		}
 		// Never write over someone's glTF; rigged meshes cannot live in OBJ, so they also get a

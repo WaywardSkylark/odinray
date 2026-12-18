@@ -265,10 +265,10 @@ mesh_undo_extrude_face_on_huge_mesh_stores_a_small_delta :: proc(t: ^testing.T) 
 			c := d + 1
 			first := u32(len(m.corners))
 			append(&m.corners,
-				scene.Mesh_Corner{a, {0, 0}},
-				scene.Mesh_Corner{b, {1, 0}},
-				scene.Mesh_Corner{c, {1, 1}},
-				scene.Mesh_Corner{d, {0, 1}},
+				scene.Mesh_Corner{vertex = a, uv = {0, 0}},
+				scene.Mesh_Corner{vertex = b, uv = {1, 0}},
+				scene.Mesh_Corner{vertex = c, uv = {1, 1}},
+				scene.Mesh_Corner{vertex = d, uv = {0, 1}},
 			)
 			append(&m.faces, scene.Mesh_Face{first = first, count = 4, group = 0})
 		}
@@ -355,7 +355,7 @@ mesh_undo_delta_round_trips_every_changed_field :: proc(t: ^testing.T) {
 	a.positions[0] += {0.5, 0, 0}
 	append(&a.positions, {9, 9, 9})
 	a.corners[0].uv = {0.9, 0.1}
-	append(&a.corners, scene.Mesh_Corner{0, {0.25, 0.75}})
+	append(&a.corners, scene.Mesh_Corner{vertex = 0, uv = {0.25, 0.75}})
 	a.faces[0].smooth = true
 	append(&a.faces, scene.Mesh_Face{0, 3, 1, true})
 	delete(a.groups[0])

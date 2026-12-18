@@ -19,6 +19,8 @@ Q2_LUMP_TEXINFO :: 5
 @(private)
 Q2_LUMP_FACES :: 6
 @(private)
+Q2_LUMP_LIGHTING :: 7
+@(private)
 Q2_LUMP_EDGES :: 11
 @(private)
 Q2_LUMP_SURFEDGES :: 12
@@ -81,6 +83,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	edge_data := q2_bsp_lump_slice(data, lumps[Q2_LUMP_EDGES])
 	surfedge_data := q2_bsp_lump_slice(data, lumps[Q2_LUMP_SURFEDGES])
 	models_data := q2_bsp_lump_slice(data, lumps[Q2_LUMP_MODELS])
+	lighting := q2_bsp_lump_slice(data, lumps[Q2_LUMP_LIGHTING])
 
 	entities := quake.bsp_parse_entities(entity_data)
 
@@ -228,6 +231,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				t := p.x * t0 + p.y * t1 + p.z * t2 + t3
 				uvs[k] = {s / f32(w), 1 - t / f32(h)}
 			}
+			// (a level compiled without light has an empty lighting lump: no lightmap then)
+			light_px := make([][2]f32, len(qpos), context.temp_allocator)
+			if len(lighting) > 0 do quake.face_light(&model.lightmap, lighting, face_data, fbase + 12, fbase + 16, {s0, s1, s2, s3}, {t0, t1, t2, t3}, qpos[:], true, light_px)
 
 			// Reverse the clockwise BSP winding into CCW while keeping each corner's UV.
 			first_corner := len(model.corners)
@@ -239,7 +245,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 					local_of[vi_global] = li
 					append(&model.positions, quake.from_quake(qpos[k]))
 				}
-				append(&model.corners, levels.Imported_Corner{vertex = li, uv = uvs[k]})
+				append(&model.corners, levels.Imported_Corner{vertex = li, uv = uvs[k], light_uv = light_px[k]})
 			}
 			append(&model.faces, levels.Imported_Face{
 				first = u32(first_corner),

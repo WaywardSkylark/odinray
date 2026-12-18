@@ -76,6 +76,7 @@ Mesh_Textures :: struct {
 	mesh:    scene.Mesh_ID,
 	version: u64,
 	groups:  []^Mesh_Group_Tex,
+	light:   ^Mesh_Group_Tex,   // the mesh's lightmap, or nil
 }
 
 Profile :: struct {
@@ -117,7 +118,7 @@ target_destroy :: proc(t: ^Target) {
 }
 
 Vec2 :: [2]f32
-Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3, local: maths.Vec3, uv: [2]f32 }
+Tri_Vertex :: struct { p: maths.Vec3, w: f32, color: maths.Vec3, local: maths.Vec3, uv: [2]f32, luv: [2]f32 }
 
 World_Tri :: struct {
 	a, b, c: maths.Vec3,
@@ -133,11 +134,16 @@ World_Tri :: struct {
 	back_dark: bool,
 	tex: ^Mesh_Group_Tex,
 	uv0, uv1, uv2: [2]f32,
+	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
+	luv0, luv1, luv2: [2]f32,
 }
 
 MAX_POLY :: 8
 TILE :: 32
 AMBIENT :: 0.16
+// Quake, Quake II and Quake III (one overbright bit) all draw texture x light x 2 on their gamma
+// (sRGB) values; on linear values here that is x 2^2.2.
+LIGHTMAP_GAIN :: f32(4.5948)
 POINT_STRENGTH :: f32(0.07)
 POINT_FALLOFF :: f32(0.55)
 POINT_AMBIENT :: f32(0.0)

@@ -66,6 +66,14 @@ render_mode_round_trips :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "reads back: %s", msg)
 	if msg != "" do delete(msg)
 	testing.expect_value(t, back.render_mode, scene.Render_Mode.Game)
+	s.render_mode = .Game_Light
+	lit_text := scenefile.write(&s, context.temp_allocator)
+	testing.expect(t, strings.contains(lit_text, "\nrender game-light\n"), "game light is saved")
+	lit_back: scene.Scene
+	defer scene.destroy(&lit_back)
+	lit_ok, lit_msg := scenefile.read(lit_text, &lit_back)
+	if lit_msg != "" do delete(lit_msg)
+	testing.expect(t, lit_ok && lit_back.render_mode == .Game_Light, "game light reads back")
 	bad: scene.Scene
 	defer scene.destroy(&bad)
 	bad_ok, bad_msg := scenefile.read("odinray scene 1\nrender shiny\n", &bad)
