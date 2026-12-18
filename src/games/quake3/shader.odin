@@ -9,51 +9,57 @@ import "src:games/quake"
 import "src:maths"
 import "src:levels"
 
-TEXTURE_DIR :: "odinray"
-SKY_MAP_NAME :: "odinray/sky"
-SKY_SHADER_NAME :: "textures/odinray/sky"
-SKY_SHADER_FILE :: "scripts/odinray.shader"
-CLIP_SHADER_NAME :: "textures/odinray/clip"
-SKYBOX_PREFIX :: "env/odinray"
 SKYBOX_SUFFIXES :: [6]string{"bk", "dn", "ft", "lf", "rt", "up"}
 
-material_map_name :: proc(index: int) -> string {
-	return fmt.tprintf("%s/mat%d", TEXTURE_DIR, index)
+// Every name lives under the level's own folder (levels.asset_dir), e.g. odinray_hall, so
+// levels installed together never share a texture, shader script or sky picture.
+sky_map_name :: proc(dir: string) -> string { return fmt.tprintf("%s/sky", dir) }
+sky_shader_name :: proc(dir: string) -> string { return fmt.tprintf("textures/%s/sky", dir) }
+clip_map_name :: proc(dir: string) -> string { return fmt.tprintf("%s/clip", dir) }
+clip_shader_name :: proc(dir: string) -> string { return fmt.tprintf("textures/%s/clip", dir) }
+shader_file_name :: proc(dir: string) -> string { return fmt.tprintf("scripts/%s.shader", dir) }
+skybox_prefix :: proc(dir: string) -> string { return fmt.tprintf("env/%s", dir) }
+
+material_map_name :: proc(dir: string, index: int) -> string {
+	return fmt.tprintf("%s/mat%d", dir, index)
 }
 
-material_shader_name :: proc(index: int) -> string {
-	return fmt.tprintf("textures/%s/mat%d", TEXTURE_DIR, index)
+material_shader_name :: proc(dir: string, index: int) -> string {
+	return fmt.tprintf("textures/%s/mat%d", dir, index)
 }
 
-material_image_name :: proc(index: int) -> string {
-	return fmt.tprintf("textures/%s/mat%d.tga", TEXTURE_DIR, index)
+material_image_name :: proc(dir: string, index: int) -> string {
+	return fmt.tprintf("textures/%s/mat%d.tga", dir, index)
 }
 
-skybox_name :: proc(suffix: string) -> string {
-	return fmt.tprintf("%s_%s.tga", SKYBOX_PREFIX, suffix)
+skybox_name :: proc(dir, suffix: string) -> string {
+	return fmt.tprintf("env/%s_%s.tga", dir, suffix)
 }
 
-// Build scripts/odinray.shader. Each material gets a small shader over its solid TGA, and the
+// Build the level's shader script (scripts/<asset folder>.shader). Each material gets a small shader over its solid TGA, and the
 // seal's sky shader carries the sky surfaceparm, skyParms and q3map_sun sun. Caller deletes it.
 build_shader :: proc(lvl: ^levels.Level) -> string {
 	b := strings.builder_make(context.allocator)
+	dir := levels.asset_dir(lvl)
 	material_count := max(len(lvl.materials), 1)
 	for i in 0 ..< material_count {
 		if i < len(lvl.materials) && lvl.materials[i].transmission > 0 {
-			write_glass_shader(&b, i, lvl.materials[i].transmission)
+			write_glass_shader(&b, dir, i, lvl.materials[i].transmission)
 			continue
 		}
-		strings.write_string(&b, material_shader_name(i))
+		strings.write_string(&b, material_shader_name(dir, i))
 		strings.write_string(&b, "\n{\n\tqer_editorimage ")
-		strings.write_string(&b, material_image_name(i))
+		strings.write_string(&b, material_image_name(dir, i))
 		strings.write_string(&b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
-		strings.write_string(&b, material_image_name(i))
+		strings.write_string(&b, material_image_name(dir, i))
 		strings.write_string(&b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n}\n\n")
 	}
-	strings.write_string(&b, SKY_SHADER_NAME)
+	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
 	strings.write_string(&b, "\tsurfaceparm noimpact\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm sky\n")
-	strings.write_string(&b, "\tskyParms env/odinray - -\n")
+	strings.write_string(&b, "\tskyParms ")
+	strings.write_string(&b, skybox_prefix(dir))
+	strings.write_string(&b, " - -\n")
 	if lvl.have_sun {
 		mx := max(lvl.sun.color.x, max(lvl.sun.color.y, lvl.sun.color.z))
 		dl := maths.length(lvl.sun.dir)
@@ -87,7 +93,7 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		}
 	}
 	strings.write_string(&b, "}\n\n")
-	strings.write_string(&b, CLIP_SHADER_NAME)
+	strings.write_string(&b, clip_shader_name(dir))
 	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm noimpact\n\tsurfaceparm playerclip\n}\n")
 	return strings.to_string(b)
 }
@@ -101,15 +107,15 @@ q3_glass_opacity :: proc(transmission: f32) -> f32 {
 // Glass: the material's colour blended over what is behind, both sides drawn, lit by nothing
 // (so it has no lightmap) and marked translucent so q3map2 lets light through it.
 @(private)
-write_glass_shader :: proc(b: ^strings.Builder, index: int, transmission: f32) {
+write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, transmission: f32) {
 	alpha := q3_glass_opacity(transmission)
-	strings.write_string(b, material_shader_name(index))
+	strings.write_string(b, material_shader_name(dir, index))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
-	strings.write_string(b, material_image_name(index))
+	strings.write_string(b, material_image_name(dir, index))
 	strings.write_string(b, "\n\tqer_trans ")
 	quake.wfloat(b, alpha)
 	strings.write_string(b, "\n\tsurfaceparm trans\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tcull none\n\t{\n\t\tmap ")
-	strings.write_string(b, material_image_name(index))
+	strings.write_string(b, material_image_name(dir, index))
 	strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const ")
 	quake.wfloat(b, alpha)
 	strings.write_string(b, "\n\t}\n}\n\n")

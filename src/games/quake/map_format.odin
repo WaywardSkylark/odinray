@@ -70,7 +70,8 @@ Map_Teleport :: struct {
 
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
-	write_texture_name: proc(material: int, b: ^strings.Builder),
+	write_texture_name: proc(material: int, dir: string, b: ^strings.Builder),
+	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
 	write_face_tail: proc(material: int, transmission: f32, b: ^strings.Builder),
 	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".

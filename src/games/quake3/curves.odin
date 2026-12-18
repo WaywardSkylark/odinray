@@ -11,7 +11,6 @@ import "src:levels"
 import "src:scene"
 
 CLIP_MATERIAL :: -2
-CLIP_MAP_NAME :: "odinray/clip"
 CLIP_MIN_HALF :: f32(0.25)   // odinray units (8 Quake units)
 
 SPHERE_W :: 17

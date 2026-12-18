@@ -14,10 +14,13 @@ Q2_WAL_HEADER_SIZE :: 100
 Q2_WAL_SIZE :: 5540
 Q2_SURF_SKY :: u32(4)
 
-SKY_NAME :: "odinray/sky"
+// Texture names live under the level's own folder (levels.asset_dir), e.g. odinray_hall/mat0.
+sky_name :: proc(dir: string) -> string {
+	return fmt.tprintf("%s/sky", dir)
+}
 
-material_name :: proc(index: int) -> string {
-	return fmt.tprintf("odinray/mat%d", index)
+material_name :: proc(dir: string, index: int) -> string {
+	return fmt.tprintf("%s/mat%d", dir, index)
 }
 
 // Build one solid 64x64 WAL with the four mip levels all filled with the nearest palette index.
@@ -116,11 +119,13 @@ read_wal_mip :: proc(data: []u8, level: int) -> ([]u8, bool) {
 	return data[off : off + size], true
 }
 
-// Write one WAL per level material (pattern tile or flat colour) plus a sky WAL under <out_dir>/textures/odinray.
+// Write one WAL per level material (pattern tile or flat colour) plus a sky WAL under
+// <out_dir>/textures/<the level's asset folder>.
 // On failure message is a plain error owned by the caller; it is "" on success.
 write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
-	tex_dir, join_err := filepath.join({out_dir, "textures", "odinray"}, context.temp_allocator)
+	dir := levels.asset_dir(lvl)
+	tex_dir, join_err := filepath.join({out_dir, "textures", dir}, context.temp_allocator)
 	if join_err != .None do return false, fmt.aprintf("bad output folder %s", out_dir)
 	if derr := os.make_directory_all(tex_dir); derr != nil && !os.is_dir(tex_dir) {
 		return false, fmt.aprintf("cannot create output folder %s", tex_dir)
@@ -129,7 +134,7 @@ write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette
 		file_name := fmt.tprintf("mat%d.wal", i)
 		path, path_err := filepath.join({tex_dir, file_name}, context.temp_allocator)
 		if path_err != .None do return false, fmt.aprintf("could not write %s", file_name)
-		wal := build_wal_material(material_name(i), m, pal, 0)
+		wal := build_wal_material(material_name(dir, i), m, pal, 0)
 		write_err := os.write_entire_file(path, wal)
 		delete(wal)
 		if write_err != nil do return false, fmt.aprintf("could not write %s", path)
@@ -138,7 +143,7 @@ write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette
 	if sky_color == {} do sky_color = {0.4, 0.55, 0.85}
 	sky_path, sky_err := filepath.join({tex_dir, "sky.wal"}, context.temp_allocator)
 	if sky_err != .None do return false, fmt.aprintf("could not write %s", "sky.wal")
-	sky := build_wal(SKY_NAME, sky_color, pal, Q2_SURF_SKY)
+	sky := build_wal(sky_name(dir), sky_color, pal, Q2_SURF_SKY)
 	sky_write_err := os.write_entire_file(sky_path, sky)
 	delete(sky)
 	if sky_write_err != nil do return false, fmt.aprintf("could not write %s", sky_path)

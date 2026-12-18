@@ -140,6 +140,7 @@ add_seal :: proc(b: ^Map_Builder) {
 build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: string = "") -> Map_Result {
 	b: Map_Builder
 	b.format = format
+	b.format.texture_dir = levels.asset_dir(lvl)
 	b.brushes.allocator = context.allocator
 	b.lights.allocator = context.allocator
 	b.players.allocator = context.allocator

@@ -5,6 +5,7 @@ package quake3
 
 import "core:strings"
 import "src:games/quake"
+import "src:levels"
 import "src:scene"
 
 PATCH_TESS_SEGMENTS :: 4
@@ -139,11 +140,11 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 }
 
 // Write one patchDef2 worldspawn primitive. Caller supplies the material index (into the
-// shader table); the texture token is the same relative odinray/ name brushes use.
-write_patch_def2 :: proc(b: ^strings.Builder, grid: ^Patch_Grid, material: int) {
+// shader table) and the level's asset folder; the texture token is the one brushes use.
+write_patch_def2 :: proc(b: ^strings.Builder, grid: ^Patch_Grid, material: int, dir: string = levels.ASSET_DIR_DEFAULT) {
 	if grid == nil do return
 	strings.write_string(b, "{\npatchDef2\n{\n")
-	strings.write_string(b, material_map_name(material))
+	strings.write_string(b, material_map_name(dir, material))
 	strings.write_string(b, "\n( ")
 	strings.write_int(b, grid.width)
 	strings.write_byte(b, ' ')

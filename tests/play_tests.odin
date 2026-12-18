@@ -55,14 +55,14 @@ play_q2_copies_bsp_and_wal_textures :: proc(t: ^testing.T) {
 	defer os.remove_all(root)
 	out, _ := filepath.join({root, "scenes"}, context.temp_allocator)
 	bsp := put(out, "room.bsp")
-	tex, _ := filepath.join({out, "textures", "odinray"}, context.temp_allocator)
+	tex, _ := filepath.join({out, "textures", "odinray_room"}, context.temp_allocator)   // the level's own folder
 	put(tex, "mat0.wal")
 	game, _ := filepath.join({root, "q2", "baseq2"}, context.temp_allocator)
 	_ = os.make_directory_all(game)
 	setup, ok, msg := quake.play_setup("q2", bsp, {game_dir = game})
 	testing.expectf(t, ok, "play_setup failed: %s", msg)
 	testing.expect(t, has(game, "maps", "room.bsp"))
-	testing.expect(t, has(game, "textures", "odinray", "mat0.wal"))
+	testing.expect(t, has(game, "textures", "odinray_room", "mat0.wal"))
 	parent, _ := filepath.join({root, "q2"}, context.temp_allocator)
 	want := []string{"+set", "basedir", parent, "+map", "room"}
 	testing.expectf(t, slices_equal(setup.args, want), "args %v, want %v", setup.args, want)
