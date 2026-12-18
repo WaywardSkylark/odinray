@@ -34,7 +34,11 @@ coat_reflection :: proc(h: Hit, d, n: Vec3, rng: ^maths.Rng) -> (dir: Vec3, F: f
 
 @(private)
 trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
-	if depth >= MAX_BOUNCES do return {}
+	if depth >= MAX_BOUNCES {
+		// Trapped total-internal-reflection paths used to end here black, leaving dark dots in glass;
+		// continue instead with the sky seen along the last outgoing direction.
+		return sky_color_at(fs, r.dir)
+	}
 	h, ok := hit_copy(fs, r, 1e-4)
 	if !ok do return sky_color_at(fs, r.dir)
 	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
@@ -46,22 +50,40 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	original_n := h.normal
 	n := original_n
 	if dot(n, r.dir) > 0 do n = -n
-	eps := surface_offset(h.point)
+	geo_original := h.shadow_normal
+	if dot(geo_original, geo_original) < 1e-12 do geo_original = original_n
+	geo := geo_original
+	if dot(geo, r.dir) > 0 do geo = -geo
+	// Keep secondary origins just outside the surface and above the hit t_min so a ray leaving a
+	// facet cannot immediately re-hit it.
+	eps := max(surface_offset(h.point), 2e-4)
 	sn := h.shadow_normal
 	if dot(sn, sn) < 1e-12 do sn = n
 
 	if h.transmission > 0 {
 		ior := max(h.ior, 1.001)
-		inside := dot(original_n, r.dir) > 0
+		inside := dot(geo_original, r.dir) > 0
 		eta := (1 / ior) if !inside else ior
 		cos_i := clamp(-dot(r.dir, n), 0, 1)
 		f0 := ((1 - ior) / (1 + ior)) * ((1 - ior) / (1 + ior))
 		F := fresnel_schlick(cos_i, f0)
-		refl := trace_path(fs, Ray{h.point + n * eps, maths.normalize(reflected(r.dir, n))}, rng, sample, depth + 1, can_diffuse)
+		refl_dir := maths.normalize(reflected(r.dir, n))
+		if dot(refl_dir, geo) < 0 do refl_dir = maths.normalize(reflected(r.dir, geo))
+		refl := trace_path(fs, Ray{h.point + geo * eps, refl_dir}, rng, sample, depth + 1, can_diffuse)
 		k := 1 - eta * eta * (1 - cos_i * cos_i)
 		if k < 0 do return apply_haze(fs, h.color * refl, h.t)
 		refr := eta * r.dir + n * (eta * cos_i - math.sqrt(k))
-		trans := trace_path(fs, Ray{h.point - n * eps, maths.normalize(refr)}, rng, sample, depth + 1, can_diffuse)
+		if dot(refr, geo) >= 0 {
+			// The smooth shading normal turned the transmitted ray back across the actual
+			// facet; use the facet normal so the exit ray leaves the solid instead of
+			// immediately hitting the same face again.
+			cos_g := clamp(-dot(r.dir, geo), 0, 1)
+			k = 1 - eta * eta * (1 - cos_g * cos_g)
+			if k < 0 do return apply_haze(fs, h.color * refl, h.t)
+			F = fresnel_schlick(cos_g, f0)
+			refr = eta * r.dir + geo * (eta * cos_g - math.sqrt(k))
+		}
+		trans := trace_path(fs, Ray{h.point - geo * eps, maths.normalize(refr)}, rng, sample, depth + 1, can_diffuse)
 		return apply_haze(fs, h.color * (refl * F + trans * (1 - F)), h.t)
 	}
 
