@@ -60,6 +60,14 @@ Q3_Light :: struct {
 
 Q3_LIGHTMAP_SIZE :: 128
 
+// A vertex-lit surface's one light sample, kept so it can go to full light once the shader
+// scripts say the surface glows.
+@(private)
+Q3_Vertex_Lit :: struct {
+	model, shader: int,
+	x, y:          int,
+}
+
 // Quake III brightens light by one overbright bit (x2) at load, scaling a colour down as a whole
 // when a channel would pass full; the draw doubles light, so this keeps it at half that.
 @(private)
@@ -71,7 +79,7 @@ q3_light_rgb :: proc(r, g, b: u8) -> [3]u8 {
 }
 
 @(private)
-q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, lightmaps, surface_data, drawverts: []u8, sbase, first_vert, num_verts: int) -> (l: Q3_Light, ok: bool) {
+q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, lightmaps, surface_data, drawverts: []u8, sbase, first_vert, num_verts: int, full := false) -> (l: Q3_Light, ok: bool) {
 	page := int(i32(quake.read_le32(surface_data, sbase + 28)))
 	page_bytes := Q3_LIGHTMAP_SIZE * Q3_LIGHTMAP_SIZE * 3
 	if page >= 0 && (page + 1) * page_bytes <= len(lightmaps) {
@@ -90,6 +98,11 @@ q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, lightmaps, surface_data,
 			ax, ay, aok := levels.lightmap_atlas_add(atlas, lw, lh, rgb)
 			return Q3_Light{x = ax, y = ay, lx = lx, ly = ly}, aok
 		}
+	}
+	// No lightmap and drawn at full light (surfaceparm nolightmap: glows, flames)
+	if full {
+		x, y := levels.lightmap_atlas_white(atlas)
+		return Q3_Light{x = x, y = y, flat = true}, true
 	}
 	// No lightmap (lit by vertex): the average of its vertex colours.
 	sum: [3]int
@@ -171,6 +184,7 @@ q3_add_patch_surface :: proc(model: ^levels.Imported_Model, out: ^levels.Importe
 }
 
 Q3_SURF_SKY :: u32(0x4)
+Q3_SURF_NOLIGHTMAP :: u32(0x400)
 
 @(private)
 q3_shader_surface_flags :: proc(shader_data: []u8, index: int) -> u32 {
@@ -200,6 +214,8 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 	drawindex_data := data[lumps[11].offset:lumps[11].offset + lumps[11].length]
 	surface_data := data[lumps[13].offset:lumps[13].offset + lumps[13].length]
 	lightmap_data := data[lumps[14].offset:lumps[14].offset + lumps[14].length]
+	vertex_lit: [dynamic]Q3_Vertex_Lit
+	vertex_lit.allocator = context.temp_allocator
 
 	shader_count := len(shader_data) / 72
 	model_count := len(model_data) / 40
@@ -250,7 +266,11 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				// (a level compiled without light has no lightmap lump: its meshes then have no lightmap)
 				light: Maybe(Q3_Light)
 				if len(lightmap_data) > 0 && (surface_type == 1 || surface_type == 2 || surface_type == 3) {
-					if l, lok := q3_surface_light(&model.lightmap, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts); lok do light = l
+					full := (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_NOLIGHTMAP) != 0
+					if l, lok := q3_surface_light(&model.lightmap, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts, full); lok {
+						light = l
+						if l.flat && !full do append(&vertex_lit, Q3_Vertex_Lit{model = len(out.models), shader = shader_num, x = l.x, y = l.y})
+					}
 				}
 				luv :: proc(light: Maybe(Q3_Light), drawverts: []u8, vi: int) -> [2]f32 {
 					l, lit := light.?
@@ -331,6 +351,14 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			}
 		}
 		q3_apply_surface_lights(&resolver, out.textures[:])
+		// A glowing shader's surface without a lightmap shows at full light, not its vertex colours
+		for v in vertex_lit {
+			name := q3_shader_name(shader_data, v.shader)
+			for tex in out.textures do if tex.glow != {} && strings.equal_fold(tex.name, name) {
+				levels.lightmap_atlas_fill(&out.models[v.model].lightmap, v.x, v.y, {128, 128, 128})
+				break
+			}
+		}
 	}
 	return out, true, ""
 }

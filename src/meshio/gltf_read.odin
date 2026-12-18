@@ -245,6 +245,7 @@ Gltf_Pending :: struct {
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
 	image:        string,
+	fullbright:   string,
 	alpha_cutoff: f32,
 	target_names: [dynamic]string,
 	has_skin:     bool,
@@ -343,6 +344,7 @@ Gltf_Material_Info :: struct {
 	color:       scene.Vec3,
 	has_color:   bool,
 	alpha_cutoff: f32,
+	fullbright:  string,   // the emissive texture (temp): odinray keeps Quake's fullbright texels there
 }
 
 @(private)
@@ -369,6 +371,18 @@ gltf_primitive_material :: proc(ctx: ^Gltf_Context, prim_obj: json.Object) -> (i
 				cutoff = v
 			}
 			info.alpha_cutoff = clamp(cutoff, 0, 1)
+		}
+	}
+	// (read leniently: a picture that cannot be found only loses the unlit texels)
+	if et, has_et := gltf_field_obj(mobj, "emissiveTexture"); has_et {
+		if textures, tok := gltf_field_arr(ctx.root, "textures"); tok {
+			if ti, _ := gltf_field_int(et, "index", -1); ti >= 0 && ti < len(textures) {
+				if tex_obj, texok := gltf_obj(textures[ti]); texok {
+					if si, siok := gltf_field_int(tex_obj, "source", -1); siok && si >= 0 {
+						if img, iok, _ := gltf_image_source(ctx, si); iok do info.fullbright = img
+					}
+				}
+			}
 		}
 	}
 	pbr_val, has_pbr := mobj["pbrMetallicRoughness"]
@@ -673,6 +687,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	mi_info, iok, imsg := gltf_primitive_material(ctx, prim_obj)
 	if !iok do return false, imsg
 	pending.image = mi_info.image
+	pending.fullbright = mi_info.fullbright
 	pending.alpha_cutoff = mi_info.alpha_cutoff
 	if !ctx.has_import_color && mi_info.has_color {
 		ctx.has_import_color = true
@@ -979,6 +994,10 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		gi := len(m.groups)
 		append(&m.groups, strings.clone(p.group))
 		append(&m.group_images, strings.clone(p.image))
+		if p.fullbright != "" {
+			for len(m.group_fullbright) < gi do append(&m.group_fullbright, strings.clone(""))
+			append(&m.group_fullbright, strings.clone(p.fullbright))
+		}
 		append(&m.group_alpha_cutoff, p.alpha_cutoff)
 		base := u32(len(m.positions))
 		for pt in p.positions do append(&m.positions, pt)

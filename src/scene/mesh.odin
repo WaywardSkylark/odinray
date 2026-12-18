@@ -45,6 +45,7 @@ Mesh :: struct {
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
 	group_alpha_invert: [dynamic]bool,  // per group: cut alpha at or above the cutoff instead
 	lightmap:     string,   // a compiled level's baked light (path or data: URI), read through each corner's light_uv; "" for none
+	group_fullbright: [dynamic]string,   // per group: a picture of the texels the game draws unlit (Quake's fullbright colours), black elsewhere, or ""; may be shorter than groups
 	group_emission: [dynamic]Vec3,  // per group: light it gives off in the raytracer (a Quake III surface light); may be shorter than groups
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
@@ -92,6 +93,8 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.group_alpha_cutoff)
 	delete(m.group_alpha_invert)
 	delete(m.group_emission)
+	for g in m.group_fullbright do delete(g)
+	delete(m.group_fullbright)
 	delete(m.lightmap)
 	for t in m.tags {
 		delete(t.name)
@@ -131,6 +134,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
 	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
 	append(&out.group_emission, ..m.group_emission[:])
+	for g in m.group_fullbright do append(&out.group_fullbright, strings.clone(g))
 	out.lightmap = strings.clone(m.lightmap)
 	for t in m.tags {
 		c := Mesh_Tag{name = strings.clone(t.name)}

@@ -53,6 +53,22 @@ bsp_decode_texture :: proc(m: Miptex_Info, pal: Palette) -> string {
 	return rgba_to_data_uri(m.width, m.height, rgba)
 }
 
+// The texture's fullbright texels (palette 224..254, which Quake draws unlit), black elsewhere,
+// as a data URI; "" when it has none.
+bsp_decode_fullbright :: proc(m: Miptex_Info, pal: Palette) -> string {
+	if len(m.pixels) < m.width * m.height do return ""
+	rgba := make([]u8, m.width * m.height * 4, context.temp_allocator)
+	any := false
+	for i in 0 ..< m.width * m.height {
+		rgba[i * 4 + 3] = 255
+		if m.pixels[i] < 224 || m.pixels[i] == 255 do continue   // (255: see-through in { textures)
+		p := pal[m.pixels[i]]
+		rgba[i * 4 + 0], rgba[i * 4 + 1], rgba[i * 4 + 2] = p[0], p[1], p[2]
+		any = true
+	}
+	return rgba_to_data_uri(m.width, m.height, rgba) if any else ""
+}
+
 // Read a BSP29 file into game-agnostic imported-level data. When game_dir is set, embedded
 // texture images are decoded with its palette; otherwise textures keep their fallback colours.
 // On failure message is a plain error owned by the caller.
@@ -141,6 +157,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 				if uri := bsp_decode_texture(mt, pal); uri != "" {
 					delete(out.textures[tex_idx].image_path)
 					out.textures[tex_idx].image_path = uri
+					out.textures[tex_idx].fullbright = bsp_decode_fullbright(mt, pal)
 				}
 			}
 

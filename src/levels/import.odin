@@ -40,6 +40,7 @@ Imported_Texture :: struct {
 	image_path: string,   // resolved file path or data: URI; "" means flat colour
 	color:      scene.Vec3,   // flat fallback colour (linear)
 	glow:       scene.Vec3,   // light its surfaces give off in the raytracer (a Quake III surface light)
+	fullbright: string,   // data: URI of the texels the game draws unlit (Quake's fullbright colours), or ""
 }
 
 Imported_Spawn :: struct {
@@ -80,6 +81,7 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 	for t in l.textures {
 		delete(t.name)
 		delete(t.image_path)
+		delete(t.fullbright)
 	}
 	delete(l.textures)
 	delete(l.spawns)
@@ -205,6 +207,10 @@ build_imported_meshes :: proc(imp: ^Imported_Level) -> (meshes: []scene.Mesh, na
 				if tex.glow != {} {
 					for len(m.group_emission) < gi do append(&m.group_emission, scene.Vec3{})
 					append(&m.group_emission, tex.glow)
+				}
+				if tex.fullbright != "" {
+					for len(m.group_fullbright) < gi do append(&m.group_fullbright, strings.clone(""))
+					append(&m.group_fullbright, strings.clone(tex.fullbright))
 				}
 				group_for_tex[face.texture] = gi
 			}

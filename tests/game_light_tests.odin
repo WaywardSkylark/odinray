@@ -3,6 +3,8 @@
 // Quake and Quake II face samples), save it with the mesh, and the view can draw it.
 package tests
 
+import "core:os"
+import "core:strings"
 import "core:sync"
 import "core:testing"
 import "src:games/quake"
@@ -18,7 +20,7 @@ import "src:texture"
 // samples sit every 16 units: 5 x 5 of them. q2: a Quake II BSP38, else a Quake BSP29. light: the
 // lighting lump (grey bytes for Quake, RGB for Quake II); style 255 marks a face with no light.
 @(private = "file")
-square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0) -> []u8 {
+square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0, pixel: u8 = 0) -> []u8 {
 	lump_count := 19 if q2 else 15
 	head := (8 if q2 else 4) + lump_count * 8
 	out: [dynamic]u8
@@ -59,7 +61,9 @@ square_bsp :: proc(q2: bool, light: []u8, style: u8 = 0) -> []u8 {
 		name := "floor"
 		for k in 0 ..< 16 do append(&textures, name[k] if k < len(name) else 0)
 		le32(&textures, 64); le32(&textures, 64)
-		for _ in 0 ..< 4 do le32(&textures, 0)
+		le32(&textures, 40)   // full-size pixels right after the header (no smaller mips)
+		for _ in 0 ..< 3 do le32(&textures, 0)
+		for _ in 0 ..< 64 * 64 do append(&textures, pixel)
 	}
 	le16(&faces, 0); le16(&faces, 0); le32(&faces, 0); le16(&faces, 4); le16(&faces, 0)
 	append(&faces, style, 255, 255, 255)
@@ -258,12 +262,55 @@ game_light_draws_texture_times_baked_light :: proc(t: ^testing.T) {
 	defer texture.texture_cache_clear()
 	// Two Quake squares: one in light 128 (full: the texture as it is), one in light 32 (a
 	// quarter of the texture, as the game shows it)
-	draw_level :: proc(t: ^testing.T, value: u8, mode: scene.Render_Mode) -> (r: int, picture: int) {
+	full, picture := draw_level(t, 128, .Game_Light)
+	quarter, _ := draw_level(t, 32, .Game_Light)
+	plain, _ := draw_level(t, 32, .Artistic)
+	// light 128 under x2 shows the picture as it is
+	testing.expectf(t, abs(full - picture) <= 4, "full light shows the texture as it is: %d, want %d", full, picture)
+	testing.expectf(t, full > 0 && quarter > 0, "both drawn: %d, %d", full, quarter)
+	testing.expectf(t, abs(quarter * 4 - full) <= full / 8, "light 32 is about a quarter of light 128 in game light: %d vs %d", quarter, full)
+	testing.expectf(t, plain != quarter, "the usual preview ignores the baked light: %d vs %d", plain, quarter)
+
+	// Quake's fullbright colours (palette 224 and up) stay as they are in dim light; others dim
+	// (any game folder decodes the pictures; without a palette file a grey ramp)
+	bright, bright_pic := draw_level(t, 32, .Game_Light, 230, "no-such-folder")
+	dull, dull_pic := draw_level(t, 32, .Game_Light, 100, "no-such-folder")
+	testing.expectf(t, bright_pic > 0 && abs(bright - bright_pic) <= 4, "a fullbright texel is unlit: %d, its picture %d", bright, bright_pic)
+	testing.expectf(t, dull_pic > 0 && dull * 2 < dull_pic, "an ordinary texel dims: %d, its picture %d", dull, dull_pic)
+
+	// The fullbright picture is saved with the mesh and read back
+	light: [25]u8
+	for &v in light do v = 64
+	data := square_bsp(false, light[:], 0, 230)
+	defer delete(data)
+	imp, ok, _ := quake.read_bsp_level(data, "no-such-folder")
+	if !ok do return
+	defer levels.destroy_imported_level(&imp)
+	meshes, names, _, _ := levels.build_imported_meshes(&imp)
+	defer {
+		for &m in meshes do scene.mesh_destroy(&m)
+		delete(meshes)
+		for n in names do delete(n)
+		delete(names)
+	}
+	testing.expect(t, len(meshes) == 1 && len(meshes[0].group_fullbright) == 1 && meshes[0].group_fullbright[0] != "", "the group keeps its fullbright texels")
+	if len(meshes) != 1 do return
+	bytes, wok, _ := meshio.write_glb(meshes[0])
+	defer delete(bytes)
+	back, rok, _ := meshio.read_gltf_bytes(bytes, "")
+	defer scene.mesh_destroy(&back)
+	testing.expect(t, wok && rok && len(back.group_fullbright) == 1 && back.group_fullbright[0] != "", "the fullbright picture comes back from the .glb")
+}
+
+// One Quake square lit at `value` everywhere, its texture all palette index `pixel`, drawn from
+// above: the centre pixel's red, and the red of the face's picture.
+@(private = "file")
+draw_level :: proc(t: ^testing.T, value: u8, mode: scene.Render_Mode, pixel: u8 = 0, game := "") -> (r: int, picture: int) {
 		light: [25]u8
 		for &v in light do v = value
-		data := square_bsp(false, light[:])
+		data := square_bsp(false, light[:], 0, pixel)
 		defer delete(data)
-		imp, ok, _ := quake.read_bsp_level(data, "")
+		imp, ok, _ := quake.read_bsp_level(data, game)
 		if !ok do return -1, -1
 		defer levels.destroy_imported_level(&imp)
 		s: scene.Scene
@@ -282,13 +329,90 @@ game_light_draws_texture_times_baked_light :: proc(t: ^testing.T) {
 		p := target.color[16 * 32 + 16]
 		if tex, tok, _ := texture.texture_load(texture.resolve_mesh_group_image(&s.meshes[0], 0)); tok do picture = int(tex.pixels[0])
 		return int((p >> 16) & 0xff), picture
+}
+
+@(test)
+game_light_hides_the_editing_markers :: proc(t: ^testing.T) {
+	frame :: proc(mode: scene.Render_Mode, marker: bool) -> [dynamic]u32 {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		s.sky = scene.Sky{}
+		s.render_mode = mode
+		if marker do scene.add_node(&s, "Start", scene.Player_Start{}, {0, 0, 0}, 0)
+		s.camera = scene.Camera{target = {0, 0.5, 0}, yaw = 0, pitch = 0.2, distance = 4, fov_y = 0.8}
+		target := raster.target_make(48, 36)
+		defer raster.target_destroy(&target)
+		raster.draw(&target, &s)
+		out: [dynamic]u32
+		append(&out, ..target.color)
+		return out
 	}
-	full, picture := draw_level(t, 128, .Game_Light)
-	quarter, _ := draw_level(t, 32, .Game_Light)
-	plain, _ := draw_level(t, 32, .Artistic)
-	// light 128 under x2 shows the picture as it is
-	testing.expectf(t, abs(full - picture) <= 4, "full light shows the texture as it is: %d, want %d", full, picture)
-	testing.expectf(t, full > 0 && quarter > 0, "both drawn: %d, %d", full, quarter)
-	testing.expectf(t, abs(quarter * 4 - full) <= 20, "light 32 is a quarter of light 128 in game light: %d vs %d", quarter, full)
-	testing.expectf(t, plain != quarter, "the usual preview ignores the baked light: %d vs %d", plain, quarter)
+	empty := frame(.Artistic, false)
+	working := frame(.Artistic, true)
+	game := frame(.Game_Light, true)
+	defer { delete(empty); delete(working); delete(game) }
+	differs :: proc(a, b: []u32) -> int { n := 0; for v, i in a do if v != b[i] do n += 1; return n }
+	testing.expect(t, differs(empty[:], working[:]) > 0, "the working view draws the player start")
+	testing.expectf(t, differs(empty[:], game[:]) == 0, "game light draws no marker: %d pixels differ", differs(empty[:], game[:]))
+}
+
+@(test)
+quake3_glowing_and_nolightmap_surfaces_keep_full_light :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	// The test level's two drawn surfaces have no lightmap and black vertex colours. A real
+	// lightmap lump (so the level counts as lit), but no page for them.
+	data := q3_test_bsp("")
+	defer delete(data)
+	out: [dynamic]u8
+	defer delete(out)
+	append(&out, ..data)
+	page := make([]u8, 128 * 128 * 3)
+	defer delete(page)
+	for len(out) % 4 != 0 do append(&out, 0)
+	quake.write_le32(out[:], 8 + 14 * 8, u32(len(out)))
+	quake.write_le32(out[:], 12 + 14 * 8, u32(len(page)))
+	append(&out, ..page)
+	so := int(quake.read_le32(out[:], 8 + 13 * 8))
+	for i in 0 ..< 3 do quake.write_le32(out[:], so + i * 104 + 28, 0xFFFFFFFF)   // lightmap -1
+	// shader 2 ("textures/missing/not_here") is surfaceparm nolightmap
+	sh := int(quake.read_le32(out[:], 8 + 1 * 8))
+	quake.write_le32(out[:], sh + 2 * 72 + 64, 0x400)
+
+	light_of :: proc(t: ^testing.T, data: []u8, game: string) -> map[string][3]u8 {
+		got := make(map[string][3]u8)
+		imp, ok, msg := quake3.read_bsp_level(data, game)
+		if msg != "" do delete(msg)
+		if !ok do return got
+		defer levels.destroy_imported_level(&imp)
+		meshes, names, _, _ := levels.build_imported_meshes(&imp)
+		defer {
+			for &m in meshes do scene.mesh_destroy(&m)
+			delete(meshes)
+			for n in names do delete(n)
+			delete(names)
+		}
+		for &m in meshes do for f in m.faces {
+			got[m.groups[f.group]] = light_at(&m, m.corners[f.first].light_uv)
+		}
+		return got
+	}
+	plain := light_of(t, out[:], "")
+	defer delete(plain)
+	testing.expectf(t, plain["textures/base_floor/skylight_spec"] == {0, 0, 0}, "a vertex-lit surface keeps its vertex colours: %v", plain["textures/base_floor/skylight_spec"])
+	testing.expectf(t, plain["textures/missing/not_here"] == {128, 128, 128}, "a nolightmap surface is at full light: %v", plain["textures/missing/not_here"])
+
+	// With the shader scripts: skylight_spec is a surface light, so it shows at full light too
+	game := test_temp_path(t)
+	baseq3 := strings.concatenate({game, "/baseq3"}, context.temp_allocator)
+	_ = os.make_directory_all(baseq3)
+	script := "textures/base_floor/skylight_spec\n{\n\tq3map_surfacelight 600\n}\n"
+	pk3 := quake3.build_pk3([]quake3.Zip_Entry{{name = "scripts/test.shader", data = transmute([]u8)script}})
+	defer delete(pk3)
+	_ = os.write_entire_file(strings.concatenate({baseq3, "/pak9.pk3"}, context.temp_allocator), pk3)
+	lit := light_of(t, out[:], game)
+	defer delete(lit)
+	testing.expectf(t, lit["textures/base_floor/skylight_spec"] == {128, 128, 128}, "a glowing surface without a lightmap is at full light: %v", lit["textures/base_floor/skylight_spec"])
 }

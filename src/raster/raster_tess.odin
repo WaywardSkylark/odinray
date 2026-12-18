@@ -345,7 +345,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		// Game light: a mesh with baked light is drawn in it alone, as the game does; one without
 		// keeps the usual preview
 		light_tex: ^Mesh_Group_Tex
-		if s.render_mode == .Game_Light && m.lightmap != "" do light_tex = mesh_light_texture(t, m, sh.mesh)
+		bright_tex: []^Mesh_Group_Tex
+		if s.render_mode == .Game_Light && m.lightmap != "" do light_tex, bright_tex = mesh_light_texture(t, m, sh.mesh)
 		pts := scene.mesh_points(m^)
 		max_tris := 0
 		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
@@ -382,6 +383,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					if int(n.material) >= 0 && int(n.material) < len(s.materials) do base = s.materials[n.material].color
 					tri = flat_tri(pw[0], pw[1], pw[2], face, base, false)
 					tri.light = light_tex
+					if int(f.group) < len(bright_tex) do tri.bright = bright_tex[f.group]
 					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
 				} else if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
@@ -453,8 +455,9 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 	for &set in t.tex_cache {
 		if set.mesh != mesh_id do continue
 		delete(set.groups)
+		delete(set.bright)
 		set.version = m.version
-		set.light = nil
+		set.light, set.bright = nil, nil
 		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
 		for g in 0 ..< len(m.groups) {
 			tex, ok, _ := texture.load_mesh_group(m, g)
@@ -473,15 +476,21 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 
 // A mesh's lightmap, kept with its group pictures (so one load per mesh version); call after
 // mesh_group_textures, which makes the entry.
-mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> ^Mesh_Group_Tex {
+mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> (light: ^Mesh_Group_Tex, bright: []^Mesh_Group_Tex) {
 	for &set in t.tex_cache {
 		if set.mesh != mesh_id || set.version != m.version do continue
 		if set.light == nil {
 			if tex, ok, _ := texture.texture_load(m.lightmap); ok do set.light = cached_group_tex(t, tex)
+			delete(set.bright)
+			set.bright = make([]^Mesh_Group_Tex, len(m.group_fullbright))
+			for uri, g in m.group_fullbright {
+				if uri == "" do continue
+				if tex, ok, _ := texture.texture_load(uri); ok do set.bright[g] = cached_group_tex(t, tex)
+			}
 		}
-		return set.light
+		return set.light, set.bright
 	}
-	return nil
+	return nil, nil
 }
 
 @(private)

@@ -77,6 +77,7 @@ Mesh_Textures :: struct {
 	version: u64,
 	groups:  []^Mesh_Group_Tex,
 	light:   ^Mesh_Group_Tex,   // the mesh's lightmap, or nil
+	bright:  []^Mesh_Group_Tex,   // per group: its fullbright texels (Mesh.group_fullbright), nil entries for none
 }
 
 Profile :: struct {
@@ -107,7 +108,7 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.tris)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
-	for set in t.tex_cache do delete(set.groups)
+	for set in t.tex_cache { delete(set.groups); delete(set.bright) }
 	delete(t.tex_cache)
 	for g in t.tex_groups {
 		delete(g.linear)
@@ -135,6 +136,7 @@ World_Tri :: struct {
 	tex: ^Mesh_Group_Tex,
 	uv0, uv1, uv2: [2]f32,
 	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
+	bright: ^Mesh_Group_Tex,  // Game light: the texels drawn unlit (read at uv0..2), or nil
 	luv0, luv1, luv2: [2]f32,
 }
 

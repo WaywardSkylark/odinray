@@ -52,6 +52,15 @@ lightmap_atlas_add :: proc(a: ^Lightmap_Atlas, w, h: int, rgb: []u8) -> (x, y: i
 	return bx + 1, by + 1, true
 }
 
+// Set a 1 x 1 block placed at (x, y), its border included, to one colour.
+lightmap_atlas_fill :: proc(a: ^Lightmap_Atlas, x, y: int, rgb: [3]u8) {
+	for yy in y - 1 ..= y + 1 do for xx in x - 1 ..= x + 1 {
+		if xx < 0 || yy < 0 || xx >= a.width || yy >= a.height do continue
+		d := (yy * a.width + xx) * 3
+		a.pixels[d], a.pixels[d + 1], a.pixels[d + 2] = rgb[0], rgb[1], rgb[2]
+	}
+}
+
 // Where sample (sx, sy) of a block placed at (x, y) is, in atlas pixels (sample centres at whole
 // sample coordinates). Corners keep pixels while the atlas grows; build_imported_meshes divides
 // by its final size.
