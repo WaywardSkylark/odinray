@@ -391,3 +391,14 @@ marker_clearance_names_messages_and_single_helpers :: proc(t: ^testing.T) {
 		delete(one2.solid)
 	}
 }
+
+@(test)
+marker_inside_a_glowing_sphere_is_clear :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	lamp := scene.add_material(&s, scene.Material{emission = {5, 5, 5}})
+	scene.add_node(&s, "Light", scene.Shape(scene.Sphere{radius = 2}), {0, 0, 0}, lamp)
+	a := scene.add_node(&s, "Landing", scene.Arrival{}, {0, 0, 0}, 0)
+	_, blocked := scene.marker_blocked(&s, a)
+	testing.expect(t, !blocked, "a glowing sphere is a light in the game, not a solid")
+}

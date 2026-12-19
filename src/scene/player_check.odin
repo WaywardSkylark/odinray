@@ -246,7 +246,10 @@ pc_marker_blocker :: proc(s: ^Scene, wlo, whi: Vec3) -> (solid: ^Node, blocked: 
 		case Cone:
 			hit = pc_cone_blocked(xf, sh, wlo, whi)
 		case Sphere:
-			hit = pc_sphere_blocked(xf, sh, wlo, whi)
+			// A glowing sphere exports as a light with no brush: nothing to be stuck in.
+			m := int(n.material)
+			glows := m >= 0 && m < len(s.materials) && max(s.materials[m].emission.x, s.materials[m].emission.y, s.materials[m].emission.z) > 1e-5
+			if !glows do hit = pc_sphere_blocked(xf, sh, wlo, whi)
 		case Heightfield:
 			hit = pc_heightfield_blocked(xf, sh, wlo, whi)
 		}
