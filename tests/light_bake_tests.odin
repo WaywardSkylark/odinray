@@ -110,7 +110,7 @@ light_bake_level_room_bakes_and_reads_back :: proc(t: ^testing.T) {
 	_ = scene.add_room_node(&s, &h, {0, 0, 0}, wall)
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	root := strings.concatenate({os.temp_directory(context.temp_allocator) or_else "", "/odinray-light-bake"}, context.temp_allocator)
+	root := test_temp_path(t, "odinray-light-bake")   // per run: suites sharing a machine must not share it
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)
 	defer os.remove_all(root)
