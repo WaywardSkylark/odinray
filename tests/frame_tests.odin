@@ -3,6 +3,7 @@
 // release on the tool column, the Things shelf and the tray.
 package tests
 
+import "core:math/linalg"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -12,13 +13,17 @@ import "src:trace"
 import "src:ui"
 
 @(private = "file")
-frame_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID, x, y: int) -> scene.Node_ID {
+frame_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID, x, y: int, ctrl := false) -> scene.Node_ID {
 	sel := selected
-	c.pointer = ui.Pointer{x = x, y = y, down = true, pressed = true}
+	// Each frame starts unblocked, as the main loop starts it: only an open list blocks.
+	c.pointer = ui.Pointer{x = x, y = y, down = true, pressed = true, ctrl = ctrl}
+	c.modal = false
 	sel = app.draw_panel(c, s, h, sel)
-	c.pointer = ui.Pointer{x = x, y = y, released = true}
+	c.pointer = ui.Pointer{x = x, y = y, released = true, ctrl = ctrl}
+	c.modal = false
 	sel = app.draw_panel(c, s, h, sel)
 	c.pointer = ui.Pointer{x = -1, y = -1}
+	c.modal = false
 	return app.draw_panel(c, s, h, sel)
 }
 
@@ -80,6 +85,73 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	_, still_box := crate.kind.(scene.Shape).(scene.Box)
 	testing.expectf(t, still_box && crate.xform.position == {2, 1, 0}, "the crate stays a box where it was, got %v at %v", crate.kind, crate.xform.position)
 	testing.expectf(t, h.at == at, "selecting is no edit, history %d -> %d", at, h.at)
+
+	// Ctrl+click on the shelf chooses several things; Group puts them under one plain parent,
+	// each staying where it is.
+	defer {
+		clear(&app.selected_also)
+		clear(&app.shelf_unfolded)
+		app.shelf_query_len = 0
+	}
+	ball_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_H / 2
+	sel = frame_click(&c, &s, &h, sel, shelf_x, ball_y)
+	testing.expect(t, sel == a, "a click on Ball selects it")
+	sel = frame_click(&c, &s, &h, sel, shelf_x, chip_y, ctrl = true)
+	testing.expectf(t, sel == a && len(app.selected_also) == 1 && app.selected_also[0] == b, "Ctrl+click adds Crate to the selection, %v", app.selected_also[:])
+	ball_at := scene.node_world_xform(&s, scene.find_node(&s, a)).position
+	crate_at := scene.node_world_xform(&s, scene.find_node(&s, b)).position
+	at = h.at
+	sel = frame_click(&c, &s, &h, sel, panellayout.CONTENT_X + 10, panellayout.CONTENT_Y + 40 + 9)   // Group
+	group := scene.find_node(&s, sel)
+	is_group := false
+	if group != nil do _, is_group = group.kind.(scene.Group)
+	testing.expect(t, is_group, "Group makes a group and selects it")
+	testing.expectf(t, scene.find_node(&s, a).parent == sel && scene.find_node(&s, b).parent == sel, "both are in it")
+	testing.expect(t, scene.undo(&s, &h) && scene.find_node(&s, a).parent == 0 && scene.find_node(&s, b).parent == 0 && scene.find_node(&s, sel).hidden, "one undo takes the whole group back")
+	testing.expect(t, scene.redo(&s, &h) && scene.find_node(&s, a).parent == sel, "and redo makes it again")
+	testing.expect(t, linalg.length(scene.node_world_xform(&s, scene.find_node(&s, a)).position - ball_at) < 1e-4 &&
+		linalg.length(scene.node_world_xform(&s, scene.find_node(&s, b)).position - crate_at) < 1e-4, "grouped things stay where they were")
+	// On the shelf the group is one row, folded; its + opens it to show what it holds.
+	testing.expectf(t, len(app.shelf_rows(&s, "")) == 2, "Box and the folded group, got %d rows", len(app.shelf_rows(&s, "")))
+	list_x := 640 - panellayout.SHELF_W + 3
+	row_fold_x := list_x + 1 + (panellayout.SHELF_W - 6 - 2 - ui.SHADOW) - 13 + 5
+	group_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_STEP + 9
+	sel = frame_click(&c, &s, &h, sel, row_fold_x, group_y)
+	testing.expectf(t, len(app.shelf_rows(&s, "")) == 4, "opened, it shows Ball and Crate under it, got %d rows", len(app.shelf_rows(&s, "")))
+	testing.expect(t, sel == group.id, "the fold button does not change the selection")
+	sel = frame_click(&c, &s, &h, sel, row_fold_x, group_y)
+	testing.expect(t, len(app.shelf_rows(&s, "")) == 2, "and folds again")
+	// The search box above the list: typing shows only the rows whose name holds it, even
+	// things inside a folded group.
+	search_y := panellayout.SHELF_SEARCH_Y + panellayout.SHELF_SEARCH_H / 2
+	sel = frame_click(&c, &s, &h, sel, list_x + 20, search_y)
+	c.text_input.bytes = transmute([]u8)string("CRA")
+	sel = app.draw_panel(&c, &s, &h, sel)
+	c.text_input = {}
+	query := string(app.shelf_query_buf[:app.shelf_query_len])
+	rows := app.shelf_rows(&s, query)
+	testing.expectf(t, query == "CRA" && len(rows) == 1 && rows[0].node.id == b, "the search finds Crate alone, %q gives %d rows", query, len(rows))
+	sel = frame_click(&c, &s, &h, sel, list_x + 1 + 20, panellayout.SHELF_ROW_Y + 9)
+	testing.expect(t, sel == b, "a found row selects its thing")
+	app.shelf_query_len = 0
+	c.focus_id = 0
+	// Ungroup frees them where they are, as one undo step.
+	sel = group.id
+	at = h.at
+	sel = frame_click(&c, &s, &h, sel, panellayout.CONTENT_X + panellayout.CONTENT_W / 2 + 10, panellayout.CONTENT_Y + 136 + 9)
+	testing.expect(t, scene.find_node(&s, a).parent == 0 && scene.find_node(&s, b).parent == 0 && scene.find_node(&s, group.id).hidden, "Ungroup frees them")
+	testing.expect(t, scene.undo(&s, &h) && scene.find_node(&s, a).parent == group.id && scene.find_node(&s, b).parent == group.id, "one undo groups them again")
+	testing.expect(t, scene.redo(&s, &h), "redo")
+	testing.expect(t, linalg.length(scene.find_node(&s, a).xform.position - ball_at) < 1e-4, "Ball stays where it was")
+
+	// The File menu still takes its choice with a box's size fields in the drawer.
+	sel = b
+	app.want_file_action = {}
+	sel = frame_click(&c, &s, &h, sel, panellayout.TOP_FILE_X + 10, panellayout.TOP_BUTTON_Y + 7)   // open it
+	row_y := panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + 2 * ui.ROW_H + ui.ROW_H / 2
+	sel = frame_click(&c, &s, &h, sel, panellayout.TOP_FILE_X + 10, row_y)
+	testing.expectf(t, int(app.want_file_action) == 2, "the File menu's second item is chosen, got %v", app.want_file_action)
+	app.want_file_action = {}
 
 	// The fold button folds the shelf and gives the picture its room.
 	fold_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W - 20 + 7

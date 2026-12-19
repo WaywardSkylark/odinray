@@ -2588,7 +2588,7 @@ main :: proc() {
 			}
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
-			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
+			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl}
 			panel.modal = confirm_kind != .None
 			panel.modal_all = confirm_kind != .None
 			panel.over_text = false   // draw_panel sets it again under the pointer
@@ -2618,7 +2618,7 @@ main :: proc() {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
 				quit_ctx.modal = false
-				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel)}
+				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false}
 				action_kind := confirm_kind
 				switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:

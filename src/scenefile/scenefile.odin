@@ -93,6 +93,26 @@ terrain_file_name :: proc(stem: string, id: scene.Node_ID) -> string {
 // With `base_dir` (the folder the scene is saved in), model files inside it are written relative
 // to it, so the scene and its models can move together. `stem` names the terrain height side
 // files; when empty it falls back to "scene".
+// The node indexes in writing order: as they are, but each parent moved up before its first child.
+@(private = "file")
+write_order :: proc(s: ^scene.Scene) -> []int {
+	order := make([dynamic]int, 0, len(s.nodes))
+	placed := make([]bool, len(s.nodes), context.temp_allocator)
+	place :: proc(s: ^scene.Scene, order: ^[dynamic]int, placed: []bool, k, depth: int) {
+		if placed[k] do return
+		placed[k] = true   // set first, so a parent loop cannot recurse forever
+		if p := s.nodes[k].parent; p != 0 && depth < 64 {
+			for &n, j in s.nodes do if n.id == p {
+				place(s, order, placed, j, depth + 1)
+				break
+			}
+		}
+		append(order, k)
+	}
+	for k in 0 ..< len(s.nodes) do place(s, &order, placed, k, 0)
+	return order[:]
+}
+
 write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", stem := "") -> string {
 	b := strings.builder_make(allocator)
 	w := Writer{b = &b, stem = stem}
@@ -200,15 +220,21 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 	}
 	// A skipped node has no written number; its children must point at 0. Numbered first, since a
 	// jump pad or teleporter names its arrival, which is written after it.
+	// Nodes go out in their order, except that a parent is written before its children (a group
+	// is made after the things it holds), as the reader needs.
+	order := write_order(s)
+	defer delete(order)
 	mapping := make([]int, len(s.nodes) + 1)
 	defer delete(mapping)
 	written := 0
-	for node in s.nodes {
+	for k in order {
+		node := s.nodes[k]
 		if !node_writable(s, node) do continue
 		written += 1
 		if int(node.id) < len(mapping) { mapping[int(node.id)] = written }
 	}
-	for node, i in s.nodes {
+	for k in order {
+		node := s.nodes[k]
 		// A mesh node names the file its mesh came from; one with no file cannot be written.
 		shape, _ := node.kind.(scene.Shape)
 		if !node_writable(s, node) {

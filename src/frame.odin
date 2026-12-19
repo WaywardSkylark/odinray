@@ -6,6 +6,7 @@ package main
 
 import "core:fmt"
 import "core:path/filepath"
+import "core:strings"
 import "src:maths"
 import "src:raster"
 import "src:panellayout"
@@ -33,6 +34,60 @@ ID_STAMP :: 640      // 640..659: shape and quality stamps
 ID_BALL :: 660       // 660..679: material stamps
 ID_SWATCH :: 680     // 680..689: paint colours
 ID_THING :: 1000     // 1000 + row: a chip on the Things shelf
+ID_SHELF_FOLD :: 3000   // 3000 + row: a group's fold button on the shelf
+ID_SHELF_SEARCH :: 690
+
+// The shelf's search text: rows whose name holds it are shown, flat, groups opened.
+shelf_query_buf: [32]u8
+shelf_query_len: int
+// The groups (and other parents) opened on the shelf to show the things inside; folded by default.
+shelf_unfolded: [dynamic]scene.Node_ID
+// Things selected along with `selected` by Ctrl+click on the shelf, for Group. Kept only while
+// `selected` is the thing it was picked with (selected_also_for).
+selected_also: [dynamic]scene.Node_ID
+selected_also_for: scene.Node_ID
+
+// Whether id is selected along with the main selection.
+is_selected_also :: proc(id: scene.Node_ID) -> bool {
+	for a in selected_also do if a == id do return true
+	return false
+}
+
+// One row of the shelf: a thing, how deep it sits, and whether it holds things of its own.
+Shelf_Row :: struct {
+	node:  ^scene.Node,
+	depth: int,
+	kids:  bool,
+}
+
+// The shelf's rows. With a search, every shown thing whose name holds it, flat; without, each
+// free-standing thing followed by what it holds when it is opened.
+shelf_rows :: proc(s: ^scene.Scene, query: string) -> []Shelf_Row {
+	rows := make([dynamic]Shelf_Row, context.temp_allocator)
+	if query != "" {
+		q := strings.to_lower(query, context.temp_allocator)
+		for &n in s.nodes do if !n.hidden && strings.contains(strings.to_lower(n.name, context.temp_allocator), q) {
+			append(&rows, Shelf_Row{node = &n})
+		}
+		return rows[:]
+	}
+	has_kids :: proc(s: ^scene.Scene, id: scene.Node_ID) -> bool {
+		for &n in s.nodes do if !n.hidden && n.parent == id do return true
+		return false
+	}
+	walk :: proc(s: ^scene.Scene, rows: ^[dynamic]Shelf_Row, parent: scene.Node_ID, depth: int) {
+		for &n in s.nodes do if !n.hidden && n.parent == parent {
+			kids := has_kids(s, n.id)
+			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids})
+			opened := false
+			for u in shelf_unfolded do if u == n.id do opened = true
+			if kids && opened && depth < 8 do walk(s, rows, n.id, depth + 1)
+		}
+	}
+	walk(s, &rows, 0, 0)
+	return rows[:]
+}
+
 
 // Whether the interface covers pixel x, y of a w by h window: the title bar, the tool column
 // and drawer, the shelf and the tray. Everything else is the picture.
@@ -177,28 +232,55 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 	if ui.block_button(c, ID_FOLD, fold, ">") do shelf_open = false
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
 
+	search := ui.Rect{x + 4, panellayout.SHELF_SEARCH_Y, panellayout.SHELF_W - 8, panellayout.SHELF_SEARCH_H}
+	_ = ui.text_field(c, ID_SHELF_SEARCH, search.x, search.y, search.w, search.h, shelf_query_buf[:], &shelf_query_len)
+	if shelf_query_len == 0 && c.focus_id != ID_SHELF_SEARCH {
+		ui.text_at(c, search, search.x + ui.PAD, search.y + (search.h - ui.GLYPH_H) / 2, "Find", ui.COLORS.dim)
+	}
+	ui.tooltip(c, search.x, search.y, search.w, search.h, "Type part of a name to show only the things it fits")
 	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - panellayout.SHELF_ROW_Y - 3}
-	shown := 0
-	for &n in s.nodes do if !n.hidden do shown += 1
+	rows := shelf_rows(s, string(shelf_query_buf[:shelf_query_len]))
+	shown := len(rows)
 	content := shown * panellayout.SHELF_ROW_STEP
 	if ui.inside(list, c.pointer.x, c.pointer.y) && c.pointer.wheel != 0 && !c.modal && content > list.h {
 		shelf_scroll -= c.pointer.wheel * panellayout.SHELF_ROW_STEP
 		c.changed = true
 	}
 	shelf_scroll = clamp(shelf_scroll, 0, max(content - list.h, 0))
-	row := 0
-	for &n in s.nodes {
-		if n.hidden do continue
+	for r, row in rows {
+		n := r.node
 		y := list.y + row * panellayout.SHELF_ROW_STEP - shelf_scroll
-		id := ID_THING + row
-		row += 1
 		if y + panellayout.SHELF_ROW_H + ui.SHADOW <= list.y || y >= list.y + list.h do continue
-		chip := ui.Rect{list.x + 1, y, list.w - 2 - ui.SHADOW, panellayout.SHELF_ROW_H}
-		if ui.thing_chip(c, id, chip, list, node_icon(&n), node_tint(s, &n), n.name, n.id == selected) {
-			selected = n.id
+		indent := min(r.depth, 3) * 5   // what a group holds sits a little in, under it
+		chip := ui.Rect{list.x + 1 + indent, y, list.w - 2 - ui.SHADOW - indent, panellayout.SHELF_ROW_H}
+		chosen := n.id == selected || (selected_also_for == selected && is_selected_also(n.id))
+		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), n.name, chosen) {
+			if c.pointer.ctrl && selected != 0 && n.id != selected {
+				// Ctrl+click adds the thing to the selection, or takes it out again.
+				if selected_also_for != selected do clear(&selected_also)
+				selected_also_for = selected
+				found := -1
+				for a, i in selected_also do if a == n.id do found = i
+				if found >= 0 do ordered_remove(&selected_also, found)
+				else do append(&selected_also, n.id)
+			} else {
+				selected = n.id
+				clear(&selected_also)
+			}
+		}
+		if r.kids {
+			// Drawn after the chip, so a click on it folds or opens rather than selecting.
+			at := -1
+			for u, i in shelf_unfolded do if u == n.id do at = i
+			fold := ui.Rect{chip.x + chip.w - 13, chip.y + 4, 11, 11}
+			if ui.block_button(c, ID_SHELF_FOLD + row, fold, "-" if at >= 0 else "+") {
+				if at >= 0 do ordered_remove(&shelf_unfolded, at)
+				else do append(&shelf_unfolded, n.id)
+			}
+			ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Close the group" if at >= 0 else "Show what the group holds")
 		}
 	}
-	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing yet", ui.COLORS.dim)
+	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing found" if shelf_query_len > 0 else "Nothing yet", ui.COLORS.dim)
 	return selected
 }
 

@@ -49,7 +49,9 @@ CONTENT_W :: PANEL_W - 8
 // The Things shelf on the right edge, which folds down to a strip.
 SHELF_W :: 88
 SHELF_FOLDED_W :: 14
-SHELF_ROW_Y :: TOP_H + 20
+SHELF_SEARCH_Y :: TOP_H + 20   // the search box above the list
+SHELF_SEARCH_H :: 14
+SHELF_ROW_Y :: SHELF_SEARCH_Y + SHELF_SEARCH_H + 4
 SHELF_ROW_H :: 19
 SHELF_ROW_STEP :: 22
 
