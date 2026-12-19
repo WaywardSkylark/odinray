@@ -86,7 +86,6 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		selected = scene.add_room_node(s, history, at, material)
 		sound.play(.Add)
 		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
-		want_focus = true
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A sealed room with a light and a player start")
 	y += panellayout.ADD_ROW_STEP

@@ -115,12 +115,10 @@ item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
 	old_import_len := app.import_len
-	old_want_focus := app.want_focus
 	old_edit_message := app.edit_message
 	app.import_len = 0
 	defer {
 		app.import_len = old_import_len
-		app.want_focus = old_want_focus
 		app.edit_message = old_edit_message
 	}
 
@@ -154,9 +152,11 @@ item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	testing.expect(t, item_id != 0, "item has an id")
 
 	room_y := panellayout.ADD_GAME_ITEM_Y + panellayout.ADD_ROW_STEP
+	camera := s.camera
 	room_id := item_ui_click_add_row(&c, &s, &h, room_y)
 	room := scene.find_node(&s, room_id)
 	testing.expect(t, room != nil && room.name == "Room", "Level room row still works below Game item")
+	testing.expect(t, s.camera == camera, "adding keeps the view where it is")
 }
 
 @(test)
@@ -372,4 +372,61 @@ item_ui_raster_marker_groups_selection_and_hash :: proc(t: ^testing.T) {
 	_ = scene.add_node(&ts, "Armor", scene.Node_Kind(scene.Item{kind = .Armor}), {0, 0.5, 2}, tmat)
 	hit, _, _ := trace.pick_part(&ts, scene.Ray{origin = {0, 0.5, 5}, dir = {0, 0, -1}})
 	testing.expectf(t, hit == box, "the raytracer ignores the item in front of the box (hit %d, box %d)", hit, box)
+}
+
+// One press and release on the Add drawer, with the dropdown list drawn over it as the frame does;
+// returns the thing added, if any.
+@(private = "file")
+item_ui_add_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, x, y: int) -> scene.Node_ID {
+	frame :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History) -> scene.Node_ID {
+		c.modal = false   // as the main loop starts each frame: only the open list itself blocks
+		sel := app.add_tab(c, s, h, 0, nil)
+		ui.overlays(c)
+		return sel
+	}
+	item_ui_press(c, x, y)
+	a := frame(c, s, h)
+	item_ui_release(c, x, y)
+	b := frame(c, s, h)
+	item_ui_clear_pointer(c)
+	last := frame(c, s, h)
+	return a if a != 0 else b if b != 0 else last
+}
+
+// Choosing a pickup and pressing Game item adds that pickup, each time the choice changes:
+// Rocket launcher, then Armor, then Health.
+@(test)
+item_ui_add_kind_choice_follows_each_change :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	canvas := item_ui_canvas_make(200, 360)
+	defer delete(canvas)
+	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
+	old_kind, old_import := app.add_item_kind, app.import_len
+	app.add_item_kind, app.import_len = 0, 0
+	defer app.add_item_kind, app.import_len = old_kind, old_import
+
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	y := panellayout.ADD_GAME_ITEM_Y
+	kind_x := X + panellayout.ADD_ITEM_BTN_W + 2
+	kind_w := W - panellayout.ADD_ITEM_BTN_W - 2
+	list_y := y + panellayout.ADD_BUTTON_H
+	rows := len(app.ITEM_KINDS) * ui.ROW_H
+	if list_y + rows > c.h && y - rows >= 0 do list_y = y - rows
+	kinds := app.ITEM_KINDS
+	for want in ([3]scene.Item_Kind{.Rocket_Launcher, .Armor, .Health}) {
+		row := -1
+		for k, i in kinds do if k == want do row = i
+		item_ui_add_click(&c, &s, &h, kind_x + kind_w / 2, y + panellayout.ADD_BUTTON_H / 2)   // open the list
+		item_ui_add_click(&c, &s, &h, kind_x + 10, list_y + row * ui.ROW_H + ui.ROW_H / 2)   // choose
+		id := item_ui_add_click(&c, &s, &h, X + 10, y + panellayout.ADD_BUTTON_H / 2)   // Game item
+		n := scene.find_node(&s, id)
+		item: scene.Item
+		is_item := false
+		if n != nil do item, is_item = n.kind.(scene.Item)
+		testing.expectf(t, is_item && item.kind == want, "Game item adds %v, got %v", want, item.kind)
+	}
 }

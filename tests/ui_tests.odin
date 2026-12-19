@@ -572,6 +572,7 @@ text_field_full_buffer_empty_submit_and_escape :: proc(t: ^testing.T) {
 	press_at(&ctx, 20, 12)
 	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
 	ctx.pointer = {x = 20, y = 12}
+	ctx.text_fresh = false   // typing has begun: keys now add to the text rather than replace it
 	ctx.text_input.bytes = []u8{'z'}
 	_ = ui.text_field(&ctx, 5, 5, 5, 150, 22, buf[:], &n)
 	testing.expect(t, n == 4 && buf[3] == 'd', "a full buffer ignores extra bytes")
@@ -813,4 +814,32 @@ color_field_hsv_round_trips :: proc(t: ^testing.T) {
 		back := ui.linear_from_hsv(ui.hsv_from_linear(c))
 		for i in 0 ..< 3 do testing.expectf(t, abs(back[i] - c[i]) < 1e-4, "%v comes back as %v", c, back)
 	}
+}
+
+// A click into a text field selects its text: the first key typed replaces it, like a number
+// field; once typing has started, keys add to it.
+@(test)
+ui_text_field_click_selects_all :: proc(t: ^testing.T) {
+	fb := make([]u32, 200 * 60)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 200, h = 60, pointer = {x = -1, y = -1}}
+	buf: [32]u8
+	n := copy(buf[:], "Sphere")
+	c.pointer = ui.Pointer{x = 20, y = 15, down = true, pressed = true}
+	_ = ui.text_field(&c, 7, 10, 10, 120, 16, buf[:], &n)
+	c.pointer = ui.Pointer{x = 20, y = 15, released = true}
+	c.text_input.bytes = transmute([]u8)string("Ro")
+	_ = ui.text_field(&c, 7, 10, 10, 120, 16, buf[:], &n)
+	c.text_input.bytes = transmute([]u8)string("ck")
+	_ = ui.text_field(&c, 7, 10, 10, 120, 16, buf[:], &n)
+	testing.expectf(t, string(buf[:n]) == "Rock", "typing replaces the name, got %q", string(buf[:n]))
+	// Backspace first clears it all.
+	c.focus_id = 0
+	c.pointer = ui.Pointer{x = 20, y = 15, down = true, pressed = true}
+	c.text_input.bytes = nil
+	_ = ui.text_field(&c, 7, 10, 10, 120, 16, buf[:], &n)
+	c.pointer = {x = -1, y = -1}
+	c.text_input.backspace = true
+	_ = ui.text_field(&c, 7, 10, 10, 120, 16, buf[:], &n)
+	testing.expectf(t, n == 0, "backspace clears the selected name, %d left", n)
 }
