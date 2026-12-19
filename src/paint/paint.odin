@@ -90,8 +90,9 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
 	}
-	// The tile sheet is painted where it is: its faces share tiles on purpose.
-	if m.groups[group] != scene.TILES_GROUP {
+	// The tile sheet is painted where it is: its faces share tiles on purpose. A picture odinray
+	// painted (its file carries the mark) keeps its places too: odinray or the user laid them out.
+	if m.groups[group] != scene.TILES_GROUP && !paint_file_is_ours(m, group) {
 		if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id); !rok do return nil, false, rmsg
 	}
 	m = scene.find_mesh(s, mesh_id)
@@ -570,4 +571,13 @@ paint_export_images :: proc(m: scene.Mesh, stem: string) -> (images: [dynamic]st
 		images[g] = abs if aerr == nil else path
 	}
 	return
+}
+
+// Whether a group's picture is a file odinray's paint wrote (it carries the mark).
+@(private)
+paint_file_is_ours :: proc(m: ^scene.Mesh, group: int) -> bool {
+	path := texture.resolve_mesh_group_image(m, group)
+	if path == "" || strings.has_prefix(path, "data:") do return false
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	return err == nil && paint_png_is_ours(data)
 }
