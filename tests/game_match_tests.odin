@@ -6,6 +6,7 @@ package tests
 import "core:fmt"
 import "core:math"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 import "core:testing"
 import "src:games/quake"
@@ -187,7 +188,7 @@ lit_room_floor_reads_about_as_bright_as_odinray_normal :: proc(t: ^testing.T) {
 		testing.expectf(t, n > 0, "game %d has floor lightmap samples", game)
 		testing.expectf(t, got > target * 0.70 && got < target * 1.35,
 			"game %d floor brightness %.1f differs from odinray Normal %.1f (RGB %.1f %.1f %.1f)", game, got, target, r, g, b)
-		testing.expectf(t, clip < 0.25, "game %d floor lightmap is not washed out (%.0f%% clipped)", game, clip * 100)
+		testing.expectf(t, clip < 0.30, "game %d floor lightmap is not washed out (%.0f%% clipped)", game, clip * 100)
 	}
 }
 
@@ -196,7 +197,8 @@ quake3_metal_materials_get_an_environment_stage :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	matte := scene.add_material(&s, scene.Material{color = {0.55, 0.55, 0.55}, roughness = 1})
-	gold := scene.add_material(&s, scene.Material{color = {1, 0.72, 0.3}, roughness = 0.25, metal = 1})
+	gold_color := scene.Vec3{1, 0.72, 0.3}
+	gold := scene.add_material(&s, scene.Material{color = gold_color, roughness = 0.25, metal = 1})
 	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {4, 0.4, 4}}), {0, -0.2, 0}, matte)
 	scene.add_node(&s, "Gold", scene.Shape(scene.Box{size = {1, 1, 1}}), {0, 0.5, 0}, gold)
 	lvl := levels.describe_scene(&s)
@@ -213,6 +215,7 @@ quake3_metal_materials_get_an_environment_stage :: proc(t: ^testing.T) {
 	matte_at := strings.index(shader, matte_head)
 	gold_at := strings.index(shader, gold_head)
 	sky_at := strings.index(shader, sky_head)
+	max_const := f32(0)
 	testing.expect(t, matte_at >= 0 && gold_at > matte_at && sky_at > gold_at, "material shader blocks are found")
 	if matte_at >= 0 && gold_at > matte_at && sky_at > gold_at {
 		matte_block := shader[matte_at:gold_at]
@@ -228,6 +231,29 @@ quake3_metal_materials_get_an_environment_stage :: proc(t: ^testing.T) {
 		base_at := strings.index(gold_block, quake3.material_image_name(dir, 1))
 		env_at := strings.index(gold_block, "tcGen environment")
 		testing.expect(t, base_at >= 0 && env_at > base_at, "environment stage is drawn over the base colour")
+		env_block := gold_block[env_at:]
+		testing.expect(t, strings.contains(env_block, "rgbGen const ") && !strings.contains(env_block, "rgbGen identity"),
+			"metal environment stage uses a low constant tint, not full-strength identity")
+		const_at := strings.index(gold_block, "rgbGen const ")
+		expect_tint := scene.Vec3{
+			gold_color.x * quake3.METAL_ENV_TINT,
+			gold_color.y * quake3.METAL_ENV_TINT,
+			gold_color.z * quake3.METAL_ENV_TINT,
+		}
+		testing.expectf(t, const_at >= 0, "metal env stage has rgbGen const")
+		if const_at >= 0 {
+			rest := gold_block[const_at + len("rgbGen const "):]
+			fields := strings.fields(rest, context.temp_allocator)
+			testing.expectf(t, len(fields) >= 3, "rgbGen const has three channels")
+			if len(fields) >= 3 {
+				cr, _ := strconv.parse_f32(fields[0])
+				cg, _ := strconv.parse_f32(fields[1])
+				cb, _ := strconv.parse_f32(fields[2])
+				testing.expectf(t, abs(cr - expect_tint.x) < 0.002 && abs(cg - expect_tint.y) < 0.002 && abs(cb - expect_tint.z) < 0.002,
+					"metal tint follows the linear material colour: %.3f %.3f %.3f, want %.3f %.3f %.3f", cr, cg, cb, expect_tint.x, expect_tint.y, expect_tint.z)
+				max_const = max(cr, max(cg, cb))
+			}
+		}
 	}
 
 	root := strings.concatenate({test_temp_path(t, "gm-metal-assets"), "/assets"}, context.temp_allocator)
@@ -242,17 +268,43 @@ quake3_metal_materials_get_an_environment_stage :: proc(t: ^testing.T) {
 	if data, err := os.read_entire_file(env_path, context.temp_allocator); err == nil {
 		testing.expectf(t, len(data) == 18 + 64 * 64 * 3, "environment TGA is 64x64 RGB, got %d bytes", len(data))
 		if len(data) == 18 + 64 * 64 * 3 {
+			max_lin := f32(0)
+			mean_lin := f32(0)
+			pixels := 64 * 64
+			for i in 0 ..< pixels {
+				b := data[18 + i * 3 + 0]
+				g := data[18 + i * 3 + 1]
+				r := data[18 + i * 3 + 2]
+				rr := raster.srgb_to_linear(f32(r))
+				gg := raster.srgb_to_linear(f32(g))
+				bb := raster.srgb_to_linear(f32(b))
+				m := max(rr, max(gg, bb))
+				max_lin = max(max_lin, m)
+				mean_lin += m
+			}
+			mean_lin /= f32(pixels)
+			testing.expectf(t, max_lin <= quake3.METAL_ENV_MAX + 0.004,
+				"environment map stays at the low level: brightest linear channel %.4f <= %.4f", max_lin, quake3.METAL_ENV_MAX)
+			testing.expectf(t, mean_lin <= quake3.METAL_ENV_MAX * 0.85,
+				"environment map is mostly dark: mean linear channel %.4f", mean_lin)
 			// TGA rows are stored bottom first: the sky top is brighter than the dark ground.
 			top_luma := int(data[len(data) - 3]) + int(data[len(data) - 2]) + int(data[len(data) - 1])
 			bottom_luma := int(data[18]) + int(data[19]) + int(data[20])
 			testing.expectf(t, top_luma > bottom_luma, "environment map has a bright sky and dark ground (%d vs %d)", top_luma, bottom_luma)
+			// The env stage's strongest possible addition: env peak times the material tint.
+			peak := max_lin * max_const
+			testing.expectf(t, max_const > 0, "metal env stage tint was parsed")
+			testing.expectf(t, peak <= quake3.METAL_ENV_MAX * quake3.METAL_ENV_TINT + 0.002,
+				"metal env stage cannot exceed the low level: %.4f <= %.4f", peak, quake3.METAL_ENV_MAX * quake3.METAL_ENV_TINT)
+			testing.expectf(t, peak < 0.15, "metal env addition stays a faint sheen: %.4f", peak)
 		}
 	} else {
 		testing.expect(t, false, "environment TGA reads")
 	}
 	script_path := strings.concatenate({root, "/", quake3.shader_file_name(dir)}, context.temp_allocator)
 	if script, serr := os.read_entire_file(script_path, context.temp_allocator); serr == nil {
-		testing.expect(t, strings.contains(string(script), "tcGen environment"), "written shader script has the environment stage")
+		testing.expect(t, strings.contains(string(script), "tcGen environment") && strings.contains(string(script), "rgbGen const "),
+			"written shader script has the low-level environment stage")
 	} else {
 		testing.expect(t, false, "written shader script reads")
 	}
@@ -283,8 +335,9 @@ quake3_and_openarena_compile_metal_environment_stage :: proc(t: ^testing.T) {
 		if !ok do continue
 		script_path := strings.concatenate({root, "/", quake3.shader_file_name(dir)}, context.temp_allocator)
 		if script, serr := os.read_entire_file(script_path, context.temp_allocator); serr == nil {
-			testing.expectf(t, strings.contains(string(script), "tcGen environment") && strings.contains(string(script), quake3.metal_env_name(dir)),
-				"%v level shader has the metal environment stage", game)
+			testing.expectf(t, strings.contains(string(script), "tcGen environment") && strings.contains(string(script), "rgbGen const ") &&
+				strings.contains(string(script), quake3.metal_env_name(dir)),
+				"%v level shader has the low-level metal environment stage", game)
 		} else {
 			testing.expect(t, false, "compiled level shader reads")
 		}

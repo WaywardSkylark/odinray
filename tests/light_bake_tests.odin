@@ -128,7 +128,8 @@ light_bake_level_room_bakes_and_reads_back :: proc(t: ^testing.T) {
 	a, one, two := lightmap_lump(plain), lightmap_lump(baked[0]), lightmap_lump(baked[1])
 	testing.expect(t, len(a) > 0 && len(a) == len(one) && len(one) == len(two), "same lightmap pages in all three")
 	testing.expect(t, string(one) != string(a), "the baked lightmaps differ from q3map2's")
-	// The room's lamp lights it about as brightly as q3map2 lights it from the same lamp.
+	// The bake includes one diffuse bounce while plain q3map2 lights only direct light, so the
+	// baked lightmap is a little brighter than q3map2's for the same lamp (and both use linear bytes).
 	mean :: proc(lump: []u8) -> f64 {
 		sum, n := 0, 0
 		for i := 0; i + 2 < len(lump); i += 3 {
@@ -138,7 +139,7 @@ light_bake_level_room_bakes_and_reads_back :: proc(t: ^testing.T) {
 		return f64(sum) / f64(max(n, 1))
 	}
 	ratio := mean(one) / max(mean(a), 1e-9)
-	testing.expectf(t, ratio > 0.8 && ratio < 1.2, "baked room brightness is %.2f of q3map2's", ratio)
+	testing.expectf(t, ratio > 1.15 && ratio < 1.8, "baked room brightness is %.2f of q3map2's", ratio)
 	testing.expect(t, string(one) == string(two), "a fixed seed bakes the same bytes twice")
 	// q3map2 reads the baked BSP back and writes its lightmaps out.
 	state, _, errout, err := os.process_exec({working_dir = root, command = {q3map2, "-game", "quake3", "-export", baked[0]}}, context.temp_allocator)
