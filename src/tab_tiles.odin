@@ -6,13 +6,20 @@
 package main
 
 import "core:fmt"
+import "core:math/linalg"
 import "src:paint"
 import "src:panellayout"
 import "src:scene"
 import "src:texture"
 import "src:ui"
 
-paint_tiles := false            // the Paint tab is on Tiles, not Brush
+// What a drag on the model paints in the Paint tab.
+Paint_Kind :: enum {
+	Picture,   // a picture on the model, with the soft brush
+	Colours,   // the corner colours (as Prelight fills them), with the same brush
+	Tiles,     // whole tiles of a small sheet on faces, by clicking them
+}
+paint_kind: Paint_Kind
 tile_pick := 0                  // the tile clicked faces get
 tile_size := paint.SHEET_TILE   // pixels a side of one tile on the sheet
 tile_turns := 0                 // quarter turns clockwise
@@ -81,8 +88,8 @@ tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
 	Y :: panellayout.PAINT_COLOR_Y
-	SHEET_BOX :: 72
-	ZOOM_BOX :: 66
+	SHEET_BOX :: 64
+	ZOOM_BOX :: 64
 	mesh_id: scene.Mesh_ID
 	if n != nil {
 		if ref, is_mesh := mesh_ref_of(n); is_mesh do mesh_id = ref.mesh
@@ -171,13 +178,75 @@ tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 		}
 		ui.tooltip(c, bx, row, bw, 18, fmt.tprintf("Tiles %d pixels a side", size))
 	}
+	// Where the sheet comes from, and laying one tile over several faces.
 	row += 22
-	if ui.button(c, 275, X, row, W - ui.SHADOW, 18, "Load tile picture...") && mesh_id != 0 {
+	if ui.button(c, 275, X, row, half, 18, "Picture...") && mesh_id != 0 {
 		request_file_dialog(.Tile_Sheet, "")
 	}
-	ui.tooltip(c, X, row, W - ui.SHADOW, 18, "Use a small picture (8 to 256 pixels a side) as the tile sheet")
+	ui.tooltip(c, X, row, half, 18, "Use a small picture (8 to 256 pixels a side) as the tile sheet")
+	lay_face := ui.COLORS.accent if tile_lay > 0 else ui.COLORS.button
+	lay := ui.Rect{X + half + 2, row, half, 18}
+	if ui.block_button(c, 286, lay, "Lay flat", lay_face, mesh_id != 0) {
+		tile_lay = 0 if tile_lay > 0 else 1
+		tile_lay_mesh = mesh_id
+	}
+	ui.tooltip(c, lay.x, lay.y, lay.w, lay.h, "Stretch the tile over several faces: click where its top left, top right and bottom left go")
+
+	// Fewer colours on the sheet, as old consoles kept their pictures.
 	row += 22
-	ui.label(c, X, row + 2, "Click faces to tile them" if mesh_id != 0 else "Pick a model to tile", true)
+	for count, i in ([2]int{16, 256}) {
+		bx := X + i * (half + 2)
+		if ui.button(c, 287 + i, bx, row, half, 18, fmt.tprintf("%d colours", count), nil, own != nil) {
+			if got, ok := paint.sheet_fewer_colours(s, history, mesh_id, count); ok {
+				edit_message = fmt.bprintf(edit_message_buf[:], "the tile sheet has %d colours now", got)
+			}
+		}
+		ui.tooltip(c, bx, row, half, 18, fmt.tprintf("Bring the tile sheet down to %d colours that suit it", count))
+	}
+}
+
+// Lay flat: the clicks on the model, in the model's own space. tile_lay is the next one (1 to 3),
+// 0 when not laying.
+tile_lay := 0
+tile_lay_mesh: scene.Mesh_ID
+tile_lay_points: [3]scene.Vec3
+
+// A click on the model while laying flat, at a world point. The third lays the tile: one undo step.
+tiles_lay_click :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node, mesh_id: scene.Mesh_ID, world: scene.Vec3) {
+	if tile_lay < 1 || tile_lay > 3 || mesh_id != tile_lay_mesh {
+		tile_lay = 0
+		return
+	}
+	xf := scene.node_world_xform(s, n)
+	tile_lay_points[tile_lay - 1] = linalg.quaternion_mul_vector3(linalg.quaternion_inverse(xf.rotation), world - xf.position) / xf.scale
+	if tile_lay < 3 {
+		tile_lay += 1
+		return
+	}
+	tile_lay = 0
+	before := scene.mesh_edit_begin(s, mesh_id)
+	attached := false
+	if _, g := paint.sheet_of(s, mesh_id); g < 0 {
+		paint.sheet_attach(s, mesh_id, paint.SHEET_SIZE, paint.SHEET_SIZE, paint.sheet_starter_pixels())
+		attached = true
+	}
+	count := 0
+	if tex, g := paint.sheet_of(s, mesh_id); tex != nil {
+		if m := scene.find_mesh(s, mesh_id); m != nil {
+			p := tile_lay_points
+			count = scene.mesh_tile_lay_flat(m, g, p[0], p[1], p[2], tex.width, tex.height, tile_size, tile_pick)
+		}
+	}
+	if count > 0 || attached {   // a sheet given to the model is part of the step too
+		scene.mesh_edit_commit(s, history, mesh_id, before)
+	} else {
+		scene.mesh_destroy(&before)
+	}
+	if count > 0 {
+		edit_message = fmt.bprintf(edit_message_buf[:], "the tile lies over %d faces", count)
+	} else {
+		edit_message = fmt.bprintf(edit_message_buf[:], "no face lies inside those three points, facing you: try again")
+	}
 }
 
 // Use a picture as the selected model's tile sheet: one undo step.

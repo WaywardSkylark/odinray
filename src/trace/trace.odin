@@ -107,6 +107,7 @@ Flat_Scene :: struct {
 	has_emitters: bool,
 	diffuse_bounce: bool,
 	bake:      bool,   // lightmap bake: the sky arrives only through rays that escape (see bake_prepare)
+	no_shadows: bool,  // Prelight without shadows: the sun and lamps reach every point that faces them
 	has_glass: bool,
 	lamp_samples: int,
 	lamp_exhaustive: bool,   // sample every lamp (tests and reference); false = importance sampled
