@@ -254,6 +254,53 @@ export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: s
 	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa)", game)
 }
 
+// Marker warnings --------------------------------------------------------------------------
+
+// The first blocked marker's message, naming the selected marker `id` when it is blocked and
+// otherwise the first blocked marker in node order. Writes into buf; returns "", false when no
+// marker is blocked.
+marker_place_notice :: proc(s: ^scene.Scene, id: scene.Node_ID, buf: []u8) -> (text: string, blocked: bool) {
+	if s == nil do return "", false
+	blocks := scene.marker_blocks(s)
+	defer marker_blocks_free(blocks)
+	if len(blocks) == 0 do return "", false
+	chosen := blocks[0]
+	for b in blocks {
+		if b.id == id {
+			chosen = b
+			break
+		}
+	}
+	first := scene.marker_first_text(chosen, context.temp_allocator)
+	if len(buf) == 0 do return "", true
+	return fmt.bprintf(buf, "%s", first), true
+}
+
+// All marker warnings as one message for an export, or "" when every marker is clear.
+export_marker_note :: proc(s: ^scene.Scene, allocator := context.temp_allocator) -> string {
+	if s == nil do return ""
+	blocks := scene.marker_blocks(s)
+	defer marker_blocks_free(blocks)
+	if len(blocks) == 0 do return ""
+	return scene.marker_block_message(blocks, allocator)
+}
+
+// Keep an export's own note and the marker warning together in one message.
+combine_export_message :: proc(message, warning: string, allocator := context.temp_allocator) -> string {
+	if warning == "" do return message
+	if message == "" do return warning
+	return strings.concatenate({message, "; ", warning}, allocator)
+}
+
+@(private = "file")
+marker_blocks_free :: proc(blocks: []scene.Marker_Block) {
+	for b in blocks {
+		delete(b.name)
+		delete(b.solid)
+	}
+	delete(blocks)
+}
+
 // Export the scene as a level of the named game. The caller owns message when not "".
 // bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer.
 export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false) -> (ok: bool, message: string) {
@@ -262,7 +309,21 @@ export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, pr
 	baker: ^trace.Baker
 	if bake && (game == "q3" || game == "oa") do baker = trace.bake_prepare(s)
 	defer trace.bake_free(baker)
-	return export_level_description(&lvl, game, out_path, game_dir, progress, baker)
+	ok, message = export_level_description(&lvl, game, out_path, game_dir, progress, baker)
+	if ok {
+		warning := export_marker_note(s, context.allocator)
+		if warning != "" {
+			if message == "" {
+				message = warning
+			} else {
+				combined := combine_export_message(message, warning, context.allocator)
+				delete(message)
+				delete(warning)
+				message = combined
+			}
+		}
+	}
+	return
 }
 
 // The tracer behind quake3's lightmap bake. Its progress becomes a percentage on the export's
@@ -309,6 +370,69 @@ notice_is_error :: proc(text: string) -> bool {
 	low := strings.to_lower(text, context.temp_allocator)
 	for needle in ([9]string{"could not", "failed", "error", "exists:", "needs ", "works on", "not available", "cannot", "can't"}) {
 		if strings.contains(low, needle) do return true
+	}
+	return false
+}
+
+// Remember the selected marker across frames and warn when it is first selected or moves.
+Marker_Watch :: struct {
+	id:          scene.Node_ID,
+	pos:         maths.Vec3,
+	tracked:     bool,
+	warning_on:  bool,
+	warning:     [160]u8,
+	warning_len: int,
+}
+
+marker_world_position :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (pos: maths.Vec3, marker: bool) {
+	n := scene.find_node(s, id)
+	if n == nil || n.hidden || !scene.is_level_marker(n) do return {}, false
+	return scene.node_world_xform(s, n).position, true
+}
+
+marker_watch_frame :: proc(s: ^scene.Scene, selected: scene.Node_ID, watch: ^Marker_Watch,
+	notice: ^string, notice_buf: []u8, notice_until: ^time.Time, status_at: ^time.Time) -> bool {
+	pos, is_marker := marker_world_position(s, selected)
+	if !is_marker {
+		watch.tracked = false
+		if watch.warning_on {
+			if notice^ == string(watch.warning[:watch.warning_len]) {
+				notice^ = ""
+				notice_until^ = {}
+				status_at^ = {}
+				watch.warning_on = false
+				return true
+			}
+			watch.warning_on = false
+		}
+		return false
+	}
+	fresh := !watch.tracked || watch.id != selected
+	moved := watch.tracked && watch.id == selected && watch.pos != pos
+	watch.id = selected
+	watch.pos = pos
+	watch.tracked = true
+	if !fresh && !moved do return false
+	text, blocked := marker_place_notice(s, selected, notice_buf)
+	if blocked && text != "" {
+		notice^ = text
+		notice_until^ = time.time_add(time.now(), 4 * time.Second)
+		status_at^ = {}
+		n := min(len(text), len(watch.warning) - 1)
+		copy(watch.warning[:], text[:n])
+		watch.warning_len = n
+		watch.warning_on = true
+		return true
+	}
+	if watch.warning_on {
+		if notice^ == string(watch.warning[:watch.warning_len]) {
+			notice^ = ""
+			notice_until^ = {}
+			status_at^ = {}
+			watch.warning_on = false
+			return true
+		}
+		watch.warning_on = false
 	}
 	return false
 }
@@ -1283,6 +1407,7 @@ main :: proc() {
 	notice_buf: [160]u8
 	notice_until: time.Time
 	selected: scene.Node_ID      // 0 is nothing
+	marker_watch: Marker_Watch   // the selected marker and where it was last checked
 	panel := ui.Context{w = w, h = h}
 	started := time.now()        // hover hints count from here
 	panel_drag := false          // the current drag began on the panel
@@ -2262,6 +2387,7 @@ main :: proc() {
 			sculpt_press_consumed = false
 		}
 		if input.wheel != 0 && !over_panel do scene.orbit(&s, 0, 0, 1 - input.wheel * 0.1)
+		if marker_watch_frame(&s, selected, &marker_watch, &notice, notice_buf[:], &notice_until, &status_at) do changed = true
 
 		// New and Open replace the whole scene: drop the old renderer snapshot and viewport caches.
 		if drawn_scene_number != game_scene_number {
@@ -2481,6 +2607,7 @@ main :: proc() {
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				status_at = {}
 			}
+			if marker_watch_frame(&s, selected, &marker_watch, &notice, notice_buf[:], &notice_until, &status_at) do changed = true
 			if selected != was || panel_tab != tab_before ||
 			   rig_weights_on != weights_before || rig_xray != xray_before ||
 			   rig_weight_mode != weight_mode_before || rig_selected_bone != bone_before ||
