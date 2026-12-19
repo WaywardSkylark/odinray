@@ -76,7 +76,18 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		fix := ui.Rect{card.x + 4, card.y + card.h - panellayout.PAINT_FIX_H - 4, card.w - 8 - ui.SHADOW, panellayout.PAINT_FIX_H}
 		switch target {
 		case .Paintable:
-			prelight_row(c, s, history, n, fix)
+			if paint_kind == .Picture {
+				// Where the faces sit on the picture: the editor opens in place of the brush.
+				if ui.block_button(c, 297, fix, "Places..." if !places_open else "Places: done", ui.COLORS.accent if places_open else ui.COLORS.button) {
+					places_open = !places_open
+					if places_open {
+						if ref, is_mesh := mesh_ref_of(n); is_mesh do places_prepare(s, history, ref.mesh)
+					}
+				}
+				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Move, turn, scale or flip where the faces sit on the picture")
+			} else {
+				prelight_row(c, s, history, n, fix)
+			}
 		case .Convertible:
 			if ui.block_button(c, 124, fix, "Make it paintable", ui.COLORS.hover) {
 				if make_editable(s, history, n.id) {
@@ -90,6 +101,10 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 	}
 
+	if paint_kind == .Picture && places_open && target == .Paintable {
+		places_panel(c, s, history, n)
+		return selected
+	}
 	if paint_kind == .Colours {
 		colours_panel(c)
 		return selected

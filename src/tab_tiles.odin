@@ -264,7 +264,6 @@ tiles_load_picture :: proc(s: ^scene.Scene, history: ^scene.History, mesh_id: sc
 }
 
 // A part of a sheet (sx, sy, sw, sh in pixels) drawn into r, each texel a hard square.
-@(private = "file")
 draw_sheet_pixels :: proc(c: ^ui.Context, r: ui.Rect, pixels: []u8, w, h: int, sx, sy, sw, sh: int) {
 	if sw <= 0 || sh <= 0 || r.w <= 0 || r.h <= 0 do return
 	for y in 0 ..< r.h {
@@ -279,7 +278,6 @@ draw_sheet_pixels :: proc(c: ^ui.Context, r: ui.Rect, pixels: []u8, w, h: int, s
 	}
 }
 
-@(private = "file")
 outline :: proc(c: ^ui.Context, r: ui.Rect, colour: u32) {
 	ui.fill_rect(c.framebuffer, c.w, c.h, r.x, r.y, r.w, 1, colour)
 	ui.fill_rect(c.framebuffer, c.w, c.h, r.x, r.y + r.h - 1, r.w, 1, colour)
