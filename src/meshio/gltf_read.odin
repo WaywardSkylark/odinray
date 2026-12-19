@@ -241,6 +241,7 @@ Gltf_Pending :: struct {
 	uvs:          [dynamic][2]f32,
 	has_uv:       bool,
 	luvs:         [dynamic][2]f32,   // TEXCOORD_1: where the mesh's lightmap is read (odinray's own files)
+	colors:       [dynamic][4]u8,    // COLOR_0: corner colours (Prelight), alpha dropped
 	smooth:       bool,   // the file gave normals: the model is meant to look curved
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
@@ -486,6 +487,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	pending.indices.allocator = context.temp_allocator
 	pending.uvs.allocator = context.temp_allocator
 	pending.luvs.allocator = context.temp_allocator
+	pending.colors.allocator = context.temp_allocator
 	pending.face_smooth.allocator = context.temp_allocator
 	pending.target_names.allocator = context.temp_allocator
 	pending.skin_bones.allocator = context.temp_allocator
@@ -559,6 +561,20 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 		if luv_idx, lok := gltf_int(tluv); lok {
 			if luvs, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, luv_idx, 2); vok && len(luvs) / 2 == count {
 				for i in 0 ..< count do append(&pending.luvs, [2]f32{luvs[i * 2], luvs[i * 2 + 1]})
+			}
+		}
+	}
+	// COLOR_0 is RGB or RGBA; a file whose colours can't be read opens without them.
+	if tcol, has_col := attrs["COLOR_0"]; has_col {
+		if col_idx, cok := gltf_int(tcol); cok {
+			for comps in ([2]int{4, 3}) {
+				cols, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, col_idx, comps)
+				if !vok || len(cols) / comps != count do continue
+				for i in 0 ..< count {
+					b :: proc(x: f32) -> u8 { return u8(clamp(x, 0, 1) * 255 + 0.5) }
+					append(&pending.colors, [4]u8{b(cols[i * comps]), b(cols[i * comps + 1]), b(cols[i * comps + 2]), 255})
+				}
+				break
 			}
 		}
 	}
@@ -1051,7 +1067,9 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 				if p.has_uv && int(idx[k]) < len(p.uvs) do uv = p.uvs[idx[k]]
 				luv: [2]f32
 				if int(idx[k]) < len(p.luvs) do luv = p.luvs[idx[k]]
-				append(&m.corners, scene.Mesh_Corner{vertex = base + idx[k], uv = uv, light_uv = luv})
+				col: [4]u8
+				if int(idx[k]) < len(p.colors) do col = p.colors[idx[k]]
+				append(&m.corners, scene.Mesh_Corner{vertex = base + idx[k], uv = uv, light_uv = luv, color = col})
 			}
 			smooth := p.smooth
 			tri := i / 3

@@ -25,7 +25,7 @@ mesh_split_edge :: proc(m: ^Mesh, corner: int) -> int {
 			next := m.corners[f.first + (k + 1) % f.count]
 			append(&corners, c)
 			if (c.vertex == a && next.vertex == b) || (c.vertex == b && next.vertex == a) {
-				append(&corners, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
+				append(&corners, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5, corner_color_mid(c, next)})
 			}
 		}
 		f.first, f.count = first, u32(len(corners)) - first
@@ -74,7 +74,7 @@ mesh_split_edges :: proc(m: ^Mesh, corners: []int) -> bool {
 			next := m.corners[f.first + (k + 1) % f.count]
 			append(&corners_out, c)
 			if mid, has := mid_of[mesh_edge_key(c.vertex, next.vertex)]; has {
-				append(&corners_out, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
+				append(&corners_out, Mesh_Corner{mid, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5, corner_color_mid(c, next)})
 			}
 		}
 		f.first, f.count = first, u32(len(corners_out)) - first
@@ -209,7 +209,7 @@ mesh_loop_cut :: proc(m: ^Mesh, corner: int) -> bool {
 				next := m.corners[f.first + (k + 1) % f.count]
 				key := mesh_edge_key(c.vertex, next.vertex)
 				if p, found := point_of[key]; found {
-					append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5})
+					append(&corners, Mesh_Corner{p, (c.uv + next.uv) * 0.5, (c.light_uv + next.light_uv) * 0.5, corner_color_mid(c, next)})
 				}
 			}
 			append(&faces, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})
@@ -451,9 +451,9 @@ mesh_bevel_touching :: proc(m: ^Mesh, pairs: [][2]u32, width: f32) -> bool {
 				// shortcut: the points taken in reuse this corner's texture position; interpolate
 				// along the edge if beveled textured models show smears.
 				b, hb, a, ha := keeps_point(m, edge_faces, offset, fi, k)
-				if hb do append(&corners, Mesh_Corner{b, c.uv, c.light_uv})
+				if hb do append(&corners, Mesh_Corner{b, c.uv, c.light_uv, c.color})
 				if !(hb && ha) do append(&corners, c)
-				if ha do append(&corners, Mesh_Corner{a, c.uv, c.light_uv})
+				if ha do append(&corners, Mesh_Corner{a, c.uv, c.light_uv, c.color})
 			} else {
 				append(&corners, c)
 			}
