@@ -192,6 +192,17 @@ lit_room_floor_reads_about_as_bright_as_odinray_normal :: proc(t: ^testing.T) {
 	}
 }
 
+
+@(private)
+gm_shader_block :: proc(shader, head: string) -> (block: string, ok: bool) {
+	at := strings.index(shader, head)
+	if at < 0 do return "", false
+	rest := shader[at:]
+	end := strings.index(rest, "\n}\n")
+	if end < 0 do return "", false
+	return rest[:end + 3], true
+}
+
 @(test)
 quake3_metal_materials_get_an_environment_stage :: proc(t: ^testing.T) {
 	s: scene.Scene
@@ -368,5 +379,75 @@ quake3_and_openarena_compile_metal_environment_stage :: proc(t: ^testing.T) {
 				}
 			}
 		}
+	}
+}
+
+@(test)
+quake3_metal_slick_variant_gets_environment_stage :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	matte := scene.add_material(&s, scene.Material{color = {0.55, 0.55, 0.55}, roughness = 1})
+	gold_color := scene.Vec3{1, 0.72, 0.3}
+	gold := scene.add_material(&s, scene.Material{color = gold_color, roughness = 0.25, metal = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {4, 0.4, 4}}), {0, -0.2, 0}, matte)
+	slick_id := scene.add_node(&s, "SlickGold", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 0.5, 0}, gold)
+	scene.find_node(&s, slick_id).game_surface = .Slick
+	water_id := scene.add_node(&s, "WaterGold", scene.Shape(scene.Box{size = {1, 1, 1}}), {-2, 0.5, 0}, gold)
+	scene.find_node(&s, water_id).game_surface = .Water
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	testing.expect(t, len(lvl.solids) == 3 && lvl.solids[1].surface == .Slick && lvl.solids[2].surface == .Water,
+		"metal game surfaces reach the level description")
+
+	dir := levels.asset_dir(&lvl)
+	shader := quake3.build_shader(&lvl)
+	defer delete(shader)
+	slick_head := strings.concatenate({quake3.q3_material_surface_shader_name(dir, 1, .Slick), "\n"}, context.temp_allocator)
+	water_head := strings.concatenate({quake3.q3_material_surface_shader_name(dir, 1, .Water), "\n"}, context.temp_allocator)
+	slick_block, slick_ok := gm_shader_block(shader, slick_head)
+	water_block, water_ok := gm_shader_block(shader, water_head)
+	testing.expectf(t, slick_ok, "metal slick variant shader block is found")
+	testing.expectf(t, water_ok, "metal water variant shader block is found")
+	if slick_ok {
+		testing.expect(t, strings.contains(slick_block, "surfaceparm slick"), "slick variant has surfaceparm slick")
+		testing.expect(t, strings.contains(slick_block, "$lightmap") &&
+			strings.contains(slick_block, "blendFunc GL_DST_COLOR GL_ZERO"), "slick variant keeps the base stages")
+		testing.expect(t, strings.contains(slick_block, quake3.metal_env_name(dir)) &&
+			strings.contains(slick_block, "tcGen environment") &&
+			strings.contains(slick_block, "blendFunc GL_ONE GL_ONE"),
+			"slick metal variant has the additive environment stage")
+		const_at := strings.index(slick_block, "rgbGen const ( ")
+		testing.expectf(t, const_at >= 0, "slick metal env stage has parenthesized rgbGen const")
+		if const_at >= 0 {
+			line_end := strings.index(slick_block[const_at:], "\n")
+			line := slick_block[const_at:const_at + (line_end if line_end >= 0 else len(slick_block) - const_at)]
+			line_fields := strings.fields(line, context.temp_allocator)
+			testing.expectf(t, len(line_fields) == 7 && line_fields[0] == "rgbGen" && line_fields[1] == "const" &&
+				line_fields[2] == "(" && line_fields[6] == ")", "slick metal rgbGen const has the Quake III form: %s", line)
+			start := const_at + len("rgbGen const ( ")
+			end_rel := strings.index(slick_block[start:], " )")
+			testing.expectf(t, end_rel > 0, "slick metal rgbGen const has its closing parenthesis")
+			if end_rel > 0 {
+				fields := strings.fields(slick_block[start:start + end_rel], context.temp_allocator)
+				testing.expectf(t, len(fields) == 3, "slick metal tint has three channels")
+				if len(fields) == 3 {
+					cr, _ := strconv.parse_f32(fields[0])
+					cg, _ := strconv.parse_f32(fields[1])
+					cb, _ := strconv.parse_f32(fields[2])
+					expect := scene.Vec3{
+						gold_color.x * quake3.METAL_ENV_TINT,
+						gold_color.y * quake3.METAL_ENV_TINT,
+						gold_color.z * quake3.METAL_ENV_TINT,
+					}
+					testing.expectf(t, abs(cr - expect.x) < 0.002 && abs(cg - expect.y) < 0.002 && abs(cb - expect.z) < 0.002,
+						"slick metal tint follows the material colour: %.3f %.3f %.3f", cr, cg, cb)
+				}
+			}
+		}
+	}
+	if water_ok {
+		testing.expect(t, strings.contains(water_block, "surfaceparm water"), "water variant has surfaceparm water")
+		testing.expect(t, !strings.contains(water_block, quake3.metal_env_name(dir)) &&
+			!strings.contains(water_block, "tcGen environment"), "water variant does not get the metal environment stage")
 	}
 }
