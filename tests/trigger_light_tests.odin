@@ -228,4 +228,5 @@ q2_level_is_lit_like_quake :: proc(t: ^testing.T) {
 		means[int(q2)] = mean
 	}
 	testing.expectf(t, means[1] > means[0] * 0.75 && means[1] < means[0] * 1.33, "floor light: Quake %.0f, Quake II %.0f", means[0], means[1])
+	testing.expectf(t, means[1] < 160, "Quake II sunlit floor is not blown out: %.0f", means[1])
 }

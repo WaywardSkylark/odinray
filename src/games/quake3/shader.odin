@@ -62,6 +62,12 @@ skybox_name :: proc(dir, suffix: string) -> string {
 	return fmt.tprintf("env/%s_%s.tga", dir, suffix)
 }
 
+// The self-contained reflection map used by metal materials; its pixels are a sky-to-ground
+// gradient, so chrome and gold pick up highlights without relying on the game's own assets.
+metal_env_name :: proc(dir: string) -> string {
+	return fmt.tprintf("env/%s_env.tga", dir)
+}
+
 // Build the level's shader script (scripts/<asset folder>.shader). Each material gets a small shader over its solid TGA, and the
 // seal's sky shader carries the sky surfaceparm, skyParms and q3map_sun sun. Caller deletes it.
 build_shader :: proc(lvl: ^levels.Level) -> string {
@@ -73,7 +79,8 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 			write_glass_shader(&b, dir, i, lvl.materials[i].transmission)
 			continue
 		}
-		write_base_material_shader(&b, dir, i)
+		metal := i < len(lvl.materials) && lvl.materials[i].metal > 0
+		write_base_material_shader(&b, dir, i, metal)
 	}
 	seen_variants := make(map[[2]int]bool)
 	defer delete(seen_variants)
@@ -81,14 +88,15 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		key, ok := q3_surface_variant_key(solid.material, solid.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
-		write_surface_variant_shader(&b, dir, solid.material, solid.surface)
+		metal := solid.material >= 0 && solid.material < len(lvl.materials) && lvl.materials[solid.material].metal > 0
+		write_surface_variant_shader(&b, dir, solid.material, solid.surface, metal)
 	}
 	for curve in lvl.curves {
 		key, ok := q3_surface_variant_key(curve.material, curve.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
-		write_surface_variant_shader(&b, dir, curve.material, curve.surface)
-	}
+		metal := curve.material >= 0 && curve.material < len(lvl.materials) && lvl.materials[curve.material].metal > 0
+		write_surface_variant_shader(&b, dir, curve.material, curve.surface, metal)	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
 	strings.write_string(&b, "\tsurfaceparm noimpact\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm sky\n")
@@ -145,33 +153,38 @@ q3_surface_variant_key :: proc(material: int, surface: scene.Game_Surface) -> (k
 }
 
 @(private)
-write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int) {
+write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int, metal: bool) {
 	strings.write_string(b, material_shader_name(dir, index))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
-	write_base_material_stages(b, dir, index)
+	write_base_material_stages(b, dir, index, metal)
 	strings.write_string(b, "}\n\n")
 }
 
 @(private)
-write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int) {
+write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int, metal: bool) {
 	strings.write_string(b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
 	strings.write_string(b, material_image_name(dir, index))
 	strings.write_string(b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n")
+	if metal {
+		strings.write_string(b, "\t{\n\t\tmap ")
+		strings.write_string(b, metal_env_name(dir))
+		strings.write_string(b, "\n\t\ttcGen environment\n\t\trgbGen identity\n\t\tblendFunc GL_ONE GL_ONE\n\t\ttcMod scale 0.5 0.5\n\t}\n")
+	}
 }
 
 @(private)
-write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: int, surface: scene.Game_Surface) {
+write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: int, surface: scene.Game_Surface, metal: bool) {
 	strings.write_string(b, q3_material_surface_shader_name(dir, index, surface))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
 	switch surface {
 	case .No_Collision:
 		strings.write_string(b, "\n\tsurfaceparm nonsolid")
-		write_base_material_stages(b, dir, index)
+		write_base_material_stages(b, dir, index, metal)
 	case .Slick:
 		strings.write_string(b, "\n\tsurfaceparm slick")
-		write_base_material_stages(b, dir, index)
+		write_base_material_stages(b, dir, index, metal)
 	case .Water:
 		strings.write_string(b, "\n\tqer_trans 0.5")
 		strings.write_string(b, "\n\tsurfaceparm water")

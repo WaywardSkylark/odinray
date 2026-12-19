@@ -153,6 +153,12 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 		if !rerr do return false, fmt.aprintf("could not read %s", path)
 		append(&entries, Zip_Entry{name = skybox_name(dir, suffix), data = data})
 	}
+	env_path, _ := filepath.join({out_dir, metal_env_name(dir)}, context.temp_allocator)
+	if env_data, env_ok := read_file_temp(env_path); env_ok {
+		append(&entries, Zip_Entry{name = metal_env_name(dir), data = env_data})
+	} else {
+		return false, fmt.aprintf("could not read %s", env_path)
+	}
 	append(&entries, Zip_Entry{name = strings.concatenate({"maps/", bsp_file}, context.temp_allocator), data = bsp_data})
 	if aas_data != nil do append(&entries, Zip_Entry{name = aas_rel, data = aas_data})
 	shader_path, _ := filepath.join({out_dir, shader_file_name(dir)}, context.temp_allocator)

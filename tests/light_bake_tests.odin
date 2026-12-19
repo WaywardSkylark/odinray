@@ -159,8 +159,9 @@ lamp_light_follows_glowing_area :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	testing.expect_value(t, len(lvl.lights), 3)
 	if len(lvl.lights) != 3 do return
-	testing.expectf(t, abs(lvl.lights[0].brightness - 2) < 1e-4, "radius 0.5, emission 40: brightness %v", lvl.lights[0].brightness)
-	testing.expectf(t, abs(lvl.lights[1].brightness - 8) < 1e-3, "twice the radius, four times the light: %v", lvl.lights[1].brightness)
+	small := 40 * math.PI * levels.LIGHT_PER_AREA
+	testing.expectf(t, abs(lvl.lights[0].brightness - small) < 1e-4, "radius 0.5, emission 40: brightness %v", lvl.lights[0].brightness)
+	testing.expectf(t, abs(lvl.lights[1].brightness - small * 4) < 1e-3, "twice the radius, four times the light: %v", lvl.lights[1].brightness)
 	area := f32(2 * (2 * 0.1 + 0.1 * 1 + 1 * 2))
 	testing.expectf(t, abs(lvl.lights[2].brightness - 40 * area * levels.LIGHT_PER_AREA) < 1e-3, "box lamp by its area: %v", lvl.lights[2].brightness)
 }

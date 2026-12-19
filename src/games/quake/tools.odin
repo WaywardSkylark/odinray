@@ -303,6 +303,13 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 		append(&args, ..common[:])
 		append(&args, step.flag)
 		if k == 0 do append(&args, "-keeplights")
+		if k == 2 {
+			// q3map2 stores linear lightmap bytes by default, while odinray and the games' overbright
+			// bit read half-sRGB; gamma 2.2 with compensate 2 stores the same half-sRGB lightmap.
+			// Its Q3 point-light unit is also a little dimmer than the shared light value's
+			// odinray brightness; this scale brings a lit room back to the Normal render's level.
+			append(&args, "-pointscale", "1.20", "-gamma", "2.2", "-compensate", "2")
+		}
 		append(&args, step.target)
 		if tool_ok, tool_msg := run_tool(q3map2, "q3map2", args[:], root); !tool_ok do return nil, false, tool_msg
 	}

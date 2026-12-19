@@ -66,5 +66,13 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 		delete(data)
 		if !written do return false, fmt.aprintf("could not write %s", path)
 	}
+	horizon := lvl.background_horizon
+	if horizon == {} do horizon = sky_color
+	env_path, env_err := filepath.join({out_dir, metal_env_name(dir)}, context.temp_allocator)
+	if env_err != .None do return false, fmt.aprintf("could not write metal environment map")
+	env_data := build_env_tga(sky_color, horizon)
+	env_ok := write_asset_file(env_path, env_data)
+	delete(env_data)
+	if !env_ok do return false, fmt.aprintf("could not write %s", env_path)
 	return true, ""
 }

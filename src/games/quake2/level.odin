@@ -65,9 +65,10 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	if wal_msg != "" do delete(wal_msg)
 
-	// light's Quake II defaults bake twice Quake's light (range 1, not 0.5), yet Quake II engines
-	// show a lightmap as bright as Quake's do: half range makes the level as bright as in Quake.
-	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"}, progress, light_args = {"-range", "0.5"})
+	// light's Quake II defaults bake twice Quake's light (range 1, not 0.5) and turn on a bounce
+	// Quake and odinray's Normal render do not have. Half range and no bounce make the level read
+	// as bright as Quake and odinray.
+	data, built, build_msg := quake.compile_level(out_dir, stem, {"-q2bsp"}, progress, light_args = {"-range", "0.5", "-bounce", "0"})
 	if !built do return false, build_msg
 	version, _, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION {

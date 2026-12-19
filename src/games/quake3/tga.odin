@@ -70,6 +70,29 @@ build_material_tga :: proc(m: levels.Material, width := TGA_DEFAULT_SIZE, height
 	return encode_tga(rgb, w, h)
 }
 
+// A small self-contained reflection map: bright sky above, a horizon band, dark ground below.
+// The colours follow the scene's sky but keep a visible highlight even in a dim room.
+build_env_tga :: proc(top, horizon: scene.Vec3, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
+	w := tga_dim(width)
+	h := tga_dim(height)
+	bright_top := scene.Vec3{max(top.x, 0.32), max(top.y, 0.32), max(top.z, 0.32)}
+	bright_horizon := scene.Vec3{max(horizon.x, 0.55), max(horizon.y, 0.55), max(horizon.z, 0.55)}
+	ground := scene.Vec3{0.04, 0.04, 0.045}
+	rgb := make([dynamic]u8, 0, w * h * 3)
+	for y in 0 ..< h {
+		t := f32(y) / f32(h - 1) if h > 1 else 0
+		c: scene.Vec3
+		if t < 0.5 {
+			c = bright_top + (bright_horizon - bright_top) * (t / 0.5)
+		} else {
+			c = bright_horizon + (ground - bright_horizon) * ((t - 0.5) / 0.5)
+		}
+		px := srgb_bytes(c)
+		for _ in 0 ..< w do append(&rgb, px[0], px[1], px[2])
+	}
+	return encode_tga(rgb, w, h)
+}
+
 // Uncompressed 24-bit TGA with a linear vertical gradient from top (row 0) to bottom.
 // Caller deletes the returned slice.
 build_gradient_tga :: proc(top, bottom: scene.Vec3, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
