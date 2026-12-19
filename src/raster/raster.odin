@@ -91,6 +91,16 @@ item_marker_color :: proc(kind: scene.Item_Kind, selected: bool) -> u32 {
 	return (r << 16) | (g << 8) | b
 }
 
+// A marker for a reference node is dimmed like its working-view surface, so a reference item,
+// link, player start or lamp still reads as a reference.
+@(private)
+dim_marker_color :: proc(c: u32) -> u32 {
+	r := u32(f32((c >> 16) & 0xff) * REFERENCE_DIM)
+	g := u32(f32((c >> 8) & 0xff) * REFERENCE_DIM)
+	b := u32(f32(c & 0xff) * REFERENCE_DIM)
+	return (r << 16) | (g << 8) | b
+}
+
 // A small diamond-shaped box around each game item. Viewport-only, like the player start marker:
 // the raytracer's flattening only accepts Shape nodes, so Item never enters its scene.
 draw_game_items :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
@@ -102,6 +112,7 @@ draw_game_items :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 		if !raster_node_visible(s, &n) do continue
 		origin := scene.node_world_xform(s, &n).position
 		col := item_marker_color(item.kind, n.id == selected)
+		if n.reference do col = dim_marker_color(col)
 		r: f32 = 0.22
 		top := origin + scene.Vec3{0, r, 0}
 		bottom := origin - scene.Vec3{0, r, 0}
@@ -146,6 +157,7 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 		switch _ in n.kind {
 		case scene.Jump_Pad:
 			col := u32(0x0080FF60) if lit else u32(0x0040C040)
+			if n.reference do col = dim_marker_color(col)
 			square(t, vp, at + LIFT, 1, col)
 			square(t, vp, at + LIFT, 0.6, col)
 			if target == nil do break
@@ -164,6 +176,7 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 			}
 		case scene.Teleporter:
 			col := u32(0x00E0A0FF) if lit else u32(0x00A060E0)
+			if n.reference do col = dim_marker_color(col)
 			to: scene.Vec3
 			if target != nil {
 				to = scene.node_world_xform(s, target).position
@@ -182,6 +195,7 @@ draw_level_links :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 			if target != nil do draw_line_3d(t, vp, at + {0, 1, 0}, to, col, true)
 		case scene.Arrival:
 			col := u32(0x00FFC060) if lit else u32(0x00E09030)
+			if n.reference do col = dim_marker_color(col)
 			feet := at - {0, 0.75, 0} + LIFT
 			head := at + {0, 0.75, 0}
 			prev := feet + {0.4, 0, 0}
@@ -217,6 +231,7 @@ draw_lamps :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID) {
 		tint := lamp.color / max(lamp.color.x, lamp.color.y, lamp.color.z, 1e-6)
 		if n.id != selected do tint = tint * 0.8
 		col := maths.pack_rgb(tint * 0.7 + 0.3)   // pale, so a dark-coloured lamp still shows
+		if n.reference do col = dim_marker_color(col)
 		r := max(lamp.radius, 0.15)
 		ring :: proc(t: ^Target, vp: maths.Mat4, c, a, b: scene.Vec3, r: f32, col: u32) {
 			prev := c + a * r
@@ -266,6 +281,7 @@ draw_player_starts :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID)
 		side := maths.normalize(maths.cross(fwd, scene.Vec3{0, 1, 0}))
 		if maths.length(side) < 1e-4 do side = scene.Vec3{0, 0, 1}
 		col := u32(0x00FFE040) if n.id == selected else u32(0x00E0B840)
+		if n.reference do col = dim_marker_color(col)
 		draw_line_3d(t, vp, feet, head, col)
 		draw_line_3d(t, vp, mid, tip, col)
 		draw_line_3d(t, vp, tip, back + side * 0.12, col)

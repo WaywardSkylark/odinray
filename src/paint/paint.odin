@@ -492,6 +492,17 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 	base := strings.trim_suffix(sp, ".odinray")
 	all_ok := true
 	for &m, mi in s.meshes {
+		// A mesh used only by reference (or hidden) things is left out of model export.
+		used_by_any, used_by_exported := false, false
+		for n in s.nodes {
+			shape, is_shape := n.kind.(scene.Shape)
+			if !is_shape do continue
+			ref, is_mesh := shape.(scene.Mesh_Ref)
+			if !is_mesh || int(ref.mesh) != mi + 1 do continue
+			used_by_any = true
+			if !n.hidden && !n.reference do used_by_exported = true
+		}
+		if used_by_any && !used_by_exported do continue
 		for len(m.group_texture_paths) < len(m.group_images) do append(&m.group_texture_paths, strings.clone(""))
 		for g in 0 ..< len(m.group_images) {
 			img := m.group_images[g]

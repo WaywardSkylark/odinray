@@ -102,7 +102,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 
 @(private)
 visible_node :: proc(s: ^scene.Scene, n: scene.Node) -> bool {
-	if n.hidden do return false
+	if n.hidden || n.reference do return false
 	for up := n.parent; up != 0; {
 		p := scene.find_node(s, up)
 		if p == nil do break
@@ -140,7 +140,7 @@ flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 		for up := n.parent; up != 0; {
 			p := scene.find_node(s, up)
 			if p == nil do break
-			if _, is_op := p.kind.(scene.CSG_Op); is_op {
+			if _, is_op := p.kind.(scene.CSG_Op); is_op && !p.reference {
 				in_boolean = true
 				break
 			}
@@ -185,7 +185,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	lamps := make([dynamic]Flat_Lamp)
 	for &n in s.nodes {
 		lamp, is_lamp := n.kind.(scene.Lamp)
-		if !is_lamp || lamp.brightness <= 0 || !visible_node(s, n) do continue
+		if !is_lamp || lamp.brightness <= 0 || n.reference || !visible_node(s, n) do continue
 		xf := scene.node_world_xform(s, &n)
 		spot_on := lamp.spot > 0
 		cos_outer, cos_inner := f32(1), f32(1)

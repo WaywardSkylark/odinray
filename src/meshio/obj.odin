@@ -297,7 +297,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		has_node_color := false
 		node_color := scene.Vec3{}
 		for n in s.nodes {
-			if n.hidden do continue
+			if n.hidden || n.reference do continue
 			if shape, is_shape := n.kind.(scene.Shape); is_shape {
 				if ref, is_mesh := shape.(scene.Mesh_Ref); is_mesh && int(ref.mesh) == i + 1 {
 					if !used && int(n.material) >= 0 && int(n.material) < len(s.materials) {
