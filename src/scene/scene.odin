@@ -255,6 +255,7 @@ Scene :: struct {
 	sky:        Sky,
 	render_mode: Render_Mode,
 	level:       Level_Settings,
+	triangle_budget: int,   // 0 is off
 	edit_count: u64,   // bumped on every change; the renderer watches it
 	generation: u64,   // unique per loaded or new scene; edit_count can repeat across a swap
 	// Terrain heights an edit replaced. Older undo steps can still point at them (a move step

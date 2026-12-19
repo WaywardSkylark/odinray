@@ -58,6 +58,8 @@ Edit :: struct {
 	render_before, render_after: Render_Mode,
 	is_level:      bool,
 	level_before, level_after: Level_Settings,
+	is_budget:     bool,
+	budget_before, budget_after: int,
 	// A mesh step holds only the points it moved, so a big mesh does not make undo heavy.
 	is_mesh:       bool,
 	mesh:          Mesh_ID,
@@ -509,7 +511,7 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	before := node_values(n)
 	if same_values(before, v) do return true
 	drop_undone(h)
-	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_sun && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && !h.edits[last].is_tag && h.edits[last].node == id {
+	if last := h.at - 1; dragging && last >= 0 && !h.edits[last].is_material && !h.edits[last].is_sky && !h.edits[last].is_sun && !h.edits[last].is_render_mode && !h.edits[last].is_level && !h.edits[last].is_budget && !h.edits[last].is_mesh && !h.edits[last].is_mesh_shape && !h.edits[last].is_paint && !h.edits[last].is_weights && !h.edits[last].is_pose && !h.edits[last].is_terrain && !h.edits[last].is_terrain_shape && !h.edits[last].is_name && !h.edits[last].is_tag && h.edits[last].node == id {
 		h.edits[last].after = v
 	} else {
 		append(&h.edits, Edit{node = id, before = before, after = v})
@@ -582,6 +584,19 @@ set_level_settings :: proc(s: ^Scene, h: ^History, level: Level_Settings) {
 	append(&h.edits, Edit{is_level = true, level_before = s.level, level_after = level})
 	h.at += 1
 	s.level = level
+}
+
+// Set the scene's triangle budget as one undo step. Clamped to 0..TRIANGLE_BUDGET_MAX;
+// setting the value it already has is true and makes no step.
+set_triangle_budget :: proc(s: ^Scene, h: ^History, budget: int) -> bool {
+	value := clamp(budget, TRIANGLE_BUDGET_OFF, TRIANGLE_BUDGET_MAX)
+	if s.triangle_budget == value do return true
+	drop_undone(h)
+	append(&h.edits, Edit{is_budget = true, budget_before = s.triangle_budget, budget_after = value})
+	h.at += 1
+	s.triangle_budget = value
+	touch(s)
+	return true
 }
 
 // Switch between the artistic and the game look, as one undo step.
@@ -661,6 +676,9 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 		touch(s)
 	} else if e.is_level {
 		s.level = e.level_before
+	} else if e.is_budget {
+		s.triangle_budget = e.budget_before
+		touch(s)
 	} else if e.is_material {
 		s.materials[e.material] = e.material_before
 		touch(s)
@@ -702,6 +720,9 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 		s.level = e.level_after
 	} else if e.is_render_mode {
 		s.render_mode = e.render_after
+		touch(s)
+	} else if e.is_budget {
+		s.triangle_budget = e.budget_after
 		touch(s)
 	} else if e.is_material {
 		s.materials[e.material] = e.material_after
@@ -795,7 +816,7 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 // comes after the shapes it holds). Children keep their order. The result is a separate scene;
 // free it with destroy.
 without_removed :: proc(s: ^Scene) -> Scene {
-	out := Scene{camera = s.camera, sky = s.sky, render_mode = s.render_mode, level = s.level, edit_count = s.edit_count, generation = s.generation}
+	out := Scene{camera = s.camera, sky = s.sky, render_mode = s.render_mode, level = s.level, triangle_budget = s.triangle_budget, edit_count = s.edit_count, generation = s.generation}
 	out.sky.image = strings.clone(s.sky.image)   // each scene owns its own path
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])

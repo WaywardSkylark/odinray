@@ -1027,7 +1027,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	n := shown_node(s, selected)
 	editing := edit.on && edit.node == selected
-	draw_top_bar(c, s, history, dirty, rendering, game)
+	draw_top_bar(c, s, history, dirty, rendering, game, selected)
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level

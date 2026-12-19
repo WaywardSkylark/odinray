@@ -18,6 +18,12 @@ TOP_UNDO_X :: TOP_FILE_X + TOP_FILE_W + 6
 TOP_UNDO_W :: 38
 TOP_REDO_X :: TOP_UNDO_X + TOP_UNDO_W + 4
 TOP_REDO_W :: 38
+// Triangle counts and the budget control sit between Redo and Game!, right of Redo and just
+// left of Game!: at MIN_W (640) Game! starts at 482, leaving room for both and the counts.
+TOP_STATS_GAP :: 4
+TOP_STATS_X :: TOP_REDO_X + TOP_REDO_W + TOP_STATS_GAP
+TOP_BUDGET_LABEL_W :: 36   // "Budget" at one 6 px glyph cell each
+TOP_BUDGET_FIELD_W :: 46
 TOP_RENDER_W :: 60
 TOP_KEYS_W :: 36
 TOP_GAME_W :: 48
@@ -29,6 +35,11 @@ TOP_RIGHT_GAP :: 4
 top_keys_x :: proc(w: int) -> int { return w - TOP_RIGHT_GAP - 2 - TOP_KEYS_W }
 top_render_x :: proc(w: int) -> int { return top_keys_x(w) - TOP_RIGHT_GAP - TOP_RENDER_W }
 top_game_x :: proc(w: int) -> int { return top_render_x(w) - TOP_RIGHT_GAP - TOP_GAME_W }
+
+// The budget label and field stay just left of Game!; the counts take what is left after Redo.
+top_budget_field_x :: proc(w: int) -> int { return top_game_x(w) - TOP_STATS_GAP - TOP_BUDGET_FIELD_W }
+top_budget_label_x :: proc(w: int) -> int { return top_budget_field_x(w) - TOP_STATS_GAP - TOP_BUDGET_LABEL_W }
+top_stats_w :: proc(w: int) -> int { return max(top_budget_label_x(w) - TOP_STATS_GAP - TOP_STATS_X, 0) }
 
 // The tool column: one big picture button per tool, top to bottom.
 TOOL_W :: 44
