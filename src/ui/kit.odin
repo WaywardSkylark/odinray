@@ -445,7 +445,7 @@ drag_number :: proc(
 	if hit do c.over = true
 	value_x :: 62
 	label_y :: 4
-	offset := value_x if r.w >= 90 else 14
+	offset := value_x if r.w >= 90 else max(14, len(name) * GLYPH_W + 8)   // a narrow field keeps its label clear of the value
 	label_rect := Rect{r.x, r.y, offset - 4, r.h}
 	value_rect := Rect{r.x + offset - 4, r.y, r.w - offset + 4, r.h}
 	if !blocked && inside(value_rect, c.pointer.x, c.pointer.y) do c.over_text = true

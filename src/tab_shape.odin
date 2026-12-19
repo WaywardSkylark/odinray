@@ -304,16 +304,19 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					was := v.xform.scale.y
 					now := ui.drag_number(c, 34, X, CY + 77, W, 18, "Scale", was, 0.05, 100, 0.01)
 					if now != was do v.xform.scale *= now / was
+					shape_size_row(c, &v, CY + 96)
 				}
 				// Turn spins the shape about the upright axis and Tilt leans it. Each drag applies the
 				// change on top of the rotation, so the angles shown may jump but the shape never does.
+				// They share a row, below the size row; a level marker has Turn alone, under Z.
 				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
-				if now := ui.drag_number(c, 36, X, CY + 96 if !is_player else CY + 77, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				half := W / 2
+				if now := ui.drag_number(c, 36, X, CY + 115 if !is_player else CY + 77, half if !is_player else W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
 					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 				}
 				if !is_player {
-					if now := ui.drag_number(c, 38, X, CY + 115, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+					if now := ui.drag_number(c, 38, X + half, CY + 115, W - half, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
 						v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 					}
 				}
@@ -429,6 +432,36 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	}
 	return selected
+}
+
+// The size row under Scale: Width, Height and Depth for a box, Radius and Height for a tube or
+// cone; nothing for other things. The numbers are the size as shown, the
+// shape's own size times its scale, so they match what the picture shows.
+shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	shape, is_shape := v.kind.(scene.Shape)
+	if !is_shape do return
+	sc := v.xform.scale
+	field :: proc(c: ^ui.Context, id, x, y, w: int, name: string, size: ^f32, scale: f32) {
+		if scale <= 0 do return
+		shown := size^ * scale
+		if now := ui.drag_number(c, id, x, y, w, 18, name, shown, 0.01, 1000, 0.02); now != shown do size^ = now / scale
+	}
+	third, half := W / 3, W / 2
+	#partial switch &k in shape {
+	case scene.Box:
+		field(c, 200, X, y, third, "W", &k.size.x, sc.x)
+		field(c, 201, X + third, y, third, "H", &k.size.y, sc.y)
+		field(c, 202, X + 2 * third, y, W - 2 * third, "D", &k.size.z, sc.z)
+	case scene.Cylinder:
+		field(c, 203, X, y, half, "Radius", &k.radius, sc.x)
+		field(c, 204, X + half, y, W - half, "Height", &k.height, sc.y)
+	case scene.Cone:
+		field(c, 203, X, y, half, "Radius", &k.radius, sc.x)
+		field(c, 204, X + half, y, W - half, "Height", &k.height, sc.y)
+	}   // a sphere keeps Scale alone
+	v.kind = scene.Node_Kind(shape)
 }
 
 // A lamp's rows in the Shape drawer, between the name and Delete: its height, colour (hue and
