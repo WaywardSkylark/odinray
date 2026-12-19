@@ -127,6 +127,15 @@ mesh_delete_bone :: proc(s: ^Scene, h: ^History, id: Mesh_ID, bone: int) -> bool
 			}
 		}
 	}
+	// Its keys go with it; later bones' keys move down one place.
+	kept := 0
+	for k in m.keys {
+		if k.bone == bone do continue
+		m.keys[kept] = k
+		if k.bone > bone do m.keys[kept].bone -= 1
+		kept += 1
+	}
+	resize(&m.keys, kept)
 	delete(m.bones[bone].name)
 	ordered_remove(&m.bones, bone)
 	if len(m.bones) == 0 do clear(&m.skin)

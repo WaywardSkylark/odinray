@@ -104,6 +104,7 @@ level_bake: bool          // --bake: Quake III/OpenArena lightmaps lit by odinra
 level_play_status_buf: [256]u8
 level_play_status: string
 playing: bool        // the selected mesh's animation is playing
+rig_frame: int       // the frame the Rig tab shows and keys at
 play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
@@ -1577,10 +1578,22 @@ main :: proc() {
 			}
 		}
 		if edit.on && edit.node != selected do edit_leave()   // another node was picked in the list
-		// Animated models play at 10 frames a second. The Rig tab
-		// stops playback and shows the pose frame.
-		if panel_tab == panellayout.TAB_RIG do playing = false
-		if n := scene.find_node(&s, selected); playing && panel_tab != panellayout.TAB_RIG && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
+		// Animated models play at 10 frames a second. On the Rig tab a model with keys plays its
+		// keys; its whole-mesh frames stay on the pose frame.
+		if panel_tab == panellayout.TAB_RIG && playing {
+			keyed: ^scene.Mesh
+			if n := scene.find_node(&s, selected); n != nil && !edit.on && !rig_dragging {
+				if ref, is_mesh := mesh_ref_of(n); is_mesh do keyed = scene.find_mesh(&s, ref.mesh)
+			}
+			if keyed == nil || scene.mesh_last_key(keyed^) <= 0 {
+				playing = false
+			} else if time.since(play_at) >= 100 * time.Millisecond {
+				rig_frame = (rig_frame + 1) % (scene.mesh_last_key(keyed^) + 1)
+				scene.mesh_pose_at(keyed, f32(rig_frame))
+				scene.touch(&s)
+				play_at = time.now()
+			}
+		} else if n := scene.find_node(&s, selected); playing && panel_tab != panellayout.TAB_RIG && n != nil && !edit.on && time.since(play_at) >= 100 * time.Millisecond {
 			if ref, is_mesh := mesh_ref_of(n); is_mesh {
 				if m := scene.find_mesh(&s, ref.mesh); m != nil && len(m.frames) > 0 {
 					scene.mesh_show_frame(&s, ref.mesh, (m.shown + 1) % (len(m.frames) + 1))
@@ -2393,6 +2406,19 @@ main :: proc() {
 						local_delta := linalg.quaternion_mul_vector3(inv_q, world_delta) * inv_scale
 						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, rig_drag_bone)
 						if scene.pose_move_root(m, rig_drag_bone, local_delta) do moved = true
+					} else if !input.shift && scene.bone_is_ik_end(m^, rig_drag_bone) && (input.drag_x != 0 || input.drag_y != 0) {
+						// A hand or foot: pull it with the pointer; the two bones above it follow (IK).
+						right := maths.normalize(maths.cross(view_dir, maths.Vec3{0, 1, 0}))
+						up := maths.cross(right, view_dir)
+						_, _, _, _, tan_half := scene.camera_basis(s.camera, f32(w) / f32(h))
+						per_px := 2 * tan_half * s.camera.distance / f32(h)
+						world_delta := right * (input.drag_x * per_px) - up * (input.drag_y * per_px)
+						local_delta := linalg.quaternion_mul_vector3(inv_q, world_delta) * inv_scale
+						mid := m.bones[rig_drag_bone].parent
+						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, mid)
+						_ = scene.pose_stroke_record(&s, &rig_pose_stroke, m.bones[mid].parent)
+						target := scene.bone_posed_world(m^)[rig_drag_bone][3].xyz + local_delta
+						if scene.ik_two_bone(m, rig_drag_bone, target) do moved = true
 					} else if input.drag_x != 0 || input.drag_y != 0 {
 						axis_local := linalg.quaternion_mul_vector3(inv_q, view_dir)
 						if al := maths.length(axis_local); al > 1e-8 do axis_local /= al

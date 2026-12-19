@@ -387,6 +387,13 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 // Write a mesh in the format its file name asks for.
 save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> bool {
 	lower := strings.to_lower(path, context.temp_allocator)
+	// Quake's model formats store whole frames: a model animated by keys is baked into them.
+	if len(m.keys) > 0 && (strings.has_suffix(lower, ".md2") || strings.has_suffix(lower, ".mdl") || strings.has_suffix(lower, ".md3")) {
+		baked := scene.mesh_bake_keys(m)
+		defer scene.mesh_destroy(&baked)
+		clear(&baked.keys)
+		return save_mesh(path, baked, material_color)
+	}
 	if strings.has_suffix(lower, ".md2") {
 		ok, _ := quake.save_md2(path, m)
 		return ok
