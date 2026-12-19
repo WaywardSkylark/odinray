@@ -172,8 +172,18 @@ level_output :: proc(bsp_path: string) -> (out_dir, stem: string, ok: bool, mess
 // The first line of every .map odinray writes: export only replaces files it can tell it wrote.
 MAP_MARK :: "// Written by odinray; export replaces this file.\n"
 
+// odinray 1.0 wrote no MAP_MARK. Its .map starts with the worldspawn and names its own textures:
+// "odinray/matN" for Quake II and III, or "matN" from the "<stem>.wad" it wrote for Quake.
+map_from_odinray_1_0 :: proc(head, stem: string) -> bool {
+	text := strings.trim_left_space(head)
+	if !strings.has_prefix(text, "{\n\"classname\" \"worldspawn\"") && !strings.has_prefix(text, "{\r\n\"classname\" \"worldspawn\"") do return false
+	if strings.contains(text, ") odinray/mat") do return true
+	wad := fmt.tprintf("\"wad\" \"%s.wad\"", stem)
+	return strings.contains(text, wad) && strings.contains(text, ") mat")
+}
+
 // Whether export may write <stem> in out_dir. The rule: an existing <stem>.map must start with
-// MAP_MARK, and then the files the level compiles to (outputs: ".bsp", ".wad", ...) are its own;
+// MAP_MARK (or be odinray 1.0's), and then the files the level compiles to (outputs: ".bsp", ".wad", ...) are its own;
 // with no .map, none of them may exist. On refusal message is owned by the caller.
 level_files_ours :: proc(out_dir, stem: string, outputs: []string) -> (ok: bool, message: string) {
 	file :: proc(out_dir, stem, suffix: string) -> string {
@@ -184,10 +194,10 @@ level_files_ours :: proc(out_dir, stem: string, outputs: []string) -> (ok: bool,
 	if os.exists(map_path) {
 		f, err := os.open(map_path)
 		if err != nil do return false, fmt.aprintf("cannot read %s.map", stem)
-		head: [len(MAP_MARK)]u8
+		head: [4096]u8
 		n, _ := os.read(f, head[:])
 		os.close(f)
-		if string(head[:n]) != MAP_MARK {
+		if !strings.has_prefix(string(head[:n]), MAP_MARK) && !map_from_odinray_1_0(string(head[:n]), stem) {
 			return false, fmt.aprintf("%s.map was not written by odinray: save the scene under another name, or move that file", stem)
 		}
 		return true, ""

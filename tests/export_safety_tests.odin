@@ -60,6 +60,18 @@ export_keeps_files_odinray_did_not_write :: proc(t: ^testing.T) {
 	write_text(root, "mine.bsp", "BSP")
 	ok, msg = quake.level_files_ours(root, "mine", outputs)
 	testing.expect(t, ok && msg == "")
+	// odinray 1.0 wrote no mark: its maps are known by their own texture names (as 1.0 wrote them).
+	write_text(root, "old3.map", "{\n\"classname\" \"worldspawn\"\n{\n( -153.6 162.56 84.8 ) ( -121.6 162.56 84.8 ) ( -153.6 162.56 116.8 ) odinray/mat2 0 0 0 1 1 0 0 0\n")
+	write_text(root, "old3.bsp", "IBSP")
+	ok, msg = quake.level_files_ours(root, "old3", outputs)
+	testing.expectf(t, ok, "a 1.0 Quake II/III level is replaced: %s", msg)
+	write_text(root, "old1.map", "{\n\"classname\" \"worldspawn\"\n\"wad\" \"old1.wad\"\n\"_sunlight\" \"200\"\n{\n( -216.2 144.3 84.8 ) ( -222.4 112.9 84.8 ) ( -216.2 144.3 116.8 ) mat1 0 0 0 1 1\n")
+	ok, msg = quake.level_files_ours(root, "old1", outputs)
+	testing.expectf(t, ok, "a 1.0 Quake level is replaced: %s", msg)
+	write_text(root, "theirs.map", "{\n\"classname\" \"worldspawn\"\n\"wad\" \"gfx.wad\"\n{\n( 0 0 0 ) ( 1 0 0 ) ( 0 1 0 ) mat1 0 0 0 1 1\n")
+	ok, msg = quake.level_files_ours(root, "theirs", outputs)
+	testing.expect(t, !ok, "a map naming another wad is still someone else's")
+	delete(msg)
 
 	// The real export stops before writing anything over the foreign .map.
 	lvl: levels.Level
