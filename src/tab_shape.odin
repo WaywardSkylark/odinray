@@ -18,6 +18,110 @@ ITEM_KINDS :: [17]scene.Item_Kind{
 	.Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs,
 }
 
+// Shape tab controls for round shapes' tessellation. 255 and 256 are free widget ids.
+TRI_TARGET_FIELD_ID :: 255
+SHAPE_SIDES_FIELD_ID :: 256
+
+// The About target field follows the selected shape's current triangle count while it is not
+// being typed into, so changing the shape or undoing refreshes it.
+target_buf: [16]u8
+target_len: int
+target_for: scene.Node_ID
+
+// One Sides drag is held here and committed on release, so a drag is one undo step.
+quality_drag_active: bool
+quality_drag_value: int
+quality_drag_for: scene.Node_ID
+
+shape_target_buf_set :: proc(buf: []u8, length: ^int, triangles: int) {
+	text := fmt.bprintf(buf, "%d", triangles)
+	length^ = len(text)
+}
+
+// Read a positive triangle target typed by the user; empty, zero, negative and unreadable text
+// are ignored.
+parse_shape_target :: proc(text: string) -> (triangles: int, ok: bool) {
+	t := text
+	for len(t) > 0 && (t[0] == ' ' || t[0] == '\t') do t = t[1:]
+	for len(t) > 0 && (t[len(t) - 1] == ' ' || t[len(t) - 1] == '\t') do t = t[:len(t) - 1]
+	if len(t) == 0 do return 0, false
+	n := 0
+	for i in 0 ..< len(t) {
+		ch := t[i]
+		if ch < '0' || ch > '9' do return 0, false
+		d := int(ch - '0')
+		if n > (max(int) - d) / 10 do return 0, false
+		n = n * 10 + d
+	}
+	if n <= 0 do return 0, false
+	return n, true
+}
+
+// The two side-by-side tessellation controls on a round shape's row: Sides on the left and the
+// About triangle target on the right. A typed Sides value commits on Enter or focus loss, a
+// drag commits once on release, and the target field fits the shape to the typed triangle count
+// as one undo step.
+shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) {
+	X :: panellayout.CONTENT_X
+	y := panellayout.SHAPE_QUALITY_Y
+	h := panellayout.SHAPE_QUALITY_H
+
+	if quality_drag_for != selected {
+		quality_drag_active = false
+		quality_drag_value = 0
+		quality_drag_for = selected
+	}
+	current := scene.shape_detail_segments(n.detail)
+	shown := quality_drag_value if quality_drag_active else current
+	sides_x := X
+	sides_w := panellayout.SHAPE_QUALITY_W
+	now := ui.drag_number(c, SHAPE_SIDES_FIELD_ID, sides_x, y, sides_w, h,
+		panellayout.SHAPE_QUALITY_LABEL, f32(shown),
+		f32(scene.SHAPE_DETAIL_MIN_SEGMENTS), f32(scene.SHAPE_DETAIL_MAX_SEGMENTS), 1)
+	value := clamp(int(math.round(now)), scene.SHAPE_DETAIL_MIN_SEGMENTS, scene.SHAPE_DETAIL_MAX_SEGMENTS)
+	if c.active == SHAPE_SIDES_FIELD_ID && c.pointer.down {
+		quality_drag_active = true
+		quality_drag_for = selected
+		quality_drag_value = value
+	} else if quality_drag_active {
+		quality_drag_active = false
+		_ = scene.set_shape_segments(s, history, selected, quality_drag_value)
+		quality_drag_value = 0
+	} else if now != f32(current) {
+		_ = scene.set_shape_segments(s, history, selected, value)
+	}
+	ui.tooltip(c, sides_x, y, sides_w, h, panellayout.SHAPE_QUALITY_TIP)
+
+	label_x := panellayout.SHAPE_TARGET_LABEL_X
+	ui.label(c, label_x, y + (h - ui.GLYPH_H) / 2, panellayout.SHAPE_TARGET_LABEL, true)
+	field_x := panellayout.SHAPE_TARGET_FIELD_X
+	field_w := panellayout.SHAPE_TARGET_FIELD_W
+	field_rect := ui.Rect{field_x, y, field_w, h}
+	if target_for != selected {
+		target_for = selected
+		if c.focus_id == TRI_TARGET_FIELD_ID do c.focus_id = 0
+	}
+	was_focused := c.focus_id == TRI_TARGET_FIELD_ID
+	if !was_focused do shape_target_buf_set(target_buf[:], &target_len, scene.node_triangle_count(s, selected))
+	submitted := ui.text_field(c, TRI_TARGET_FIELD_ID, field_x, y, field_w, h, target_buf[:], &target_len)
+	// ui.text_field reports Enter but not a click elsewhere: commit that too, unless Escape
+	// cancelled the typing or a modal is blocking the drawer.
+	clicked_away := was_focused && !c.modal && c.pointer.pressed && c.focus_id != TRI_TARGET_FIELD_ID &&
+		!ui.inside(field_rect, c.pointer.x, c.pointer.y) && !c.text_input.cancel
+	if submitted || clicked_away {
+		if budget, ok := parse_shape_target(string(target_buf[:target_len])); ok {
+			if cur := scene.find_node(s, selected); cur != nil {
+				if shape, is_shape := cur.kind.(scene.Shape); is_shape {
+					segments, _ := scene.target_shape_segments(shape, budget)
+					_ = scene.set_shape_segments(s, history, selected, segments)
+				}
+			}
+		}
+		shape_target_buf_set(target_buf[:], &target_len, scene.node_triangle_count(s, selected))
+	}
+	ui.tooltip(c, label_x, y, panellayout.SHAPE_TARGET_W, h, panellayout.SHAPE_TARGET_TIP)
+}
+
 // Change a game item's kind and rename the node to its display name as one undo action.
 set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, kind: scene.Item_Kind) {
 	n := scene.find_node(s, id)
@@ -285,11 +389,17 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 	} else {
 		item, is_item := n.kind.(scene.Item)
+		shape, is_shape := n.kind.(scene.Shape)
+		round := is_shape && scene.shape_detail_applies(shape)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		p.x = ui.drag_number(c, 10, X, CY + 20 if !is_item else panellayout.ITEM_X_Y, W, 18, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, CY + 39 if !is_item else panellayout.ITEM_Y_Y, W, 18, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, CY + 58 if !is_item else panellayout.ITEM_Z_Y, W, 18, "Z", p.z, -1000, 1000, 0.02)
+		pos_h := panellayout.SHAPE_ROUND_ROW_H if round else 18
+		x_y := panellayout.ITEM_X_Y if is_item else (panellayout.SHAPE_ROUND_X_Y if round else CY + 20)
+		y_y := panellayout.ITEM_Y_Y if is_item else (panellayout.SHAPE_ROUND_Y_Y if round else CY + 39)
+		z_y := panellayout.ITEM_Z_Y if is_item else (panellayout.SHAPE_ROUND_Z_Y if round else CY + 58)
+		p.x = ui.drag_number(c, 10, X, x_y, W, pos_h, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, y_y, W, pos_h, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, z_y, W, pos_h, "Z", p.z, -1000, 1000, 0.02)
 		if is_item {
 			// Dragging a position field is one undo step. The kind dropdown comes after, so its
 			// kind and rename edits build on the position already set.
@@ -312,7 +422,6 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			ui.tooltip(c, X, panellayout.ITEM_KIND_Y, W, panellayout.ITEM_ROW_H,
 				"Health, armor, weapon or ammo pickup for exported levels")
 		} else {
-			shape, is_shape := n.kind.(scene.Shape)
 			is_plane := false
 			if is_shape {
 				_, is_plane = shape.(scene.Plane)
@@ -322,7 +431,9 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				if !is_player {
 					// One number for all three axes; a shape stretched in a file keeps its proportions.
 					was := v.xform.scale.y
-					now := ui.drag_number(c, 34, X, CY + 77, W, 18, "Scale", was, 0.05, 100, 0.01)
+					scale_y := panellayout.SHAPE_ROUND_SCALE_Y if round else CY + 77
+					scale_h := panellayout.SHAPE_ROUND_ROW_H if round else 18
+					now := ui.drag_number(c, 34, X, scale_y, W, scale_h, "Scale", was, 0.05, 100, 0.01)
 					if now != was do v.xform.scale *= now / was
 					shape_size_row(c, &v, CY + 96)
 				}
@@ -344,6 +455,9 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			}
 			// Dragging a field is one undo step, like dragging the shape. Does nothing when no field changed.
 			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
+			if round {
+				shape_round_controls(c, s, history, selected, n)
+			}
 		}
 		_, plain_shape := n.kind.(scene.Shape)
 		is_pstart := scene.is_level_marker(n)

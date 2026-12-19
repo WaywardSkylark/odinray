@@ -31,20 +31,9 @@ polycount_heightfield_cells :: proc(hf: Heightfield, stride: int) -> (nx, nz: in
 }
 
 @(private)
-polycount_shape_triangles :: proc(s: ^Scene, shape: Shape) -> int {
-	switch sh in shape {
-	case Sphere: return 24 * 16 * 2
-	case Plane:  return 2
-	case Box:    return 6 * 2
-	case Cylinder: return 24 * 2 + 2 * 24
-	case Torus:  return 24 * 12 * 2
-	case Cone:   return 24 * 2 + 24
-	case Heightfield:
-		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
-		nx, nz := polycount_heightfield_cells(sh, polycount_heightfield_stride(sh))
-		return nx * nz * 2
-	case Mesh_Ref:
-		m := find_mesh(s, sh.mesh)
+polycount_shape_triangles :: proc(s: ^Scene, shape: Shape, detail: Shape_Detail) -> int {
+	if mr, is_mesh := shape.(Mesh_Ref); is_mesh {
+		m := find_mesh(s, mr.mesh)
 		if m == nil do return 0
 		total := 0
 		for f in m.faces {
@@ -53,7 +42,7 @@ polycount_shape_triangles :: proc(s: ^Scene, shape: Shape) -> int {
 		}
 		return total
 	}
-	return 0
+	return shape_triangle_count_detail(shape, detail)
 }
 
 @(private)
@@ -73,6 +62,15 @@ polycount_parent_hidden :: proc(s: ^Scene, n: ^Node) -> bool {
 @(private)
 polycount_node_visible :: proc(s: ^Scene, n: ^Node) -> bool {
 	return n != nil && !n.hidden && !polycount_parent_hidden(s, n)
+}
+
+// The triangles a shape node draws with its own detail, or 0 when hidden or not a shape.
+// Both the title bar count and the raster viewport use this, so their numbers always agree.
+node_shape_triangles :: proc(s: ^Scene, n: ^Node) -> int {
+	if n == nil || !polycount_node_visible(s, n) do return 0
+	shape, ok := n.kind.(Shape)
+	if !ok do return 0
+	return polycount_shape_triangles(s, shape, n.detail)
 }
 
 @(private)
@@ -95,7 +93,7 @@ node_triangle_count :: proc(s: ^Scene, id: Node_ID) -> int {
 	root := find_node(s, id)
 	if root == nil || !polycount_node_visible(s, root) do return 0
 	if shape, ok := root.kind.(Shape); ok {
-		return polycount_shape_triangles(s, shape)
+		return polycount_shape_triangles(s, shape, root.detail)
 	}
 	is_container := false
 	#partial switch _ in root.kind {
@@ -107,7 +105,7 @@ node_triangle_count :: proc(s: ^Scene, id: Node_ID) -> int {
 	for &n in s.nodes {
 		if !polycount_node_visible(s, &n) || !polycount_is_descendant(s, &n, id) do continue
 		if shape, ok := n.kind.(Shape); ok {
-			total += polycount_shape_triangles(s, shape)
+			total += polycount_shape_triangles(s, shape, n.detail)
 		}
 	}
 	return total
@@ -119,7 +117,7 @@ triangle_counts :: proc(s: ^Scene, selected: Node_ID) -> Triangle_Counts {
 	for &n in s.nodes {
 		if !polycount_node_visible(s, &n) do continue
 		if shape, ok := n.kind.(Shape); ok {
-			out.total += polycount_shape_triangles(s, shape)
+			out.total += polycount_shape_triangles(s, shape, n.detail)
 		}
 	}
 	out.selected = node_triangle_count(s, selected)

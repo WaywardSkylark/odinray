@@ -83,6 +83,30 @@ LOOK_H :: 12
 SHAPE_LAST_ROW_END :: CONTENT_Y + 196
 PANEL_BOTTOM :: CONTENT_Y + 209
 
+// Round shapes (Sphere, Cylinder, Cone, Torus): position and Scale use compact rows so the
+// Sides and About target fields get a row above the fixed size row, while the size row used
+// by Cylinder and Cone stays at CONTENT_Y + 96 and Look at it stays at LOOK_Y.
+SHAPE_ROUND_ROW_H :: 14
+SHAPE_ROUND_STEP :: 15
+SHAPE_ROUND_X_Y :: CONTENT_Y + 20
+SHAPE_ROUND_Y_Y :: SHAPE_ROUND_X_Y + SHAPE_ROUND_STEP
+SHAPE_ROUND_Z_Y :: SHAPE_ROUND_Y_Y + SHAPE_ROUND_STEP
+SHAPE_ROUND_SCALE_Y :: SHAPE_ROUND_Z_Y + SHAPE_ROUND_STEP
+SHAPE_QUALITY_Y :: SHAPE_ROUND_SCALE_Y + SHAPE_ROUND_STEP
+SHAPE_QUALITY_H :: SHAPE_ROUND_ROW_H
+SHAPE_QUALITY_W :: 58
+SHAPE_QUALITY_GAP :: 2
+SHAPE_TARGET_W :: CONTENT_W - SHAPE_QUALITY_W - SHAPE_QUALITY_GAP
+SHAPE_TARGET_LABEL_W :: 30
+SHAPE_TARGET_LABEL_X :: CONTENT_X + SHAPE_QUALITY_W + SHAPE_QUALITY_GAP
+SHAPE_TARGET_FIELD_GAP :: 2
+SHAPE_TARGET_FIELD_X :: SHAPE_TARGET_LABEL_X + SHAPE_TARGET_LABEL_W + SHAPE_TARGET_FIELD_GAP
+SHAPE_TARGET_FIELD_W :: SHAPE_TARGET_W - SHAPE_TARGET_LABEL_W - SHAPE_TARGET_FIELD_GAP
+SHAPE_QUALITY_LABEL :: "Sides"
+SHAPE_TARGET_LABEL :: "About"
+SHAPE_QUALITY_TIP :: "Sides of round shapes: more sides look smoother and use more triangles"
+SHAPE_TARGET_TIP :: "Picks the segment counts closest at or under this many triangles; never under the minimum"
+
 // The Shape tab's bottom row splits between the Attach at dropdown and Look at it when the
 // selected node's parent is a tagged mesh.
 ATTACH_W :: 78

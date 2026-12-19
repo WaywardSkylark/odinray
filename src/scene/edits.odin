@@ -15,6 +15,7 @@ Node_Values :: struct {
 	material: Material_ID,
 	hidden:   bool,
 	game_surface: Game_Surface,
+	detail:   Shape_Detail,
 }
 
 // One changed 64x64 texture tile: pixels before and after a paint stroke.
@@ -424,13 +425,14 @@ node_values :: proc(n: ^Node) -> Node_Values {
 		material     = n.material,
 		hidden       = n.hidden,
 		game_surface = n.game_surface,
+		detail       = n.detail,
 	}
 }
 
 // Node_Values holds unions and a slice, which Odin will not compare with ==.
 same_values :: proc(a, b: Node_Values) -> bool {
 	return a.parent == b.parent && a.xform == b.xform && a.material == b.material && a.hidden == b.hidden &&
-		a.game_surface == b.game_surface && same_kind(a.kind, b.kind)
+		a.game_surface == b.game_surface && a.detail == b.detail && same_kind(a.kind, b.kind)
 }
 
 @(private)
@@ -510,6 +512,7 @@ apply :: proc(s: ^Scene, id: Node_ID, v: Node_Values) {
 	}
 	n.parent, n.xform, n.kind, n.material, n.hidden = v.parent, v.xform, v.kind, v.material, v.hidden
 	n.game_surface = v.game_surface
+	n.detail = v.detail
 	touch(s)
 }
 

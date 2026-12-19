@@ -28,11 +28,11 @@ push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal:
 	add_tri(out, count, flat_tri(a, c, d, normal, shaded, false))
 }
 
-push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, lights: Point_Lights) {
+push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, segments: int, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, lights: Point_Lights) {
 	centre := local_point(n, {0, y, 0}, 1)
 	prev := local_point(n, {radius, y, 0}, 1)
-	for i in 1 ..= 24 {
-		angle := math.PI * 2 * f32(i) / 24
+	for i in 1 ..= segments {
+		angle := math.PI * 2 * f32(i) / f32(segments)
 		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
 		add_tri(out, count, flat_tri(centre, prev, next, normal, shade_node_lit(s, lights, n, normal, n.xform.position), false))
 		prev = next
@@ -149,28 +149,7 @@ heightfield_cell_triangles :: proc(
 }
 
 shape_triangles :: proc(s: ^scene.Scene, n: ^scene.Node) -> int {
-	if n.hidden do return 0
-	shape, ok := n.kind.(scene.Shape)
-	if !ok do return 0
-	switch sh in shape {
-	case scene.Sphere: return 24 * 16 * 2
-	case scene.Plane: return 2
-	case scene.Box: return 6 * 2
-	case scene.Cylinder: return 24 * 2 + 2 * 24
-	case scene.Torus: return 24 * 12 * 2
-	case scene.Cone: return 24 * 2 + 24
-	case scene.Heightfield:
-		if sh.res[0] < 2 || sh.res[1] < 2 do return 0
-		nx, nz := heightfield_cells(sh, heightfield_stride(sh))
-		return nx * nz * 2
-	case scene.Mesh_Ref:
-		m := scene.find_mesh(s, sh.mesh)
-		if m == nil do return 0
-		n := 0
-		for f in m.faces do n += int(f.count) - 2
-		return n
-	}
-	return 0
+	return scene.node_shape_triangles(s, n)
 }
 
 ensure_triangles :: proc(t: ^Target, needed: int) {
@@ -194,7 +173,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 	start := count^
 	switch sh in shape {
 	case scene.Sphere:
-		SEG, RING :: 24, 16
+		SEG, RING := scene.shape_detail_counts(shape, scene.shape_detail_segments(n.detail))
 		for j in 0 ..< RING {
 			t0 := math.PI * f32(j) / f32(RING)
 			t1 := math.PI * f32(j + 1) / f32(RING)
@@ -258,14 +237,15 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		push_quad(out, count, x0, x3, x7, x4, local_normal(n, {-1, 0, 0}), col, s, n, lights)
 		push_quad(out, count, x1, x5, x6, x2, local_normal(n, {1, 0, 0}), col, s, n, lights)
 	case scene.Cylinder:
+		SEG, _ := scene.shape_detail_counts(shape, scene.shape_detail_segments(n.detail))
 		col := material_color(s, n.material)
 		top := local_normal(n, {0, 1, 0})
 		bottom := local_normal(n, {0, -1, 0})
-		push_cap(out, count, n, sh.height * 0.5, sh.radius, top, col, s, lights)
-		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
-		for i in 0 ..< 24 {
-			a0 := math.PI * 2 * f32(i) / 24
-			a1 := math.PI * 2 * f32(i + 1) / 24
+		push_cap(out, count, n, sh.height * 0.5, sh.radius, SEG, top, col, s, lights)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, SEG, bottom, col, s, lights)
+		for i in 0 ..< SEG {
+			a0 := math.PI * 2 * f32(i) / f32(SEG)
+			a1 := math.PI * 2 * f32(i + 1) / f32(SEG)
 			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
 			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
 			p10 := local_point(n, {sh.radius * math.cos(a0),  sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
@@ -280,13 +260,14 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			add_tri(out, count, smooth_tri(p00, p11, p10, face, c00, c01, c00))
 		}
 	case scene.Torus:
+		SEG, RING := scene.shape_detail_counts(shape, scene.shape_detail_segments(n.detail))
 		col := material_color(s, n.material)
-		for j in 0 ..< 24 {
-			u0 := math.PI * 2 * f32(j) / 24
-			u1 := math.PI * 2 * f32(j + 1) / 24
-			for i in 0 ..< 12 {
-				v0 := math.PI * 2 * f32(i) / 12
-				v1 := math.PI * 2 * f32(i + 1) / 12
+		for j in 0 ..< SEG {
+			u0 := math.PI * 2 * f32(j) / f32(SEG)
+			u1 := math.PI * 2 * f32(j + 1) / f32(SEG)
+			for i in 0 ..< RING {
+				v0 := math.PI * 2 * f32(i) / f32(RING)
+				v1 := math.PI * 2 * f32(i + 1) / f32(RING)
 				r0 := sh.major + sh.minor * math.cos(v0)
 				r1 := sh.major + sh.minor * math.cos(v1)
 				y0 := sh.minor * math.sin(v0)
@@ -414,15 +395,16 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		}
 		delete(point_n)
 	case scene.Cone:
+		SEG, _ := scene.shape_detail_counts(shape, scene.shape_detail_segments(n.detail))
 		col := material_color(s, n.material)
 		bottom := local_normal(n, {0, -1, 0})
-		push_cap(out, count, n, -sh.height * 0.5, sh.radius, bottom, col, s, lights)
+		push_cap(out, count, n, -sh.height * 0.5, sh.radius, SEG, bottom, col, s, lights)
 		apex := local_point(n, {0, sh.height * 0.5, 0}, 1)
 		n_apex := local_normal(n, {0, 1, 0})
 		c_apex := shade_node_lit(s, lights, n, n_apex, apex)
-		for i in 0 ..< 24 {
-			a0 := math.PI * 2 * f32(i) / 24
-			a1 := math.PI * 2 * f32(i + 1) / 24
+		for i in 0 ..< SEG {
+			a0 := math.PI * 2 * f32(i) / f32(SEG)
+			a1 := math.PI * 2 * f32(i + 1) / f32(SEG)
 			p00 := local_point(n, {sh.radius * math.cos(a0), -sh.height * 0.5, sh.radius * math.sin(a0)}, 1)
 			p01 := local_point(n, {sh.radius * math.cos(a1), -sh.height * 0.5, sh.radius * math.sin(a1)}, 1)
 			n00 := local_normal(n, {math.cos(a0) * sh.height, sh.radius, math.sin(a0) * sh.height})
@@ -608,6 +590,7 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		h = hu32(h, u32(n.id))
 		h = hu32(h, u32(n.parent))
 		h = hu32(h, u32(n.hidden))
+		h = hu32(h, u32(scene.shape_detail_segments(n.detail)))
 		h = hu32(h, u32(n.material))
 		h = hstr(h, n.tag)
 		h = hxf(h, n.xform)
