@@ -223,6 +223,27 @@ Sky :: struct {
 	image:        string,   // a picture tiled over the sky dome instead of the gradient; "" for none; the scene owns it
 	image_scale:  f32,      // how large one tile of the picture looks; 0 means 1
 	exposure:     f32,      // picture exposure in stops, -3..+5; 0 is as rendered before exposure
+	cel:          bool,     // the cartoon look: light in a few flat bands
+	cel_bands:    int,      // how many bands, CEL_BANDS_MIN..CEL_BANDS_MAX; 0 means CEL_BANDS_DEFAULT
+}
+
+CEL_BANDS_MIN :: 2
+CEL_BANDS_MAX :: 5
+CEL_BANDS_DEFAULT :: 3
+
+// How many bands of light the cartoon look uses; 0 when it is off.
+cel_bands :: proc(k: Sky) -> int {
+	if !k.cel do return 0
+	return CEL_BANDS_DEFAULT if k.cel_bands == 0 else clamp(k.cel_bands, CEL_BANDS_MIN, CEL_BANDS_MAX)
+}
+
+// Light in flat steps: the brightest channel rounds up to the next of `bands` steps per unit of
+// light, and the colour of the light is kept. No bands, or no light, leaves it as it is.
+cel_light :: proc(lit: Vec3, bands: int) -> Vec3 {
+	l := max(lit.x, lit.y, lit.z)
+	if bands <= 0 || l <= 1e-6 do return lit
+	q := max(math.ceil(l * f32(bands) - 1e-3), 1) / f32(bands)
+	return lit * (q / l)
 }
 
 // An orbit camera: it looks at `target` from `distance` away. Angles in radians.

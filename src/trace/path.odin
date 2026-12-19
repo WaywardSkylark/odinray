@@ -116,6 +116,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	lit += sky_diffuse(fs, n)
 	if fs.has_emitters do lit += direct_emitters(fs, h.point, n, rng, sample)
 	lit += direct_lamps(fs, h.point, n, rng)
+	lit = scene.cel_light(lit, scene.cel_bands(fs.sky))   // the cartoon look; unchanged when it is off
 	out := h.color * lit
 	if fs.diffuse_bounce && can_diffuse && depth + 1 < MAX_BOUNCES {
 		f := f64(sample)
@@ -139,6 +140,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 	throughput := Vec3{1, 1, 1}
 	out := Vec3{}
 	ray := r
+	cel := scene.cel_bands(fs.sky)
 	for _ in 0 ..< MAX_BOUNCES {
 		h, ok := hit_copy(fs, ray, 1e-4)
 		if !ok {
@@ -160,6 +162,25 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		body := throughput
 		coat_dir, coat_f, coated := coat_reflection(h, ray.dir, n, rng)
 		if coated do throughput *= 1 - coat_f
+		if cel > 0 && h.transmission <= 0 && h.metal <= 0 {
+			// The cartoon look: the same lights as below, added up first and then cut into steps.
+			lit := Vec3{}
+			if fs.has_sun && dot(n, fs.sun_dir) > 0 {
+				sun := sun_sample(fs, sample)
+				if nl := dot(n, sun); nl > 0 do lit += fs.sun_color * nl * shadow_vis(fs, h.point, sn, eps, sun)
+			}
+			lit += sky_diffuse(fs, n)
+			if fs.has_emitters do lit += direct_emitters(fs, h.point, n, rng, sample)
+			lit += direct_lamps(fs, h.point, n, rng)
+			out += throughput * h.color * scene.cel_light(lit, cel)
+			if coated {
+				throughput = body * coat_f
+				ray = Ray{h.point + n * eps, coat_dir}
+				continue
+			}
+			out = apply_haze(fs, out, h.t)
+			break
+		}
 		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
 			sun := sun_sample(fs, sample)
 			nl := dot(n, sun)

@@ -29,6 +29,7 @@ bake_prepare :: proc(s: ^scene.Scene, samples := BAKE_SAMPLES, seed: u64 = 1, la
 	b.seed = seed
 	b.snap = make_snapshot(1, 1, s, s.edit_count, nil, true, true, &b.heights, 4, &b.meshes, lamp_exhaustive)
 	b.snap.scene.bake = true
+	b.snap.scene.sky.cel = false   // a game's lightmap and Prelight keep smooth light, whatever the picture's look
 	return b
 }
 
