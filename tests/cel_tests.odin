@@ -134,7 +134,7 @@ cel_controls_fit_the_tray_and_work :: proc(t: ^testing.T) {
 	testing.expect(t, panellayout.CEL_TOGGLE_Y_IN + panellayout.CEL_TOGGLE_H <= panellayout.CEL_BANDS_Y_IN, "the switch clears the list")
 	testing.expect(t, app.ID_CEL != app.ID_RENDER_SIZE && app.ID_CEL_BANDS != app.ID_RENDER_SIZE && app.ID_CEL != app.ID_CEL_BANDS, "the ids are their own")
 	names := app.CEL_BAND_NAMES
-	for name in names do testing.expectf(t, ui.text_width(name) + ui.PAD + 14 <= panellayout.CEL_W, "%q fits beside the arrow", name)
+	for name in names do testing.expectf(t, ui.text_width(name) + ui.PAD + 14 <= panellayout.CEL_BANDS_W, "%q fits beside the arrow", name)
 
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)

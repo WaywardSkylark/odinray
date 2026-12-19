@@ -22,6 +22,7 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 	sh.inv_rot = conj(sh.rot)
 	mi := int(n.material)
 	sh.mat = mi
+	sh.node = u32(n.id)
 	if mi >= 0 && mi < len(s.materials) {
 		m := s.materials[mi]
 		sh.color = m.color
@@ -162,6 +163,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		snap.h = h
 		snap.accum = make([]Vec3, w * h)
 		snap.partial = make([]Vec3, w * h)
+		snap.ids = make([]u32, w * h)
 	} else {
 		// A spare avoids 5 MB of allocation when dragging restarts every frame. partial
 		// does not need clearing: start_pass copies accum over it before any worker runs.
@@ -339,6 +341,7 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.csg_direct)
 	delete(s.accum)
 	delete(s.partial)
+	delete(s.ids)
 	free(s)
 }
 

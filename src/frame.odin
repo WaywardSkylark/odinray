@@ -36,6 +36,7 @@ ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
 ID_CEL :: 620        // the Sky tray's Cartoon look switch
 ID_CEL_BANDS :: 621  // and its list of bands
+ID_OUTLINE :: 622    // the Outline switch beside it
 ID_STAMP :: 640      // 640..659: shape and quality stamps
 ID_BALL :: 660       // 660..679: material stamps
 ID_SWATCH :: 680     // 680..689: paint colours
@@ -535,11 +536,14 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					ui.tooltip(c, cx, ty1, panellayout.CEL_W, panellayout.CEL_TOGGLE_H, "Light in a few flat bands, like a cartoon")
 					band_names := CEL_BAND_NAMES
 					bands := k.cel_bands if k.cel_bands != 0 else scene.CEL_BANDS_DEFAULT
-					picked := ui.dropdown(c, ID_CEL_BANDS, cx, ty2, panellayout.CEL_W, panellayout.CEL_BANDS_H, band_names[:], bands - scene.CEL_BANDS_MIN) + scene.CEL_BANDS_MIN
-					ui.tooltip(c, cx, ty2, panellayout.CEL_W, panellayout.CEL_BANDS_H, "How many bands of light the cartoon look has")
+					picked := ui.dropdown(c, ID_CEL_BANDS, cx, ty2, panellayout.CEL_BANDS_W, panellayout.CEL_BANDS_H, band_names[:], bands - scene.CEL_BANDS_MIN) + scene.CEL_BANDS_MIN
+					ui.tooltip(c, cx, ty2, panellayout.CEL_BANDS_W, panellayout.CEL_BANDS_H, "How many bands of light the cartoon look has")
+					ox := cx + panellayout.OUTLINE_X_IN
+					k.outline = ui.toggle(c, ID_OUTLINE, ox, ty2 + 1, panellayout.OUTLINE_W, panellayout.CEL_TOGGLE_H, panellayout.OUTLINE_LABEL, k.outline)
+					ui.tooltip(c, ox, ty2 + 1, panellayout.OUTLINE_W, panellayout.CEL_TOGGLE_H, "A dark line round every thing, in the view and the render")
 					if picked != bands do k.cel_bands, k.cel = picked, true   // choosing bands turns the look on
 					scene.set_sky(s, history, k)
-					used_x = cx + panellayout.CEL_W
+					used_x = cx + panellayout.CEL_COLUMN_W
 				}
 			}
 		}

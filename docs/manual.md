@@ -290,8 +290,11 @@ The Rig tool poses a model with bones.
   the working view and in the render. The list under it picks **2 to 5 bands**: fewer is bolder.
   Choosing a number turns the look on. It is saved with the scene and is one undo step. Models
   with Prelight colours keep them in the working view; game lightmaps and Prelight stay smooth.
-  There is no dark outline yet, and the working view's band edges are a little soft on round
-  shapes; the render's are sharp.
+  The working view's band edges are a little soft on round shapes; the render's are sharp.
+- **Outline**, beside the bands, draws a dark line round every thing, in the working view and in
+  the render, with or without the Cartoon look. The line follows the edge between one thing and
+  the next (or the sky), not the folds inside a thing. It is saved with the scene, is one undo
+  step, and is left out of game lightmaps and Prelight.
 
 ## Level
 

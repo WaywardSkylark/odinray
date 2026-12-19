@@ -93,6 +93,7 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	if len(r.snap.accum) > 0 {
 		if block > 1 || r.full_samples == 0 {
 			mem.set(&r.snap.partial[0], 0, len(r.snap.partial) * size_of(Vec3))
+			if len(r.snap.ids) > 0 do mem.set(&r.snap.ids[0], 0, len(r.snap.ids) * size_of(u32))   // the first full pass fills them again
 		} else {
 			mem.copy(&r.snap.partial[0], &r.snap.accum[0], len(r.snap.accum) * size_of(Vec3))
 		}
@@ -142,6 +143,12 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jy := f32(y) + maths.rng_f32(&rng)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
 				snap.partial[y * snap.w + x] += radiance(fs, ray, &rng, u64(job.sample))
+				// The outline's id picture: the thing under the pixel's centre, found once.
+				// resolve may read a pixel while it is written; either value is a whole id.
+				if job.sample == 0 && fs.sky.outline && len(snap.ids) > 0 {
+					centre := scene.camera_ray(fs.camera, (f32(x) + 0.5) / f32(snap.w), (f32(y) + 0.5) / f32(snap.h), aspect)
+					if h, ok := hit_copy(fs, centre, 1e-4); ok do snap.ids[y * snap.w + x] = h.node
+				}
 			}
 		}
 		return
@@ -216,6 +223,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.spare.h = th
 	r.spare.accum = make([]Vec3, tw * th)
 	r.spare.partial = make([]Vec3, tw * th)
+	r.spare.ids = make([]u32, tw * th)
 	// Touch both buffers once here, not on the first frame inside step.
 	mem.set(&r.spare.accum[0], 0, len(r.spare.accum) * size_of(Vec3))
 	mem.set(&r.spare.partial[0], 0, len(r.spare.partial) * size_of(Vec3))
@@ -502,8 +510,16 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 	return changed
 }
 
-// Write what there is so far as 0x00RRGGBB pixels.
+// Write what there is so far as 0x00RRGGBB pixels, with the outline over it when that is on.
 resolve :: proc(r: ^Renderer, out: []u32) {
+	resolve_colour(r, out)
+	if r.snap != nil && r.snap.scene.sky.outline && len(r.snap.ids) == r.w * r.h {
+		scene.draw_outline(out, r.out_w, r.out_h, r.snap.ids, r.w, r.h)
+	}
+}
+
+@(private)
+resolve_colour :: proc(r: ^Renderer, out: []u32) {
 	if r.snap == nil {
 		for &p in out do p = 0
 		return
