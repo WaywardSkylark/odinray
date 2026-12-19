@@ -25,7 +25,7 @@ Export_Job_State :: struct {
 	step:             int,
 	total:            int,
 	stage:            Export_Stage,
-	message_buf:      [256]u8,
+	message_buf:      [1024]u8,
 	message_len:      int,
 	out_buf:          [PATH_CAP]u8,
 	out_len:          int,
@@ -120,6 +120,11 @@ export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 	return ""
 }
 
+// Append the scene's marker warning to an export note as one message.
+export_job_apply_marker_note :: proc(message, note: string, allocator := context.temp_allocator) -> string {
+	return combine_export_message(message, note, allocator)
+}
+
 // Full job with snapshot, optional fake runner and real thread ---------------------------
 
 Export_Run_Proc :: #type proc(job: ^Export_Job, data: rawptr)
@@ -134,6 +139,7 @@ Export_Job :: struct {
 	game:         string,
 	out_path:     string,
 	game_dir:     string,
+	marker_note:  string,   // scene marker warnings snapshotted beside the level
 	baker:        ^trace.Baker,   // set when the lightmaps are baked by odinray; freed with the job
 	is_fake:      bool,
 	fake_runner:  Export_Run_Proc,
@@ -157,7 +163,8 @@ export_job_cleanup :: proc(job: ^Export_Job) {
 	delete(job.game)
 	delete(job.out_path)
 	delete(job.game_dir)
-	job.game, job.out_path, job.game_dir = "", "", ""
+	delete(job.marker_note)
+	job.game, job.out_path, job.game_dir, job.marker_note = "", "", "", ""
 	trace.bake_free(job.baker)
 	job.baker = nil
 	job.is_fake = false
@@ -177,6 +184,8 @@ export_job_poll :: proc(job: ^Export_Job) {
 			job.lvl = {}
 			job.has_lvl = false
 		}
+		delete(job.marker_note)
+		job.marker_note = ""
 	}
 }
 
@@ -198,7 +207,8 @@ export_job_shutdown :: proc(job: ^Export_Job) {
 	delete(job.game)
 	delete(job.out_path)
 	delete(job.game_dir)
-	job.game, job.out_path, job.game_dir = "", "", ""
+	delete(job.marker_note)
+	job.game, job.out_path, job.game_dir, job.marker_note = "", "", "", ""
 	trace.bake_free(job.baker)
 	job.baker = nil
 	job.state = export_job_state_idle()
@@ -229,7 +239,11 @@ export_job_complete :: proc(job: ^Export_Job, ok: bool, message: string) {
 	sync.mutex_lock(&job.mutex)
 	defer sync.mutex_unlock(&job.mutex)
 	canceled := job.state.cancel_requested || sync.atomic_load(&job.cancel_flag)
-	export_job_state_finish(&job.state, ok, message, canceled)
+	combined := message
+	if ok && job.marker_note != "" {
+		combined = export_job_apply_marker_note(message, job.marker_note, context.temp_allocator)
+	}
+	export_job_state_finish(&job.state, ok, combined, canceled)
 	job.is_fake = false
 }
 
@@ -274,6 +288,15 @@ export_job_thread_proc :: proc(data: rawptr) {
 	active_export_job = job
 	quake.tool_stop = export_job_stop_requested
 	ok, message := export_level_description(&job.lvl, job.game, job.out_path, job.game_dir, export_job_progress_cb, job.baker)
+	if ok && job.marker_note != "" {
+		if message == "" {
+			message = strings.clone(job.marker_note, context.allocator)
+		} else {
+			combined := export_job_apply_marker_note(message, job.marker_note, context.allocator)
+			delete(message)
+			message = combined
+		}
+	}
 	sync.mutex_lock(&job.mutex)
 	canceled := job.state.cancel_requested || sync.atomic_load(&job.cancel_flag)
 	export_job_state_finish(&job.state, ok, message, canceled)
@@ -302,11 +325,14 @@ export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game
 	delete(job.game)
 	delete(job.out_path)
 	delete(job.game_dir)
+	delete(job.marker_note)
+	job.game, job.out_path, job.game_dir, job.marker_note = "", "", "", ""
 	job.lvl = levels.describe_scene(s)
 	job.has_lvl = true
 	job.game = strings.clone(game)
 	job.out_path = strings.clone(out_path)
 	job.game_dir = strings.clone(game_dir)
+	job.marker_note = export_marker_note(s, context.allocator)
 	trace.bake_free(job.baker)
 	job.baker = nil
 	if bake && (game == "q3" || game == "oa") do job.baker = trace.bake_prepare(s)   // the scene as it is now
