@@ -11,6 +11,7 @@ import "src:maths"
 @(private)
 shadow_vis :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> Vec3 {
 	vis := Vec3{1, 1, 1}
+	if fs.no_shadows do return vis
 	o := p + n * eps
 	for _ in 0 ..< 4 {
 		h, ok := hit_copy(fs, Ray{o, dir}, 1e-4)

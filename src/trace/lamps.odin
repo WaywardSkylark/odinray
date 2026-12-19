@@ -421,6 +421,7 @@ direct_lamps :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 @(private)
 lamp_vis :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32) -> Vec3 {
 	vis := Vec3{1, 1, 1}
+	if fs.no_shadows do return vis
 	from, left := o, distance
 	for _ in 0 ..< 4 {
 		h, ok := hit_copy(fs, Ray{from, d}, 1e-4)

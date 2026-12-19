@@ -116,3 +116,45 @@ mesh_tiles_group_ensure :: proc(m: ^Mesh, image: string) -> int {
 	m.version += 1
 	return g
 }
+
+// Lay tile `index` flat across a stretch of the model: a, b and c (the model's own space) are
+// where the tile's top-left, top-right and bottom-left corners go. Each face lying inside that
+// parallelogram (within a hair) and facing the way it was clicked from gets the part of the tile
+// over it, and moves into `group`. Returns how many faces it tiled. No history.
+mesh_tile_lay_flat :: proc(m: ^Mesh, group: int, a, b, c: Vec3, sheet_w, sheet_h, tile, index: int) -> int {
+	if group < 0 || group >= len(m.groups) do return 0
+	lo, hi, ok := tile_rect(sheet_w, sheet_h, tile, index)
+	if !ok do return 0
+	u, v := b - a, c - a
+	uu, uv, vv := linalg.dot(u, u), linalg.dot(u, v), linalg.dot(v, v)
+	det := uu * vv - uv * uv
+	if det < 1e-12 do return 0   // the three points are on one line
+	// Clicked from the front, right then down: the facing is the other way from u x v.
+	facing := -linalg.normalize(linalg.cross(u, v))
+	pts := mesh_points(m^)
+	inset := [2]f32{0.01 / f32(sheet_w), 0.01 / f32(sheet_h)}
+	EPS :: 0.01
+	tiled := 0
+	spots := make([dynamic][2]f32, context.temp_allocator)
+	for f, fi in m.faces {
+		if f.count < 3 || linalg.dot(face_normal_in(m^, pts, fi), facing) < 0.3 do continue
+		clear(&spots)
+		inside := true
+		for k in f.first ..< f.first + f.count {
+			d := pts[m.corners[k].vertex] - a
+			du, dv := linalg.dot(d, u), linalg.dot(d, v)
+			st := [2]f32{(vv * du - uv * dv) / det, (uu * dv - uv * du) / det}
+			if st.x < -EPS || st.x > 1 + EPS || st.y < -EPS || st.y > 1 + EPS {
+				inside = false
+				break
+			}
+			append(&spots, linalg.clamp(st, 0, 1))
+		}
+		if !inside do continue
+		for k in 0 ..< int(f.count) do m.corners[int(f.first) + k].uv = linalg.lerp(lo + inset, hi - inset, spots[k])
+		m.faces[fi].group = u16(group)
+		tiled += 1
+	}
+	if tiled > 0 do m.version += 1
+	return tiled
+}

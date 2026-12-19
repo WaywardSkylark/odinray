@@ -50,12 +50,21 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	card := ui.Rect{X, panellayout.PAINT_CARD_Y, W, panellayout.PAINT_CARD_H}
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
 	target := paint_target_of(s, n)
-	// Brush paints freely; Tiles puts whole tiles of a small sheet on faces.
-	mode_w := (card.w - 6 - ui.SHADOW) / 2
-	if ui.toggle(c, 276, card.x + 3, card.y + 2, mode_w, 13, "Brush", !paint_tiles) do paint_tiles = false
-	ui.tooltip(c, card.x + 3, card.y + 2, mode_w, 13, "Paint with a soft brush, by dragging on the model")
-	if ui.toggle(c, 277, card.x + 3 + mode_w, card.y + 2, mode_w, 13, "Tiles", paint_tiles) do paint_tiles = true
-	ui.tooltip(c, card.x + 3 + mode_w, card.y + 2, mode_w, 13, "Put tiles from one small picture on faces, by clicking them")
+	// What a drag paints: a picture, the corner colours, or whole tiles. The chosen one is orange.
+	kinds := [Paint_Kind]string{.Picture = "Picture", .Colours = "Colours", .Tiles = "Tiles"}
+	kind_tips := [Paint_Kind]string{
+		.Picture = "Paint a picture on the model with a soft brush",
+		.Colours = "Paint the model's colours at its corners: they blend across each face, like Prelight's light",
+		.Tiles   = "Put tiles from one small picture on faces, by clicking them",
+	}
+	kind_w := [Paint_Kind]int{.Picture = 46, .Colours = 46, .Tiles = card.w - 6 - ui.SHADOW - 92}
+	kx := card.x + 3
+	for kind in Paint_Kind {
+		r := ui.Rect{kx, card.y + 2, kind_w[kind], 13}
+		if ui.block_button(c, 276 + int(kind), r, kinds[kind], ui.COLORS.accent if paint_kind == kind else ui.COLORS.button) do paint_kind = kind
+		ui.tooltip(c, r.x, r.y, r.w, r.h, kind_tips[kind])
+		kx += kind_w[kind]
+	}
 	row_y := card.y + 16
 	if target == .None {
 		ui.text_at(c, card, card.x + 5, row_y + 4, "nothing yet: click a", ui.COLORS.text)
@@ -81,7 +90,11 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 	}
 
-	if paint_tiles {
+	if paint_kind == .Colours {
+		colours_panel(c)
+		return selected
+	}
+	if paint_kind == .Tiles {
 		tiles_panel(c, s, history, n if target == .Paintable else nil)
 		return selected
 	}
@@ -114,19 +127,20 @@ prelight_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n
 	ref, _ := mesh_ref_of(n)
 	m := scene.find_mesh(s, ref.mesh)
 	if m == nil do return
-	half := (row.w - 2) / 2
-	if ui.button(c, 245, row.x, row.y, half, row.h, "Prelight") {
-		before := scene.mesh_edit_begin(s, ref.mesh)
-		// shortcut: bakes on the UI thread (the window waits); move to a job if big models stall it.
-		if trace.prelight_node(s, n.id) {
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
+	// Faces picked in edit mode just before: Prelight bakes only those, once.
+	picks := len(prelight_picks_for(s, ref.mesh))
+	clear_w := 38 if picks > 0 else (row.w - 2) / 2
+	bake_w := row.w - 2 - clear_w
+	if ui.button(c, 245, row.x, row.y, bake_w, row.h, "Prelight picked" if picks > 0 else "Prelight") {
+		if prelight_run(s, history, n, ref.mesh) {
 			edit_message = fmt.bprintf(edit_message_buf[:], "%s has the light baked in", n.name)
-		} else {
-			scene.mesh_destroy(&before)
 		}
 	}
-	ui.tooltip(c, row.x, row.y, half, row.h, "Bake the sun and lamps into this model, as old consoles did; it then keeps that light (one undo step)")
-	clear_x := row.x + half + 2
+	ui.tooltip(c, row.x, row.y, bake_w, row.h,
+		fmt.tprintf("Bake the light into the %d faces you picked in edit mode (one undo step)", picks) if picks > 0 else
+		"Bake the sun and lamps into this model, as old consoles did; it then keeps that light (one undo step). Options: Colours")
+	clear_x := row.x + bake_w + 2
+	half := clear_w
 	if ui.button(c, 246, clear_x, row.y, half, row.h, "Clear", nil, scene.mesh_has_colors(m^)) {
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		scene.mesh_clear_colors(m)

@@ -1499,6 +1499,9 @@ main :: proc() {
 				prompt_canceled = true
 				quit_ctx.active = 0
 			}
+		} else if raw.leave && tile_lay > 0 {
+			tile_lay = 0   // Esc stops laying a tile flat
+			force_changed = true
 		} else if raw.quit || (raw.leave && !edit.on && game_view.state == .Off) {
 			if unsaved.is_dirty(&s, &history, &save_mark) {
 				confirm_kind = .Quit
@@ -2060,13 +2063,31 @@ main :: proc() {
 			// orbits.  It never selects, grabs or edits a shape.
 			grabbing = false
 			click_part = 0
-			if n := scene.find_node(&s, selected); n != nil && !n.hidden && paint_tiles {
-				// Tiles: a press on a face of the model puts the picked tile on it.
-				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden && paint_kind == .Tiles {
+				// Tiles: a press on a face of the model puts the picked tile on it; while laying flat,
+				// it is one of the three points instead.
+				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil && tile_lay > 0 {
+					if id, _, point := trace.pick_part(&s, mouse_ray, &render); id == n.id {
+						paint_press_consumed = true
+						tiles_lay_click(&s, &history, n, ref.mesh, point)
+						status_at = {}
+						changed = true
+					}
+				} else if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
 					if face := raster.pick_mesh_face(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); face >= 0 {
 						paint_press_consumed = true
 						tile_sweeping = tiles_put(&s, &history, ref.mesh, face, merge = false)
 						if tile_sweeping do sound.play(.Add)
+						changed = true
+					}
+				}
+			} else if n != nil && !n.hidden && paint_kind == .Colours {
+				// Colours: a press on the model starts a stroke of the corner-colour brush.
+				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
+					if id, _, point := trace.pick_part(&s, mouse_ray, &render); id == n.id {
+						paint_press_consumed = true
+						colour_dab(&s, n, ref.mesh, point, colour_radius(&s, point, w, h))
+						if !colour_stroke.on do colour_stroke = {on = true, mesh = ref.mesh, before = scene.mesh_edit_begin(&s, ref.mesh)}
 						changed = true
 					}
 				}
@@ -2234,9 +2255,24 @@ main :: proc() {
 				status_at = {}
 			}
 		}
+		if colour_stroke.on {
+			// The colour brush: dabs along the drag; letting go makes the stroke one undo step.
+			if !input.held || !paint_mode || paint_kind != .Colours {
+				colour_stroke_end(&s, &history)
+				changed = true
+			} else if (input.drag_x != 0 || input.drag_y != 0) && !over_panel {
+				if n := scene.find_node(&s, selected); n != nil {
+					if ref, is_mesh := mesh_ref_of(n); is_mesh && ref.mesh == colour_stroke.mesh {
+						if id, _, point := trace.pick_part(&s, mouse_ray, &render); id == n.id {
+							if colour_dab(&s, n, ref.mesh, point, colour_radius(&s, point, w, h)) do changed = true
+						}
+					}
+				}
+			}
+		}
 		if tile_sweeping {
 			// Still held after tiling a face: faces the pointer moves onto get the tile too, in the same step.
-			if !input.held || !paint_mode || !paint_tiles {
+			if !input.held || !paint_mode || paint_kind != .Tiles {
 				tile_sweeping = false
 			} else if (input.drag_x != 0 || input.drag_y != 0) && !over_panel {
 				if n := scene.find_node(&s, selected); n != nil {

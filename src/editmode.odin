@@ -161,6 +161,15 @@ edit_leave :: proc() {
 	edit.on, edit.grabbing, edit.changed = false, false, true
 	edit.xray = false
 	edit.num_moved = false
+	// Picked faces stay known after leaving, for Paint's "Prelight picked".
+	clear(&prelight_picks)
+	if edit.kind == .Face && len(edit.selected) > 0 && edit.owner != nil {
+		if n := scene.find_node((^scene.Scene)(edit.owner), edit.node); n != nil {
+			if ref, is_mesh := mesh_ref_of(n); is_mesh {
+				if m := scene.find_mesh((^scene.Scene)(edit.owner), ref.mesh); m != nil do prelight_picks_keep(ref.mesh, len(m.faces), edit.selected[:])
+			}
+		}
+	}
 	clear(&edit.selected)
 	if edit.owner != nil {
 		owner := (^scene.Scene)(edit.owner)

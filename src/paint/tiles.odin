@@ -7,6 +7,7 @@ package paint
 import "core:fmt"
 import "core:math"
 import "core:sync"
+import "src:games/quake"
 import "src:scene"
 import "src:texture"
 
@@ -119,3 +120,103 @@ sheet_pixel :: proc(tex: ^texture.Texture, x, y: int, colour: scene.Vec3) -> boo
 	return true
 }
 
+
+// A palette of at most `count` colours for these RGBA pixels (sRGB), by median cut: the box of
+// colours with the widest spread is split at its middle until there are `count` boxes, and each
+// box gives its average. Fully see-through pixels do not count. Returns how many it made.
+sheet_palette :: proc(pixels: []u8, count: int, pal: ^quake.Palette) -> int {
+	idx := make([dynamic]int, 0, len(pixels) / 4, context.temp_allocator)
+	for i := 0; i + 3 < len(pixels); i += 4 do if pixels[i + 3] != 0 do append(&idx, i)
+	if len(idx) == 0 || count <= 0 do return 0
+	Box :: struct { lo, hi: int }   // a run of idx
+	boxes := make([dynamic]Box, 0, count, context.temp_allocator)
+	append(&boxes, Box{0, len(idx)})
+	spread :: proc(pixels: []u8, run: []int) -> (channel, width: int) {
+		lo, hi := [3]int{255, 255, 255}, [3]int{0, 0, 0}
+		for p in run do for k in 0 ..< 3 {
+			lo[k] = min(lo[k], int(pixels[p + k]))
+			hi[k] = max(hi[k], int(pixels[p + k]))
+		}
+		for k in 0 ..< 3 do if hi[k] - lo[k] > width do channel, width = k, hi[k] - lo[k]
+		return
+	}
+	for len(boxes) < min(count, 256) {
+		best, best_w, best_c := -1, 0, 0
+		for b, i in boxes {
+			if b.hi - b.lo < 2 do continue
+			c, w := spread(pixels, idx[b.lo:b.hi])
+			if w > best_w do best, best_w, best_c = i, w, c
+		}
+		if best < 0 do break   // every box holds one colour
+		b := boxes[best]
+		run := idx[b.lo:b.hi]
+		sort_channel(pixels, run, best_c)
+		// Cut where the value changes nearest the middle, so one colour never lands in two boxes.
+		at := len(run) / 2
+		v := pixels[run[at] + best_c]
+		down, up := at, at
+		for down > 0 && pixels[run[down - 1] + best_c] == v do down -= 1
+		for up < len(run) && pixels[run[up] + best_c] == v do up += 1
+		cut := down if down > 0 && (at - down <= up - at || up == len(run)) else up
+		mid := b.lo + cut
+		boxes[best] = Box{b.lo, mid}
+		append(&boxes, Box{mid, b.hi})
+	}
+	for b, i in boxes {
+		sum: [3]int
+		for p in idx[b.lo:b.hi] do for k in 0 ..< 3 do sum[k] += int(pixels[p + k])
+		n := max(b.hi - b.lo, 1)
+		pal[i] = {u8(sum[0] / n), u8(sum[1] / n), u8(sum[2] / n)}
+	}
+	for i in len(boxes) ..< 256 do pal[i] = pal[0]   // spare entries repeat the first, never matched closer
+	return len(boxes)
+}
+
+@(private = "file")
+sort_channel :: proc(pixels: []u8, run: []int, ch: int) {
+	// A counting sort on one channel.
+	counts: [257]int
+	for p in run do counts[int(pixels[p + ch]) + 1] += 1
+	for k in 1 ..< 257 do counts[k] += counts[k - 1]
+	out := make([]int, len(run), context.temp_allocator)
+	for p in run {
+		k := int(pixels[p + ch])
+		out[counts[k]] = p
+		counts[k] += 1
+	}
+	copy(run, out)
+}
+
+// Bring a mesh's tile sheet down to at most `count` colours (16 or 256, say), each pixel taking
+// the nearest one of a palette picked from the sheet itself. One undo step, like a paint stroke.
+sheet_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, count: int) -> (colours: int, ok: bool) {
+	tex, g := sheet_of(s, mesh_id)
+	if tex == nil do return 0, false
+	pal: quake.Palette
+	colours = sheet_palette(tex.pixels, count, &pal)
+	if colours == 0 do return 0, false
+	if !paint_stroke_begin(s, h, mesh_id, g) do return 0, false
+	sync.mutex_lock(&paint_lock)
+	st := active_strokes[tex] if active_strokes != nil else nil
+	changed := false
+	for y in 0 ..< tex.height {
+		for x in 0 ..< tex.width {
+			i := (y * tex.width + x) * 4
+			if tex.pixels[i + 3] == 0 do continue
+			c := pal[quake.palette_index_rgb(tex.pixels[i], tex.pixels[i + 1], tex.pixels[i + 2], pal)]
+			if c == {tex.pixels[i], tex.pixels[i + 1], tex.pixels[i + 2]} do continue
+			if st != nil do stroke_snapshot_tile(st, tex, x / TILE, y / TILE)
+			tex.pixels[i], tex.pixels[i + 1], tex.pixels[i + 2] = c[0], c[1], c[2]
+			changed = true
+		}
+	}
+	if changed {
+		tex.version += 1
+		texture.texture_mark_dirty(tex)
+		if m := scene.find_mesh(s, mesh_id); m != nil do m.version += 1
+		scene.touch(s)
+	}
+	sync.mutex_unlock(&paint_lock)
+	paint_stroke_end(s, h, mesh_id, g)
+	return colours, true
+}
