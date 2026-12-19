@@ -21,17 +21,30 @@ ITEM_KINDS :: [17]scene.Item_Kind{
 // Shape tab controls for round shapes' tessellation. 255 and 256 are free widget ids.
 TRI_TARGET_FIELD_ID :: 255
 SHAPE_SIDES_FIELD_ID :: 256
+SHAPE_SIDES_TIP :: "Sides change how smooth round shapes look while you work, how many triangles they use, and how they turn into meshes or level brushes. The raytracer always keeps true round shapes."
 
-// The About target field follows the selected shape's current triangle count while it is not
-// being typed into, so changing the shape or undoing refreshes it.
-target_buf: [16]u8
-target_len: int
-target_for: scene.Node_ID
+// Per-window state for the round-shape controls: the About target text buffer and the Sides
+// drag. Kept per ui.Context so two windows/tests never share typing or dragging state.
+Round_Ui_State :: struct {
+	buf:                [16]u8,
+	len:                int,
+	quality_drag_active: bool,
+	quality_drag_value:  int,
+	quality_drag_for:    scene.Node_ID,
+}
+@(thread_local)
+round_ui_state_var: Round_Ui_State
 
-// One Sides drag is held here and committed on release, so a drag is one undo step.
-quality_drag_active: bool
-quality_drag_value: int
-quality_drag_for: scene.Node_ID
+round_ui_state :: proc(c: ^ui.Context) -> ^Round_Ui_State {
+	_ = c
+	return &round_ui_state_var
+}
+
+// What the About field currently holds (the typed target while focused, else the live count).
+shape_target_text :: proc(c: ^ui.Context) -> string {
+	st := round_ui_state(c)
+	return string(st.buf[:st.len])
+}
 
 shape_target_buf_set :: proc(buf: []u8, length: ^int, triangles: int) {
 	text := fmt.bprintf(buf, "%d", triangles)
@@ -66,13 +79,16 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	y := panellayout.SHAPE_QUALITY_Y
 	h := panellayout.SHAPE_QUALITY_H
 
-	if quality_drag_for != selected {
-		quality_drag_active = false
-		quality_drag_value = 0
-		quality_drag_for = selected
+	ui_state := round_ui_state(c)
+	if ui_state.quality_drag_for != selected {
+		ui_state.quality_drag_active = false
+		ui_state.quality_drag_value = 0
+		ui_state.quality_drag_for = selected
 	}
+	target_buf := &ui_state.buf
+	target_len := &ui_state.len
 	current := scene.shape_detail_segments(n.detail)
-	shown := quality_drag_value if quality_drag_active else current
+	shown := ui_state.quality_drag_value if ui_state.quality_drag_active else current
 	sides_x := X
 	sides_w := panellayout.SHAPE_QUALITY_W
 	now := ui.drag_number(c, SHAPE_SIDES_FIELD_ID, sides_x, y, sides_w, h,
@@ -80,36 +96,32 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 		f32(scene.SHAPE_DETAIL_MIN_SEGMENTS), f32(scene.SHAPE_DETAIL_MAX_SEGMENTS), 1)
 	value := clamp(int(math.round(now)), scene.SHAPE_DETAIL_MIN_SEGMENTS, scene.SHAPE_DETAIL_MAX_SEGMENTS)
 	if c.active == SHAPE_SIDES_FIELD_ID && c.pointer.down {
-		quality_drag_active = true
-		quality_drag_for = selected
-		quality_drag_value = value
-	} else if quality_drag_active {
-		quality_drag_active = false
-		_ = scene.set_shape_segments(s, history, selected, quality_drag_value)
-		quality_drag_value = 0
+		ui_state.quality_drag_active = true
+		ui_state.quality_drag_for = selected
+		ui_state.quality_drag_value = value
+	} else if ui_state.quality_drag_active {
+		ui_state.quality_drag_active = false
+		_ = scene.set_shape_segments(s, history, selected, ui_state.quality_drag_value)
+		ui_state.quality_drag_value = 0
 	} else if now != f32(current) {
 		_ = scene.set_shape_segments(s, history, selected, value)
 	}
-	ui.tooltip(c, sides_x, y, sides_w, h, panellayout.SHAPE_QUALITY_TIP)
+	ui.tooltip(c, sides_x, y, sides_w, h, SHAPE_SIDES_TIP)
 
 	label_x := panellayout.SHAPE_TARGET_LABEL_X
 	ui.label(c, label_x, y + (h - ui.GLYPH_H) / 2, panellayout.SHAPE_TARGET_LABEL, true)
 	field_x := panellayout.SHAPE_TARGET_FIELD_X
 	field_w := panellayout.SHAPE_TARGET_FIELD_W
 	field_rect := ui.Rect{field_x, y, field_w, h}
-	if target_for != selected {
-		target_for = selected
-		if c.focus_id == TRI_TARGET_FIELD_ID do c.focus_id = 0
-	}
 	was_focused := c.focus_id == TRI_TARGET_FIELD_ID
-	if !was_focused do shape_target_buf_set(target_buf[:], &target_len, scene.node_triangle_count(s, selected))
-	submitted := ui.text_field(c, TRI_TARGET_FIELD_ID, field_x, y, field_w, h, target_buf[:], &target_len)
+	if !was_focused do shape_target_buf_set(target_buf[:], target_len, scene.node_triangle_count(s, selected))
+	submitted := ui.text_field(c, TRI_TARGET_FIELD_ID, field_x, y, field_w, h, target_buf[:], target_len)
 	// ui.text_field reports Enter but not a click elsewhere: commit that too, unless Escape
 	// cancelled the typing or a modal is blocking the drawer.
 	clicked_away := was_focused && !c.modal && c.pointer.pressed && c.focus_id != TRI_TARGET_FIELD_ID &&
 		!ui.inside(field_rect, c.pointer.x, c.pointer.y) && !c.text_input.cancel
 	if submitted || clicked_away {
-		if budget, ok := parse_shape_target(string(target_buf[:target_len])); ok {
+		if budget, ok := parse_shape_target(string(target_buf[:target_len^])); ok {
 			if cur := scene.find_node(s, selected); cur != nil {
 				if shape, is_shape := cur.kind.(scene.Shape); is_shape {
 					segments, _ := scene.target_shape_segments(shape, budget)
@@ -117,7 +129,7 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 				}
 			}
 		}
-		shape_target_buf_set(target_buf[:], &target_len, scene.node_triangle_count(s, selected))
+		shape_target_buf_set(target_buf[:], target_len, scene.node_triangle_count(s, selected))
 	}
 	ui.tooltip(c, label_x, y, panellayout.SHAPE_TARGET_W, h, panellayout.SHAPE_TARGET_TIP)
 }

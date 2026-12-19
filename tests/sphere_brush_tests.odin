@@ -44,7 +44,7 @@ sphere_brush_is_outward_convex_and_within_radius :: proc(t: ^testing.T) {
 	if len(lvl.solids) != 1 do return
 	sol := lvl.solids[0]
 	planes: [levels.SPHERE_FACE_COUNT]struct { n: scene.Vec3, d: f32 }
-	testing.expect(t, sol.face_count == levels.SPHERE_FACE_COUNT, "expected 12 around x 6 rings of sphere faces")
+	testing.expectf(t, sol.face_count == levels.SPHERE_FACE_COUNT, "expected %d around x %d rings of sphere faces", levels.SPHERE_AROUND, levels.SPHERE_RINGS)
 	for f, i in sol.faces[:sol.face_count] {
 		testing.expectf(t, abs(maths.length(f.normal) - 1) < 1e-4, "sphere face %d has a unit normal", i)
 		testing.expectf(t, maths.dot(f.normal, f.point - center) > 0, "sphere face %d points outward", i)

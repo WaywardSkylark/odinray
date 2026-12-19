@@ -32,80 +32,137 @@ mesh_box :: proc(size: Vec3) -> Mesh {
 	return m
 }
 
-// Turn a profile in (distance from the y axis, height) round the y axis, `segments` times, into
-// faces that look outwards. The profile runs upwards on its outer side; a point on the axis
-// becomes one point. `closed` joins the last profile point back to the first (a torus).
-@(private)
-mesh_revolve :: proc(m: ^Mesh, profile: [][2]f32, segments: int, closed, cap_bottom, cap_top, smooth: bool) {
-	first := make([]u32, len(profile), context.temp_allocator)   // each profile point's first index
-	for p, j in profile {
-		first[j] = u32(len(m.positions))
-		if p.x < 1e-6 {
-			append(&m.positions, Vec3{0, p.y, 0})
-			continue
-		}
-		for i in 0 ..< segments {
-			a := 2 * math.PI * f32(i) / f32(segments)
-			append(&m.positions, Vec3{p.x * math.cos(a), p.y, p.x * math.sin(a)})
-		}
-	}
-	at :: proc(first: []u32, profile: [][2]f32, j, i, segments: int) -> u32 {
-		return first[j] if profile[j].x < 1e-6 else first[j] + u32(i % segments)
-	}
-	rows := len(profile) if closed else len(profile) - 1
-	for j in 0 ..< rows {
-		k := (j + 1) % len(profile)
-		for i in 0 ..< segments {
-			quad := [4]u32{at(first, profile, j, i, segments), at(first, profile, k, i, segments), at(first, profile, k, i + 1, segments), at(first, profile, j, i + 1, segments)}
-			face: [4]u32
-			n := 0
-			for q in quad do if n == 0 || (q != face[n - 1] && q != face[0]) {
-				face[n] = q
-				n += 1
-			}
-			if n >= 3 do mesh_add_face(m, face[:n], nil, 0, smooth)
-		}
-	}
-	ring := make([]u32, segments, context.temp_allocator)
-	if cap_bottom && profile[0].x >= 1e-6 {
-		for i in 0 ..< segments do ring[i] = first[0] + u32(i)
-		mesh_add_face(m, ring, nil, 0, false)
-	}
-	last := len(profile) - 1
-	if cap_top && profile[last].x >= 1e-6 {
-		for i in 0 ..< segments do ring[i] = first[last] + u32(segments - 1 - i)
-		mesh_add_face(m, ring, nil, 0, false)
-	}
-}
-
 // The same shape as a plain one, made of faces that can be edited. False for shapes with no
-// mesh form (planes, terrain, meshes already).
-mesh_from_shape :: proc(shape: Shape) -> (m: Mesh, ok: bool) {
-	SEGMENTS :: 24
-	profile: [dynamic][2]f32
-	profile.allocator = context.temp_allocator
+// mesh form (planes, terrain, meshes already). Round shapes triangulate to exactly the count
+// shape_triangle_count_detail reports for the same detail.
+mesh_from_shape :: proc(shape: Shape, detail := Shape_Detail{}) -> (m: Mesh, ok: bool) {
+	segments := shape_detail_segments(detail)
 	#partial switch sh in shape {
 	case Box:
 		return mesh_box(sh.size), true
 	case Sphere:
-		RINGS :: 12
-		for j in 0 ..= RINGS {
-			a := math.PI * (f32(j) / RINGS - 0.5)
-			append(&profile, [2]f32{sh.radius * math.cos(a) if 0 < j && j < RINGS else 0, sh.radius * math.sin(a)})
+		seg, rings := shape_detail_counts(shape, segments)
+		// Pole rows carry one distinct vertex per segment at the same pole position, so every
+		// band face stays a quad and mesh_face_triangles reports two triangles per face.
+		for j in 0 ..= rings {
+			a := math.PI * (f32(j) / f32(rings) - 0.5)
+			rad := sh.radius * math.cos(a)
+			y := sh.radius * math.sin(a)
+			if j == 0 || j == rings do rad = 0
+			for i in 0 ..< seg {
+				ang := 2 * math.PI * f32(i) / f32(seg)
+				append(&m.positions, Vec3{rad * math.cos(ang), y, rad * math.sin(ang)})
+			}
 		}
-		mesh_revolve(&m, profile[:], SEGMENTS, false, false, false, true)
+		for j in 0 ..< rings {
+			for i in 0 ..< seg {
+				i2 := (i + 1) % seg
+				lower := u32(j * seg + i)
+				lower2 := u32(j * seg + i2)
+				upper := u32((j + 1) * seg + i)
+				upper2 := u32((j + 1) * seg + i2)
+				face := [4]u32{lower, upper, upper2, lower2}
+				if j == rings - 1 {
+					// Start the top pole quad on a nondegenerate corner pair for face normals.
+					face = [4]u32{upper2, lower2, lower, upper}
+				}
+				mesh_add_face(&m, face[:], nil, 0, true)
+			}
+		}
 	case Cylinder:
-		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{sh.radius, sh.height / 2})
-		mesh_revolve(&m, profile[:], SEGMENTS, false, true, true, true)
-	case Cone:
-		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{0, sh.height / 2})
-		mesh_revolve(&m, profile[:], SEGMENTS, false, true, false, true)
-	case Torus:
-		for j in 0 ..< 12 {
-			a := 2 * math.PI * f32(j) / 12
-			append(&profile, [2]f32{sh.major + sh.minor * math.cos(a), sh.minor * math.sin(a)})
+		seg, _ := shape_detail_counts(shape, segments)
+		h := sh.height * 0.5
+		for i in 0 ..< seg {
+			a := 2 * math.PI * f32(i) / f32(seg)
+			append(&m.positions, Vec3{sh.radius * math.cos(a), -h, sh.radius * math.sin(a)})
 		}
-		mesh_revolve(&m, profile[:], SEGMENTS, true, false, false, true)
+		for i in 0 ..< seg {
+			a := 2 * math.PI * f32(i) / f32(seg)
+			append(&m.positions, Vec3{sh.radius * math.cos(a), h, sh.radius * math.sin(a)})
+		}
+		bottom_center := u32(len(m.positions))
+		append(&m.positions, Vec3{0, -h, 0})
+		top_center := u32(len(m.positions))
+		append(&m.positions, Vec3{0, h, 0})
+		for i in 0 ..< seg {
+			j := (i + 1) % seg
+			bi, bj := u32(i), u32(j)
+			ti, tj := u32(seg + i), u32(seg + j)
+			quad := [4]u32{bi, ti, tj, bj}
+			mesh_add_face(&m, quad[:], nil, 0, true)
+		}
+		// Each cap is a triangle fan around its own centre vertex: seg triangles per cap.
+		for i in 0 ..< seg {
+			j := (i + 1) % seg
+			bi, bj := u32(i), u32(j)
+			ti, tj := u32(seg + i), u32(seg + j)
+			bottom := [3]u32{bottom_center, bi, bj}
+			top := [3]u32{top_center, tj, ti}
+			mesh_add_face(&m, bottom[:], nil, 0, false)
+			mesh_add_face(&m, top[:], nil, 0, false)
+		}
+	case Cone:
+		seg, _ := shape_detail_counts(shape, segments)
+		base_y := -sh.height * 0.5
+		apex_y := sh.height * 0.5
+		for i in 0 ..< seg {
+			a := 2 * math.PI * f32(i) / f32(seg)
+			append(&m.positions, Vec3{sh.radius * math.cos(a), base_y, sh.radius * math.sin(a)})
+		}
+		// One midpoint vertex on each base edge splits its slanted side into two triangles.
+		for i in 0 ..< seg {
+			j := (i + 1) % seg
+			p0 := m.positions[i]
+			p1 := m.positions[j]
+			append(&m.positions, (p0 + p1) * 0.5)
+		}
+		apex := u32(len(m.positions))
+		append(&m.positions, Vec3{0, apex_y, 0})
+		base_center := u32(len(m.positions))
+		append(&m.positions, Vec3{0, base_y, 0})
+		for i in 0 ..< seg {
+			j := (i + 1) % seg
+			bi, bj, mi := u32(i), u32(j), u32(seg + i)
+			side0 := [3]u32{bi, apex, mi}
+			side1 := [3]u32{apex, bj, mi}
+			mesh_add_face(&m, side0[:], nil, 0, true)
+			mesh_add_face(&m, side1[:], nil, 0, true)
+		}
+		for i in 0 ..< seg {
+			j := (i + 1) % seg
+			base := [3]u32{base_center, u32(i), u32(j)}
+			mesh_add_face(&m, base[:], nil, 0, false)
+		}
+	case Torus:
+		seg, rings := shape_detail_counts(shape, segments)
+		profile_r := make([]f32, rings, context.temp_allocator)
+		profile_y := make([]f32, rings, context.temp_allocator)
+		for j in 0 ..< rings {
+			a := 2 * math.PI * f32(j) / f32(rings)
+			profile_r[j] = sh.major + sh.minor * math.cos(a)
+			profile_y[j] = sh.minor * math.sin(a)
+		}
+		for j in 0 ..< rings {
+			for i in 0 ..< seg {
+				ang := 2 * math.PI * f32(i) / f32(seg)
+				append(&m.positions, Vec3{profile_r[j] * math.cos(ang), profile_y[j], profile_r[j] * math.sin(ang)})
+			}
+		}
+		for j in 0 ..< rings {
+			k := (j + 1) % rings
+			for i in 0 ..< seg {
+				i2 := (i + 1) % seg
+				a := u32(j * seg + i)
+				b := u32(k * seg + i)
+				c := u32(k * seg + i2)
+				d := u32(j * seg + i2)
+				face := [4]u32{a, b, c, d}
+				if abs(profile_r[k]) < 1e-6 {
+					face = [4]u32{c, d, a, b}
+				}
+				mesh_add_face(&m, face[:], nil, 0, true)
+			}
+		}
 	case:
 		return {}, false
 	}

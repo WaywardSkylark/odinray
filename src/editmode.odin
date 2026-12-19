@@ -125,7 +125,7 @@ make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 	if is_mesh_node(n) do return true
 	shape, is_shape := n.kind.(scene.Shape)
 	if !is_shape do return false
-	m, ok := scene.mesh_from_shape(shape)
+	m, ok := scene.mesh_from_shape(shape, n.detail)
 	if !ok do return false
 	// After an undo the mesh stays in the list unused; an unused mesh costs nothing and is not saved.
 	mesh := scene.add_mesh(s, m)

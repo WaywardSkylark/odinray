@@ -117,7 +117,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 
 	initial_count := scene.node_triangle_count(&s, sphere)
 	initial_segments := scene.shape_detail_segments(scene.find_node(&s, sphere).detail)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), fmt.tprintf("%d", initial_count))
+	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", initial_count))
 
 	// Focus the About field and type "100": the field shows the typed text while focused and
 	// nothing changes until Enter.
@@ -126,7 +126,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 	c.text_input.bytes = transmute([]u8)string("100")
 	tri_ui_frame(&c, &s, &h, sphere)
 	testing.expect_value(t, c.focus_id, app.TRI_TARGET_FIELD_ID)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), "100")
+	testing.expect_value(t, app.shape_target_text(&c), "100")
 	testing.expect_value(t, h.at, 0)
 
 	shape := scene.find_node(&s, sphere).kind.(scene.Shape)
@@ -142,7 +142,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 		"About 100 gives %d triangles, got %d", want_triangles, scene.node_triangle_count(&s, sphere))
 	testing.expect_value(t, h.at, 1)
 	tri_ui_frame(&c, &s, &h, sphere)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), fmt.tprintf("%d", want_triangles))
+	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", want_triangles))
 
 	// One undo step puts the previous segments and count back, and the field refreshes.
 	testing.expect(t, scene.undo(&s, &h))
@@ -151,7 +151,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 	testing.expect_value(t, scene.node_triangle_count(&s, sphere), initial_count)
 	testing.expect_value(t, h.at, 0)
 	tri_ui_frame(&c, &s, &h, sphere)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), fmt.tprintf("%d", initial_count))
+	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", initial_count))
 
 	// Invalid and empty text are ignored and the field goes back to the current count.
 	at := h.at
@@ -159,18 +159,18 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.at, at)
 	testing.expect_value(t, scene.shape_detail_segments(scene.find_node(&s, sphere).detail), initial_segments)
 	tri_ui_frame(&c, &s, &h, sphere)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), fmt.tprintf("%d", initial_count))
+	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", initial_count))
 
 	tri_ui_click(&c, &s, &h, sphere, tri_ui_target_x(), tri_ui_target_y())
 	c.text_input.backspace = true
 	tri_ui_frame(&c, &s, &h, sphere)
-	testing.expect_value(t, app.target_len, 0)
+	testing.expect_value(t, len(app.shape_target_text(&c)), 0)
 	c.text_input.submit = true
 	tri_ui_frame(&c, &s, &h, sphere)
 	testing.expect_value(t, h.at, at)
 	testing.expect_value(t, scene.shape_detail_segments(scene.find_node(&s, sphere).detail), initial_segments)
 	tri_ui_frame(&c, &s, &h, sphere)
-	testing.expect_value(t, string(app.target_buf[:app.target_len]), fmt.tprintf("%d", initial_count))
+	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", initial_count))
 
 	for text in ([6]string{"", "   ", "0", "-3", "abc", "12x"}) {
 		_, ok := app.parse_shape_target(text)

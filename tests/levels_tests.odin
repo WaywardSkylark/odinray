@@ -170,7 +170,7 @@ levels_seal_and_skipped_entities :: proc(t: ^testing.T) {
 }
 
 @(test)
-levels_cylinder_and_cone_use_16_sides :: proc(t: ^testing.T) {
+levels_cylinder_and_cone_use_24_sides :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.6}, roughness = 1})
@@ -178,8 +178,8 @@ levels_cylinder_and_cone_use_16_sides :: proc(t: ^testing.T) {
 	scene.add_node(&s, "Cone", scene.Shape(scene.Cone{radius = 1, height = 2}), {3, 1, 0}, mat)
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	testing.expectf(t, len(lvl.solids) == 2 && lvl.solids[0].face_count == 18 && lvl.solids[1].face_count == 17,
-		"cylinder has 18 planes and cone has 17: %d solids", len(lvl.solids))
+	testing.expectf(t, len(lvl.solids) == 2 && lvl.solids[0].face_count == 26 && lvl.solids[1].face_count == 25,
+		"cylinder has 26 planes and cone has 25: %d solids", len(lvl.solids))
 	res := quake.build_map(&lvl, "room.wad")
 	defer delete(res.text)
 	testing.expectf(t, res.brushes == 6 + 2 && res.seal_brushes == 6, "one cylinder, one cone and the seal: %d", res.brushes)
@@ -188,7 +188,39 @@ levels_cylinder_and_cone_use_16_sides :: proc(t: ^testing.T) {
 		tr := strings.trim_space(line)
 		if strings.has_prefix(tr, "(") && strings.contains(tr, " mat0 ") do faces += 1
 	}
-	testing.expectf(t, faces == 18 + 17, "cylinder has 18 faces and cone has 17, got %d", faces)
+	testing.expectf(t, faces == 26 + 25, "cylinder has 26 faces and cone has 25, got %d", faces)
+}
+
+@(test)
+levels_faceted_brushes_follow_shape_detail :: proc(t: ^testing.T) {
+	check :: proc(t: ^testing.T, segments: int, want: [3]int, label: string) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		h: scene.History
+		defer scene.history_destroy(&h)
+		mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.6}, roughness = 1})
+		ids := [3]scene.Node_ID{
+			scene.add_node(&s, "Cyl", scene.Shape(scene.Cylinder{radius = 1, height = 2}), {-3, 1, 0}, mat),
+			scene.add_node(&s, "Cone", scene.Shape(scene.Cone{radius = 1, height = 2}), {0, 1, 0}, mat),
+			scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {3, 1, 0}, mat),
+		}
+		if segments != 0 {
+			for id in ids do _ = scene.set_shape_segments(&s, &h, id, segments)
+		}
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		if len(lvl.solids) != 3 {
+			testing.expectf(t, false, "%s: expected 3 solids, got %d", label, len(lvl.solids))
+			return
+		}
+		for want_faces, i in want {
+			testing.expectf(t, lvl.solids[i].face_count == want_faces, "%s: solid %d has %d faces, want %d", label, i, lvl.solids[i].face_count, want_faces)
+		}
+	}
+	sphere_seg, sphere_rings := scene.shape_detail_counts(scene.Shape(scene.Sphere{radius = 1}), 8)
+	check(t, 8, {8 + 2, 8 + 1, 2 + sphere_seg * (sphere_rings - 1)}, "sides 8")
+	check(t, 0, {scene.SHAPE_DETAIL_DEFAULT_SEGMENTS + 2, scene.SHAPE_DETAIL_DEFAULT_SEGMENTS + 1, levels.SPHERE_FACE_COUNT}, "default sides")
+	check(t, 512, {levels.MAX_SOLID_FACES, levels.MAX_SOLID_FACES, levels.MAX_SOLID_FACES}, "max sides clamped")
 }
 
 @(test)

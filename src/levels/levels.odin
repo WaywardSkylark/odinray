@@ -246,23 +246,24 @@ add_box :: proc(l: ^Level, xf: scene.Transform, size: scene.Vec3, material: int,
 }
 
 @(private)
-add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid) {
-	SEGS :: 16
-	bottom, top: [SEGS]scene.Vec3
+add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid, sides := scene.SHAPE_DETAIL_DEFAULT_SEGMENTS) {
+	n := clamp(sides, 3, MAX_SOLID_FACES - 2)
+	bottom := make([dynamic]scene.Vec3, 0, n, context.temp_allocator)
+	top := make([dynamic]scene.Vec3, 0, n, context.temp_allocator)
 	centroid: scene.Vec3
-	for i in 0 ..< SEGS {
-		a := math.PI * 2 * f32(i) / f32(SEGS)
+	for i in 0 ..< n {
+		a := math.PI * 2 * f32(i) / f32(n)
 		lb := scene.Vec3{radius * math.cos(a), -height * 0.5, radius * math.sin(a)}
 		lt := scene.Vec3{radius * math.cos(a),  height * 0.5, radius * math.sin(a)}
-		bottom[i] = xf_point(xf, lb)
-		top[i] = xf_point(xf, lt)
+		append(&bottom, xf_point(xf, lb))
+		append(&top, xf_point(xf, lt))
 		centroid += bottom[i] + top[i]
 	}
-	centroid /= f32(SEGS * 2)
+	centroid /= f32(n * 2)
 	solid: Solid
 	solid.material = material
-	for i in 0 ..< SEGS {
-		j := (i + 1) % SEGS
+	for i in 0 ..< n {
+		j := (i + 1) % n
 		pts := [4]scene.Vec3{bottom[i], bottom[j], top[j], top[i]}
 		add_face(l, &solid, pts[:], centroid, surface)
 	}
@@ -272,22 +273,22 @@ add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, materi
 }
 
 @(private)
-add_cone :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid) {
-	SEGS :: 16
-	base: [SEGS]scene.Vec3
+add_cone :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid, sides := scene.SHAPE_DETAIL_DEFAULT_SEGMENTS) {
+	n := clamp(sides, 3, MAX_SOLID_FACES - 1)
+	base := make([dynamic]scene.Vec3, 0, n, context.temp_allocator)
 	centroid: scene.Vec3
-	for i in 0 ..< SEGS {
-		a := math.PI * 2 * f32(i) / f32(SEGS)
+	for i in 0 ..< n {
+		a := math.PI * 2 * f32(i) / f32(n)
 		local := scene.Vec3{radius * math.cos(a), -height * 0.5, radius * math.sin(a)}
-		base[i] = xf_point(xf, local)
+		append(&base, xf_point(xf, local))
 		centroid += base[i]
 	}
 	apex := xf_point(xf, {0, height * 0.5, 0})
-	centroid = (centroid + apex) / f32(SEGS + 1)
+	centroid = (centroid + apex) / f32(n + 1)
 	solid: Solid
 	solid.material = material
-	for i in 0 ..< SEGS {
-		j := (i + 1) % SEGS
+	for i in 0 ..< n {
+		j := (i + 1) % n
 		pts := [3]scene.Vec3{base[i], base[j], apex}
 		add_face(l, &solid, pts[:], centroid, surface)
 	}
@@ -471,6 +472,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		kind := n.kind
 		switch k in kind {
 		case scene.Shape:
+			segments := scene.shape_detail_segments(n.detail)
 			orig_mi := int(n.material)
 			emission: scene.Vec3
 			emits := false
@@ -488,13 +490,13 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				if emits do append(&pending_lights, Pending_Light{kind = .Box, xf = xf, emission = emission, size = sh.size, solid = before if len(l.solids) > before else -1})
 			case scene.Cylinder:
 				before := len(l.solids)
-				add_cylinder(&l, xf, sh.radius, sh.height, mi, surface)
+				add_cylinder(&l, xf, sh.radius, sh.height, mi, surface, segments)
 				solid := before if len(l.solids) > before else -1
 				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cylinder, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Cone:
 				before := len(l.solids)
-				add_cone(&l, xf, sh.radius, sh.height, mi, surface)
+				add_cone(&l, xf, sh.radius, sh.height, mi, surface, segments)
 				solid := before if len(l.solids) > before else -1
 				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cone, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
@@ -505,7 +507,8 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				before := len(l.solids)
 				// A glowing sphere is a lamp: its light entity sits at the centre, and a brush around it
 				// would leave the whole level unlit, so it keeps no brush.
-				if !emits do add_sphere(&l, xf, sh.radius, mi, surface)
+				around, rings := scene.shape_detail_counts(k, segments)
+				if !emits do add_sphere(&l, xf, sh.radius, mi, surface, around, rings)
 				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Sphere, xf = xf, emission = emission, radius = sh.radius, solid = -1})
 			case scene.Torus:
