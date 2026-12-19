@@ -126,7 +126,7 @@ q3_apply_surface_lights :: proc(r: ^Q3_Texture_Resolver, textures: []levels.Impo
 	for &tex in textures {
 		sl, has := lights[strings.to_lower(tex.name, context.temp_allocator)]
 		if !has do continue
-		if sl.alpha > 0 do tex.opacity = clamp(sl.alpha, 0.01, 1)   // blended shader: its alphaGen const, even if q3map2 did not mark it translucent
+		if tex.opacity > 0 && sl.alpha > 0 do tex.opacity = clamp(sl.alpha, 0.01, 1)   // see-through: its own blend
 		if sl.value <= 0 do continue
 		color := tex.color
 		if sl.has_rgb {
