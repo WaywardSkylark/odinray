@@ -110,6 +110,7 @@ Mesh_Shape_Delta :: struct {
 	bones:              Mesh_Bones_Delta,
 	skin:               Mesh_Array_Delta(Mesh_Skin),
 	keys:               Mesh_Array_Delta(Bone_Key),
+	moves:              Mesh_Array_Delta(Move_Mark),
 }
 
 @(private)
@@ -153,6 +154,7 @@ mesh_shape_delta_make :: proc(before, after: ^Mesh) -> Mesh_Shape_Delta {
 		bones = mesh_bones_delta_make(before.bones[:], after.bones[:]),
 		skin = mesh_array_delta_make(before.skin[:], after.skin[:]),
 		keys = mesh_array_delta_make(before.keys[:], after.keys[:]),
+		moves = mesh_array_delta_make(before.moves[:], after.moves[:]),
 	}
 }
 
@@ -177,6 +179,7 @@ mesh_shape_delta_destroy :: proc(d: ^Mesh_Shape_Delta) {
 	mesh_bones_delta_destroy(&d.bones)
 	mesh_array_delta_destroy(&d.skin)
 	mesh_array_delta_destroy(&d.keys)
+	mesh_array_delta_destroy(&d.moves)
 	d^ = {}
 }
 
@@ -202,6 +205,7 @@ mesh_shape_edit_bytes :: proc(e: Edit) -> int {
 	n += mesh_bones_delta_bytes(&d.bones)
 	n += mesh_array_delta_bytes(&d.skin)
 	n += mesh_array_delta_bytes(&d.keys)
+	n += mesh_array_delta_bytes(&d.moves)
 	return n
 }
 
@@ -224,6 +228,7 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	mesh_bones_delta_apply(&m.bones, &d.bones, after)
 	mesh_array_delta_apply(&m.skin, &d.skin, after)
 	mesh_array_delta_apply(&m.keys, &d.keys, after)
+	mesh_array_delta_apply(&m.moves, &d.moves, after)
 	meta := d.meta_after if after else d.meta_before
 	delete(m.source)
 	m.source = strings.clone(meta.source)
@@ -301,6 +306,7 @@ mesh_shape_delta_layout_matches :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: b
 	if len(m.bones) != mesh_bones_delta_side_len(&d.bones, after) do return false
 	if len(m.skin) != mesh_array_delta_side_len(&d.skin, after) do return false
 	if len(m.keys) != mesh_array_delta_side_len(&d.keys, after) do return false
+	if len(m.moves) != mesh_array_delta_side_len(&d.moves, after) do return false
 	return true
 }
 
@@ -396,6 +402,7 @@ mesh_shape_delta_matches_side :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: boo
 	if !mesh_bones_delta_matches_side(&d.bones, m.bones[:], after) do return false
 	if !mesh_array_delta_matches_side(&d.skin, m.skin[:], after) do return false
 	if !mesh_array_delta_matches_side(&d.keys, m.keys[:], after) do return false
+	if !mesh_array_delta_matches_side(&d.moves, m.moves[:], after) do return false
 	return true
 }
 
@@ -406,7 +413,7 @@ mesh_snapshot_is_empty :: proc(m: Mesh) -> bool {
 		len(m.frames) == 0 && len(m.frame_names) == 0 && len(m.group_images) == 0 &&
 		len(m.group_texture_paths) == 0 && len(m.group_alpha_cutoff) == 0 &&
 		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && len(m.group_opacity) == 0 && len(m.group_fullbright) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&
-		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 && len(m.keys) == 0 &&
+		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 && len(m.keys) == 0 && len(m.moves) == 0 &&
 		len(m.posed) == 0
 }
 

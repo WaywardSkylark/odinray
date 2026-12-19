@@ -4,7 +4,10 @@ package main
 
 import "core:fmt"
 import "core:math"
+import "core:os"
+import "core:path/filepath"
 import "core:strings"
+import "src:games/quake3"
 import "src:scene"
 import "src:ui"
 import "src:panellayout"
@@ -79,21 +82,34 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		}
 		rig_name_editing = c.focus_id == RIG_NAME_FIELD
 
-		toggle_half := (W - panellayout.RIG_BTN_GAP) / 2
-		weights_on := ui.toggle(c, 188, X, panellayout.RIG_TOGGLE_Y, toggle_half,
+		toggle_w := (W - 2 * panellayout.RIG_BTN_GAP) / 3
+		weights_on := ui.toggle(c, 188, X, panellayout.RIG_TOGGLE_Y, toggle_w,
 			panellayout.RIG_TOGGLE_H, "Weights", rig_weights_on)
 		if weights_on != rig_weights_on {
 			rig_weights_on = weights_on
 			if rig_weights_on do rig_add_armed = false
+			if rig_weights_on do rig_player_on = false
 		}
-		ui.tooltip(c, X, panellayout.RIG_TOGGLE_Y, toggle_half, panellayout.RIG_TOGGLE_H,
+		ui.tooltip(c, X, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H,
 			"Show the selected bone's weights and paint them")
-		xray_x := X + toggle_half + panellayout.RIG_BTN_GAP
-		xray_w := W - toggle_half - panellayout.RIG_BTN_GAP
-		rig_xray = ui.toggle(c, 189, xray_x, panellayout.RIG_TOGGLE_Y, xray_w,
+		xray_x := X + toggle_w + panellayout.RIG_BTN_GAP
+		rig_xray = ui.toggle(c, 189, xray_x, panellayout.RIG_TOGGLE_Y, toggle_w,
 			panellayout.RIG_TOGGLE_H, "X-ray", rig_xray)
-		ui.tooltip(c, xray_x, panellayout.RIG_TOGGLE_Y, xray_w, panellayout.RIG_TOGGLE_H,
+		ui.tooltip(c, xray_x, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H,
 			"Weight brush passes through the model")
+		player_x := xray_x + toggle_w + panellayout.RIG_BTN_GAP
+		player_w := X + W - player_x
+		player_on := ui.toggle(c, 257, player_x, panellayout.RIG_TOGGLE_Y, player_w,
+			panellayout.RIG_TOGGLE_H, "Player", rig_player_on)
+		if player_on != rig_player_on {
+			rig_player_on = player_on
+			if rig_player_on {
+				rig_weights_on = false
+				rig_add_armed = false
+			}
+		}
+		ui.tooltip(c, player_x, panellayout.RIG_TOGGLE_Y, player_w, panellayout.RIG_TOGGLE_H,
+			"Name the moves and export the model as a Quake III player")
 
 		if rig_weights_on {
 			picked := ui.tabs_fit(c, 190, X, panellayout.RIG_MODE_Y, W,
@@ -113,6 +129,8 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				panellayout.RIG_SLIDER_H, "Soft", rig_weight_softness, 0, 1)
 			ui.tooltip(c, X, panellayout.RIG_SOFT_Y, W, panellayout.RIG_SLIDER_H,
 				"Softness of the brush edge")
+		} else if rig_player_on {
+			rig_player_panel(c, s, history, selected, n, ref.mesh, m)
 		} else {
 			half := (W - panellayout.RIG_BTN_GAP) / 2
 			right_x := X + half + panellayout.RIG_BTN_GAP
@@ -169,21 +187,7 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			}
 			ui.tooltip(c, right_x, panellayout.RIG_KEY_Y, right_w, panellayout.RIG_BTN_H,
 				"Forget the pose kept at this frame")
-			last := scene.mesh_last_key(m^)
-			slider_w := W - panellayout.RIG_PLAY_W - panellayout.RIG_BTN_GAP
-			f := int(math.round(ui.slider(c, 252, X, panellayout.RIG_FRAME_Y, slider_w, panellayout.RIG_SLIDER_H,
-				"Frame", f32(rig_frame), 0, f32(max(last + 10, 20)))))
-			if f != rig_frame {
-				rig_frame = f
-				scene.mesh_pose_at(m, f32(f))
-				scene.touch(s)
-			}
-			ui.tooltip(c, X, panellayout.RIG_FRAME_Y, slider_w, panellayout.RIG_SLIDER_H,
-				"The frame to pose and key (10 a second); between keys it shows the worked-out pose")
-			play_x := X + slider_w + panellayout.RIG_BTN_GAP
-			playing = ui.toggle(c, 253, play_x, panellayout.RIG_FRAME_Y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H, "Play", playing && last > 0) && last > 0
-			ui.tooltip(c, play_x, panellayout.RIG_FRAME_Y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H,
-				"Play the keys from frame 0 to the last key, round and round")
+			rig_frame_row(c, s, m, panellayout.RIG_FRAME_Y)
 		}
 
 		status: string
@@ -199,6 +203,10 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			} else {
 				status = "Select a bone"
 			}
+		} else if rig_player_on {
+			hint_clip := ui.Rect{X, panellayout.RIG_HINT_Y, W, ui.GLYPH_H}
+			ui.label(c, X, panellayout.RIG_HINT_Y, fmt.tprintf("Writes %s.pk3", quake3.player_clean_name(n.name, "player")), true, &hint_clip)
+			status = rig_player_status if rig_player_for == selected else ""
 		} else {
 			hint := "Drag turn; Shift moves"
 			if bone_ok && scene.bone_is_ik_end(m^, rig_selected_bone) do hint = "Drag pulls; Shift turns"
@@ -215,4 +223,82 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		ui.label(c, X, panellayout.RIG_STATUS_Y, status, true, &status_clip)
 	}
 	return selected
+}
+
+// The Frame slider and Play, on the pose rows or the Player rows.
+rig_frame_row :: proc(c: ^ui.Context, s: ^scene.Scene, m: ^scene.Mesh, y: int) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	last := scene.mesh_last_key(m^)
+	slider_w := W - panellayout.RIG_PLAY_W - panellayout.RIG_BTN_GAP
+	f := int(math.round(ui.slider(c, 252, X, y, slider_w, panellayout.RIG_SLIDER_H,
+		"Frame", f32(rig_frame), 0, f32(max(last + 10, 20)))))
+	if f != rig_frame {
+		rig_frame = f
+		scene.mesh_pose_at(m, f32(f))
+		scene.touch(s)
+	}
+	ui.tooltip(c, X, y, slider_w, panellayout.RIG_SLIDER_H,
+		"The frame to pose and key (10 a second); between keys it shows the worked-out pose")
+	play_x := X + slider_w + panellayout.RIG_BTN_GAP
+	playing = ui.toggle(c, 253, play_x, y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H, "Play", playing && last > 0) && last > 0
+	ui.tooltip(c, play_x, y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H,
+		"Play the keys from frame 0 to the last key, round and round")
+}
+
+// The Player rows: the frame, the move it starts, which bones make the parts, and Export.
+rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, id: scene.Mesh_ID, m: ^scene.Mesh) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	rig_frame_row(c, s, m, panellayout.RIG_PLAYER_FRAME_Y)
+
+	move_label := "Move: none"
+	if mv, ok := scene.mesh_move_of(m^, rig_frame); ok do move_label = fmt.tprintf("Move: %s", scene.PLAYER_MOVE_NAMES[mv])
+	if ui.button(c, 258, X, panellayout.RIG_MOVE_Y, W, panellayout.RIG_BTN_H, move_label) {
+		scene.mesh_cycle_move(s, history, id, rig_frame)
+	}
+	ui.tooltip(c, X, panellayout.RIG_MOVE_Y, W, panellayout.RIG_BTN_H,
+		"Click to name the move that starts at this frame: Stand, Walk, Run, Jump, Attack, Death and more")
+
+	pb, why := quake3.player_bones(m^)
+	if why != "" {
+		ui.label(c, X, panellayout.RIG_PARTS_Y, "Name bones \"waist\"", true)
+		ui.label(c, X, panellayout.RIG_PARTS_Y + panellayout.RIG_LINE_H, "and \"head\" to export", true)
+	} else {
+		clip := ui.Rect{X, panellayout.RIG_PARTS_Y, W, 3 * panellayout.RIG_LINE_H}
+		ui.label(c, X, panellayout.RIG_PARTS_Y, fmt.tprintf("Waist: %s", m.bones[pb.waist].name), true, &clip)
+		ui.label(c, X, panellayout.RIG_PARTS_Y + panellayout.RIG_LINE_H, fmt.tprintf("Head: %s", m.bones[pb.head].name), true, &clip)
+		ui.label(c, X, panellayout.RIG_PARTS_Y + 2 * panellayout.RIG_LINE_H, fmt.tprintf("Hand: %s", m.bones[pb.hand].name), true, &clip)
+	}
+	ui.tooltip(c, X, panellayout.RIG_PARTS_Y, W, 3 * panellayout.RIG_LINE_H,
+		"The bone named waist starts the body, head the head; the rest is the legs. The weapon goes in the hand")
+
+	if ui.button(c, 259, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_SLIDER_H, "Export player", nil, why == "") {
+		rig_player_for = selected
+		rig_player_status = rig_export_player(s, n, m^)
+	}
+	ui.tooltip(c, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_SLIDER_H,
+		"Write NAME.pk3 for Quake III or OpenArena beside the scene file")
+}
+
+rig_player_on: bool
+rig_player_for: scene.Node_ID   // whose export the status line is about
+rig_player_status: string
+rig_player_status_buf: [200]u8
+
+// Write the model as <name>.pk3 beside the scene file. Replacing an existing file takes a second
+// press, like Save OBJ. Returns the status line.
+rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> string {
+	name := quake3.player_clean_name(n.name, "player")
+	path, _ := filepath.join({filepath.dir(level_output_path()), fmt.tprintf("%s.pk3", name)}, context.temp_allocator)
+	if os.exists(path) && path != export_armed {
+		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
+		return fmt.bprintf(rig_player_status_buf[:], "%s.pk3 is there: press again to replace it", name)
+	}
+	export_armed = ""
+	color := scene.Vec3{0.7, 0.7, 0.7}
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
+	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path))
+	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
+	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
 }

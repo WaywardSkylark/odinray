@@ -302,6 +302,11 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wvec3(w, k.move)
 					wline(w)
 				}
+				// Named moves: move FRAME WORD.
+				for mk in m.moves {
+					wstr(w, fmt.tprintf("  move %d %s", mk.frame, scene.PLAYER_MOVE_WORDS[mk.move]))
+					wline(w)
+				}
 			}
 		}
 	}
@@ -1199,7 +1204,8 @@ apply_pose_line :: proc(line: string, s: ^scene.Scene, current: int) -> (ok: boo
 	trimmed := strings.trim_space(line)
 	fields := strings.fields(trimmed, context.temp_allocator)
 	r := Reader{fields = fields, rest = trimmed, line = 1}
-	if !read_pose(&r, s, current) {
+	read := read_move(&r, s, current) if len(fields) > 0 && fields[0] == "move" else read_pose(&r, s, current)
+	if !read {
 		if r.err == "" do r.err = fmt.aprintf("line 1: bad pose line")
 		return false, r.err
 	}
@@ -1302,11 +1308,37 @@ read_heights :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	return true
 }
 
+// move FRAME WORD: a named move starts at FRAME on the mesh above. An unknown word or a model
+// that did not load skips the line, so the scene still opens.
+@(private)
+read_move :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
+	if !need(r, 3) do return false
+	frame := integer(r, 1)
+	if r.err != "" || frame < 0 || current < 0 || current >= len(s.nodes) do return false
+	shape, _ := s.nodes[current].kind.(scene.Shape)
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+	if m == nil do return false
+	for word, move in scene.PLAYER_MOVE_WORDS {
+		if word != r.fields[2] do continue
+		// Two nodes showing one model both write its moves: the second copy replaces the first.
+		if i := scene.mesh_move_mark_at(m^, frame); i >= 0 {
+			m.moves[i].move = move
+		} else {
+			append(&m.moves, scene.Move_Mark{frame = frame, move = move})
+		}
+		return true
+	}
+	return false
+}
+
 read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	key := r.fields[0]
 	switch key {
 	case "pose", "key":
 		return read_pose(r, s, current)
+	case "move":
+		return read_move(r, s, current)
 	case "heights":
 		return read_heights(r, s, current)
 	case "parent":
