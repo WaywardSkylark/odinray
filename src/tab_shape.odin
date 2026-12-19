@@ -332,11 +332,11 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 				turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0   // + 0 turns -0 into 0
 				half := W / 2
-				if now := ui.drag_number(c, 36, X, CY + 115 if !is_player else CY + 77, half if !is_player else W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+				if now := ui.drag_number(c, 36, X, CY + 115 if !is_player else CY + 77, half if !is_player else W, 18, "Turn", turn_deg, -720, 720, 1, snap = 15); now != turn_deg {
 					v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 				}
 				if !is_player {
-					if now := ui.drag_number(c, 38, X + half, CY + 115, W - half, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+					if now := ui.drag_number(c, 38, X + half, CY + 115, W - half, 18, "Tilt", tilt_deg, -720, 720, 1, snap = 15); now != tilt_deg {
 						v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 					}
 				}
@@ -515,10 +515,10 @@ lamp_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, 
 	ui.tooltip(c, X, CY + 115, W, 18, "0 shines all round; above 0, a cone this many degrees from its middle")
 	turn, tilt, _ := linalg.euler_angles_yxz_from_quaternion_f32(v.xform.rotation)
 	turn_deg, tilt_deg := math.to_degrees(turn) + 0, math.to_degrees(tilt) + 0
-	if now := ui.drag_number(c, 53, X, CY + 134, W, 18, "Turn", turn_deg, -720, 720, 1); now != turn_deg {
+	if now := ui.drag_number(c, 53, X, CY + 134, W, 18, "Turn", turn_deg, -720, 720, 1, snap = 15); now != turn_deg {
 		v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians(now - turn_deg)) * v.xform.rotation
 	}
-	if now := ui.drag_number(c, 54, X, CY + 153, W, 18, "Tilt", tilt_deg, -720, 720, 1); now != tilt_deg {
+	if now := ui.drag_number(c, 54, X, CY + 153, W, 18, "Tilt", tilt_deg, -720, 720, 1, snap = 15); now != tilt_deg {
 		v.xform.rotation = linalg.quaternion_from_euler_angle_x_f32(math.to_radians(now - tilt_deg)) * v.xform.rotation
 	}
 	v.xform.rotation = linalg.normalize(v.xform.rotation)

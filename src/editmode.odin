@@ -601,7 +601,15 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		edit.changed = true
 	}
 	if len(edit.selected) > 0 {
-		ui.label(c, X, editlayout.PICK_HINT_Y, "Click picks, Shift adds", true)
+		names := FACE_ACTION_NAMES
+		if edit.kind == .Face && face_last.action != .None {
+			// After a face action: do it again on the faces picked now (the . key too).
+			label := fmt.tprintf("Again: %s (.)", names[face_last.action])
+			if ui.block_button(c, 149, {X, editlayout.PICK_HINT_Y - 1, W, 12}, label) do edit_again(s, history, m, n)
+			ui.tooltip(c, X, editlayout.PICK_HINT_Y - 1, W, 12, "Do the last face action again, here")
+		} else {
+			ui.label(c, X, editlayout.PICK_HINT_Y, "Click picks, Shift adds", true)
+		}
 		pts := edit_picked_indices(m)
 		defer delete(pts)
 		world := make([]maths.Vec3, len(pts), context.temp_allocator)
@@ -631,31 +639,10 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
 	if edit.kind == .Face && len(edit.selected) > 0 {
 		half := (W - 2) / 2
-		if ui.button(c, 121, X, editlayout.ROW_Y[0], half, 18, "Extrude") {
-			// Out by half the face's own size, so it shows at any scale; drag it on from there.
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			for f in edit.selected {
-				size: f32
-				face := m.faces[f]
-				for k in 0 ..< face.count {
-					a := m.positions[m.corners[face.first + k].vertex]
-					b := m.positions[m.corners[face.first + (k + 1) % face.count].vertex]
-					size += linalg.length(b - a)
-				}
-				scene.mesh_extrude_face(m, f, 0.5 * size / f32(face.count))
-			}
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
-		}
-		if ui.button(c, 122, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Inset") {
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			for f in edit.selected do scene.mesh_inset_face(m, f, 0.25)
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
-		}
-		if ui.button(c, 131, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Flip") {
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			for f in edit.selected do scene.mesh_flip_face(m, f)
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
-		}
+		// Out by half the face's own size, so it shows at any scale; drag it on from there.
+		if ui.button(c, 121, X, editlayout.ROW_Y[0], half, 18, "Extrude") do edit_face_action(s, history, m, ref.mesh, .Extrude)
+		if ui.button(c, 122, X + half + 2, editlayout.ROW_Y[0], W - half - 2, 18, "Inset") do edit_face_action(s, history, m, ref.mesh, .Inset)
+		if ui.button(c, 131, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Flip") do edit_face_action(s, history, m, ref.mesh, .Flip)
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[1], W - half - 2, 18, "Turn the faces round to look the other way")
 		if ui.button(c, 123, X, editlayout.ROW_Y[1], half, 18, "Delete") do edit_delete_picks(s, history)
 		// One button: rounded shading if any picked face is flat, otherwise back to flat.
@@ -668,12 +655,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 			scene.mesh_edit_commit(s, history, ref.mesh, before)
 		}
 		ui.tooltip(c, X, editlayout.ROW_Y[2], half, 18, "Shade the faces as one rounded surface" if any_flat else "Shade each face flat again")
-		if ui.button(c, 133, X + half + 2, editlayout.ROW_Y[2], W - half - 2, 18, "Subdivide") {
-			before := scene.mesh_edit_begin(s, ref.mesh)
-			scene.mesh_subdivide_faces(m, edit.selected[:])   // one rebuild for all picked faces
-			scene.mesh_edit_commit(s, history, ref.mesh, before)
-			clear(&edit.selected)
-		}
+		if ui.button(c, 133, X + half + 2, editlayout.ROW_Y[2], W - half - 2, 18, "Subdivide") do edit_face_action(s, history, m, ref.mesh, .Subdivide)
 		ui.tooltip(c, X + half + 2, editlayout.ROW_Y[2], W - half - 2, 18, "Split each face into smaller ones")
 		if ui.button(c, 129, X, editlayout.ROW_Y[3], half, 18, "Duplicate") {
 			before := scene.mesh_edit_begin(s, ref.mesh)
@@ -917,4 +899,21 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	ui.tooltip(c, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "See hidden parts (G)")
 	return !ui.button(c, 124, done_x, editlayout.ROW_Y[6], editlayout.DONE_W, 18, "Done")
+}
+
+// Run a face action on the picked faces as one undo step, and remember it for Again.
+edit_face_action :: proc(s: ^scene.Scene, history: ^scene.History, m: ^scene.Mesh, mesh: scene.Mesh_ID, action: Face_Action, distance: f32 = -1) {
+	before := scene.mesh_edit_begin(s, mesh)
+	used := face_action_apply(m, edit.selected[:], action, distance)
+	scene.mesh_edit_commit(s, history, mesh, before)
+	face_last_set(action, used, edit.selected[:])
+	if action == .Subdivide do clear(&edit.selected)   // the faces are new ones
+	edit.changed = true
+}
+
+// Again: the last face action on the faces picked now; an Extrude goes as far in all as the last.
+edit_again :: proc(s: ^scene.Scene, history: ^scene.History, m: ^scene.Mesh, n: ^scene.Node) {
+	if edit.kind != .Face || len(edit.selected) == 0 || face_last.action == .None do return
+	ref := n.kind.(scene.Shape).(scene.Mesh_Ref)
+	edit_face_action(s, history, m, ref.mesh, face_last.action, face_last.distance if face_last.action == .Extrude else -1)
 }

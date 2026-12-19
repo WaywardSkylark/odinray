@@ -3,6 +3,8 @@
 // controls forward their sounds to src:sound, which stays silent when no device is open.
 package ui
 
+import "core:math"
+
 import "core:fmt"
 import "core:strconv"
 import "core:strings"
@@ -14,7 +16,7 @@ Pointer :: struct {
 	pressed:  bool,
 	released: bool,
 	wheel:    int,
-	ctrl:     bool,   // a Ctrl key is held: a click on the shelf adds to or takes from the selection
+	ctrl:     bool,   // a Ctrl key is held: a shelf click adds to the selection; a number drag snaps
 }
 
 MAX_DROPDOWN_ROWS :: 18
@@ -436,7 +438,7 @@ clear_number_focus :: proc(c: ^Context) {
 
 drag_number :: proc(
 	c: ^Context, id, x, y, w, h: int, name: string,
-	value, min_v, max_v, per_pixel: f32, clip: ^Rect = nil,
+	value, min_v, max_v, per_pixel: f32, clip: ^Rect = nil, snap: f32 = 0,
 ) -> f32 {
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
@@ -482,7 +484,9 @@ drag_number :: proc(
 		}
 	}
 	if !blocked && c.active == id && c.pointer.down {
-		v = clamp(c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel, min_v, max_v)
+		v = c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel
+		if snap > 0 && c.pointer.ctrl do v = math.round(v / snap) * snap   // Ctrl held: tidy steps (15 degrees for a turn)
+		v = clamp(v, min_v, max_v)
 		out = v
 	}
 	if !blocked && c.pointer.released {

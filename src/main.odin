@@ -1073,6 +1073,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Wheel", "move in or out"},
 			{"Click", "a shape: select it"},
 			{"Drag", "a shape: slide it on the ground"},
+			{"Right-drag", "a shape: lift it up or down"},
+			{"Middle-drag", "a shape: move it along one line"},
+			{"Ctrl+drag", "a shape: move it in tidy steps"},
+			{"Type a number", "while dragging: that exact distance"},
 			{"R", "raytrace / back to viewport"},
 			{"Tab", "a shape: edit its points, edges, faces"},
 			{"F", "look at the selection"},
@@ -1423,6 +1427,10 @@ main :: proc() {
 	click_part: scene.Node_ID    // the part of the selected boolean that a click without a drag will select
 	grab_y: f32                  // the height the node was grabbed at
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
+	hand: Hand_Drag              // the drag of a thing in the picture: its way, start and typed distance
+	hand_on := false             // a thing is held with some mouse button; keys type its distance
+	other_grab := 0              // the middle (2) or right (3) button holds a thing
+	other_moved := false         // that drag has made its undo step
 	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
 	rig_press_consumed := false     // this drag began on a joint, the model or armed Add bone
 	sculpt_press_consumed := false  // this drag began on the terrain in sculpt mode: never orbit, select or grab
@@ -1474,7 +1482,7 @@ main :: proc() {
 		export_job_poll(&export_job)
 		export_job_poll(&game_job)
 		poll_engine_process()
-		raw := platform.poll(&win, typing = panel.focus_id != 0)
+		raw := platform.poll(&win, typing = panel.focus_id != 0 || hand_on)
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
@@ -2172,6 +2180,7 @@ main :: proc() {
 				grab_y = point.y
 				grab_offset = scene.find_node(&s, id).xform.position - point
 				grab_moved = false
+				hand = Hand_Drag{way = .Slide, start = scene.find_node(&s, id).xform.position, grab = point}
 			}
 		}
 		// Paint, Rig and Sculpt keep a press on their own model; a press on anything else picks
@@ -2304,10 +2313,52 @@ main :: proc() {
 			}
 			click_part = 0
 		}
+		if !input.held && edit.on && edit.grabbing && edit.moved && edit.kind == .Face {
+			// A pull of faces straight after Extrude: Again will push that much further too.
+			if n, m := edit_target(&s); m != nil do face_last_pulled(m, edit.selected[:], to_local_offset(n, edit.move))
+		}
+		if input.again && edit.on {
+			if n, m := edit_target(&s); m != nil do edit_again(&s, &history, m, n)
+		}
 		if !input.held do grabbing, edit.grabbing = false, false
 		if paint_mode || rig_mode || sculpt_now do grabbing = false
 		if edit.boxing && !input.held && confirm_kind == .None do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
+		// The hand: while a thing is held, typed digits set the distance, Esc forgets them, and the
+		// middle or right button drags a thing along a line or up and down (see hand.odin).
+		hand_keys := false
+		if hand_on && (input.text_len > 0 || input.backspace || input.escape) {
+			if input.escape do hand.typed_len = 0
+			else do hand_type(&hand, input.text[:input.text_len], input.backspace)
+			hand_keys = true
+		}
+		hand_free := !over_panel && !edit.on && !paint_mode && !rig_mode && !sculpt_now && !rendering && game_view.state == .Off && confirm_kind == .None
+		if input.other_pressed != 0 && other_grab == 0 && !grabbing && hand_free {
+			if id, _, point := trace.pick_part(&s, mouse_ray, &render); id != 0 {
+				if id != selected do status_at = {}
+				selected = id
+				other_grab = input.other_pressed
+				other_moved = false
+				hand = Hand_Drag{way = .Up_Down if other_grab == 3 else .Line, start = scene.find_node(&s, id).xform.position, grab = point}
+			}
+		}
+		if other_grab != 0 {
+			n := scene.find_node(&s, selected)
+			if input.other_held != other_grab || n == nil || edit.on {
+				other_grab = 0
+			} else {
+				// Every frame: a still pointer with a typed distance places it too. No change, no edit.
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok && (other_moved || p != hand.start) {
+					v := scene.node_values(n)
+					v.xform.position = p
+					scene.set_node(&s, &history, selected, v, dragging = other_moved)
+					other_moved = true
+				}
+			}
+		}
+		hand_was := hand_on
+		hand_on = (grabbing && input.held) || other_grab != 0
+		if hand_on != hand_was do status_at = {}
 		if edit.grabbing && input.axis != 0 {   // X, Y or Z during a drag: along that axis only; again: free
 			edit.axis = 0 if edit.axis == input.axis else input.axis
 			status_at = {}
@@ -2353,14 +2404,17 @@ main :: proc() {
 					}
 				}
 			}
-		} else if grabbing && dragged && !paint_mode && (grab_moved || linalg.length([2]f32{input.mouse_x, input.mouse_y} - press_at) >= GRAB_SLOP) {
+		} else if grabbing && (dragged || hand_keys) && !paint_mode && (grab_moved || hand.typed_len > 0 || linalg.length([2]f32{input.mouse_x, input.mouse_y} - press_at) >= GRAB_SLOP) {
 			// The point that was grabbed stays under the pointer, sliding at the height it was grabbed.
 			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
-			if p, ok := scene.ray_at_height(mouse_ray, grab_y); ok {
-				v := scene.node_values(scene.find_node(&s, selected))
-				v.xform.position = p + grab_offset
-				scene.set_node(&s, &history, selected, v, dragging = grab_moved)
-				grab_moved = true
+			// Ctrl snaps the move; a typed number sets its length (see hand.odin).
+			if n := scene.find_node(&s, selected); n != nil {
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok {
+					v := scene.node_values(n)
+					v.xform.position = p
+					scene.set_node(&s, &history, selected, v, dragging = grab_moved)
+					grab_moved = true
+				}
 			}
 		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
 			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging &&
@@ -2469,7 +2523,7 @@ main :: proc() {
 			name := fmt.tprintf("odinray-%03d.png", shots)
 			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
 		}
-		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
+		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || hand_on || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
 			status_at = time.now()
 			mode: string
 			switch {
@@ -2481,6 +2535,8 @@ main :: proc() {
 			game_text := game_view_text(&game_view, game_key(&history), export_job_status_text(&game_job, game_job_buf[:]), game_text_buf[:])
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+			} else if hand_on && (grab_moved || other_grab != 0 || hand.typed_len > 0) {
+				status = hand_status(&hand, status_buf[:])
 			} else if game_text != "" {
 				status = fmt.bprintf(status_buf[:], "%s", game_text)
 			} else if sculpt_now {
