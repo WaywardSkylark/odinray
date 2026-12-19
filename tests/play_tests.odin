@@ -6,6 +6,8 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:testing"
+import "core:time"
+import app "src:."
 import "src:games/quake"
 
 @(private = "file")
@@ -156,4 +158,32 @@ slices_equal :: proc(a, b: []string) -> bool {
 	if len(a) != len(b) do return false
 	for x, i in a do if x != b[i] do return false
 	return true
+}
+
+// Play twice: the first game's handle is kept along with the second's, and each is reaped (its
+// handle closed) when that game exits, instead of the first being forgotten.
+@(test)
+every_played_game_is_reaped :: proc(t: ^testing.T) {
+	start :: proc() -> (os.Process, bool) {
+		when ODIN_OS == .Windows {
+			cmd := []string{"C:\\Windows\\System32\\cmd.exe", "/c", "exit"}
+		} else {
+			cmd := []string{"/bin/sh", "-c", "exit 0"}
+		}
+		p, err := os.process_start(os.Process_Desc{command = cmd})
+		return p, err == nil
+	}
+	for _ in 0 ..< 2 {
+		p, ok := start()
+		testing.expect(t, ok, "a stand-in game starts")
+		if !ok do return
+		app.track_engine_process(p)
+	}
+	testing.expect(t, app.engine_is_running(), "both are tracked")
+	since := time.tick_now()
+	for app.engine_is_running() && time.tick_since(since) < 5 * time.Second {
+		app.poll_engine_process()
+		time.sleep(10 * time.Millisecond)
+	}
+	testing.expect(t, !app.engine_is_running(), "both are reaped once they exit")
 }

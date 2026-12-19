@@ -131,10 +131,13 @@ engine_missing_message :: proc(game: string, buf: []u8) -> string {
 	return fmt.bprintf(buf, "No %s engine found (checked %s on PATH and Flatpak). Set Engine... below.", game_display_name(game), names[0])
 }
 
+// Every game started by Play that has not exited yet. A second Play keeps the first game's
+// handle here too, so each is reaped (process_wait closes it) when that game exits.
+// shortcut: room for 16 games at once; a 17th is not tracked (its handle stays open until quit).
 @(private = "file")
-engine_process: os.Process
+engine_processes: [16]os.Process
 @(private = "file")
-engine_process_active: bool
+engine_count: int
 
 // Put the level where the engine reads it, then start the engine in the background and keep its
 // handle so the main loop can reap it without waiting. game_dir is the Level tab's game folder.
@@ -161,18 +164,24 @@ launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, bu
 	if err != nil {
 		return false, fmt.bprintf(buf, "could not start %s: %v", cmd[0], err)
 	}
-	engine_process = child
-	engine_process_active = true
+	track_engine_process(child)
 	return true, fmt.bprintf(buf, "Playing: level copied to %s", setup.copied_to)
 }
 
-// Reap the engine process when it exits; never waits.
+track_engine_process :: proc(p: os.Process) {
+	if engine_count == len(engine_processes) do return
+	engine_processes[engine_count] = p
+	engine_count += 1
+}
+
+// Reap every game that has exited; never waits.
 poll_engine_process :: proc() {
-	if !engine_process_active do return
-	_, err := os.process_wait(engine_process, timeout = 0)
-	if err == nil || err != .Timeout {
-		engine_process_active = false
+	for i := engine_count - 1; i >= 0; i -= 1 {
+		_, err := os.process_wait(engine_processes[i], timeout = 0)
+		if err == .Timeout do continue
+		engine_count -= 1
+		engine_processes[i] = engine_processes[engine_count]
 	}
 }
 
-engine_is_running :: proc() -> bool { return engine_process_active }
+engine_is_running :: proc() -> bool { return engine_count > 0 }
