@@ -69,11 +69,11 @@ rig_weights_controls_fit_the_panel_width :: proc(t: ^testing.T) {
 	inner := panellayout.PANEL_W - 8
 	testing.expectf(t, inner == 142, "the Rig tab's inner width is 142 px, got %d", inner)
 
-	toggle_half := (inner - panellayout.RIG_BTN_GAP) / 2
-	testing.expectf(t, toggle_half >= ui.PAD + ui.text_width("Weights"),
-		"Weights fits its half of the toggle row")
-	testing.expectf(t, inner - toggle_half - panellayout.RIG_BTN_GAP >= ui.PAD + ui.text_width("X-ray"),
-		"X-ray fits its half of the toggle row")
+	toggle_third := (inner - 2 * panellayout.RIG_BTN_GAP) / 3
+	testing.expectf(t, toggle_third >= ui.PAD + ui.text_width("Weights"),
+		"Weights fits its third of the toggle row")
+	testing.expectf(t, toggle_third >= ui.PAD + ui.text_width("X-ray"),
+		"X-ray fits its third of the toggle row")
 
 	names := [3]string{"Add", "Subtract", "Smooth"}
 	other := 0

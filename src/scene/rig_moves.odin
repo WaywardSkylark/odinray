@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Named moves on the key timeline: a mark says "the Walk move starts at this frame". A move runs
-// until the next mark; the last one runs to the last key. Game exports (a Quake III player) pick
+// until the next mark; the last one runs to the end of the play-through. Game exports (a Quake III player) pick
 // their sequences from these names.
 package scene
 
@@ -40,13 +40,13 @@ mesh_move_of :: proc(m: Mesh, frame: int) -> (move: Player_Move, ok: bool) {
 }
 
 // The frames of a move's first mark: from the mark to the frame before the next mark, or to the
-// last key for the last mark (at least one frame). ok false when the move is not marked.
+// end of the play-through for the last mark (at least one frame). ok false when the move is not marked.
 mesh_move_range :: proc(m: Mesh, move: Player_Move) -> (first, count: int, ok: bool) {
 	at := -1
 	for mk, i in m.moves do if mk.move == move && (at < 0 || mk.frame < m.moves[at].frame) do at = i
 	if at < 0 do return 0, 0, false
 	first = m.moves[at].frame
-	end := max(mesh_last_key(m) + 1, first + 1)
+	end := max(mesh_anim_frames(m), first + 1)
 	for mk in m.moves do if mk.frame > first do end = min(end, mk.frame)
 	return first, end - first, true
 }

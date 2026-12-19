@@ -492,6 +492,73 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		view_count += 1
 		skin_ibm_acc = add_acc(&acc_s, &acc_count, ibm_bv, len(m.bones), "MAT4", 5126, "")
 	}
+	// Keys: an animation on the joint nodes, sampled once a frame (10 a second, LINEAR), so every
+	// tool plays it as odinray does whatever the keys' kinds and Loop. The keys themselves ride in
+	// its extras, so odinray reading the file back gets them exactly (gltf_skin.odin).
+	anim_json := ""
+	if count := scene.mesh_anim_frames(m); len(m.bones) > 0 && count > 0 {
+		work := scene.mesh_clone(m)
+		defer scene.mesh_destroy(&work)
+		trans := make([][dynamic]scene.Vec3, len(m.bones), context.temp_allocator)
+		turns := make([][dynamic]quaternion128, len(m.bones), context.temp_allocator)
+		for bi in 0 ..< len(m.bones) {
+			trans[bi].allocator = context.temp_allocator
+			turns[bi].allocator = context.temp_allocator
+		}
+		for f in 0 ..< count {
+			scene.mesh_pose_at(&work, f32(f))
+			for b, bi in work.bones {
+				local := linalg_mat_mul(b.rest, linalg_mat_mul(linalg.matrix4_translate(b.move), linalg.matrix4_from_quaternion(b.turn)))
+				if b.parent >= 0 do local = linalg_mat_mul(linalg.inverse(work.bones[b.parent].rest), local)
+				t, rq, _, dok := gltf_decompose_trs(local)
+				if !dok do return nil, false, "a posed bone could not be decomposed"
+				if f > 0 {   // the short way round from the frame before, as LINEAR rotations go
+					prev := turns[bi][f - 1]
+					if prev.x * rq.x + prev.y * rq.y + prev.z * rq.z + prev.w * rq.w < 0 do rq = -rq
+				}
+				append(&trans[bi], t)
+				append(&turns[bi], rq)
+			}
+		}
+		gltf_pad4(&bin)
+		time_off := len(bin)
+		for f in 0 ..< count do gltf_put_f32_le(&bin, f32(f) / 10)
+		append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", time_off, len(bin) - time_off, allocator = context.temp_allocator))
+		time_acc := add_acc(&acc_s, &acc_count, view_count, count, "SCALAR", 5126,
+			fmt.tprintf(",\"min\":[0],\"max\":[%v]", f32(count - 1) / 10))
+		view_count += 1
+		ab := strings.builder_make(context.temp_allocator)
+		strings.write_string(&ab, ",\"animations\":[{\"name\":\"keys\",\"samplers\":[")
+		for bi in 0 ..< len(m.bones) {
+			off := len(bin)
+			for t in trans[bi] do for x in t do gltf_put_f32_le(&bin, x)
+			append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", off, len(bin) - off, allocator = context.temp_allocator))
+			t_acc := add_acc(&acc_s, &acc_count, view_count, count, "VEC3", 5126, "")
+			view_count += 1
+			off = len(bin)
+			for q in turns[bi] do for x in ([4]f32{q.x, q.y, q.z, q.w}) do gltf_put_f32_le(&bin, x)
+			append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", off, len(bin) - off, allocator = context.temp_allocator))
+			r_acc := add_acc(&acc_s, &acc_count, view_count, count, "VEC4", 5126, "")
+			view_count += 1
+			if bi > 0 do strings.write_byte(&ab, ',')
+			fmt.sbprintf(&ab, "{{\"input\":%d,\"output\":%d,\"interpolation\":\"LINEAR\"}},{{\"input\":%d,\"output\":%d,\"interpolation\":\"LINEAR\"}}", time_acc, t_acc, time_acc, r_acc)
+		}
+		strings.write_string(&ab, "],\"channels\":[")
+		for bi in 0 ..< len(m.bones) {
+			if bi > 0 do strings.write_byte(&ab, ',')
+			node := len(parts) + bi
+			fmt.sbprintf(&ab, "{{\"sampler\":%d,\"target\":{{\"node\":%d,\"path\":\"translation\"}}}},{{\"sampler\":%d,\"target\":{{\"node\":%d,\"path\":\"rotation\"}}}}", 2 * bi, node, 2 * bi + 1, node)
+		}
+		strings.write_string(&ab, "],\"extras\":{\"odinray_loop\":")
+		strings.write_string(&ab, "true" if m.loop else "false")
+		strings.write_string(&ab, ",\"odinray_keys\":[")
+		for k, ki in m.keys {
+			if ki > 0 do strings.write_byte(&ab, ',')
+			fmt.sbprintf(&ab, "[%d,%d,%d,%v,%v,%v,%v,%v,%v,%v]", k.bone, k.frame, int(k.kind), k.turn.x, k.turn.y, k.turn.z, k.turn.w, k.move.x, k.move.y, k.move.z)
+		}
+		strings.write_string(&ab, "]}}]")
+		anim_json = strings.to_string(ab)
+	}
 	// Final JSON.
 	j := strings.builder_make(context.temp_allocator)
 	strings.write_string(&j, "{\"asset\":{\"version\":\"2.0\",\"generator\":\"odinray\"},\"scene\":0,\"scenes\":[{\"nodes\":[")
@@ -567,6 +634,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		strings.write_string(&j, "],\"inverseBindMatrices\":")
 		fmt.sbprintf(&j, "%d}]", skin_ibm_acc)
 	}
+	strings.write_string(&j, anim_json)
 	strings.write_string(&j, ",\"accessors\":[")
 	for s, i in acc_s {
 		if i > 0 do strings.write_string(&j, ",")

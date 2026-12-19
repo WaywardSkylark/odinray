@@ -161,12 +161,20 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			ui.tooltip(c, X, panellayout.RIG_RESET_Y, half, panellayout.RIG_BTN_H,
 				"Clear the selected bone's turn and move")
 
-			if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+			third := (W - 2 * panellayout.RIG_BTN_GAP) / 3
+			auto_w := W - third - panellayout.RIG_BTN_GAP
+			if ui.button(c, 185, X, panellayout.RIG_AUTO_Y, auto_w, panellayout.RIG_BTN_H,
 				"Auto weights", nil, len(m.bones) > 0) {
 				scene.mesh_auto_weights(s, history, ref.mesh)
 			}
-			ui.tooltip(c, X, panellayout.RIG_AUTO_Y, W, panellayout.RIG_BTN_H,
+			ui.tooltip(c, X, panellayout.RIG_AUTO_Y, auto_w, panellayout.RIG_BTN_H,
 				"Weight points to the nearest bones")
+			loop_x := X + auto_w + panellayout.RIG_BTN_GAP
+			if loop := ui.toggle(c, 262, loop_x, panellayout.RIG_AUTO_Y, third, panellayout.RIG_BTN_H, "Loop", m.loop); loop != m.loop {
+				scene.mesh_set_loop(s, history, ref.mesh, loop)
+			}
+			ui.tooltip(c, loop_x, panellayout.RIG_AUTO_Y, third, panellayout.RIG_BTN_H,
+				"Play round and round: after the last key the pose blends back to the first")
 
 			if ui.button(c, 186, right_x, panellayout.RIG_RESET_Y, right_w, panellayout.RIG_BTN_H,
 				"Reset pose", nil, len(m.bones) > 0) {
@@ -176,16 +184,25 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				"Clear every bone's turn and move")
 
 			// Keys: pose the bones, then Key keeps the pose at the frame shown.
-			if ui.button(c, 250, X, panellayout.RIG_KEY_Y, half, panellayout.RIG_BTN_H, "Key", nil, len(m.bones) > 0) {
+			if ui.button(c, 250, X, panellayout.RIG_KEY_Y, third, panellayout.RIG_BTN_H, "Key", nil, len(m.bones) > 0) {
 				scene.mesh_set_key(s, history, ref.mesh, rig_frame)
 			}
-			ui.tooltip(c, X, panellayout.RIG_KEY_Y, half, panellayout.RIG_BTN_H,
+			ui.tooltip(c, X, panellayout.RIG_KEY_Y, third, panellayout.RIG_BTN_H,
 				"Keep this pose at this frame; frames between keys are worked out")
-			if ui.button(c, 251, right_x, panellayout.RIG_KEY_Y, right_w, panellayout.RIG_BTN_H,
-				"Delete key", nil, scene.mesh_has_key_at(m^, rig_frame)) {
+			kind_x := X + third + panellayout.RIG_BTN_GAP
+			kind, keyed := scene.mesh_key_kind_at(m^, rig_frame)
+			if ui.button(c, 261, kind_x, panellayout.RIG_KEY_Y, third, panellayout.RIG_BTN_H, scene.KEY_KIND_NAMES[kind], nil, keyed) {
+				scene.mesh_cycle_key_kind(s, history, ref.mesh, rig_frame)
+			}
+			ui.tooltip(c, kind_x, panellayout.RIG_KEY_Y, third, panellayout.RIG_BTN_H,
+				"How this key runs to the next: Smooth curve, Linear, Step (hold) or Flat (ease in and out)")
+			del_x := kind_x + third + panellayout.RIG_BTN_GAP
+			del_w := X + W - del_x
+			if ui.button(c, 251, del_x, panellayout.RIG_KEY_Y, del_w, panellayout.RIG_BTN_H,
+				"Del key", nil, keyed) {
 				scene.mesh_delete_key(s, history, ref.mesh, rig_frame)
 			}
-			ui.tooltip(c, right_x, panellayout.RIG_KEY_Y, right_w, panellayout.RIG_BTN_H,
+			ui.tooltip(c, del_x, panellayout.RIG_KEY_Y, del_w, panellayout.RIG_BTN_H,
 				"Forget the pose kept at this frame")
 			rig_frame_row(c, s, m, panellayout.RIG_FRAME_Y)
 		}
@@ -241,9 +258,10 @@ rig_frame_row :: proc(c: ^ui.Context, s: ^scene.Scene, m: ^scene.Mesh, y: int) {
 	ui.tooltip(c, X, y, slider_w, panellayout.RIG_SLIDER_H,
 		"The frame to pose and key (10 a second); between keys it shows the worked-out pose")
 	play_x := X + slider_w + panellayout.RIG_BTN_GAP
-	playing = ui.toggle(c, 253, play_x, y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H, "Play", playing && last > 0) && last > 0
+	can_play := scene.mesh_anim_frames(m^) > 1
+	playing = ui.toggle(c, 253, play_x, y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H, "Play", playing && can_play) && can_play
 	ui.tooltip(c, play_x, y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H,
-		"Play the keys from frame 0 to the last key, round and round")
+		"Play the keys from frame 0 to the last key (and back to the first with Loop), round and round")
 }
 
 // The Player rows: the frame, the move it starts, which bones make the parts, and Export.

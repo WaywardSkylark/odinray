@@ -85,12 +85,14 @@ rig_panel_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
 	half := (inner - panellayout.RIG_BTN_GAP) / 2
 	testing.expectf(t, half >= ui.text_width("Delete"), "Delete fits its half-width button")
 	testing.expectf(t, half >= ui.text_width("Reset bone"), "Reset bone fits its half-width button")
-	testing.expectf(t, half >= ui.text_width("Delete key"), "Delete key fits its half-width button")
-	testing.expectf(t, half >= ui.PAD + ui.text_width("Weights"),
-		"Weights fits its half-width toggle")
-	testing.expectf(t, inner - half - panellayout.RIG_BTN_GAP >= ui.PAD + ui.text_width("X-ray"),
-		"X-ray fits its half-width toggle")
-	testing.expectf(t, inner >= ui.text_width("Auto weights"), "Auto weights fits the panel width")
+	third := (inner - 2 * panellayout.RIG_BTN_GAP) / 3
+	for name in ([?]string{"Key", "Smooth", "Linear", "Step", "Flat", "Del key"}) {
+		testing.expectf(t, third >= ui.text_width(name), "%s fits its third of the Key row", name)
+	}
+	for name in ([?]string{"Weights", "X-ray", "Player", "Loop"}) {
+		testing.expectf(t, third >= ui.PAD + ui.text_width(name), "%s fits its third-width toggle", name)
+	}
+	testing.expectf(t, inner - third - panellayout.RIG_BTN_GAP >= ui.text_width("Auto weights"), "Auto weights fits beside Loop")
 	testing.expectf(t, inner >= ui.text_width("Keep pose as frame"), "Keep pose as frame fits the panel width")
 	testing.expectf(t, inner >= ui.text_width("Add bone"), "Add bone fits the panel width")
 	testing.expectf(t, inner >= ui.text_width("Drag turn; Shift moves"),
