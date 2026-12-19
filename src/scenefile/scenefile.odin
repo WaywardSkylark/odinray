@@ -279,6 +279,25 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wvec3(w, b.move)
 					wline(w)
 				}
+				// Animation keys: key FRAME BONE qx qy qz qw mx my mz.
+				for k in m.keys {
+					if k.bone < 0 || k.bone >= len(m.bones) do continue
+					wstr(w, "  key ")
+					wstr(w, fmt.tprint(k.frame))
+					wbyte(w, ' ')
+					write_pose_name(w, m.bones[k.bone].name)
+					wbyte(w, ' ')
+					wfloat(w, k.turn.x)
+					wbyte(w, ' ')
+					wfloat(w, k.turn.y)
+					wbyte(w, ' ')
+					wfloat(w, k.turn.z)
+					wbyte(w, ' ')
+					wfloat(w, k.turn.w)
+					wbyte(w, ' ')
+					wvec3(w, k.move)
+					wline(w)
+				}
 			}
 		}
 	}
@@ -1061,16 +1080,30 @@ read_pose :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	raw := r.rest
 	i := 0
 	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') { i += 1 }
-	if !strings.has_prefix(raw[i:], "pose") {
+	// A key line is a pose line with its frame first: key FRAME BONE qx qy qz qw mx my mz.
+	keyed := strings.has_prefix(raw[i:], "key")
+	if !keyed && !strings.has_prefix(raw[i:], "pose") {
 		fail(r, "expected pose")
 		return false
 	}
-	i += len("pose")
+	i += len("key") if keyed else len("pose")
 	if i >= len(raw) || (raw[i] != ' ' && raw[i] != '\t') {
 		fail(r, "pose needs a bone name and 7 numbers")
 		return false
 	}
 	for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') { i += 1 }
+	key_frame := 0
+	if keyed {
+		start := i
+		for i < len(raw) && raw[i] != ' ' && raw[i] != '\t' { i += 1 }
+		f, fok := strconv.parse_int(raw[start:i])
+		if !fok || f < 0 {
+			fail(r, "key needs a frame number, a bone name and 7 numbers")
+			return false
+		}
+		key_frame = f
+		for i < len(raw) && (raw[i] == ' ' || raw[i] == '\t') { i += 1 }
+	}
 	if i >= len(raw) {
 		fail(r, "pose needs a bone name and 7 numbers")
 		return false
@@ -1126,7 +1159,17 @@ read_pose :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		if idx, ok := strconv.parse_int(name); ok && idx >= 0 && idx < len(m.bones) do bone = idx
 	}
 	if bone < 0 do return false
-	m.bones[bone].turn = quaternion(w = qw / l, x = qx / l, y = qy / l, z = qz / l)
+	turn := quaternion(w = qw / l, x = qx / l, y = qy / l, z = qz / l)
+	if keyed {
+		// Two nodes showing one model both write its keys: the second copy replaces the first.
+		for &k in m.keys do if k.bone == bone && k.frame == key_frame {
+			k.turn, k.move = turn, {mx, my, mz}
+			return true
+		}
+		append(&m.keys, scene.Bone_Key{bone = bone, frame = key_frame, turn = turn, move = {mx, my, mz}})
+		return true
+	}
+	m.bones[bone].turn = turn
 	m.bones[bone].move = {mx, my, mz}
 	scene.mesh_pose_update(m)
 	return true
@@ -1244,7 +1287,7 @@ read_heights :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	key := r.fields[0]
 	switch key {
-	case "pose":
+	case "pose", "key":
 		return read_pose(r, s, current)
 	case "heights":
 		return read_heights(r, s, current)

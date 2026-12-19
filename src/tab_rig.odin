@@ -3,6 +3,7 @@
 package main
 
 import "core:fmt"
+import "core:math"
 import "core:strings"
 import "src:scene"
 import "src:ui"
@@ -156,12 +157,33 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 			ui.tooltip(c, right_x, panellayout.RIG_RESET_Y, right_w, panellayout.RIG_BTN_H,
 				"Clear every bone's turn and move")
 
-			if ui.button(c, 187, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
-				"Keep pose as frame", nil, len(m.bones) > 0) {
-				scene.mesh_keep_pose_as_frame(s, history, ref.mesh)
+			// Keys: pose the bones, then Key keeps the pose at the frame shown.
+			if ui.button(c, 250, X, panellayout.RIG_KEY_Y, half, panellayout.RIG_BTN_H, "Key", nil, len(m.bones) > 0) {
+				scene.mesh_set_key(s, history, ref.mesh, rig_frame)
 			}
-			ui.tooltip(c, X, panellayout.RIG_KEEP_Y, W, panellayout.RIG_BTN_H,
-				"Store the current pose as a new animation frame")
+			ui.tooltip(c, X, panellayout.RIG_KEY_Y, half, panellayout.RIG_BTN_H,
+				"Keep this pose at this frame; frames between keys are worked out")
+			if ui.button(c, 251, right_x, panellayout.RIG_KEY_Y, right_w, panellayout.RIG_BTN_H,
+				"Delete key", nil, scene.mesh_has_key_at(m^, rig_frame)) {
+				scene.mesh_delete_key(s, history, ref.mesh, rig_frame)
+			}
+			ui.tooltip(c, right_x, panellayout.RIG_KEY_Y, right_w, panellayout.RIG_BTN_H,
+				"Forget the pose kept at this frame")
+			last := scene.mesh_last_key(m^)
+			slider_w := W - panellayout.RIG_PLAY_W - panellayout.RIG_BTN_GAP
+			f := int(math.round(ui.slider(c, 252, X, panellayout.RIG_FRAME_Y, slider_w, panellayout.RIG_SLIDER_H,
+				"Frame", f32(rig_frame), 0, f32(max(last + 10, 20)))))
+			if f != rig_frame {
+				rig_frame = f
+				scene.mesh_pose_at(m, f32(f))
+				scene.touch(s)
+			}
+			ui.tooltip(c, X, panellayout.RIG_FRAME_Y, slider_w, panellayout.RIG_SLIDER_H,
+				"The frame to pose and key (10 a second); between keys it shows the worked-out pose")
+			play_x := X + slider_w + panellayout.RIG_BTN_GAP
+			playing = ui.toggle(c, 253, play_x, panellayout.RIG_FRAME_Y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H, "Play", playing && last > 0) && last > 0
+			ui.tooltip(c, play_x, panellayout.RIG_FRAME_Y, panellayout.RIG_PLAY_W, panellayout.RIG_SLIDER_H,
+				"Play the keys from frame 0 to the last key, round and round")
 		}
 
 		status: string
@@ -178,7 +200,9 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				status = "Select a bone"
 			}
 		} else {
-			ui.label(c, X, panellayout.RIG_HINT_Y, "Drag turn; Shift moves", true)
+			hint := "Drag turn; Shift moves"
+			if bone_ok && scene.bone_is_ik_end(m^, rig_selected_bone) do hint = "Drag pulls; Shift turns"
+			ui.label(c, X, panellayout.RIG_HINT_Y, hint, true)
 			if rig_add_armed {
 				status = "Click model to add bone"
 			} else if bone_ok {

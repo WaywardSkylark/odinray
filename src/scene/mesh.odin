@@ -83,6 +83,7 @@ Mesh :: struct {
 	shown:        int,               // the frame the renderers draw; 0 is `positions`, and editing uses 0
 	bones:        [dynamic]Mesh_Bone,  // see rig.odin
 	skin:         [dynamic]Mesh_Skin,  // one per point when rigged; a point past the end follows no bone
+	keys:         [dynamic]Bone_Key,   // animation keys on the bones, see rig_keys.odin
 	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
 }
 
@@ -134,6 +135,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	for b in m.bones do delete(b.name)
 	delete(m.bones)
 	delete(m.skin)
+	delete(m.keys)
 	delete(m.posed)
 	m^ = {}
 }
@@ -178,6 +180,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 		append(&out.bones, c)
 	}
 	append(&out.skin, ..m.skin[:])
+	append(&out.keys, ..m.keys[:])
 	append(&out.posed, ..m.posed[:])
 	return out
 }

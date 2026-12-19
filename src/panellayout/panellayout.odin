@@ -296,11 +296,13 @@ RIG_SOFT_Y :: CONTENT_Y + 160
 RIG_SLIDER_H :: 18
 
 // Pose controls, shown when Weights is off: Add bone beside Delete, the two resets together,
-// then Keep pose as frame and Auto weights.
+// then Key beside Delete key, Auto weights, and the Frame slider beside Play.
 RIG_ADD_Y :: CONTENT_Y + 96
 RIG_RESET_Y :: CONTENT_Y + 114
-RIG_KEEP_Y :: CONTENT_Y + 132
+RIG_KEY_Y :: CONTENT_Y + 132
 RIG_AUTO_Y :: CONTENT_Y + 150
+RIG_FRAME_Y :: CONTENT_Y + 168
+RIG_PLAY_W :: 36
 RIG_HINT_Y :: CONTENT_Y + 188
 RIG_STATUS_Y :: CONTENT_Y + 198
 
