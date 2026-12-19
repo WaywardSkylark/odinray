@@ -100,6 +100,13 @@ The drawer has:
 - **Lamp**: a light two units above where the camera is looking, shown in the view as a wire bulb
   in its colour. It lights the render with soft shadows and the view too, and becomes a light in
   exported levels. Click the bulb to select it and drag to move it; set it up in the Shape drawer.
+- **Lathe...**: draw half an outline and spin it round into a model. The drawer becomes a pad, a
+  flat side view with the spin axis as a dotted line down its left edge. **Vase**, **Goblet** and
+  **Pawn** start you off; click the pad to add a point at the end of the outline, drag a point to
+  move it (dropped by the axis, it sits on it), and **Remove** (or Backspace) takes the picked
+  point out. The picture shows the spun shape as an orange wire where it will land; pick how
+  many sides it has. **Done** (or Enter) makes it an editable mesh, closed at both ends, as one
+  undo step; **Cancel** or Esc leaves without making anything.
 
 ## Shape
 

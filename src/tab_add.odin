@@ -114,6 +114,9 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		sound.play(.Add)
 	}
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "A light for the render: pick its colour, brightness and spot in Shape")
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, ID_LATHE + 7, X, y, W, panellayout.ADD_BUTTON_H, "Lathe...") do lathe_open(s)
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Draw an outline and spin it round into a vase, a goblet or a chess piece")
 	// Last, so its list opens over the rows below.
 	kind_x := X + item_w + 2
 	add_item_kind = ui.dropdown(c, 58, kind_x, add_item_y, W - item_w - 2, panellayout.ADD_BUTTON_H, item_names[:], add_item_kind)
