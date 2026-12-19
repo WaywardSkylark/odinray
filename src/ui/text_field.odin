@@ -16,6 +16,7 @@ text_field :: proc(
 		if hit {
 			if c.focus_id != id {
 				c.focus_id = id
+				c.text_fresh = true   // like a number field: typing replaces the whole name
 				c.text_start_len = min(length^, len(c.text_start))
 				for i in 0 ..< c.text_start_len do c.text_start[i] = buffer[i]
 			}
@@ -33,9 +34,14 @@ text_field :: proc(
 			c.focus_id = 0
 			committed = true
 		} else {
-			if c.text_input.backspace && length^ > 0 do length^ -= 1
+			if c.text_input.backspace && length^ > 0 {
+				length^ = 0 if c.text_fresh else length^ - 1
+				c.text_fresh = false
+			}
 			for b in c.text_input.bytes {
 				if b < 32 || b >= 127 do continue
+				if c.text_fresh do length^ = 0
+				c.text_fresh = false
 				if length^ < len(buffer) {
 					buffer[length^] = b
 					length^ += 1

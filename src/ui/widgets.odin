@@ -72,16 +72,17 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 		ry := list.y + i * row_h
 		if ry + row_h <= list.y || ry >= list.y + list.h do continue
 		row := Rect{list.x, ry, list.w, row_h}
-		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active = o.id + 1 + i
+		// The row pressed is kept in list_row, not as a widget id, which a button could share.
+		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active, c.list_row = o.id, i + 1
 		if i == o.current do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.accent)
 		else if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.hover)
 		text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.text)
 	}
 	if c.pointer.released {
 		for i in 0 ..< o.count {
-			if c.active == o.id + 1 + i {
+			if c.active == o.id && c.list_row == i + 1 {
 				row := Rect{list.x, list.y + i * row_h, list.w, row_h}
-				c.active = 0
+				c.active, c.list_row = 0, 0
 				if inside(row, c.pointer.x, c.pointer.y) {
 					c.pending_id = o.id
 					c.pending_choice = i

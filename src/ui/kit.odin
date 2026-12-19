@@ -58,6 +58,8 @@ Context :: struct {
 	number_buf:  [40]u8,
 	number_len:  int,
 	number_fresh: bool,
+	text_fresh:   bool,   // a text field just took focus: the first key typed replaces its text
+	list_row:     int,    // the open dropdown list row pressed, plus 1; kept apart from widget ids
 	number_pressed: int,
 	number_focus: bool,
 	text_start:  [64]u8,

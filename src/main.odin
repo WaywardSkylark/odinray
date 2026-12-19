@@ -101,7 +101,6 @@ game_temp_dir: string     // Game!'s private temp folder, made on first use and 
 // What the compiled level is drawn with: its own baked lightmaps, as the game lights it.
 GAME_VIEW_RENDER_MODE :: scene.Render_Mode.Game_Light
 level_bake: bool          // --bake: Quake III/OpenArena lightmaps lit by odinray, as the scene's own choice does
-want_focus: bool          // turn the camera onto the selection next frame (a new Level room)
 level_play_status_buf: [256]u8
 level_play_status: string
 playing: bool        // the selected mesh's animation is playing
@@ -898,21 +897,28 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 
-	n := scene.find_node(s, selected)
-	if n != nil && n.hidden do n = nil
+	shown_node :: proc(s: ^scene.Scene, id: scene.Node_ID) -> ^scene.Node {
+		n := scene.find_node(s, id)
+		return nil if n != nil && n.hidden else n
+	}
+	n := shown_node(s, selected)
 	editing := edit.on && edit.node == selected
 	draw_top_bar(c, s, history, dirty, rendering, game)
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
 	draw_tool_column(c, editing)
+	// The shelf and the tray can change the selection: the drawers below then show the new
+	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, selected)
+	n = shown_node(s, selected)
 	if editing {
 		draw_drawer(c, "EDIT", n.name if n != nil else "")
 	} else {
 		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
 	}
 	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
+	n = shown_node(s, selected)
 	if editing {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
 		ui.overlays(c)
@@ -1838,8 +1844,7 @@ main :: proc() {
 			selected = scene.live_selection(&s, selected)
 			status_at = {}
 		}
-		if input.focus || want_focus do request_focus(&s, selected, w, h)
-		want_focus = false
+		if input.focus do request_focus(&s, selected, w, h)
 		if input.xray && edit.on {
 			edit.xray = !edit.xray
 			edit.changed = true

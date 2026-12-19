@@ -70,6 +70,17 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	n := scene.find_node(&s, sel)
 	testing.expect(t, n != nil && n.name == "Box", "the new Box is selected")
 
+	// With the Shape drawer open, clicking another thing on the shelf selects it and leaves it as
+	// it was: the drawer never writes the old selection's shape, place or material onto it.
+	app.panel_tab = panellayout.TAB_SHAPE
+	at = h.at
+	sel = frame_click(&c, &s, &h, sel, shelf_x, chip_y)
+	testing.expectf(t, sel == b, "in Shape, the Crate chip selects it, got %d", sel)
+	crate := scene.find_node(&s, b)
+	_, still_box := crate.kind.(scene.Shape).(scene.Box)
+	testing.expectf(t, still_box && crate.xform.position == {2, 1, 0}, "the crate stays a box where it was, got %v at %v", crate.kind, crate.xform.position)
+	testing.expectf(t, h.at == at, "selecting is no edit, history %d -> %d", at, h.at)
+
 	// The fold button folds the shelf and gives the picture its room.
 	fold_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W - 20 + 7
 	_ = frame_click(&c, &s, &h, sel, fold_x, panellayout.TOP_H + 4 + 7)
@@ -158,3 +169,4 @@ camera_target_lands_in_the_middle_of_the_view_rect :: proc(t: ^testing.T) {
 		testing.expectf(t, id == ball, "shelf open %v: the ray through the view rect's middle hits the ball, got %v", open, id)
 	}
 }
+
