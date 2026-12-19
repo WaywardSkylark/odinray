@@ -134,7 +134,7 @@ lamps_export_as_light_entities :: proc(t: ^testing.T) {
 	q1 := quake.build_map(&lvl, "")
 	defer delete(q1.text)
 	// 20 brightness at LAMP_LIGHT * 300 light per brightness
-	testing.expectf(t, strings.contains(q1.text, "\"light\" \"382\"") && strings.contains(q1.text, "\"_color\" \"255 128 0\""),
+	testing.expectf(t, strings.contains(q1.text, "\"light\" \"222\"") && strings.contains(q1.text, "\"_color\" \"255 128 0\""),
 		"Quake gets a light with the lamp's brightness and colour:\n%s", q1.text)
 	q3 := quake3.build_map(&lvl)
 	defer delete(q3.text)

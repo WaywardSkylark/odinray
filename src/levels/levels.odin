@@ -19,6 +19,7 @@ Material :: struct {
 	color:        scene.Vec3,
 	pattern:      scene.Pattern,
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
+	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 }
 
 Face :: struct {
@@ -107,6 +108,7 @@ Level :: struct {
 	have_sun:        bool,
 	surfaces_used:   [scene.Game_Surface]int,   // exported solids per non-solid game surface
 	background_color: scene.Vec3,
+	background_horizon: scene.Vec3,
 	have_bounds:     bool,
 	have_geometry:   bool,
 	lo, hi:          scene.Vec3,   // world-space bounds of solids, spawns and lights
@@ -452,7 +454,8 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.teleports.allocator = context.allocator
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
-	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission})
+	l.background_horizon = s.sky.horizon
+	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal})
 	planes: [dynamic]Plane_Info
 	planes.allocator = context.allocator
 	defer delete(planes)

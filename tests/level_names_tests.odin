@@ -28,6 +28,7 @@ level_asset_folders_come_from_the_file_name_and_fit_the_games :: proc(t: ^testin
 		testing.expectf(t, len(quake2.sky_name(dir)) <= 31, "the Quake II sky name fits")
 		testing.expectf(t, len(quake3.material_image_name(dir, 9999)) <= 63, "%s fits Quake III", quake3.material_image_name(dir, 9999))
 		testing.expectf(t, len(quake3.skybox_name(dir, "bk")) <= 63, "the sky picture name fits")
+		testing.expectf(t, len(quake3.metal_env_name(dir)) <= 63, "the metal environment map name fits")
 		testing.expectf(t, len(quake3.shader_file_name(dir)) <= 63, "the shader file name fits")
 	}
 }

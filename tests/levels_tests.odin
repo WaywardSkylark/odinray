@@ -120,7 +120,7 @@ levels_seal_and_skipped_entities :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
-	// A 0.4 box glowing 130.9 is a Quake light of 600: emission * area (0.96) * levels.LIGHT_PER_AREA * 300.
+	// A 0.4 box glowing 130.9 exports a light near 348: emission * area (0.96) * levels.LIGHT_PER_AREA * 300.
 	em := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, roughness = 0.5, emission = {130.9, 65.45, 0}})
 	s.camera = scene.Camera{target = {4, 2, -3}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
 	s.sky.top = {0.2, 0.4, 0.8}
@@ -149,13 +149,13 @@ levels_seal_and_skipped_entities :: proc(t: ^testing.T) {
 	testing.expect(t, !strings.contains(lvl.skipped_message, "sphere"), "skip message no longer names spheres: %s", lvl.skipped_message)
 	testing.expect(t, !strings.contains(lvl.skipped_message, "plane"), "skip message no longer names planes: %s", lvl.skipped_message)
 	testing.expect(t, lvl.have_sun && level_near3(lvl.sun.dir, {0, 1, 0}), "sun direction is stored in the plain level")
-	testing.expect(t, len(lvl.lights) == 1 && abs(lvl.lights[0].brightness - 2) < 1e-3, "emissive object becomes a plain light")
+	testing.expect(t, len(lvl.lights) == 1 && abs(lvl.lights[0].brightness - 130.9 * 0.96 * levels.LIGHT_PER_AREA) < 1e-3, "emissive object becomes a plain light")
 	testing.expect(t, strings.contains(res.text, "\"wad\" \"room.wad\""), "worldspawn names the WAD")
 	testing.expect(t, strings.contains(res.text, "\"_sunlight\" \"200\""), "worldspawn has _sunlight")
 	testing.expect(t, strings.contains(res.text, "\"_sunlight_mangle\" \"0 -90 0\""), "sun direction maps to Quake mangle")
 	testing.expect(t, strings.contains(res.text, "\"_sunlight_color\" \"255 128 0\""), "sun colour maps to 0..255")
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"light\""), "emissive object makes a light")
-	testing.expect(t, strings.contains(res.text, "\"light\" \"600\""), "light brightness comes from emission")
+	testing.expect(t, strings.contains(res.text, "\"light\" \"348\""), "light brightness comes from emission")
 	testing.expect(t, strings.contains(res.text, "\"_color\" \"255 128 0\""), "light colour preserves the emission hue")
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"info_player_start\""), "player start entity exists")
 	// Player start at odinray (2,0,3) is Quake (64,-96,0), Turn 90 is Quake angle 90.

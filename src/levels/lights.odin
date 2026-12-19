@@ -48,10 +48,12 @@ pending_light_support :: proc(pl: Pending_Light, dir: scene.Vec3) -> f32 {
 }
 
 // Quake light per unit of emission and of glowing surface area, so a lamp gives the same light in
-// a level as in odinray's own render. Chosen so the Level room's lamp (radius 0.5, emission 40)
-// keeps the light of 600 its old lamp had, and a lightmap baked by odinray's raytracer comes out
-// close to q3map2's own (see tests/light_bake_tests.odin).
-LIGHT_PER_AREA :: f32(1.0 / (20 * math.PI))
+// a level as in odinray's own render. Lightmaps are stored in half-sRGB under the engines'
+// overbright bit, and q3map2's Q3 point light uses 7500/1024 of the irradiance scale: this
+// factor makes the light entity value (brightness * 300) land on odinray's brightness in every
+// game instead of blowing out the room. A baked lightmap still matches q3map2's (see
+// tests/light_bake_tests.odin).
+LIGHT_PER_AREA :: f32(1.0 / (20 * math.PI)) * f32(0.58026667)
 
 // A Lamp's brightness is its light one unit away, like a glowing ball's emission times pi times
 // its radius squared, so a Lamp exports the light a glowing ball of the same strength would.

@@ -23,7 +23,7 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
-	// A 0.4 box glowing 130.9 is a Quake light of 600: emission * area (0.96) * levels.LIGHT_PER_AREA * 300.
+	// A 0.4 box glowing 130.9 exports a light near 348: emission * area (0.96) * levels.LIGHT_PER_AREA * 300.
 	em := scene.add_material(&s, scene.Material{color = {1, 0.5, 0.2}, roughness = 0.5, emission = {130.9, 65.45, 0}})
 	s.camera = scene.Camera{target = {4, 2, -3}, yaw = 0, pitch = 0, distance = 5, fov_y = math.to_radians_f32(45)}
 	s.sky.top = {0.2, 0.4, 0.8}
@@ -51,7 +51,7 @@ quake3_map_entities_and_brushes :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(res.text, "\"origin\" \"64 -96 0\""), "spawn origin converted")
 	testing.expect(t, strings.contains(res.text, "\"angle\" \"90\""), "spawn Turn is its facing")
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"light\""), "emissive object makes a light")
-	testing.expect(t, strings.contains(res.text, "\"light\" \"600\""), "light brightness from emission")
+	testing.expect(t, strings.contains(res.text, "\"light\" \"348\""), "light brightness from emission")
 	testing.expect(t, strings.contains(res.text, "\"_color\" \"1 0.5 0\""), "Q3 light colour uses 0..1 components")
 	mat0_faces, mat1_faces, sky_faces := 0, 0, 0
 	for line in strings.split_lines(res.text, context.temp_allocator) {
