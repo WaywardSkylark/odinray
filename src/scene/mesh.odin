@@ -10,7 +10,35 @@ Mesh_ID :: distinct u32   // 1-based place in Scene.meshes; 0 is "no mesh"
 
 // One corner of one face: which point, and where it sits on a texture. Texture positions live
 // on corners, not points, so two faces can meet at a point with different texture positions.
-Mesh_Corner :: struct { vertex: u32, uv: [2]f32, light_uv: [2]f32 }   // light_uv: into Mesh.lightmap
+Mesh_Corner :: struct {
+	vertex:   u32,
+	uv:       [2]f32,
+	light_uv: [2]f32,   // into Mesh.lightmap
+	color:    [4]u8,    // baked light (Prelight), linear; alpha 0: none (corners the tools make start so)
+}
+
+// The colour of a corner as the renderers use it: white when it has none.
+corner_color :: proc(c: Mesh_Corner) -> [3]f32 {
+	if c.color.a == 0 do return {1, 1, 1}
+	return {f32(c.color.r), f32(c.color.g), f32(c.color.b)} / 255
+}
+
+// The colour halfway along an edge, for the tools that split one.
+corner_color_mid :: proc(a, b: Mesh_Corner) -> [4]u8 {
+	if a.color.a == 0 || b.color.a == 0 do return a.color if b.color.a == 0 else b.color
+	return {u8((u32(a.color.r) + u32(b.color.r)) / 2), u8((u32(a.color.g) + u32(b.color.g)) / 2), u8((u32(a.color.b) + u32(b.color.b)) / 2), 255}
+}
+
+// Whether any corner has a colour (Prelight was used on it).
+mesh_has_colors :: proc(m: Mesh) -> bool {
+	for c in m.corners do if c.color.a != 0 do return true
+	return false
+}
+
+mesh_clear_colors :: proc(m: ^Mesh) {
+	for &c in m.corners do c.color = {}
+	m.version += 1
+}
 
 // A face is `count` corners starting at `first` in Mesh.corners, counter-clockwise seen from outside.
 Mesh_Face :: struct {

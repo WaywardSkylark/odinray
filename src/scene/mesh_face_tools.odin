@@ -124,7 +124,7 @@ mesh_subdivide_face :: proc(m: ^Mesh, face: int) -> bool {
 			append(&corners, c)
 			next := m.corners[g.first + (k + 1) % g.count]
 			if p, found := keys[mesh_edge_key(c.vertex, next.vertex)]; found {
-				append(&corners, Mesh_Corner{vertex = p, uv = (c.uv + next.uv) * 0.5})
+				append(&corners, Mesh_Corner{vertex = p, uv = (c.uv + next.uv) * 0.5, color = corner_color_mid(c, next)})
 			}
 		}
 		append(&faces, Mesh_Face{first, u32(len(corners)) - first, g.group, g.smooth})
@@ -215,8 +215,8 @@ mesh_subdivide_faces :: proc(m: ^Mesh, faces: []int) -> bool {
 			a := c.vertex
 			b := m.corners[f.first + (k + 1) % f.count].vertex
 			if p, found := point_of[mesh_edge_key(a, b)]; found {
-				next_uv := m.corners[f.first + (k + 1) % f.count].uv
-				append(&corners, Mesh_Corner{vertex = p, uv = (c.uv + next_uv) * 0.5})
+				next := m.corners[f.first + (k + 1) % f.count]
+				append(&corners, Mesh_Corner{vertex = p, uv = (c.uv + next.uv) * 0.5, color = corner_color_mid(c, next)})
 			}
 		}
 		append(&faces_out, Mesh_Face{first, u32(len(corners)) - first, f.group, f.smooth})

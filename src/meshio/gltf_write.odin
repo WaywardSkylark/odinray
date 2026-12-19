@@ -67,6 +67,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		positions: [dynamic]scene.Vec3,
 		uvs:       [dynamic][2]f32,
 		luvs:      [dynamic][2]f32,
+		colors:    [dynamic][4]u8,
 		normals:   [dynamic]scene.Vec3,
 		indices:   [dynamic]u32,
 		old_vertex: [dynamic]u32,
@@ -91,6 +92,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			p.positions.allocator = context.temp_allocator
 			p.uvs.allocator = context.temp_allocator
 			p.luvs.allocator = context.temp_allocator
+			p.colors.allocator = context.temp_allocator
 			p.normals.allocator = context.temp_allocator
 			p.indices.allocator = context.temp_allocator
 			p.old_vertex.allocator = context.temp_allocator
@@ -138,6 +140,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		vertex: u32,
 		u, v:   f32,
 		lu, lv: f32,
+		color:  [4]u8,
 		nx, ny, nz: f32,
 		smooth: bool,
 	}
@@ -159,7 +162,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 						if gltf_len(nrm) < 1e-9 do nrm = fn
 					}
 				}
-				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, c.light_uv.x, c.light_uv.y, nrm.x, nrm.y, nrm.z, f.smooth}
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, c.light_uv.x, c.light_uv.y, c.color, nrm.x, nrm.y, nrm.z, f.smooth}
 				li, has := vmap[vk]
 				if !has {
 					li = u32(len(p.positions))
@@ -167,6 +170,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 					append(&p.positions, m.positions[c.vertex])
 					append(&p.uvs, c.uv)
 					append(&p.luvs, c.light_uv)
+					append(&p.colors, c.color if c.color.a != 0 else 255)
 					append(&p.normals, nrm)
 					append(&p.old_vertex, c.vertex)
 				}
@@ -255,6 +259,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		acc_count^ += 1
 		return idx
 	}
+	has_colors := scene.mesh_has_colors(m)
 	for p, pi in parts {
 		// POSITION
 		gltf_pad4(&bin)
@@ -282,6 +287,15 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 			for uv in p.luvs { gltf_put_f32_le(&bin, uv.x); gltf_put_f32_le(&bin, uv.y) }
 			bv_luv := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 			aluv = add_acc(&acc_s, &acc_count, bv_luv, len(p.luvs), "VEC2", 5126, "")
+		}
+		// COLOR_0: Prelight's corner colours, when the mesh has them
+		acol := -1
+		if has_colors {
+			gltf_pad4(&bin)
+			off = len(bin)
+			for col in p.colors do append(&bin, col.r, col.g, col.b, 255)
+			bv_col := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			acol = add_acc(&acc_s, &acc_count, bv_col, len(p.colors), "VEC4", 5121, ",\"normalized\":true")
 		}
 		// NORMAL
 		gltf_pad4(&bin)
@@ -394,6 +408,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		fmt.sbprintf(&mj, "{{\"name\":\"%s\",\"primitives\":[{{\"attributes\":{{\"POSITION\":%d,\"TEXCOORD_0\":%d,\"NORMAL\":%d", gltf_json_string(p.name), apos, auv, anorm)
 		if len(m.bones) > 0 do fmt.sbprintf(&mj, ",\"JOINTS_0\":%d,\"WEIGHTS_0\":%d", ajoints, aweights)
 		if aluv >= 0 do fmt.sbprintf(&mj, ",\"TEXCOORD_1\":%d", aluv)
+		if acol >= 0 do fmt.sbprintf(&mj, ",\"COLOR_0\":%d", acol)
 		fmt.sbprintf(&mj, "}},\"indices\":%d", aidx)
 		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)
 		names_json := ""

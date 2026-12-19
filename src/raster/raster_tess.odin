@@ -348,6 +348,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		bright_tex: []^Mesh_Group_Tex
 		if s.render_mode == .Game_Light && m.lightmap != "" do light_tex, bright_tex = mesh_light_texture(t, m, sh.mesh)
 		pts := scene.mesh_points(m^)
+		// Prelit (corner colours): the light is baked in, so the material is drawn unlit through it.
+		prelit := scene.mesh_has_colors(m^)
 		max_tris := 0
 		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
 		tri_buf := make([]u32, max_tris * 3)
@@ -386,6 +388,12 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					if int(f.group) < len(bright_tex) do tri.bright = bright_tex[f.group]
 					if int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
 					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
+				} else if prelit {
+					base := material_color(s, n.material)
+					tri = smooth_tri(pw[0], pw[1], pw[2], face,
+						base * scene.corner_color(m.corners[ci[0]]),
+						base * scene.corner_color(m.corners[ci[1]]),
+						base * scene.corner_color(m.corners[ci[2]]))
 				} else if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
 						shade_node_lit(s, lights, n, nw[0], pw[0]),

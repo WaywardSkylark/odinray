@@ -6,6 +6,7 @@ package main
 import "core:fmt"
 import "core:math"
 import "src:scene"
+import "src:trace"
 import "src:ui"
 import "src:panellayout"
 
@@ -48,8 +49,8 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	// The "Painting on" card says what a drag will paint, and fixes a plain shape in one click.
 	card := ui.Rect{X, panellayout.PAINT_CARD_Y, W, panellayout.PAINT_CARD_H}
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
-	ui.text_at(c, card, card.x + 5, card.y + 5, "Painting on:", ui.COLORS.dim)
 	target := paint_target_of(s, n)
+	ui.text_at(c, card, card.x + 5, card.y + 5, "Drag to paint on:" if target == .Paintable else "Painting on:", ui.COLORS.dim)
 	row_y := card.y + 15
 	if target == .None {
 		ui.text_at(c, card, card.x + 5, row_y + 4, "nothing yet: click a", ui.COLORS.text)
@@ -61,7 +62,7 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		fix := ui.Rect{card.x + 4, card.y + card.h - panellayout.PAINT_FIX_H - 4, card.w - 8 - ui.SHADOW, panellayout.PAINT_FIX_H}
 		switch target {
 		case .Paintable:
-			ui.text_at(c, card, fix.x + 1, fix.y + 5, "Drag on it to paint", ui.COLORS.dim)
+			prelight_row(c, s, history, n, fix)
 		case .Convertible:
 			if ui.block_button(c, 124, fix, "Make it paintable", ui.COLORS.hover) {
 				if make_editable(s, history, n.id) {
@@ -93,5 +94,34 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	paint_opacity = ui.slider(c, 122, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H,
 		"Opacity", paint_opacity, 0.05, 1)
 	ui.tooltip(c, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H, "How much each stroke covers what is under it")
+
 	return selected
+}
+
+// Prelight and Clear, on the card's bottom row: the scene's light baked into the model's corner
+// colours, which the view then draws instead of live light.
+@(private = "file")
+prelight_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n: ^scene.Node, row: ui.Rect) {
+	ref, _ := mesh_ref_of(n)
+	m := scene.find_mesh(s, ref.mesh)
+	if m == nil do return
+	half := (row.w - 2) / 2
+	if ui.button(c, 240, row.x, row.y, half, row.h, "Prelight") {
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		// shortcut: bakes on the UI thread (the window waits); move to a job if big models stall it.
+		if trace.prelight_node(s, n.id) {
+			scene.mesh_edit_commit(s, history, ref.mesh, before)
+			edit_message = fmt.bprintf(edit_message_buf[:], "%s has the light baked in", n.name)
+		} else {
+			scene.mesh_destroy(&before)
+		}
+	}
+	ui.tooltip(c, row.x, row.y, half, row.h, "Bake the sun and lamps into this model, as old consoles did; it then keeps that light (one undo step)")
+	clear_x := row.x + half + 2
+	if ui.button(c, 241, clear_x, row.y, half, row.h, "Clear", nil, scene.mesh_has_colors(m^)) {
+		before := scene.mesh_edit_begin(s, ref.mesh)
+		scene.mesh_clear_colors(m)
+		scene.mesh_edit_commit(s, history, ref.mesh, before)
+	}
+	ui.tooltip(c, clear_x, row.y, half, row.h, "Take the baked light away: the model is lit live again")
 }

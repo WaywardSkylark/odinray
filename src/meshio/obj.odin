@@ -311,6 +311,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		if !used || (m.source != "" && m.saved == m.version) do continue
 		base := strings.trim_suffix(sp, ".odinray")
 		rigged := len(m.bones) > 0
+		prelit := scene.mesh_has_colors(m)   // OBJ has no corner colours either
 		if m.source == "" {
 			embedded_images := false
 			for g in 0 ..< len(m.groups) {
@@ -322,7 +323,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 				}
 			}
 			// (OBJ has no place for baked light: a mesh with a lightmap goes in a .glb)
-			if rigged || embedded_images || m.lightmap != "" do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+			if rigged || prelit || embedded_images || m.lightmap != "" do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		}
 		// Never write over an imported file (OBJ, glTF, MD2, MD3, MDL): only this scene's own side
@@ -330,7 +331,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		source_native := meshio_native_path(m.source)
 		side_target := fmt.aprintf("%s-mesh%d.glb", base, i + 1, allocator = context.temp_allocator)
 		side_obj := fmt.aprintf("%s-mesh%d.obj", base, i + 1, allocator = context.temp_allocator)
-		needs_side_glb := source_native != side_target && (rigged || source_native != side_obj)
+		needs_side_glb := source_native != side_target && (rigged || prelit || source_native != side_obj)
 		if needs_side_glb {
 			// Pictures beside the original are found from its folder: pin them before the move.
 			for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
