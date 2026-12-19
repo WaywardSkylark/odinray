@@ -16,7 +16,18 @@ top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
 		if parent == nil do break
 		root = parent^
 	}
-	return root.id
+	if !root.reference do return root.id
+	// A reference ancestor is never what a click picks; hand back the highest ordinary node
+	// under it, so a child of a reference group still picks like itself.
+	best := n
+	cur := n
+	for cur.parent != 0 {
+		parent := scene.find_node(s, cur.parent)
+		if parent == nil || parent.id == root.id do break
+		if !parent.reference do best = parent^
+		cur = parent^
+	}
+	return best.id
 }
 
 pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
@@ -34,15 +45,15 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 	defer free_mesh_cache(&mesh_cache)
 	// Shapes that are not inside a boolean are tested one by one.
 	for &n in s.nodes {
-		if n.hidden do continue
-		if _, is_op := n.kind.(scene.CSG_Op); is_op do any_boolean = true
+		if n.hidden || n.reference do continue
+		if _, is_op := n.kind.(scene.CSG_Op); is_op && !n.reference do any_boolean = true
 		// A shape inside a group or attached to a parent tag is placed in world space.
 		placed := n
 		in_boolean := false
 		for up := n.parent; up != 0; {
 			parent := scene.find_node(s, up)
 			if parent == nil do break
-			if _, is_op := parent.kind.(scene.CSG_Op); is_op do in_boolean = true
+			if _, is_op := parent.kind.(scene.CSG_Op); is_op && !parent.reference do in_boolean = true
 			up = parent.parent
 		}
 		if in_boolean do continue
@@ -83,6 +94,10 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 		source := snap.scene.nodes[index].source
 		n := scene.find_node(s, source)
 		if n == nil do return
+		if n.reference {
+			t_min = h.t + max(1e-4, abs(h.t) * 1e-5)
+			continue
+		}
 		_, is_plane := n.kind.(scene.Shape).(scene.Plane)
 		// A top-level plane is scenery, not a pickable object. A plane that is a
 		// boolean operand is part of the result and must be pickable.

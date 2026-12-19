@@ -101,6 +101,14 @@ SHAPE_TARGET_LABEL :: "About"
 SHAPE_QUALITY_TIP :: "Sides of round shapes: more sides look smoother and use more triangles"
 SHAPE_TARGET_TIP :: "Picks the segment counts closest at or under this many triangles; never under the minimum"
 
+// The Shape tab's Reference guide toggle sits on its own row below Sides/About, clear of Look
+// at it above and still above the tray in a 360 px window (ends at 302, tray_y(360) = 316).
+SHAPE_REFERENCE_Y :: SHAPE_QUALITY_Y + SHAPE_QUALITY_H + 2
+SHAPE_REFERENCE_H :: 18
+SHAPE_REFERENCE_W :: CONTENT_W
+SHAPE_REFERENCE_LAST_ROW_END :: SHAPE_REFERENCE_Y + SHAPE_REFERENCE_H
+SHAPE_REFERENCE_LABEL :: "Reference"
+
 // The Shape tab's bottom row splits between the Attach at dropdown and Look at it when the
 // selected node's parent is a tagged mesh.
 ATTACH_W :: 78

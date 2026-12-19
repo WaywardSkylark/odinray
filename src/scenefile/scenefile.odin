@@ -447,6 +447,10 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		wstr(w, "  hidden")
 		wline(w)
 	}
+	if node.reference {
+		wstr(w, "  reference")
+		wline(w)
+	}
 	if is_shape && scene.shape_detail_applies(shape) {
 		segments := scene.shape_detail_segments(node.detail)
 		if segments != scene.SHAPE_DETAIL_DEFAULT_SEGMENTS {
@@ -1426,6 +1430,9 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "hidden":
 		if !need(r, 1) { return false }
 		s.nodes[current].hidden = true
+	case "reference":
+		if !need(r, 1) { return false }
+		s.nodes[current].reference = true
 	case "tag":   // a parent mesh tag to attach at
 		if !need(r, 2) { return false }
 		s.nodes[current].tag = strings.clone(r.fields[1])

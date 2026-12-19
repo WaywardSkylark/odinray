@@ -268,7 +268,7 @@ csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
 build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
 	has_op := false
 	for n in s.nodes {
-		if !n.hidden {
+		if !n.hidden && !n.reference {
 			if _, ok := n.kind.(scene.CSG_Op); ok do has_op = true
 		}
 	}
@@ -294,10 +294,15 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 	node.source = n.id
 	node.bounds = AABB{{INF, INF, INF}, {-INF, -INF, -INF}}
 	if _, is_op := n.kind.(scene.CSG_Op); is_op {
-		switch n.kind.(scene.CSG_Op) {
-		case .Union:        node.op = .Union
-		case .Difference:   node.op = .Difference
-		case .Intersection: node.op = .Intersection
+		if n.reference {
+			// The reference boolean itself is left out; its children are ordinary objects.
+			node.op = .Union
+		} else {
+			switch n.kind.(scene.CSG_Op) {
+			case .Union:        node.op = .Union
+			case .Difference:   node.op = .Difference
+			case .Intersection: node.op = .Intersection
+			}
 		}
 		for child, ci in s.nodes {
 			if child.hidden || child.parent != n.id do continue
@@ -324,6 +329,7 @@ build_csg_node :: proc(s: ^scene.Scene, index: int, parent: scene.Transform, dyn
 			}
 		}
 	} else {
+		if n.reference do return -1
 		if k, is_shape := n.kind.(scene.Shape); is_shape {
 			if _, is_mesh := k.(scene.Mesh_Ref); is_mesh do return -1   // no mesh booleans
 		}

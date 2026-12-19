@@ -427,6 +427,11 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		out[i].pattern = pattern
 		out[i].pattern_base = base
 		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
+		if n.reference {
+			out[i].c0 *= REFERENCE_DIM
+			out[i].c1 *= REFERENCE_DIM
+			out[i].c2 *= REFERENCE_DIM
+		}
 	}
 }
 
@@ -591,6 +596,7 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		h = hu32(h, u32(n.id))
 		h = hu32(h, u32(n.parent))
 		h = hu32(h, u32(n.hidden))
+		h = hu32(h, u32(n.reference))
 		h = hu32(h, u32(scene.shape_detail_segments(n.detail)))
 		h = hu32(h, u32(n.material))
 		h = hstr(h, n.tag)
@@ -799,7 +805,17 @@ heightfield_fill_cells :: proc(sh: scene.Heightfield, stride, nx, nz: int, cells
 @(private)
 rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, lights: Point_Lights) -> int {
 	needed := 0
-	for &n in s.nodes do needed += shape_triangles(s, &n)
+	for &n in s.nodes {
+		if !n.reference {
+			needed += shape_triangles(s, &n)
+			continue
+		}
+		// Reference shapes are drawn dimmed but left out of the title-bar count, so count
+		// their triangles for the buffer here.
+		shown := n
+		shown.reference = false
+		needed += shape_triangles(s, &shown)
+	}
 	ensure_triangles(t, needed)
 	hf_cache_clear(t)
 	t.cache_partial_ok = true
@@ -905,6 +921,11 @@ partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene, lights: Point_Li
 				if built != cell.tri_count do return false
 				if cell.tri_start < 0 || cell.tri_start + built > len(t.tris) do return false
 				for k in 0 ..< built {
+					if node_copy.reference {
+						scratch[k].c0 *= REFERENCE_DIM
+						scratch[k].c1 *= REFERENCE_DIM
+						scratch[k].c2 *= REFERENCE_DIM
+					}
 					t.tris[cell.tri_start + k] = scratch[k]
 				}
 			}

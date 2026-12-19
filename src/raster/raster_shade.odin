@@ -6,6 +6,9 @@ import "core:math/linalg"
 import "src:maths"
 import "src:scene"
 
+// Reference nodes stay visible in the working view but clearly dimmer than the scene itself.
+REFERENCE_DIM :: f32(0.4)
+
 local_normal :: proc(n: ^scene.Node, v: maths.Vec3) -> maths.Vec3 {
 	// Normals are inverse-transformed by scale, then rotated.
 	inv := maths.Vec3{

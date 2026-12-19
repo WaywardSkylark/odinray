@@ -45,6 +45,10 @@ ID_SHELF_FOLD :: 3000   // 3000 + row: a group's fold button on the shelf
 ID_SHELF_SEARCH :: 690
 SHELF_ARROW_W :: 9   // the fold arrow's room at the left of every shelf row
 SHELF_INDENT :: 8    // how far each level of the shelf's tree steps in
+SHELF_MARKER_SIZE :: 4   // the little square markers at a chip's right edge
+SHELF_ANIMATED_DX :: 7   // animated markers sit 7 px in from the chip's right edge
+SHELF_REFERENCE_DX :: 13   // reference guides sit beside them, 6 px further left
+SHELF_REFERENCE_TIP :: "Reference: a guide to snap to, not picked by clicks, not rendered or exported"
 
 // The shelf's search text: rows whose name holds it are shown, each under its parents.
 shelf_query_buf: [32]u8
@@ -63,13 +67,15 @@ is_selected_also :: proc(id: scene.Node_ID) -> bool {
 }
 
 // One row of the shelf: a thing, how deep it sits, whether it holds things of its own and they
-// are shown under it, and whether it moves (a model with bone keys or frames).
+// are shown under it, whether it moves (a model with bone keys or frames), and whether it is a
+// Reference guide.
 Shelf_Row :: struct {
-	node:     ^scene.Node,
-	depth:    int,
-	kids:     bool,
-	open:     bool,
-	animated: bool,
+	node:      ^scene.Node,
+	depth:     int,
+	kids:      bool,
+	open:      bool,
+	animated:  bool,
+	reference: bool,
 }
 
 // The shelf's rows: a tree, each free-standing thing followed by what it holds when it is
@@ -96,7 +102,8 @@ shelf_rows :: proc(s: ^scene.Scene, query: string) -> []Shelf_Row {
 			for &k in s.nodes do if !k.hidden && k.parent == n.id && (!searching || k.id in found) do kids = true
 			open := searching
 			if !searching do for u in shelf_unfolded do if u == n.id do open = true
-			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids, open = kids && open, animated = node_animated(s, &n)})
+			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids, open = kids && open,
+				animated = node_animated(s, &n), reference = n.reference})
 			if kids && open && depth < 8 do walk(s, rows, found, searching, n.id, depth + 1)
 		}
 	}
@@ -382,8 +389,14 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 				clear(&selected_also)
 			}
 		}
+		if r.reference {
+			// A hollow dark square, beside (not over) the filled animated marker.
+			mark := ui.Rect{chip.x + chip.w - SHELF_REFERENCE_DX, chip.y + 3, SHELF_MARKER_SIZE, SHELF_MARKER_SIZE}
+			ui.draw_border(c, list, mark, ui.COLORS.dim)
+			ui.tooltip(c, mark.x - 2, mark.y - 2, mark.w + 4, mark.h + 4, SHELF_REFERENCE_TIP)
+		}
 		if r.animated {
-			mark := ui.Rect{chip.x + chip.w - 7, chip.y + 3, 4, 4}
+			mark := ui.Rect{chip.x + chip.w - SHELF_ANIMATED_DX, chip.y + 3, SHELF_MARKER_SIZE, SHELF_MARKER_SIZE}
 			ui.fill_at(c, list, mark.x, mark.y, mark.w, mark.h, ui.COLORS.title)
 			ui.tooltip(c, mark.x - 2, mark.y - 2, mark.w + 4, mark.h + 4, "It moves: it has animation keys or frames")
 		}

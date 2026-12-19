@@ -139,14 +139,14 @@ xf_point :: proc(xf: scene.Transform, local: scene.Vec3) -> scene.Vec3 {
 @(private)
 arrival_xform :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (scene.Transform, bool) {
 	n := scene.find_node(s, id)
-	if n == nil || node_hidden(s, n) do return {}, false
+	if n == nil || n.reference || node_hidden(s, n) do return {}, false
 	if _, ok := n.kind.(scene.Arrival); !ok do return {}, false
 	return scene.node_world_xform(s, n), true
 }
 
 @(private)
 node_hidden :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
-	if n.hidden do return true
+	if n.hidden || n.reference do return true
 	cur := n.parent
 	for _ in 0 ..< len(s.nodes) {
 		if cur == 0 do break
@@ -465,7 +465,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	defer delete(pending_lights)
 
 	for &n in s.nodes {
-		if node_hidden(s, &n) do continue
+		if n.reference || node_hidden(s, &n) do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op {
 			if !under_boolean(s, &n) do l.skipped.booleans += 1
 			continue

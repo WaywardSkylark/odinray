@@ -185,6 +185,7 @@ Node :: struct {
 	kind:     Node_Kind,
 	material: Material_ID,
 	hidden:   bool,
+	reference: bool,
 	tag:      string,   // parent's shown mesh tag to attach at; "" is an ordinary child
 	game_surface: Game_Surface,   // game collision/surface type in exported levels; Solid by default
 	detail:   Shape_Detail,   // round shape tessellation; zero is the default (24 segments)

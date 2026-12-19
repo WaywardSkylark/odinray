@@ -248,6 +248,7 @@ draw_projected :: proc(
 						}
 					}
 					pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
+					if node_ptr.reference do pcol *= REFERENCE_DIM
 					t.color[i] = maths.pack_rgb(shade_point_lit(s, lights, pcol, normal, point))
 				} else if flat_col {
 					t.color[i] = col0

@@ -23,6 +23,10 @@ TRI_TARGET_FIELD_ID :: 255
 SHAPE_SIDES_FIELD_ID :: 256
 SHAPE_SIDES_TIP :: "Sides change how smooth round shapes look while you work, how many triangles they use, and how they turn into meshes or level brushes. The raytracer always keeps true round shapes."
 
+// Shape tab controls for the selected thing's Reference guide flag. 260 is unused elsewhere.
+REFERENCE_TOGGLE_ID :: 260
+SHAPE_REFERENCE_TIP :: "A guide to snap to: not picked by clicks, not rendered or exported"
+
 // Per-window state for the round-shape controls: the About target text buffer and the Sides
 // drag. Kept per ui.Context so two windows/tests never share typing or dragging state.
 Round_Ui_State :: struct {
@@ -134,6 +138,22 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	ui.tooltip(c, label_x, y, panellayout.SHAPE_TARGET_W, h, panellayout.SHAPE_TARGET_TIP)
 }
 
+// The Reference toggle for the selected thing, whatever kind it is. Turning it on or off is
+// one undo step through scene.set_reference; the toggle always reflects the live node state.
+shape_reference_toggle :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) {
+	if selected == 0 do return
+	n := scene.find_node(s, selected)
+	if n == nil || n.hidden do return
+	on := n.reference
+	X :: panellayout.CONTENT_X
+	now := ui.toggle(c, REFERENCE_TOGGLE_ID, X, panellayout.SHAPE_REFERENCE_Y,
+		panellayout.SHAPE_REFERENCE_W, panellayout.SHAPE_REFERENCE_H,
+		panellayout.SHAPE_REFERENCE_LABEL, on)
+	if now != on do scene.set_reference(s, history, selected, now)
+	ui.tooltip(c, X, panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_REFERENCE_W,
+		panellayout.SHAPE_REFERENCE_H, SHAPE_REFERENCE_TIP)
+}
+
 // Change a game item's kind and rename the node to its display name as one undo action.
 set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, kind: scene.Item_Kind) {
 	n := scene.find_node(s, id)
@@ -171,6 +191,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			}
 		}
 		ui.tooltip(c, X, CY + 40, W, 18, "Make them one thing that moves, turns and scales together")
+		shape_reference_toggle(c, s, history, selected)
 		return selected
 	}
 	_, is_hf := scene.as_heightfield(n^)
@@ -575,6 +596,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	}
+	shape_reference_toggle(c, s, history, selected)
 	return selected
 }
 

@@ -64,10 +64,10 @@ polycount_node_visible :: proc(s: ^Scene, n: ^Node) -> bool {
 	return n != nil && !n.hidden && !polycount_parent_hidden(s, n)
 }
 
-// The triangles a shape node draws with its own detail, or 0 when hidden or not a shape.
+// The triangles a shape node draws with its own detail, or 0 when hidden, a reference or not a shape.
 // Both the title bar count and the raster viewport use this, so their numbers always agree.
 node_shape_triangles :: proc(s: ^Scene, n: ^Node) -> int {
-	if n == nil || !polycount_node_visible(s, n) do return 0
+	if n == nil || n.reference || !polycount_node_visible(s, n) do return 0
 	shape, ok := n.kind.(Shape)
 	if !ok do return 0
 	return polycount_shape_triangles(s, shape, n.detail)
@@ -88,11 +88,13 @@ polycount_is_descendant :: proc(s: ^Scene, n: ^Node, ancestor: Node_ID) -> bool 
 }
 
 // The triangles the node draws: its own shape, or for a group or CSG node every visible shape
-// below it. Hidden nodes, and anything under a hidden parent, draw nothing.
+// below it. Hidden nodes, and anything under a hidden parent, draw nothing; a reference node's
+// own geometry is left out, while its children are counted normally.
 node_triangle_count :: proc(s: ^Scene, id: Node_ID) -> int {
 	root := find_node(s, id)
 	if root == nil || !polycount_node_visible(s, root) do return 0
 	if shape, ok := root.kind.(Shape); ok {
+		if root.reference do return 0
 		return polycount_shape_triangles(s, shape, root.detail)
 	}
 	is_container := false
@@ -103,7 +105,7 @@ node_triangle_count :: proc(s: ^Scene, id: Node_ID) -> int {
 	if !is_container do return 0
 	total := 0
 	for &n in s.nodes {
-		if !polycount_node_visible(s, &n) || !polycount_is_descendant(s, &n, id) do continue
+		if n.reference || !polycount_node_visible(s, &n) || !polycount_is_descendant(s, &n, id) do continue
 		if shape, ok := n.kind.(Shape); ok {
 			total += polycount_shape_triangles(s, shape, n.detail)
 		}
@@ -115,7 +117,7 @@ node_triangle_count :: proc(s: ^Scene, id: Node_ID) -> int {
 triangle_counts :: proc(s: ^Scene, selected: Node_ID) -> Triangle_Counts {
 	out: Triangle_Counts
 	for &n in s.nodes {
-		if !polycount_node_visible(s, &n) do continue
+		if n.reference || !polycount_node_visible(s, &n) do continue
 		if shape, ok := n.kind.(Shape); ok {
 			out.total += polycount_shape_triangles(s, shape, n.detail)
 		}
