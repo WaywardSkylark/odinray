@@ -52,7 +52,7 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
-| F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder |
+| F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder; a render is saved at its full **Picture size** |
 | F1 | show or hide the list of keys |
 | Esc | leave edit mode; back from Game! (or stop its compile); otherwise quit |
 
@@ -281,6 +281,11 @@ The Rig tool poses a model with bones.
 - The tray's **Draft**, **Normal** and **Fine** stamps choose the render quality: Draft is fast
   and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp
   light.
+- **Picture size**, beside them, chooses how big the render is: the same as the view, 2x or 4x
+  the view, or 1280 x 720, 1920 x 1080 or 3840 x 2160. Bigger takes longer: 2x the view is about
+  four times the work. The window shows a bigger picture shrunk to fit (with black bars if its
+  shape differs), the status line shows its size and how far it is, and F12 saves it at full
+  size. Back, R or Esc stops a render at any point. The choice is not saved with the scene.
 
 ## Level
 

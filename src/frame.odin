@@ -487,6 +487,16 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
 				used = i + 1
 			}
+			// Picture size, beside the quality stamps: one list of sizes.
+			if used == len(names) && panellayout.render_size_fits(c.w) {
+				sx := panellayout.stamp_x(used) + 2
+				ui.label(c, sx, ty + panellayout.RENDER_SIZE_LABEL_Y_IN, panellayout.RENDER_SIZE_LABEL)
+				size_names := RENDER_SIZE_NAMES
+				sy := ty + panellayout.RENDER_SIZE_Y_IN
+				render_size = Render_Size(ui.dropdown(c, ID_RENDER_SIZE, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, size_names[:], int(render_size)))
+				ui.tooltip(c, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, "How big the picture is. Bigger takes longer.")
+				used_x = sx + panellayout.RENDER_SIZE_W
+			}
 		}
 	}
 	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
@@ -510,7 +520,7 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 		case .Unpaintable: return "That can't take paint. Click a model or a plain shape."
 		}
 	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
-	case panellayout.TAB_SKY:   return "Pick how good the render is, then press Render!"
+	case panellayout.TAB_SKY:   return "Pick how good and how big, then press Render! Bigger takes longer."
 	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."
 	}
 	return ""
