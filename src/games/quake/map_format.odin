@@ -28,6 +28,7 @@ Map_Brush :: struct {
 	faces:         [levels.MAX_SOLID_FACES]Map_Face,
 	face_count:    int,
 	material:      int,   // material number, or -1 for the seal's sky texture
+	surface:       scene.Game_Surface,   // applied to every face of the brush
 	texture_shift: f32,   // face texel offset for a patterned material; 0 is plain
 	texture_scale: f32,   // face texel scale; 0 means the default 1
 	transmission:  f32,   // the material's see-through share, for games that show glass
@@ -73,10 +74,10 @@ Map_Teleport :: struct {
 
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
-	write_texture_name: proc(material: int, dir: string, b: ^strings.Builder),
+	write_texture_name: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder),
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
-	write_face_tail: proc(material: int, transmission: f32, b: ^strings.Builder),
+	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder),
 	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
 	worldspawn_class:      string,

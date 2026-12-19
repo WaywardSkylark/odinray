@@ -16,6 +16,7 @@ PLANE_SCALE_EPS :: f32(1e-6)
 Plane_Info :: struct {
 	xf:       scene.Transform,
 	material: int,
+	surface:  scene.Game_Surface,
 }
 
 @(private)
@@ -124,6 +125,6 @@ add_plane_slabs :: proc(l: ^Level, planes: []Plane_Info, content_lo, content_hi:
 			rotation = plane.xf.rotation,
 			scale = plane.xf.scale,
 		}
-		add_box(l, slab_xf, scene.Vec3{width, PLANE_THICKNESS, depth}, plane.material)
+		add_box(l, slab_xf, scene.Vec3{width, PLANE_THICKNESS, depth}, plane.material, plane.surface)
 	}
 }

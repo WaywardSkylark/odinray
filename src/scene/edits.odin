@@ -14,6 +14,7 @@ Node_Values :: struct {
 	kind:     Node_Kind,
 	material: Material_ID,
 	hidden:   bool,
+	game_surface: Game_Surface,
 }
 
 // One changed 64x64 texture tile: pixels before and after a paint stroke.
@@ -416,12 +417,20 @@ live_selection :: proc(s: ^Scene, id: Node_ID) -> Node_ID {
 }
 
 node_values :: proc(n: ^Node) -> Node_Values {
-	return {n.parent, n.xform, n.kind, n.material, n.hidden}
+	return Node_Values{
+		parent       = n.parent,
+		xform        = n.xform,
+		kind         = n.kind,
+		material     = n.material,
+		hidden       = n.hidden,
+		game_surface = n.game_surface,
+	}
 }
 
 // Node_Values holds unions and a slice, which Odin will not compare with ==.
 same_values :: proc(a, b: Node_Values) -> bool {
-	return a.parent == b.parent && a.xform == b.xform && a.material == b.material && a.hidden == b.hidden && same_kind(a.kind, b.kind)
+	return a.parent == b.parent && a.xform == b.xform && a.material == b.material && a.hidden == b.hidden &&
+		a.game_surface == b.game_surface && same_kind(a.kind, b.kind)
 }
 
 @(private)
@@ -500,6 +509,7 @@ apply :: proc(s: ^Scene, id: Node_ID, v: Node_Values) {
 		}
 	}
 	n.parent, n.xform, n.kind, n.material, n.hidden = v.parent, v.xform, v.kind, v.material, v.hidden
+	n.game_surface = v.game_surface
 	touch(s)
 }
 
@@ -519,6 +529,15 @@ set_node :: proc(s: ^Scene, h: ^History, id: Node_ID, v: Node_Values, dragging :
 	}
 	apply(s, id, v)
 	return true
+}
+
+// Change a node's game surface as one undo step. An unchanged surface is not an edit.
+set_game_surface :: proc(s: ^Scene, h: ^History, id: Node_ID, surface: Game_Surface) -> bool {
+	n := find_node(s, id)
+	if n == nil do return false
+	v := node_values(n)
+	v.game_surface = surface
+	return set_node(s, h, id, v)
 }
 
 // Change a material and remember how to undo it; like set_node, a drag folds into one step.

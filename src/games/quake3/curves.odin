@@ -315,6 +315,7 @@ make_curve_clip_brush :: proc(curve: levels.Curve) -> (brush: quake.Map_Brush, o
 		{0, 2, 3, 1},
 	}
 	brush.material = CLIP_MATERIAL
+	brush.surface = .Solid
 	for f in faces {
 		pts: [4]scene.Vec3
 		fc: scene.Vec3

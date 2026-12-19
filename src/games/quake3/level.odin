@@ -174,6 +174,16 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if pk3_msg != "" do delete(pk3_msg)
 
 	msg := q3_skipped_message(lvl)
+	if note := skipped_surface_note(lvl); note != "" {
+		if msg == "" {
+			msg = note
+		} else {
+			combined := fmt.aprintf("%s; %s", msg, note)
+			delete(msg)
+			delete(note)
+			msg = combined
+		}
+	}
 	if bspc_msg != "" {
 		if msg == "" {
 			msg = bspc_msg

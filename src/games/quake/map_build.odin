@@ -36,17 +36,18 @@ quake_bounds :: proc(lo, hi: scene.Vec3) -> (qlo, qhi: scene.Vec3) {
 	return
 }
 
-add_axis_box_q :: proc(b: ^Map_Builder, lo, hi: scene.Vec3, material: int) {
+add_axis_box_q :: proc(b: ^Map_Builder, lo, hi: scene.Vec3, material: int, surface := scene.Game_Surface.Solid) {
 	include_point(b, lo)
 	include_point(b, hi)
-	brush := axis_box_brush(lo, hi, material)
+	brush := axis_box_brush(lo, hi, material, surface)
 	if brush.face_count > 0 do append(&b.brushes, brush)
 }
 
 // An axis-aligned box brush from lo to hi, in Quake units.
-axis_box_brush :: proc(lo, hi: scene.Vec3, material: int) -> Map_Brush {
+axis_box_brush :: proc(lo, hi: scene.Vec3, material: int, surface := scene.Game_Surface.Solid) -> Map_Brush {
 	brush: Map_Brush
 	brush.material = material
+	brush.surface = surface
 	centroid := (lo + hi) * 0.5
 	faces := [6][4]scene.Vec3{
 		{{hi.x, lo.y, lo.z}, {hi.x, hi.y, lo.z}, {hi.x, hi.y, hi.z}, {hi.x, lo.y, hi.z}},
@@ -157,6 +158,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
 		brush: Map_Brush
 		brush.material = s.material
+		brush.surface = s.surface
 		if s.material >= 0 && s.material < len(lvl.materials) {
 			m := lvl.materials[s.material]
 			brush.transmission = m.transmission

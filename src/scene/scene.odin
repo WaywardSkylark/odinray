@@ -186,6 +186,7 @@ Node :: struct {
 	material: Material_ID,
 	hidden:   bool,
 	tag:      string,   // parent's shown mesh tag to attach at; "" is an ordinary child
+	game_surface: Game_Surface,   // game collision/surface type in exported levels; Solid by default
 }
 
 // A procedural pattern that changes a material's colour across a surface, in the shape's own

@@ -5,6 +5,7 @@ package quake
 import "core:fmt"
 import "core:strings"
 import "src:levels"
+import "src:scene"
 
 // Quake units between the level and the seal's inner faces, and thickness of the sky brush.
 Q1_SEAL_MARGIN :: SEAL_MARGIN
@@ -27,10 +28,20 @@ ENTITY_LIGHT :: "light"
 Q1_Light :: Map_Light
 Q1_Player :: Map_Player
 
+Q1_WATER_TEXTURE :: "*water"
+Q1_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .Water}
+
+// Quake 1 can target Water only; the other non-solid surfaces fall back to solid brushes.
+skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
+	return levels.surface_note(lvl, Q1_SURFACES_SUPPORTED, allocator)
+}
+
 @(private)
-q1_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
+q1_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder) {
 	_ = dir   // Quake's textures go inside the .bsp, so names need no folder
-	if material < 0 {
+	if surface == .Water {
+		strings.write_string(b, Q1_WATER_TEXTURE)
+	} else if material < 0 {
 		strings.write_string(b, "sky")
 	} else {
 		strings.write_string(b, "mat")
@@ -39,8 +50,8 @@ q1_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
 }
 
 @(private)
-q1_write_face_tail :: proc(material: int, transmission: f32, b: ^strings.Builder) {
-	_, _ = material, transmission   // Quake has no see-through walls: glass stays a solid brush
+q1_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+	_, _, _ = material, transmission, surface   // Quake has no see-through walls: glass stays a solid brush
 	strings.write_string(b, "\n")
 }
 

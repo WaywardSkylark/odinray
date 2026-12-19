@@ -75,5 +75,15 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	msg := ""
 	if lvl.skipped_message != "" do msg = strings.clone(lvl.skipped_message)
+	if note := skipped_surface_note(lvl); note != "" {
+		if msg == "" {
+			msg = note
+		} else {
+			combined := fmt.aprintf("%s; %s", msg, note)
+			delete(msg)
+			delete(note)
+			msg = combined
+		}
+	}
 	return true, msg
 }

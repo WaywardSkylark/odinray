@@ -139,6 +139,9 @@ build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	sky_color := lvl.background_color
 	if sky_color == {} do sky_color = {0.4, 0.55, 0.85}
 	append_miptex(&out, &entries, "sky", sky_color, pal)
+	if lvl.surfaces_used[.Water] > 0 {
+		append_miptex(&out, &entries, Q1_WATER_TEXTURE, scene.Vec3{0.15, 0.35, 0.75}, pal)
+	}
 	write_le32(out[:], 4, u32(len(entries)))
 	write_le32(out[:], 8, u32(len(out)))
 	for &e in entries {
