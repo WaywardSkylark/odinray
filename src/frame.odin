@@ -212,8 +212,13 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	budget := s.triangle_budget
 	stats_clip := ui.Rect{panellayout.TOP_STATS_X, 0, panellayout.top_stats_w(c.w), panellayout.TOP_H}
 	stats_y := 6
-	total_text := fmt.tprintf("Tris %d", counts.total)
-	sel_text := fmt.tprintf("Sel %d", counts.selected)
+	// Whole words where they fit; the short forms keep both numbers visible in a narrow window.
+	total_text := fmt.tprintf("Triangles %d", counts.total)
+	sel_text := fmt.tprintf("Selected %d", counts.selected)
+	if ui.text_width(total_text) + 2 * ui.GLYPH_W + ui.text_width(sel_text) > stats_clip.w {
+		total_text = fmt.tprintf("Tris %d", counts.total)
+		sel_text = fmt.tprintf("Sel %d", counts.selected)
+	}
 	ui.text_at(c, stats_clip, panellayout.TOP_STATS_X, stats_y, total_text, triangle_count_color(counts.total, budget))
 	sel_x := panellayout.TOP_STATS_X + ui.text_width(total_text) + 2 * ui.GLYPH_W
 	ui.text_at(c, stats_clip, sel_x, stats_y, sel_text, triangle_count_color(counts.selected, budget))

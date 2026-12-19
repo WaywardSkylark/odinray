@@ -4,6 +4,7 @@ package tests
 
 import "core:strings"
 import "core:testing"
+import "src:raster"
 import "src:scene"
 import "src:scenefile"
 import "src:unsaved"
@@ -35,6 +36,10 @@ triangle_count_primitives_and_mesh :: proc(t: ^testing.T) {
 	testing.expect_value(t, scene.node_triangle_count(&s, cone), 24 * 2 + 24)
 	testing.expect_value(t, scene.node_triangle_count(&s, mesh_node), 3)
 
+	// The counter repeats the working view's numbers: they must not drift apart.
+	for id in ([]scene.Node_ID{sphere, box, plane, cylinder, torus, cone}) {
+		testing.expect_value(t, scene.node_triangle_count(&s, id), raster.shape_triangles(&s, scene.find_node(&s, id)))
+	}
 	counts := scene.triangle_counts(&s, mesh_node)
 	testing.expect_value(t, counts.total, 24 * 16 * 2 + 12 + 2 + (24 * 2 + 2 * 24) + 24 * 12 * 2 + (24 * 2 + 24) + 3)
 	testing.expect_value(t, counts.selected, 3)
