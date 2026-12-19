@@ -800,7 +800,10 @@ without_removed :: proc(s: ^Scene) -> Scene {
 	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])
 	for m in s.meshes do append(&out.meshes, mesh_clone(m))
-	keep :: proc(s: ^Scene, out: ^Scene, n: Node, parent: Node_ID) {
+	old_ids: [dynamic]Node_ID   // old_ids[k]: the id node k+1 of out had in s
+	defer delete(old_ids)
+	keep :: proc(s: ^Scene, out: ^Scene, old_ids: ^[dynamic]Node_ID, n: Node, parent: Node_ID) {
+		append(old_ids, n.id)
 		kept := n
 		kept.id = Node_ID(len(out.nodes) + 1)
 		kept.parent = parent
@@ -811,12 +814,23 @@ without_removed :: proc(s: ^Scene) -> Scene {
 			kept.kind = Shape(hf)
 		}
 		append(&out.nodes, kept)
-		for child in s.nodes do if child.parent == n.id && !child.hidden do keep(s, out, child, kept.id)
+		for child in s.nodes do if child.parent == n.id && !child.hidden do keep(s, out, old_ids, child, kept.id)
 	}
 	for n in s.nodes {
 		if n.hidden do continue
 		// A root, or a node whose parent was removed: that becomes "no parent".
-		if p := find_node(s, n.parent); p == nil || p.hidden do keep(s, &out, n, 0)
+		if p := find_node(s, n.parent); p == nil || p.hidden do keep(s, &out, &old_ids, n, 0)
+	}
+	// A jump pad's or teleporter's arrival is renumbered too; one that was removed becomes none.
+	for &n in out.nodes {
+		old := link_target(n)
+		if old == 0 do continue
+		new_id := Node_ID(0)
+		for id, k in old_ids do if id == old { new_id = Node_ID(k + 1); break }
+		#partial switch &k in n.kind {
+		case Jump_Pad:   k.landing = new_id
+		case Teleporter: k.destination = new_id
+		}
 	}
 	return out
 }

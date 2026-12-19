@@ -804,7 +804,38 @@ read_material :: proc(r: ^Reader, s: ^scene.Scene) {
 	})
 }
 
+// odinray 1.1.0 saved targets unrenumbered after a delete, so they point past their arrival. When any
+// target is not an arrival, every pad and teleporter is linked again to the next arrival after it
+// that no earlier one has taken (as the Add tab places them), and a warning says so.
+repair_link_targets :: proc(r: ^Reader, s: ^scene.Scene) {
+	is_arrival :: proc(s: ^scene.Scene, t: int) -> bool {
+		if t < 1 || t > len(s.nodes) do return false
+		_, ok := s.nodes[t - 1].kind.(scene.Arrival)
+		return ok
+	}
+	first_bad := -1
+	for n, i in s.nodes {
+		if t := int(scene.link_target(n)); t != 0 && !is_arrival(s, t) { first_bad = i; break }
+	}
+	if first_bad < 0 do return
+	r.line = r.parent_line[first_bad]
+	warn(r, fmt.tprintf("target %d is not an arrival: each jump pad and teleporter was linked again to the next free arrival after it", int(scene.link_target(s.nodes[first_bad]))))
+	owned := make([]bool, len(s.nodes), context.temp_allocator)
+	for &n, i in s.nodes {
+		if scene.link_target(n) == 0 do continue   // not a link, or one the user left unlinked
+		found := scene.Node_ID(0)
+		for j in i + 1 ..< len(s.nodes) {
+			if !owned[j] && is_arrival(s, j + 1) { owned[j] = true; found = scene.Node_ID(j + 1); break }
+		}
+		#partial switch &k in n.kind {
+		case scene.Jump_Pad:   k.landing = found
+		case scene.Teleporter: k.destination = found
+		}
+	}
+}
+
 validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
+	repair_link_targets(r, s)
 	for i in 0 ..< len(s.nodes) {
 		p := int(s.nodes[i].parent)
 		if p < 0 || p >= i + 1 {
