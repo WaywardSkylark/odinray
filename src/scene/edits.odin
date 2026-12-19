@@ -845,6 +845,44 @@ compose :: proc(parent, child: Transform) -> Transform {
 	}
 }
 
+// Whether a thing can go into a new group: a free-standing thing other than the ground plane.
+can_group :: proc(n: ^Node) -> bool {
+	if n == nil || n.hidden || n.parent != 0 do return false
+	if shape, is_shape := n.kind.(Shape); is_shape {
+		if _, is_plane := shape.(Plane); is_plane do return false
+	}
+	return true
+}
+
+// Put things under a new plain group at their middle, so they move, turn and scale as one while
+// each stays an ordinary thing of its own. Things that cannot be grouped are left out; fewer than
+// two that can, and nothing happens (returns 0). One undo step; Take apart undoes it.
+group_nodes :: proc(s: ^Scene, h: ^History, ids: []Node_ID) -> Node_ID {
+	members := make([dynamic]Node_ID, context.temp_allocator)
+	middle: Vec3
+	for id in ids {
+		n := find_node(s, id)
+		if !can_group(n) do continue
+		dup := false
+		for m in members do if m == id do dup = true
+		if dup do continue
+		append(&members, id)
+		middle += n.xform.position
+	}
+	if len(members) < 2 do return 0
+	middle /= f32(len(members))
+	from := h.at
+	group := add_node_step(s, h, "Group", Node_Kind(Group{}), middle, find_node(s, members[0]).material)
+	for id in members {
+		v := node_values(find_node(s, id))
+		v.parent = group
+		v.xform.position -= middle   // the group is unturned and unscaled, so this keeps it in place
+		set_node(s, h, id, v)
+	}
+	one_action(h, from)
+	return group
+}
+
 // Undo a boolean or group by hand: its children become free-standing where they are, and the
 // node itself is removed. One undo step. Fails for a plain shape or a node inside another.
 take_apart :: proc(s: ^Scene, h: ^History, id: Node_ID) -> bool {

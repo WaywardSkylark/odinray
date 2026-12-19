@@ -37,6 +37,26 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
+	// Several things chosen with Ctrl+click on the shelf: they can be grouped.
+	if selected_also_for == selected && len(selected_also) > 0 {
+		ui.label(c, X, CY + 2, fmt.tprintf("%d things chosen", len(selected_also) + 1))
+		ui.label(c, X, CY + 14, "Ctrl+click on the shelf", true)
+		ui.label(c, X, CY + 24, "adds or takes away", true)
+		if ui.button(c, 47, X, CY + 40, W, 18, "Group") {
+			ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+			append(&ids, selected)
+			append(&ids, ..selected_also[:])
+			if group := scene.group_nodes(s, history, ids[:]); group != 0 {
+				selected = group
+				clear(&selected_also)
+				sound.play(.Add)
+			} else {
+				sound.play(.Error)
+			}
+		}
+		ui.tooltip(c, X, CY + 40, W, 18, "Make them one thing that moves, turns and scales together")
+		return selected
+	}
 	_, is_hf := scene.as_heightfield(n^)
 	// The name: Enter or a click elsewhere keeps what was typed, Esc puts the old name back.
 	if !name_editing {
@@ -338,11 +358,12 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			ui.tooltip(c, X, delete_y, W, 18, "Remove this pickup")
 		}
 		if can_split {
-			if ui.button(c, 42, X + W / 2, CY + 136, W - W / 2, 18, "Take apart") {
+			_, is_group := n.kind.(scene.Group)
+			if ui.button(c, 42, X + W / 2, CY + 136, W - W / 2, 18, "Ungroup" if is_group else "Take apart") {
 				scene.take_apart(s, history, selected)
 				selected = 0
 			}
-			ui.tooltip(c, X + W / 2, CY + 136, W - W / 2, 18, "Free the shapes inside")
+			ui.tooltip(c, X + W / 2, CY + 136, W - W / 2, 18, "Free the things inside, where they are" if is_group else "Free the shapes inside")
 		}
 		if can_edit {
 			if ui.button(c, 43, X + W / 2, CY + 136, W - W / 2, 18, "Edit shape") {
@@ -451,15 +472,15 @@ shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
 	third, half := W / 3, W / 2
 	#partial switch &k in shape {
 	case scene.Box:
-		field(c, 200, X, y, third, "W", &k.size.x, sc.x)
-		field(c, 201, X + third, y, third, "H", &k.size.y, sc.y)
-		field(c, 202, X + 2 * third, y, W - 2 * third, "D", &k.size.z, sc.z)
+		field(c, 240, X, y, third, "W", &k.size.x, sc.x)
+		field(c, 241, X + third, y, third, "H", &k.size.y, sc.y)
+		field(c, 242, X + 2 * third, y, W - 2 * third, "D", &k.size.z, sc.z)
 	case scene.Cylinder:
-		field(c, 203, X, y, half, "Radius", &k.radius, sc.x)
-		field(c, 204, X + half, y, W - half, "Height", &k.height, sc.y)
+		field(c, 243, X, y, half, "Radius", &k.radius, sc.x)
+		field(c, 244, X + half, y, W - half, "Height", &k.height, sc.y)
 	case scene.Cone:
-		field(c, 203, X, y, half, "Radius", &k.radius, sc.x)
-		field(c, 204, X + half, y, W - half, "Height", &k.height, sc.y)
+		field(c, 243, X, y, half, "Radius", &k.radius, sc.x)
+		field(c, 244, X + half, y, W - half, "Height", &k.height, sc.y)
 	}   // a sphere keeps Scale alone
 	v.kind = scene.Node_Kind(shape)
 }
