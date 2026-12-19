@@ -86,8 +86,11 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	} else if job_state == .Failed {
 		detail = "(see the line below)"
 	}
+	hint_full := ""
+	if detail == "" && job_state != .Running do detail, hint_full = level_folder_hint(level.game, string(game_buf[:game_len]))
 	detail_clip := ui.Rect{X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)
+	if hint_full != "" do ui.tooltip(c, X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H, hint_full)
 
 	half := (W - 2) / 2
 	can_play := job_state == .Done
@@ -112,4 +115,19 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 
 	_ = n
 	return selected
+}
+
+// game_folder_hint, worked out again only when the game or the folder changes.
+@(private = "file")
+level_folder_hint :: proc(game: int, folder: string) -> (short, full: string) {
+	@(static) seen_game := -1
+	@(static) seen_folder: [PATH_CAP]u8
+	@(static) seen_len := 0
+	@(static) hint, hint_full := "", ""
+	if game != seen_game || folder != string(seen_folder[:seen_len]) {
+		seen_game = game
+		seen_len = copy(seen_folder[:], folder)
+		hint, hint_full = game_folder_hint(game, folder)
+	}
+	return hint, hint_full
 }

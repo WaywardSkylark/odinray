@@ -171,6 +171,22 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 	return File_Outcome{kind = .Cancelled}
 }
 
+// Why the game folder will not give the picked game its colours, or "" when it will (or the
+// game needs no folder): a short line for the drawer and a full one for its tooltip. Without
+// the game's palette the level's textures come out grey. Reads the folder: call it when the
+// game or folder changes, not every frame.
+game_folder_hint :: proc(game: int, folder: string) -> (short, full: string) {
+	switch game {
+	case GAME_Q1:
+		if folder == "" do return "Needs the Quake folder", "Choose the Quake folder (Folder...): without its palette the textures are grey"
+		if _, ok := quake.read_quake_palette(folder); !ok do return "No Quake data here", "This folder has no Quake data (id1/pak0.pak): the textures will be grey"
+	case GAME_Q2:
+		if folder == "" do return "Needs Quake II folder", "Choose the Quake II folder (Folder...): without its palette the textures are grey"
+		if _, ok := quake2.read_quake2_palette(folder); !ok do return "No Quake II data here", "This folder has no Quake II data (baseq2/pak0.pak): the textures will be grey"
+	}
+	return "", ""
+}
+
 // The game code used by level export from the picker index.
 GAME_Q1 :: 0
 GAME_Q2 :: 1
