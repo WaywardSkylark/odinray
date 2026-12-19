@@ -11,17 +11,19 @@ SPHERE_RINGS :: 6
 SPHERE_FACE_COUNT :: 2 + SPHERE_AROUND * (SPHERE_RINGS - 1)
 
 @(private)
-add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, surface := scene.Game_Surface.Solid) {
+add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, surface := scene.Game_Surface.Solid, around_arg := SPHERE_AROUND, rings_arg := SPHERE_RINGS) {
 	if radius <= 0 do return
-	verts: [SPHERE_AROUND * SPHERE_RINGS]scene.Vec3
-	for j in 0 ..< SPHERE_RINGS {
-		phi := math.PI * (f32(j) + 0.5) / f32(SPHERE_RINGS)
+	around := clamp(around_arg, 4, (MAX_SOLID_FACES - 2) / 2)
+	rings := clamp(rings_arg, 3, 1 + (MAX_SOLID_FACES - 2) / around)
+	verts := make([dynamic]scene.Vec3, 0, around * rings, context.temp_allocator)
+	for j in 0 ..< rings {
+		phi := math.PI * (f32(j) + 0.5) / f32(rings)
 		z := radius * math.cos(phi)
 		r := radius * math.sin(phi)
-		for i in 0 ..< SPHERE_AROUND {
-			theta := math.PI * 2 * f32(i) / f32(SPHERE_AROUND)
+		for i in 0 ..< around {
+			theta := math.PI * 2 * f32(i) / f32(around)
 			local := scene.Vec3{r * math.cos(theta), z, r * math.sin(theta)}
-			verts[j * SPHERE_AROUND + i] = xf_point(xf, local)
+			append(&verts, xf_point(xf, local))
 		}
 	}
 	centroid: scene.Vec3
@@ -29,21 +31,22 @@ add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, s
 	centroid /= f32(len(verts))
 	solid: Solid
 	solid.material = material
-	top, bottom: [SPHERE_AROUND]scene.Vec3
-	for i in 0 ..< SPHERE_AROUND {
+	top := make([]scene.Vec3, around, context.temp_allocator)
+	bottom := make([]scene.Vec3, around, context.temp_allocator)
+	for i in 0 ..< around {
 		top[i] = verts[i]
-		bottom[i] = verts[(SPHERE_RINGS - 1) * SPHERE_AROUND + (SPHERE_AROUND - 1 - i)]
+		bottom[i] = verts[(rings - 1) * around + (around - 1 - i)]
 	}
-	add_face(l, &solid, top[:], centroid, surface)
-	add_face(l, &solid, bottom[:], centroid, surface)
-	for j in 0 ..< SPHERE_RINGS - 1 {
-		for i in 0 ..< SPHERE_AROUND {
-			i2 := (i + 1) % SPHERE_AROUND
+	add_face(l, &solid, top, centroid, surface)
+	add_face(l, &solid, bottom, centroid, surface)
+	for j in 0 ..< rings - 1 {
+		for i in 0 ..< around {
+			i2 := (i + 1) % around
 			pts := [4]scene.Vec3{
-				verts[j * SPHERE_AROUND + i],
-				verts[j * SPHERE_AROUND + i2],
-				verts[(j + 1) * SPHERE_AROUND + i2],
-				verts[(j + 1) * SPHERE_AROUND + i],
+				verts[j * around + i],
+				verts[j * around + i2],
+				verts[(j + 1) * around + i2],
+				verts[(j + 1) * around + i],
 			}
 			add_face(l, &solid, pts[:], centroid, surface)
 		}

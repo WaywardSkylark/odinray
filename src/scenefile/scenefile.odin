@@ -447,6 +447,13 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		wstr(w, "  hidden")
 		wline(w)
 	}
+	if is_shape && scene.shape_detail_applies(shape) {
+		segments := scene.shape_detail_segments(node.detail)
+		if segments != scene.SHAPE_DETAIL_DEFAULT_SEGMENTS {
+			wstr(w, fmt.tprintf("  sides %d", segments))
+			wline(w)
+		}
+	}
 }
 
 Reader :: struct {
@@ -1440,6 +1447,20 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		} else {
 			scene.mesh_show_frame(s, ref.mesh, clamp(int(integer(r, 1)), 0, len(m.frames)))
 		}
+	case "sides":   // round-shape tessellation segments
+		if !need(r, 2) { return false }
+		shape, is_shape := s.nodes[current].kind.(scene.Shape)
+		if !is_shape || !scene.shape_detail_applies(shape) {
+			fail(r, "sides is only for round shapes")
+			return false
+		}
+		v := integer(r, 1)
+		if r.err != "" { return false }
+		if v < scene.SHAPE_DETAIL_MIN_SEGMENTS || v > scene.SHAPE_DETAIL_MAX_SEGMENTS {
+			fail(r, fmt.tprintf("sides must be %d to %d", scene.SHAPE_DETAIL_MIN_SEGMENTS, scene.SHAPE_DETAIL_MAX_SEGMENTS))
+			return false
+		}
+		s.nodes[current].detail = scene.Shape_Detail{segments = v}
 	case:
 		return false
 	}

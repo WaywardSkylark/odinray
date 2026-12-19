@@ -79,33 +79,40 @@ mesh_revolve :: proc(m: ^Mesh, profile: [][2]f32, segments: int, closed, cap_bot
 }
 
 // The same shape as a plain one, made of faces that can be edited. False for shapes with no
-// mesh form (planes, terrain, meshes already).
-mesh_from_shape :: proc(shape: Shape) -> (m: Mesh, ok: bool) {
-	SEGMENTS :: 24
+// mesh form (planes, terrain, meshes already). Round shapes triangulate to exactly the count
+// shape_triangle_count_detail reports for the same detail.
+mesh_from_shape :: proc(shape: Shape, detail := Shape_Detail{}) -> (m: Mesh, ok: bool) {
+	segments := shape_detail_segments(detail)
 	profile: [dynamic][2]f32
 	profile.allocator = context.temp_allocator
 	#partial switch sh in shape {
 	case Box:
 		return mesh_box(sh.size), true
 	case Sphere:
-		RINGS :: 12
-		for j in 0 ..= RINGS {
-			a := math.PI * (f32(j) / RINGS - 0.5)
-			append(&profile, [2]f32{sh.radius * math.cos(a) if 0 < j && j < RINGS else 0, sh.radius * math.sin(a)})
+		seg, rings := shape_detail_counts(shape, segments)
+		for j in 0 ..= rings {
+			a := math.PI * (f32(j) / f32(rings) - 0.5)
+			append(&profile, [2]f32{sh.radius * math.cos(a) if 0 < j && j < rings else 0, sh.radius * math.sin(a)})
 		}
-		mesh_revolve(&m, profile[:], SEGMENTS, false, false, false, true)
+		mesh_revolve(&m, profile[:], seg, false, false, false, true)
 	case Cylinder:
+		seg, _ := shape_detail_counts(shape, segments)
 		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{sh.radius, sh.height / 2})
-		mesh_revolve(&m, profile[:], SEGMENTS, false, true, true, true)
+		mesh_revolve(&m, profile[:], seg, false, true, true, true)
 	case Cone:
+		seg, _ := shape_detail_counts(shape, segments)
 		append(&profile, [2]f32{sh.radius, -sh.height / 2}, [2]f32{0, sh.height / 2})
-		mesh_revolve(&m, profile[:], SEGMENTS, false, true, false, true)
+		mesh_revolve(&m, profile[:], seg, false, true, false, true)
 	case Torus:
-		for j in 0 ..< 12 {
-			a := 2 * math.PI * f32(j) / 12
-			append(&profile, [2]f32{sh.major + sh.minor * math.cos(a), sh.minor * math.sin(a)})
+		seg, rings := shape_detail_counts(shape, segments)
+		for j in 0 ..< rings {
+			a := 2 * math.PI * f32(j) / f32(rings)
+			// Keep the profile off the axis so every closed-profile row stays a quad even when a
+			// torus's inner equator touches it (major == minor).
+			r := max(sh.major + sh.minor * math.cos(a), f32(1e-6))
+			append(&profile, [2]f32{r, sh.minor * math.sin(a)})
 		}
-		mesh_revolve(&m, profile[:], SEGMENTS, true, false, false, true)
+		mesh_revolve(&m, profile[:], seg, true, false, false, true)
 	case:
 		return {}, false
 	}

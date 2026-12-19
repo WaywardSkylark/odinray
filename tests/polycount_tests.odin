@@ -28,12 +28,12 @@ triangle_count_primitives_and_mesh :: proc(t: ^testing.T) {
 	mid := scene.add_mesh(&s, m)
 	mesh_node := scene.add_node(&s, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = mid}), {}, mat)
 
-	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 24 * 16 * 2)
+	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 2 * 24 * 15)
 	testing.expect_value(t, scene.node_triangle_count(&s, box), 12)
 	testing.expect_value(t, scene.node_triangle_count(&s, plane), 2)
-	testing.expect_value(t, scene.node_triangle_count(&s, cylinder), 24 * 2 + 2 * 24)
+	testing.expect_value(t, scene.node_triangle_count(&s, cylinder), 4 * 24 - 4)
 	testing.expect_value(t, scene.node_triangle_count(&s, torus), 24 * 12 * 2)
-	testing.expect_value(t, scene.node_triangle_count(&s, cone), 24 * 2 + 24)
+	testing.expect_value(t, scene.node_triangle_count(&s, cone), 2 * 24 - 2)
 	testing.expect_value(t, scene.node_triangle_count(&s, mesh_node), 3)
 
 	// The counter repeats the working view's numbers: they must not drift apart.
@@ -41,7 +41,7 @@ triangle_count_primitives_and_mesh :: proc(t: ^testing.T) {
 		testing.expect_value(t, scene.node_triangle_count(&s, id), raster.shape_triangles(&s, scene.find_node(&s, id)))
 	}
 	counts := scene.triangle_counts(&s, mesh_node)
-	testing.expect_value(t, counts.total, 24 * 16 * 2 + 12 + 2 + (24 * 2 + 2 * 24) + 24 * 12 * 2 + (24 * 2 + 24) + 3)
+	testing.expect_value(t, counts.total, 2 * 24 * 15 + 12 + 2 + (4 * 24 - 4) + 24 * 12 * 2 + (2 * 24 - 2) + 3)
 	testing.expect_value(t, counts.selected, 3)
 	none := scene.triangle_counts(&s, 0)
 	testing.expect_value(t, none.selected, 0)
@@ -103,22 +103,22 @@ triangle_count_groups_hidden_and_selected_subtrees :: proc(t: ^testing.T) {
 	scene.find_node(&s, box2).parent = csg
 	scene.find_node(&s, box2).hidden = true
 
-	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 24 * 16 * 2)
+	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 2 * 24 * 15)
 	testing.expect_value(t, scene.node_triangle_count(&s, box), 0)
 	testing.expect_value(t, scene.node_triangle_count(&s, torus), 24 * 12 * 2)
-	testing.expect_value(t, scene.node_triangle_count(&s, g), 24 * 16 * 2 + 24 * 12 * 2)
+	testing.expect_value(t, scene.node_triangle_count(&s, g), 2 * 24 * 15 + 24 * 12 * 2)
 	testing.expect_value(t, scene.node_triangle_count(&s, g2), 24 * 12 * 2)
 	testing.expect_value(t, scene.node_triangle_count(&s, hg), 0)
 	testing.expect_value(t, scene.node_triangle_count(&s, cone), 0)
 	testing.expect_value(t, scene.node_triangle_count(&s, hp), 0)
 	testing.expect_value(t, scene.node_triangle_count(&s, child), 0)
-	testing.expect_value(t, scene.node_triangle_count(&s, csg), 2 + (24 * 2 + 24))
+	testing.expect_value(t, scene.node_triangle_count(&s, csg), 2 + (2 * 24 - 2))
 
 	group_counts := scene.triangle_counts(&s, g)
-	testing.expect_value(t, group_counts.total, 24 * 16 * 2 + 24 * 12 * 2 + 2 + (24 * 2 + 24))
-	testing.expect_value(t, group_counts.selected, 24 * 16 * 2 + 24 * 12 * 2)
+	testing.expect_value(t, group_counts.total, 2 * 24 * 15 + 24 * 12 * 2 + 2 + (2 * 24 - 2))
+	testing.expect_value(t, group_counts.selected, 2 * 24 * 15 + 24 * 12 * 2)
 	csg_counts := scene.triangle_counts(&s, csg)
-	testing.expect_value(t, csg_counts.selected, 2 + (24 * 2 + 24))
+	testing.expect_value(t, csg_counts.selected, 2 + (2 * 24 - 2))
 	hidden_counts := scene.triangle_counts(&s, child)
 	testing.expect_value(t, hidden_counts.selected, 0)
 }
@@ -169,9 +169,9 @@ triangle_budget_parse_and_warning :: proc(t: ^testing.T) {
 	defer scene.destroy(&s)
 	s.triangle_budget = 500
 	msg := scene.triangle_budget_message(&s, 2)
-	testing.expect_value(t, msg, "770 triangles is over the 500 triangle budget.")
+	testing.expect_value(t, msg, "722 triangles is over the 500 triangle budget.")
 	if msg != "" do delete(msg)
-	s.triangle_budget = 770
+	s.triangle_budget = 722
 	msg = scene.triangle_budget_message(&s, 2)
 	testing.expect_value(t, msg, "")
 	if msg != "" do delete(msg)
