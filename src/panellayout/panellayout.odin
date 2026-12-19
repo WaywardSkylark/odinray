@@ -83,17 +83,11 @@ LOOK_H :: 12
 SHAPE_LAST_ROW_END :: CONTENT_Y + 196
 PANEL_BOTTOM :: CONTENT_Y + 209
 
-// Round shapes (Sphere, Cylinder, Cone, Torus): position and Scale use compact rows so the
-// Sides and About target fields get a row above the fixed size row, while the size row used
-// by Cylinder and Cone stays at CONTENT_Y + 96 and Look at it stays at LOOK_Y.
-SHAPE_ROUND_ROW_H :: 14
-SHAPE_ROUND_STEP :: 15
-SHAPE_ROUND_X_Y :: CONTENT_Y + 20
-SHAPE_ROUND_Y_Y :: SHAPE_ROUND_X_Y + SHAPE_ROUND_STEP
-SHAPE_ROUND_Z_Y :: SHAPE_ROUND_Y_Y + SHAPE_ROUND_STEP
-SHAPE_ROUND_SCALE_Y :: SHAPE_ROUND_Z_Y + SHAPE_ROUND_STEP
-SHAPE_QUALITY_Y :: SHAPE_ROUND_SCALE_Y + SHAPE_ROUND_STEP
-SHAPE_QUALITY_H :: SHAPE_ROUND_ROW_H
+// Round shapes (Sphere, Cylinder, Cone, Torus): the Sides and About target fields share one row
+// below Look at it. They do not fit inside the old PANEL_BOTTOM (267) without shrinking the
+// standard transform rows, so they sit below Look at it and still above the tray in a 360 px window.
+SHAPE_QUALITY_Y :: LOOK_Y + LOOK_H + 2
+SHAPE_QUALITY_H :: 14
 SHAPE_QUALITY_W :: 58
 SHAPE_QUALITY_GAP :: 2
 SHAPE_TARGET_W :: CONTENT_W - SHAPE_QUALITY_W - SHAPE_QUALITY_GAP

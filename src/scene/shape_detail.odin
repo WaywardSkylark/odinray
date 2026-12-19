@@ -49,13 +49,13 @@ shape_triangle_count_detail :: proc(shape: Shape, detail: Shape_Detail) -> int {
 	switch sh in shape {
 	case Sphere:
 		s, r := shape_detail_counts(shape, segments)
-		return s * r * 2
+		return 2 * s * (r - 1)   // pole rows are triangle fans, not full quad rows
 	case Cylinder:
 		s, _ := shape_detail_counts(shape, segments)
-		return 4 * s
+		return 4 * s - 4   // side quads plus two (sides - 2) n-gon caps
 	case Cone:
 		s, _ := shape_detail_counts(shape, segments)
-		return 3 * s
+		return 2 * s - 2   // side triangles plus one (sides - 2) base n-gon
 	case Torus:
 		s, r := shape_detail_counts(shape, segments)
 		return s * r * 2

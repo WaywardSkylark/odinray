@@ -56,19 +56,18 @@ tri_target_ui_layout_fits_shape_tab :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.SHAPE_SIDES_FIELD_ID, 256)
 	testing.expect(t, app.TRI_TARGET_FIELD_ID != app.SHAPE_SIDES_FIELD_ID, "the two fields have different ids")
 
-	// Round transform rows are compact, one after another, above the fixed size row.
-	testing.expectf(t, panellayout.SHAPE_ROUND_X_Y >= panellayout.CONTENT_Y + 18,
-		"the compact X row clears the name field")
-	testing.expectf(t, panellayout.SHAPE_ROUND_X_Y + panellayout.SHAPE_ROUND_ROW_H <= panellayout.SHAPE_ROUND_Y_Y,
-		"X clears Y")
-	testing.expectf(t, panellayout.SHAPE_ROUND_Y_Y + panellayout.SHAPE_ROUND_ROW_H <= panellayout.SHAPE_ROUND_Z_Y,
-		"Y clears Z")
-	testing.expectf(t, panellayout.SHAPE_ROUND_Z_Y + panellayout.SHAPE_ROUND_ROW_H <= panellayout.SHAPE_ROUND_SCALE_Y,
-		"Z clears Scale")
-	testing.expectf(t, panellayout.SHAPE_ROUND_SCALE_Y + panellayout.SHAPE_ROUND_ROW_H <= panellayout.SHAPE_QUALITY_Y,
-		"Scale clears Sides/About")
-	testing.expectf(t, panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H <= panellayout.CONTENT_Y + 96,
-		"Sides/About clear the fixed Radial/Height row at CONTENT_Y + 96")
+	// Round shapes keep the standard X/Y/Z and Scale rows, 18 px tall at their usual offsets.
+	testing.expect_value(t, panellayout.ITEM_X_Y, panellayout.CONTENT_Y + 20)
+	testing.expect_value(t, panellayout.ITEM_Y_Y, panellayout.CONTENT_Y + 39)
+	testing.expect_value(t, panellayout.ITEM_Z_Y, panellayout.CONTENT_Y + 58)
+	testing.expectf(t, panellayout.CONTENT_Y + 20 + 18 <= panellayout.CONTENT_Y + 39,
+		"standard X row clears Y")
+	testing.expectf(t, panellayout.CONTENT_Y + 39 + 18 <= panellayout.CONTENT_Y + 58,
+		"standard Y row clears Z")
+	testing.expectf(t, panellayout.CONTENT_Y + 58 + 18 <= panellayout.CONTENT_Y + 77,
+		"standard Z row clears Scale")
+	testing.expectf(t, panellayout.CONTENT_Y + 77 + 18 <= panellayout.CONTENT_Y + 96,
+		"standard Scale row clears the size row")
 
 	// The two controls share the row side by side and fit the drawer's inner width.
 	testing.expectf(t, panellayout.SHAPE_QUALITY_W + panellayout.SHAPE_QUALITY_GAP + panellayout.SHAPE_TARGET_W == panellayout.CONTENT_W,
@@ -88,12 +87,14 @@ tri_target_ui_layout_fits_shape_tab :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.CONTENT_Y + 96 + 18 <= panellayout.CONTENT_Y + 115, "the size row clears Turn/Tilt")
 	testing.expectf(t, panellayout.CONTENT_Y + 115 + 18 <= panellayout.CONTENT_Y + 136, "Turn/Tilt clears Delete")
 	testing.expectf(t, panellayout.CONTENT_Y + 136 + 18 <= panellayout.CONTENT_Y + 158, "Delete clears the combine row")
-	testing.expectf(t, panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H <= panellayout.LOOK_Y,
-		"Sides/About clear Look at it")
 	testing.expectf(t, panellayout.LOOK_Y == panellayout.CONTENT_Y + 196 && panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
 		"Look at it stays where it was and inside the panel")
-	testing.expectf(t, panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H <= panellayout.PANEL_BOTTOM,
-		"Sides/About stay inside the panel")
+	// Sides/About do not fit inside the old PANEL_BOTTOM (267) without shrinking rows, so they sit
+	// on a new row below Look at it, still above the tray in a 360 px window.
+	testing.expectf(t, panellayout.SHAPE_QUALITY_Y >= panellayout.LOOK_Y + panellayout.LOOK_H,
+		"Sides/About sit below Look at it")
+	testing.expectf(t, panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H <= panellayout.tray_y(360),
+		"Sides/About stay above the tray in a 360 px window")
 
 	testing.expect_value(t, panellayout.SHAPE_QUALITY_LABEL, "Sides")
 	testing.expect_value(t, panellayout.SHAPE_TARGET_LABEL, "About")
@@ -272,6 +273,14 @@ tri_target_ui_round_rows_keep_box_and_size_clicks :: proc(t: ^testing.T) {
 	testing.expectf(t, after.kind.(scene.Shape).(scene.Sphere) == before.kind.(scene.Shape).(scene.Sphere) &&
 		after.xform == before.xform && after.detail == before.detail,
 		"the sphere keeps its form, transform and detail when its empty size row is clicked")
+
+	// A sphere keeps the standard X and Scale rows too.
+	tri_ui_type_into(&c, &s, &h, ball, X + W - 20, CY + 20 + 9, "2.5")
+	testing.expectf(t, abs(scene.find_node(&s, ball).xform.position.x - 2.5) < 1e-5,
+		"sphere X 2.5, got %v", scene.find_node(&s, ball).xform.position.x)
+	tri_ui_type_into(&c, &s, &h, ball, X + W - 20, CY + 77 + 9, "3")
+	testing.expectf(t, abs(scene.find_node(&s, ball).xform.scale.y - 3) < 1e-5,
+		"sphere scale 3, got %v", scene.find_node(&s, ball).xform.scale)
 
 	// A tube still has Radius and Height on the size row.
 	tri_ui_type_into(&c, &s, &h, tube, X + 55, size_y, "0.25")

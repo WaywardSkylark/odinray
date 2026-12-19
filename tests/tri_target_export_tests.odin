@@ -140,15 +140,19 @@ tri_export_check_brush_faces :: proc(t: ^testing.T, label: string, segments: int
 
 @(test)
 tri_export_level_brushes_honor_sides :: proc(t: ^testing.T) {
-	// Eight sides: a cylinder is 8 side faces plus 2 caps, a cone 8 sides plus 1 cap.
-	_, sphere8_rings := scene.shape_detail_counts(scene.Shape(scene.Sphere{radius = 1}), 8)
-	tri_export_check_brush_faces(t, "sides 8", 8, {8 + 2, 8 + 1, 2 + 8 * (sphere8_rings - 1)})
+	// Eight sides: a cylinder is 8 side faces plus 2 caps, a cone 8 sides plus 1 cap,
+	// and the sphere uses 8 around by its 5 rings.
+	sphere8_seg, sphere8_rings := scene.shape_detail_counts(scene.Shape(scene.Sphere{radius = 1}), 8)
+	testing.expectf(t, sphere8_seg == 8 && sphere8_rings == 5, "sphere at 8 sides has 8 around and 5 rings, got %d x %d", sphere8_seg, sphere8_rings)
+	tri_export_check_brush_faces(t, "sides 8", 8, {8 + 2, 8 + 1, 2 + sphere8_seg * (sphere8_rings - 1)})
 
-	// Default detail is 24 sides: 24 + 2 faces for a cylinder and 24 + 1 for a cone, and the
-	// default faceted sphere uses the sphere brush constants.
+	// Default detail exports the same faceted brushes main did: 16 sides for cylinder (18 faces)
+	// and cone (17 faces), and the legacy 12 x 6 sphere brush.
+	testing.expect_value(t, levels.SPHERE_AROUND, 12)
+	testing.expect_value(t, levels.SPHERE_RINGS, 6)
+	testing.expect_value(t, levels.SPHERE_FACE_COUNT, 62)
 	testing.expect_value(t, levels.SPHERE_FACE_COUNT, 2 + levels.SPHERE_AROUND * (levels.SPHERE_RINGS - 1))
-	tri_export_check_brush_faces(t, "default sides", 0,
-		{scene.SHAPE_DETAIL_DEFAULT_SEGMENTS + 2, scene.SHAPE_DETAIL_DEFAULT_SEGMENTS + 1, levels.SPHERE_FACE_COUNT})
+	tri_export_check_brush_faces(t, "default sides", 0, {18, 17, levels.SPHERE_FACE_COUNT})
 }
 
 @(test)

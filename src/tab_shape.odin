@@ -405,13 +405,12 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		round := is_shape && scene.shape_detail_applies(shape)
 		v := scene.node_values(n)
 		p := &v.xform.position
-		pos_h := panellayout.SHAPE_ROUND_ROW_H if round else 18
-		x_y := panellayout.ITEM_X_Y if is_item else (panellayout.SHAPE_ROUND_X_Y if round else CY + 20)
-		y_y := panellayout.ITEM_Y_Y if is_item else (panellayout.SHAPE_ROUND_Y_Y if round else CY + 39)
-		z_y := panellayout.ITEM_Z_Y if is_item else (panellayout.SHAPE_ROUND_Z_Y if round else CY + 58)
-		p.x = ui.drag_number(c, 10, X, x_y, W, pos_h, "X", p.x, -1000, 1000, 0.02)
-		p.y = ui.drag_number(c, 20, X, y_y, W, pos_h, "Y", p.y, -1000, 1000, 0.02)
-		p.z = ui.drag_number(c, 30, X, z_y, W, pos_h, "Z", p.z, -1000, 1000, 0.02)
+		x_y := panellayout.ITEM_X_Y if is_item else CY + 20
+		y_y := panellayout.ITEM_Y_Y if is_item else CY + 39
+		z_y := panellayout.ITEM_Z_Y if is_item else CY + 58
+		p.x = ui.drag_number(c, 10, X, x_y, W, 18, "X", p.x, -1000, 1000, 0.02)
+		p.y = ui.drag_number(c, 20, X, y_y, W, 18, "Y", p.y, -1000, 1000, 0.02)
+		p.z = ui.drag_number(c, 30, X, z_y, W, 18, "Z", p.z, -1000, 1000, 0.02)
 		if is_item {
 			// Dragging a position field is one undo step. The kind dropdown comes after, so its
 			// kind and rename edits build on the position already set.
@@ -443,9 +442,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				if !is_player {
 					// One number for all three axes; a shape stretched in a file keeps its proportions.
 					was := v.xform.scale.y
-					scale_y := panellayout.SHAPE_ROUND_SCALE_Y if round else CY + 77
-					scale_h := panellayout.SHAPE_ROUND_ROW_H if round else 18
-					now := ui.drag_number(c, 34, X, scale_y, W, scale_h, "Scale", was, 0.05, 100, 0.01)
+					now := ui.drag_number(c, 34, X, CY + 77, W, 18, "Scale", was, 0.05, 100, 0.01)
 					if now != was do v.xform.scale *= now / was
 					shape_size_row(c, &v, CY + 96)
 				}

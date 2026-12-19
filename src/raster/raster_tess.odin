@@ -29,13 +29,16 @@ push_quad :: proc(out: []World_Tri, count: ^int, a, b, c, d: maths.Vec3, normal:
 }
 
 push_cap :: proc(out: []World_Tri, count: ^int, n: ^scene.Node, y, radius: f32, segments: int, normal: maths.Vec3, color: maths.Vec3, s: ^scene.Scene, lights: Point_Lights) {
-	centre := local_point(n, {0, y, 0}, 1)
-	prev := local_point(n, {radius, y, 0}, 1)
-	for i in 1 ..= segments {
-		angle := math.PI * 2 * f32(i) / f32(segments)
-		next := local_point(n, {radius * math.cos(angle), y, radius * math.sin(angle)}, 1)
-		add_tri(out, count, flat_tri(centre, prev, next, normal, shade_node_lit(s, lights, n, normal, n.xform.position), false))
-		prev = next
+	// The cap is one n-gon face in the mesh, so a fan from its first ring vertex draws
+	// segments - 2 triangles, the same number mesh_face_triangles makes of it.
+	first := local_point(n, {radius, y, 0}, 1)
+	shaded := shade_node_lit(s, lights, n, normal, n.xform.position)
+	for i in 1 ..< segments - 1 {
+		a1 := math.PI * 2 * f32(i) / f32(segments)
+		a2 := math.PI * 2 * f32(i + 1) / f32(segments)
+		p1 := local_point(n, {radius * math.cos(a1), y, radius * math.sin(a1)}, 1)
+		p2 := local_point(n, {radius * math.cos(a2), y, radius * math.sin(a2)}, 1)
+		add_tri(out, count, flat_tri(first, p1, p2, normal, shaded, false))
 	}
 }
 
@@ -194,10 +197,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				if maths.length(face) < 1e-9 do face = maths.cross(v10 - v01, v11 - v01)
 				face = maths.normalize(face)
 				if maths.dot(face, n00) < 0 do face = -face
-				add_tri(out, count, smooth_tri(v00, v10, v01, face,
-					shade_node_lit(s, lights, n, n00, v00), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n01, v01)))
-				add_tri(out, count, smooth_tri(v01, v10, v11, face,
-					shade_node_lit(s, lights, n, n01, v01), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n11, v11)))
+				if j > 0 do add_tri(out, count, smooth_tri(v00, v10, v01, face, shade_node_lit(s, lights, n, n00, v00), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n01, v01)))
+				if j < RING - 1 do add_tri(out, count, smooth_tri(v01, v10, v11, face, shade_node_lit(s, lights, n, n01, v01), shade_node_lit(s, lights, n, n10, v10), shade_node_lit(s, lights, n, n11, v11)))
 			}
 		}
 	case scene.Plane:

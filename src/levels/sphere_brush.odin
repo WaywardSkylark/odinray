@@ -6,19 +6,15 @@ package levels
 import "core:math"
 import "src:scene"
 
-SPHERE_AROUND :: 24
-SPHERE_RINGS :: 3
+SPHERE_AROUND :: 12
+SPHERE_RINGS :: 6
 SPHERE_FACE_COUNT :: 2 + SPHERE_AROUND * (SPHERE_RINGS - 1)
 
 @(private)
-add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, surface := scene.Game_Surface.Solid, segments := scene.SHAPE_DETAIL_DEFAULT_SEGMENTS, desired_rings := 0) {
+add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, surface := scene.Game_Surface.Solid, around_arg := SPHERE_AROUND, rings_arg := SPHERE_RINGS) {
 	if radius <= 0 do return
-	around := clamp(segments, 4, (MAX_SOLID_FACES - 2) / 2)
-	rings_wanted := desired_rings
-	if rings_wanted <= 0 {
-		_, rings_wanted = scene.shape_detail_counts(scene.Shape(scene.Sphere{}), segments)
-	}
-	rings := max(3, min(rings_wanted, 1 + (MAX_SOLID_FACES - 2) / around))
+	around := clamp(around_arg, 4, (MAX_SOLID_FACES - 2) / 2)
+	rings := clamp(rings_arg, 3, 1 + (MAX_SOLID_FACES - 2) / around)
 	verts := make([dynamic]scene.Vec3, 0, around * rings, context.temp_allocator)
 	for j in 0 ..< rings {
 		phi := math.PI * (f32(j) + 0.5) / f32(rings)

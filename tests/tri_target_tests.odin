@@ -7,6 +7,7 @@ import "core:math"
 import "core:strings"
 import "core:testing"
 import app "src:."
+import "src:maths"
 import "src:meshio"
 import "src:raster"
 import "src:scene"
@@ -79,17 +80,17 @@ tri_target_defaults_unchanged :: proc(t: ^testing.T) {
 	cone := scene.add_node(&s, "Cone", scene.Shape(scene.Cone{radius = 1, height = 1}), {}, mat)
 	torus := scene.add_node(&s, "Torus", scene.Shape(scene.Torus{major = 1, minor = 1}), {}, mat)
 
-	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 24 * 16 * 2)
-	testing.expect_value(t, scene.node_triangle_count(&s, cylinder), 24 * 2 + 2 * 24)
-	testing.expect_value(t, scene.node_triangle_count(&s, cone), 24 * 2 + 24)
+	testing.expect_value(t, scene.node_triangle_count(&s, sphere), 2 * 24 * 15)
+	testing.expect_value(t, scene.node_triangle_count(&s, cylinder), 4 * 24 - 4)
+	testing.expect_value(t, scene.node_triangle_count(&s, cone), 2 * 24 - 2)
 	testing.expect_value(t, scene.node_triangle_count(&s, torus), 24 * 12 * 2)
 	for id in ([4]scene.Node_ID{sphere, cylinder, cone, torus}) {
 		testing.expect_value(t, raster.shape_triangles(&s, scene.find_node(&s, id)), scene.node_triangle_count(&s, id))
 	}
 
-	check_tri_targets_for_shape(t, scene.Shape(scene.Sphere{radius = 1}), 24 * 16 * 2)
-	check_tri_targets_for_shape(t, scene.Shape(scene.Cylinder{radius = 1, height = 1}), 24 * 2 + 2 * 24)
-	check_tri_targets_for_shape(t, scene.Shape(scene.Cone{radius = 1, height = 1}), 24 * 2 + 24)
+	check_tri_targets_for_shape(t, scene.Shape(scene.Sphere{radius = 1}), 2 * 24 * 15)
+	check_tri_targets_for_shape(t, scene.Shape(scene.Cylinder{radius = 1, height = 1}), 4 * 24 - 4)
+	check_tri_targets_for_shape(t, scene.Shape(scene.Cone{radius = 1, height = 1}), 2 * 24 - 2)
 	check_tri_targets_for_shape(t, scene.Shape(scene.Torus{major = 1, minor = 1}), 24 * 12 * 2)
 }
 
@@ -449,5 +450,37 @@ tri_target_make_editable_uses_node_detail :: proc(t: ^testing.T) {
 		tris := scene.mesh_triangles(m^)
 		testing.expectf(t, len(tris) / 3 == want, "%s editable mesh has %d triangles, want %d", sc.name, len(tris) / 3, want)
 		delete(tris)
+	}
+}
+
+@(test)
+tri_target_working_view_submits_exact_count_without_sphere_pole_slivers :: proc(t: ^testing.T) {
+	shapes := [?]struct{ name: string, shape: scene.Shape }{
+		{"sphere", scene.Shape(scene.Sphere{radius = 1})},
+		{"cylinder", scene.Shape(scene.Cylinder{radius = 1, height = 2})},
+		{"cone", scene.Shape(scene.Cone{radius = 1, height = 2})},
+		{"torus", scene.Shape(scene.Torus{major = 2, minor = 0.5})},
+	}
+	for sc in shapes {
+		for segments in ([4]int{3, 8, 13, 24}) {
+			s: scene.Scene
+			defer scene.destroy(&s)
+			mat := scene.add_material(&s, scene.Material{})
+			id := scene.add_node(&s, "Shape", sc.shape, {}, mat)
+			scene.find_node(&s, id).detail = scene.Shape_Detail{segments = segments}
+			want := scene.shape_triangle_count_detail(sc.shape, scene.Shape_Detail{segments = segments})
+			out := make([]raster.World_Tri, want + 8)
+			defer delete(out)
+			count := 0
+			target: raster.Target
+			raster.tessellate_node(&s, scene.find_node(&s, id), &target, out, &count, {})
+			testing.expectf(t, count == want, "%s sides %d working view submits %d triangles, want %d", sc.name, segments, count, want)
+			if sc.name == "sphere" {
+				for tri in out[:min(count, len(out))] {
+					area := maths.length(maths.cross(tri.b - tri.a, tri.c - tri.a))
+					testing.expectf(t, area > 1e-9, "sphere sides %d has a zero-area pole triangle", segments)
+				}
+			}
+		}
 	}
 }

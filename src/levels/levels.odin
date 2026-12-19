@@ -473,6 +473,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		switch k in kind {
 		case scene.Shape:
 			segments := scene.shape_detail_segments(n.detail)
+			is_default_detail := segments == scene.SHAPE_DETAIL_DEFAULT_SEGMENTS
 			orig_mi := int(n.material)
 			emission: scene.Vec3
 			emits := false
@@ -490,13 +491,15 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				if emits do append(&pending_lights, Pending_Light{kind = .Box, xf = xf, emission = emission, size = sh.size, solid = before if len(l.solids) > before else -1})
 			case scene.Cylinder:
 				before := len(l.solids)
-				add_cylinder(&l, xf, sh.radius, sh.height, mi, surface, segments)
+				export_sides := 16 if is_default_detail else segments
+				add_cylinder(&l, xf, sh.radius, sh.height, mi, surface, export_sides)
 				solid := before if len(l.solids) > before else -1
 				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cylinder, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Cone:
 				before := len(l.solids)
-				add_cone(&l, xf, sh.radius, sh.height, mi, surface, segments)
+				export_sides := 16 if is_default_detail else segments
+				add_cone(&l, xf, sh.radius, sh.height, mi, surface, export_sides)
 				solid := before if len(l.solids) > before else -1
 				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cone, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
@@ -507,7 +510,11 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				before := len(l.solids)
 				// A glowing sphere is a lamp: its light entity sits at the centre, and a brush around it
 				// would leave the whole level unlit, so it keeps no brush.
-				around, rings := scene.shape_detail_counts(k, segments)
+				around := SPHERE_AROUND
+				rings := SPHERE_RINGS
+				if !is_default_detail {
+					around, rings = scene.shape_detail_counts(k, segments)
+				}
 				if !emits do add_sphere(&l, xf, sh.radius, mi, surface, around, rings)
 				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Sphere, xf = xf, emission = emission, radius = sh.radius, solid = -1})
