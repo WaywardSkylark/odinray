@@ -28,6 +28,7 @@ ID_REDO :: 611
 ID_RENDER :: 612
 ID_KEYS :: 613
 ID_GAME :: 614
+ID_BUDGET :: 617     // the title bar's triangle budget field
 ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
 ID_STAMP :: 640      // 640..659: shape and quality stamps
@@ -134,9 +135,51 @@ node_tint :: proc(s: ^scene.Scene, n: ^scene.Node) -> u32 {
 	return ui.linear_rgb_u32(s.materials[n.material].color)
 }
 
-// The title bar: the scene's name, File, Undo and Redo, and on the right Game!, Render! and Keys.
-// While Game! shows the compiled level everything but its Back button waits.
-draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, dirty, rendering: bool, game: Game_View_State = .Off) {
+// The title bar's triangle count and budget field. The buffer follows the scene's budget while
+// the field is not taking typing, so undo, redo and opening a scene refresh it.
+budget_buf: [24]u8
+budget_len: int
+
+// The selection the panel drew last: lets draw_top_bar count the selected thing when its caller
+// has not passed `selected` explicitly.
+panel_selected: scene.Node_ID
+TOP_BAR_SELECTED_FROM_PANEL :: scene.Node_ID(0xFFFFFFFF)
+
+TRIANGLE_WARNING_COLOR :: 0x00FF4F4F
+
+// A triangle count's colour in the title bar: bright warning red past a live budget, normal
+// title text within it or when the budget is off.
+triangle_count_color :: proc(count, budget: int) -> u32 {
+	if budget > 0 && count > budget do return TRIANGLE_WARNING_COLOR
+	return ui.COLORS.title_text
+}
+
+budget_buf_set :: proc(buf: []u8, length: ^int, budget: int) {
+	if budget <= 0 {
+		length^ = 0
+		return
+	}
+	text := fmt.bprintf(buf, "%d", budget)
+	length^ = len(text)
+}
+
+// The budget that committing the field's text should set: blank or "off" turns it off (0), a
+// number is parsed, and anything unreadable leaves `current` alone and reports false so the
+// caller puts the current budget's text back.
+budget_edit_commit :: proc(text: string, current: int) -> (budget: int, ok: bool) {
+	trimmed := strings.trim_space(text)
+	if trimmed == "" || strings.equal_fold(trimmed, "off") do return scene.TRIANGLE_BUDGET_OFF, true
+	value, parsed := scene.parse_triangle_budget(trimmed)
+	if !parsed || value < scene.TRIANGLE_BUDGET_OFF || value > scene.TRIANGLE_BUDGET_MAX do return current, false
+	return value, true
+}
+
+// The title bar: the scene's name, File, Undo and Redo, the triangle counts and budget field,
+// and on the right Game!, Render! and Keys. While Game! shows the compiled level everything
+// but its Back button waits.
+draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, dirty, rendering: bool, game: Game_View_State = .Off, selected: scene.Node_ID = TOP_BAR_SELECTED_FROM_PANEL) {
+	sel := selected
+	if sel == TOP_BAR_SELECTED_FROM_PANEL do sel = panel_selected
 	modal_before := c.modal
 	if game == .Showing do c.modal = true
 	ui.title_strip(c, {0, 0, c.w, panellayout.TOP_H})
@@ -162,6 +205,46 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	ui.tooltip(c, panellayout.TOP_UNDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_UNDO_W, panellayout.TOP_BUTTON_H, "Undo (Ctrl+Z)")
 	if ui.block_button(c, ID_REDO, {panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H}, "Redo", enabled = can_redo) && scene.redo(s, history) do sound.play(.Redo)
 	ui.tooltip(c, panellayout.TOP_REDO_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_REDO_W, panellayout.TOP_BUTTON_H, "Redo (Ctrl+Y)")
+
+	// Triangle counts, always visible between Redo and the budget field, clipped so they never
+	// run into the budget control or Game! even at the smallest window.
+	counts := scene.triangle_counts(s, sel)
+	budget := s.triangle_budget
+	stats_clip := ui.Rect{panellayout.TOP_STATS_X, 0, panellayout.top_stats_w(c.w), panellayout.TOP_H}
+	stats_y := 6
+	total_text := fmt.tprintf("Tris %d", counts.total)
+	sel_text := fmt.tprintf("Sel %d", counts.selected)
+	ui.text_at(c, stats_clip, panellayout.TOP_STATS_X, stats_y, total_text, triangle_count_color(counts.total, budget))
+	sel_x := panellayout.TOP_STATS_X + ui.text_width(total_text) + 2 * ui.GLYPH_W
+	ui.text_at(c, stats_clip, sel_x, stats_y, sel_text, triangle_count_color(counts.selected, budget))
+
+	// The budget control: a "Budget" label and a compact field just left of Game!. Its field is
+	// drawn before c.modal is restored, so while Game! shows it waits like the other controls.
+	budget_label_x := panellayout.top_budget_label_x(c.w)
+	budget_field_x := panellayout.top_budget_field_x(c.w)
+	ui.text_at(c, ui.Rect{budget_label_x, 0, panellayout.TOP_BUDGET_LABEL_W, panellayout.TOP_H},
+		budget_label_x, stats_y, "Budget", ui.COLORS.title_text)
+	was_focused := c.focus_id == ID_BUDGET
+	if !was_focused do budget_buf_set(budget_buf[:], &budget_len, budget)
+	field_rect := ui.Rect{budget_field_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_BUDGET_FIELD_W, panellayout.TOP_BUTTON_H}
+	submitted := ui.text_field(c, ID_BUDGET, budget_field_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_BUDGET_FIELD_W,
+		panellayout.TOP_BUTTON_H, budget_buf[:], &budget_len)
+	// ui.text_field reports Enter but not a click elsewhere: commit that too, unless Escape
+	// cancelled the typing or a modal dialog is blocking the bar.
+	clicked_away := was_focused && !c.modal && c.pointer.pressed && c.focus_id != ID_BUDGET &&
+		!ui.inside(field_rect, c.pointer.x, c.pointer.y) && !c.text_input.cancel
+	if submitted || clicked_away {
+		value, ok := budget_edit_commit(string(budget_buf[:budget_len]), budget)
+		if ok && value != budget do _ = scene.set_triangle_budget(s, history, value)
+		budget_buf_set(budget_buf[:], &budget_len, s.triangle_budget)
+	}
+	if c.focus_id != ID_BUDGET && budget_len == 0 {
+		ui.text_at(c, field_rect, budget_field_x + ui.PAD, panellayout.TOP_BUTTON_Y + (panellayout.TOP_BUTTON_H - ui.GLYPH_H) / 2,
+			"off", ui.COLORS.dim)
+	}
+	ui.tooltip(c, budget_label_x, panellayout.TOP_BUTTON_Y,
+		budget_field_x + panellayout.TOP_BUDGET_FIELD_W - budget_label_x, panellayout.TOP_BUTTON_H,
+		"Triangle budget: a number, or off; the count turns red and the helper warns past it")
 
 	keys_x := panellayout.top_keys_x(c.w)
 	render_x := panellayout.top_render_x(c.w)
@@ -335,6 +418,12 @@ TRAY_PRESETS := [9]struct { preset: int, name: string, shown: u32 }{
 // The tray along the bottom: the chosen tool's stamps, then the helper saying `hint`.
 draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, hint: string, editing: bool) -> scene.Node_ID {
 	selected := selected
+	panel_selected = selected
+	counts := scene.triangle_counts(s, selected)
+	warning := scene.triangle_budget_warning(counts.total, counts.selected, s.triangle_budget, context.temp_allocator)
+	shown_hint := hint
+	if warning != "" do shown_hint = warning
+	defer if warning != "" do delete(warning, context.temp_allocator)
 	clip := ui.viewport(c)
 	ty := panellayout.tray_y(c.h)
 	r := ui.Rect{0, ty, c.w, panellayout.TRAY_H}
@@ -397,7 +486,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	}
 	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
 	if used_x > 0 do bx = used_x + 4
-	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 4, panellayout.TRAY_H - 9}, hint)
+	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 4, panellayout.TRAY_H - 9}, shown_hint)
 	return selected
 }
 

@@ -157,6 +157,10 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, fmt.tprintf("level game %s bake %s", keys[clamp(s.level.game, 0, len(keys) - 1)], "on" if s.level.bake else "off"))
 		wline(w)
 	}
+	if s.triangle_budget != 0 {
+		wstr(w, fmt.tprintf("polygon budget %d", s.triangle_budget))
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 || k.exposure != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -970,6 +974,17 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 				break
 			}
 			tmp.level = {game = game, bake = r.fields[4] == "on"}
+		case "polygon":
+			if !need(&r, 3) || !words(&r, 1, "budget") do break
+			v := integer(&r, 2)
+			if r.err != "" do break
+			if v < 0 {
+				fail(&r, "polygon budget must not be negative")
+			} else if v > scene.TRIANGLE_BUDGET_MAX {
+				fail(&r, fmt.tprintf("polygon budget must be at most %d", scene.TRIANGLE_BUDGET_MAX))
+			} else {
+				tmp.triangle_budget = v
+			}
 		case "pattern":
 			read_pattern(&r, &tmp)
 		case "material":
