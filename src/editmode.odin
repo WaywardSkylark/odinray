@@ -13,6 +13,7 @@ import "core:slice"
 import "src:maths"
 import "src:meshio"
 import "src:raster"
+import "src:paint"
 import "src:scene"
 import "src:ui"
 import "src:snapping"
@@ -69,7 +70,12 @@ export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 		return fmt.bprintf(edit_message_buf[:], "%s exists: press Save OBJ again to replace it", path)
 	}
 	export_armed = ""
-	ok := meshio.save_obj(path, m^)
+	// Pictures painted since the last save go beside the OBJ, so it does not lose them.
+	out := m^
+	images, images_ok := paint.paint_export_images(out, clean)
+	out.group_images = images
+	ok := meshio.save_obj(path, out)
+	if ok && !images_ok do return fmt.bprintf(edit_message_buf[:], "wrote %s, but not all its pictures (a file in the way?)", path)
 	return fmt.bprintf(edit_message_buf[:], "%s %s", "wrote" if ok else "COULD NOT WRITE", path)
 }
 

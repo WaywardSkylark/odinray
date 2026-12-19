@@ -25,6 +25,7 @@ Mesh_Geometry :: struct {
 	cutoffs:     []f32,                // alpha cutoff per group; 0 means opaque
 	cutoff_above: []bool,              // true: cut when alpha >= cutoff instead
 	glows:       []Vec3,               // light given off per group (Mesh.group_emission)
+	sharp:       []bool,               // per group: a tile sheet, each texel a hard square
 	tex_generation: u64,               // texture cache generation this geometry belongs to
 }
 
@@ -134,7 +135,9 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g.cutoffs = make([]f32, len(m.groups))
 	g.cutoff_above = make([]bool, len(m.groups))
 	g.glows = make([]Vec3, len(m.groups))
+	g.sharp = make([]bool, len(m.groups))
 	for gi in 0 ..< len(m.groups) {
+		g.sharp[gi] = m.groups[gi] == scene.TILES_GROUP
 		if gi < len(m.group_alpha_cutoff) do g.cutoffs[gi] = m.group_alpha_cutoff[gi]
 		if gi < len(m.group_alpha_invert) do g.cutoff_above[gi] = m.group_alpha_invert[gi]
 		if gi < len(m.group_emission) do g.glows[gi] = m.group_emission[gi]
@@ -173,7 +176,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); delete(g.glows); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); delete(g.glows); delete(g.sharp); free(g)
 }
 
 @(private)
@@ -280,6 +283,11 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	point := maths.ray_at(r, best)
 	picture: ^texture.Texture
 	if int(tri.group) < len(g.textures) do picture = g.textures[tri.group]
+	if picture != nil && int(tri.group) < len(g.sharp) && g.sharp[tri.group] && picture.width > 0 && picture.height > 0 {
+		// The middle of the texel the point is in, so the blend reads that texel alone.
+		size := [2]f32{f32(picture.width), f32(picture.height)}
+		uv = (linalg.floor(uv * size) + 0.5) / size
+	}
 	glow := g.glows[tri.group] if int(tri.group) < len(g.glows) else {}
 	geo_normal := normalize_or(mul4(sh.rot, div3(tri.face, sh.scale)), tri.face)
 	return Hit{

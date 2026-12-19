@@ -512,6 +512,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_folder("Choose game folder")
 	case .Engine_Path:
 		started = platform.request_open_file("Choose engine executable")
+	case .Tile_Sheet:
+		started = platform.request_open_file("Choose a tile picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	}
 	if started do dialog_pending = request
 	return started
@@ -1744,6 +1746,19 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 				status_at = {}
+			case .Set_Tile_Sheet:
+				mesh: scene.Mesh_ID
+				if n := scene.find_node(&s, selected); n != nil {
+					if ref, is_mesh := mesh_ref_of(n); is_mesh do mesh = ref.mesh
+				}
+				if ok, message := tiles_load_picture(&s, &history, mesh, outcome.path); ok {
+					edit_message = fmt.bprintf(edit_message_buf[:], "tiles now come from %s", outcome.path)
+				} else {
+					edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
+				}
+				changed = true
+				redraw_next = true
+				status_at = {}
 			case .Set_Engine_Path:
 				engine_len = min(len(outcome.path), len(engine_buf) - 1)
 				for i in 0 ..< engine_len do engine_buf[i] = outcome.path[i]
@@ -2045,7 +2060,17 @@ main :: proc() {
 			// orbits.  It never selects, grabs or edits a shape.
 			grabbing = false
 			click_part = 0
-			if n := scene.find_node(&s, selected); n != nil && !n.hidden {
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden && paint_tiles {
+				// Tiles: a press on a face of the model puts the picked tile on it.
+				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
+					if face := raster.pick_mesh_face(&s, n, int(input.mouse_x), int(input.mouse_y), w, h); face >= 0 {
+						paint_press_consumed = true
+						tile_sweeping = tiles_put(&s, &history, ref.mesh, face, merge = false)
+						if tile_sweeping do sound.play(.Add)
+						changed = true
+					}
+				}
+			} else if n != nil && !n.hidden {
 				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil {
 					uv, group, hit := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h)
 					if hit {
@@ -2207,6 +2232,21 @@ main :: proc() {
 			if id, _, _ := trace.pick_part(&s, mouse_ray, &render); id != 0 && id != selected {
 				selected = id
 				status_at = {}
+			}
+		}
+		if tile_sweeping {
+			// Still held after tiling a face: faces the pointer moves onto get the tile too, in the same step.
+			if !input.held || !paint_mode || !paint_tiles {
+				tile_sweeping = false
+			} else if (input.drag_x != 0 || input.drag_y != 0) && !over_panel {
+				if n := scene.find_node(&s, selected); n != nil {
+					if ref, is_mesh := mesh_ref_of(n); is_mesh && ref.mesh == tile_last_mesh {
+						face := raster.pick_mesh_face(&s, n, int(input.mouse_x), int(input.mouse_y), w, h)
+						already := false
+						for f in tile_last do if f == face do already = true
+						if face >= 0 && !already && tiles_put(&s, &history, ref.mesh, face, merge = true) do changed = true
+					}
+				}
 			}
 		}
 		if paint_active.on {

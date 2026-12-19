@@ -70,6 +70,7 @@ Mesh_Group_Tex :: struct {
 	pw, ph:  int,            // padded with a wrapped one-texel border for branch-free bilinear
 	fw, fh:  f32,
 	linear:  []simd.f32x4,   // RGB in linear light (fourth lane unused); alpha is not part of the face colour
+	sharp:   bool,           // a tile sheet: each texel drawn as a hard square, not blended with its neighbours
 }
 
 Mesh_Textures :: struct {

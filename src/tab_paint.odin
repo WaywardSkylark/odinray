@@ -50,8 +50,13 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	card := ui.Rect{X, panellayout.PAINT_CARD_Y, W, panellayout.PAINT_CARD_H}
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
 	target := paint_target_of(s, n)
-	ui.text_at(c, card, card.x + 5, card.y + 5, "Drag to paint on:" if target == .Paintable else "Painting on:", ui.COLORS.dim)
-	row_y := card.y + 15
+	// Brush paints freely; Tiles puts whole tiles of a small sheet on faces.
+	mode_w := (card.w - 6 - ui.SHADOW) / 2
+	if ui.toggle(c, 276, card.x + 3, card.y + 2, mode_w, 13, "Brush", !paint_tiles) do paint_tiles = false
+	ui.tooltip(c, card.x + 3, card.y + 2, mode_w, 13, "Paint with a soft brush, by dragging on the model")
+	if ui.toggle(c, 277, card.x + 3 + mode_w, card.y + 2, mode_w, 13, "Tiles", paint_tiles) do paint_tiles = true
+	ui.tooltip(c, card.x + 3 + mode_w, card.y + 2, mode_w, 13, "Put tiles from one small picture on faces, by clicking them")
+	row_y := card.y + 16
 	if target == .None {
 		ui.text_at(c, card, card.x + 5, row_y + 4, "nothing yet: click a", ui.COLORS.text)
 		ui.text_at(c, card, card.x + 5, row_y + 14, "thing in the picture", ui.COLORS.text)
@@ -76,6 +81,10 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 	}
 
+	if paint_tiles {
+		tiles_panel(c, s, history, n if target == .Paintable else nil)
+		return selected
+	}
 	paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
 
 	// Brush size: four dots, the chosen one pushed in.
