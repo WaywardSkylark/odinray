@@ -78,12 +78,16 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	seen_variants := make(map[[2]int]bool)
 	defer delete(seen_variants)
 	for solid in lvl.solids {
-		if solid.material < 0 do continue
-		if solid.surface != .No_Collision && solid.surface != .Water && solid.surface != .Slick do continue
-		key := [2]int{solid.material, int(solid.surface)}
-		if key in seen_variants do continue
+		key, ok := q3_surface_variant_key(solid.material, solid.surface)
+		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
 		write_surface_variant_shader(&b, dir, solid.material, solid.surface)
+	}
+	for curve in lvl.curves {
+		key, ok := q3_surface_variant_key(curve.material, curve.surface)
+		if !ok || key in seen_variants do continue
+		seen_variants[key] = true
+		write_surface_variant_shader(&b, dir, curve.material, curve.surface)
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
@@ -131,6 +135,13 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	strings.write_string(&b, trigger_shader_name(dir))
 	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm nonsolid\n\tsurfaceparm trans\n\tsurfaceparm trigger\n}\n")
 	return strings.to_string(b)
+}
+
+@(private)
+q3_surface_variant_key :: proc(material: int, surface: scene.Game_Surface) -> (key: [2]int, ok: bool) {
+	if material < 0 do return {}, false
+	if surface != .No_Collision && surface != .Water && surface != .Slick do return {}, false
+	return {material, int(surface)}, true
 }
 
 @(private)

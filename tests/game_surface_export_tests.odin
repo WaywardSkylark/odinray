@@ -396,3 +396,129 @@ game_surface_hidden_and_skipped_shapes_are_unchanged :: proc(t: ^testing.T) {
 	defer if n3 != "" do delete(n3)
 	testing.expectf(t, n1 == "" && n2 == "" && n3 == "", "skipped shapes produce no surface notes: %q %q %q", n1, n2, n3)
 }
+
+@(private = "file")
+gse_curve_shape :: proc(kind: levels.Curve_Kind) -> scene.Shape {
+	#partial switch kind {
+	case .Cylinder: return scene.Shape(scene.Cylinder{radius = 1, height = 4})
+	case .Cone:     return scene.Shape(scene.Cone{radius = 1, height = 4})
+	}
+	return scene.Shape(scene.Sphere{radius = 1})
+}
+
+@(private = "file")
+gse_map_has_token :: proc(text, token: string) -> bool {
+	for line in strings.split_lines(text, context.temp_allocator) {
+		if strings.trim_space(line) == token do return true
+	}
+	return false
+}
+
+@(private = "file")
+gse_shader_block :: proc(shader, header: string) -> string {
+	at := strings.index(shader, header)
+	if at < 0 do return ""
+	block := shader[at:]
+	end := strings.index(block, "\n}\n")
+	if end < 0 do return block
+	return block[:end + 3]
+}
+
+@(test)
+game_surface_q3_curve_no_collision_patch_and_no_clip :: proc(t: ^testing.T) {
+	kinds := [3]levels.Curve_Kind{.Cylinder, .Cone, .Sphere}
+	want_patches := [3]int{3, 2, 1}
+	for kind, ki in kinds {
+		s: scene.Scene
+		mat := scene.add_material(&s, scene.Material{color = {0.4, 0.5, 0.6}, roughness = 1})
+		id := scene.add_node(&s, "Curve", gse_curve_shape(kind), {0, 3, 0}, mat)
+		scene.find_node(&s, id).game_surface = .No_Collision
+		lvl := levels.describe_scene(&s)
+		res := quake3.build_map(&lvl)
+		testing.expectf(t, res.patches == want_patches[ki], "%v no-collision curve has %d patches, got %d", kind, want_patches[ki], res.patches)
+		testing.expectf(t, res.clip_brushes == 0 && res.brushes == 6, "%v no-collision curve has no clip brush and only the seal brushes: %d clips, %d brushes", kind, res.clip_brushes, res.brushes)
+		testing.expectf(t, strings.contains(res.text, "patchDef2"), "%v no-collision curve emits a patchDef2", kind)
+		testing.expectf(t, gse_map_has_token(res.text, "odinray/mat0_nonsolid"), "%v no-collision patch uses the relative nonsolid shader token", kind)
+		testing.expectf(t, !strings.contains(res.text, "textures/"), "%v no-collision map has no textures/ prefix", kind)
+		testing.expectf(t, !strings.contains(res.text, "odinray/clip"), "%v no-collision curve writes no clip brush", kind)
+
+		shader := quake3.build_shader(&lvl)
+		testing.expectf(t, strings.count(shader, "textures/odinray/mat0_nonsolid\n") == 1, "%v no-collision curve emits exactly one nonsolid variant shader", kind)
+		block := gse_shader_block(shader, "textures/odinray/mat0_nonsolid\n")
+		testing.expectf(t, strings.contains(block, "surfaceparm nonsolid"), "%v nonsolid variant has surfaceparm nonsolid", kind)
+		delete(shader)
+		delete(res.text)
+		levels.destroy_level(&lvl)
+		scene.destroy(&s)
+	}
+}
+
+@(test)
+game_surface_q3_curve_water_slick_keep_faceted_brush :: proc(t: ^testing.T) {
+	kinds := [3]levels.Curve_Kind{.Cylinder, .Cone, .Sphere}
+	curves := [2]scene.Game_Surface{.Water, .Slick}
+	for kind in kinds {
+		for surface in curves {
+			s: scene.Scene
+			mat := scene.add_material(&s, scene.Material{color = {0.4, 0.5, 0.6}, roughness = 1})
+			id := scene.add_node(&s, "Curve", gse_curve_shape(kind), {0, 3, 0}, mat)
+			scene.find_node(&s, id).game_surface = surface
+			lvl := levels.describe_scene(&s)
+			res := quake3.build_map(&lvl)
+			token := "odinray/mat0_water" if surface == .Water else "odinray/mat0_slick"
+			testing.expectf(t, !strings.contains(res.text, "patchDef2") && res.patches == 0, "%v %v curve emits no patch", kind, surface)
+			testing.expectf(t, !strings.contains(res.text, "odinray/clip") && res.clip_brushes == 0, "%v %v curve writes no clip brush", kind, surface)
+			testing.expectf(t, res.brushes == 7, "%v %v curve keeps its faceted brush plus the six seal brushes, got %d", kind, surface, res.brushes)
+			faces := 0
+			for line in strings.split_lines(res.text, context.temp_allocator) {
+				trimmed := strings.trim_space(line)
+				if !strings.has_prefix(trimmed, "(") do continue
+				face, ok := quake.read_map_face(trimmed)
+				if !testing.expectf(t, ok, "%v %v face parses: %s", kind, surface, trimmed) do continue
+				if face.texture == "odinray/sky" do continue
+				testing.expectf(t, face.texture == token, "%v %v faceted face uses %s, got %s", kind, surface, token, face.texture)
+				if face.texture == token do faces += 1
+			}
+			testing.expectf(t, faces > 0, "%v %v faceted brush has faces using %s", kind, surface, token)
+
+			shader := quake3.build_shader(&lvl)
+			header := "textures/odinray/mat0_water\n" if surface == .Water else "textures/odinray/mat0_slick\n"
+			testing.expectf(t, strings.count(shader, header) == 1, "%v %v curve emits exactly one variant shader", kind, surface)
+			block := gse_shader_block(shader, header)
+			if surface == .Water {
+				for want in ([3]string{"surfaceparm water", "surfaceparm trans", "blendFunc blend"}) {
+					testing.expectf(t, strings.contains(block, want), "%v water variant has %q", kind, want)
+				}
+			} else {
+				testing.expectf(t, strings.contains(block, "surfaceparm slick"), "%v slick variant has surfaceparm slick", kind)
+			}
+			delete(shader)
+			delete(res.text)
+			levels.destroy_level(&lvl)
+			scene.destroy(&s)
+		}
+	}
+}
+
+@(test)
+game_surface_q3_curve_solid_keeps_patch_and_clip :: proc(t: ^testing.T) {
+	kinds := [3]levels.Curve_Kind{.Cylinder, .Cone, .Sphere}
+	want_patches := [3]int{3, 2, 1}
+	for kind, ki in kinds {
+		s: scene.Scene
+		mat := scene.add_material(&s, scene.Material{color = {0.4, 0.5, 0.6}, roughness = 1})
+		scene.add_node(&s, "Curve", gse_curve_shape(kind), {0, 3, 0}, mat)
+		lvl := levels.describe_scene(&s)
+		res := quake3.build_map(&lvl)
+		testing.expectf(t, res.patches == want_patches[ki], "%v solid curve has %d patches, got %d", kind, want_patches[ki], res.patches)
+		testing.expectf(t, res.clip_brushes == 1 && res.brushes == 7, "%v solid curve keeps one clip brush plus the seal, got %d clips and %d brushes", kind, res.clip_brushes, res.brushes)
+		testing.expectf(t, strings.contains(res.text, "patchDef2") && strings.contains(res.text, "odinray/clip"), "%v solid curve writes patch and clip", kind)
+		testing.expectf(t, gse_map_has_token(res.text, "odinray/mat0"), "%v solid patch uses the base shader token", kind)
+		for bad in ([3]string{"odinray/mat0_nonsolid", "odinray/mat0_water", "odinray/mat0_slick"}) {
+			testing.expectf(t, !strings.contains(res.text, bad), "%v solid curve has no %s variant token", kind, bad)
+		}
+		delete(res.text)
+		levels.destroy_level(&lvl)
+		scene.destroy(&s)
+	}
+}

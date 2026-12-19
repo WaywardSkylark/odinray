@@ -169,6 +169,8 @@ game_surface_compile_q3_shader_flags :: proc(t: ^testing.T) {
 	gsc_add_surface_box(&s, "Water", {-2, 1, -2}, mat, scene.Game_Surface.Water)
 	gsc_add_surface_box(&s, "Slick", {2, 1, -2}, mat, scene.Game_Surface.Slick)
 	gsc_add_surface_box(&s, "Ladder", {0, 1, -2}, mat, scene.Game_Surface.Ladder)
+	tube := scene.add_node(&s, "Tube", scene.Shape(scene.Cylinder{radius = 0.5, height = 1.5}), {0, 2, 0}, mat)
+	scene.find_node(&s, tube).game_surface = scene.Game_Surface.No_Collision
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
 
@@ -185,6 +187,42 @@ game_surface_compile_q3_shader_flags :: proc(t: ^testing.T) {
 		"Quake III export note names skipped ladder: %q", msg)
 	testing.expectf(t, !strings.contains(msg, "water") && !strings.contains(msg, "slick") && !strings.contains(msg, "nonsolid"),
 		"Quake III export note mentions only ladder, not water/slick/nonsolid: %q", msg)
+
+	// The tube is a patchDef2 using the nonsolid material variant, and a no-collision curve needs
+	// no inset odinray/clip brush.
+	map_path := strings.concatenate({root, "/level.map"}, context.temp_allocator)
+	map_data, map_err := os.read_entire_file(map_path, context.temp_allocator)
+	testing.expectf(t, map_err == nil, "Quake III export writes level.map")
+	if map_err == nil {
+		map_text := string(map_data)
+		patch_count, nonsolid_patches := 0, 0
+		expect_brace, expect_texture := false, false
+		for line in strings.split_lines(map_text, context.temp_allocator) {
+			trimmed := strings.trim_space(line)
+			if expect_texture {
+				if trimmed != "" {
+					if strings.has_suffix(trimmed, "mat0_nonsolid") do nonsolid_patches += 1
+					expect_texture = false
+				}
+				continue
+			}
+			if expect_brace {
+				if trimmed == "{" {
+					expect_brace = false
+					expect_texture = true
+				}
+				continue
+			}
+			if trimmed == "patchDef2" {
+				patch_count += 1
+				expect_brace = true
+			}
+		}
+		testing.expectf(t, patch_count > 0, "Quake III map has patchDef2 patches for the no-collision tube, got %d", patch_count)
+		testing.expectf(t, nonsolid_patches == patch_count,
+			"all tube patches use mat0_nonsolid, got %d of %d", nonsolid_patches, patch_count)
+		testing.expectf(t, !strings.contains(map_text, "/clip"), "Quake III map writes no clip brush for the no-collision tube")
+	}
 
 	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
 	testing.expect(t, rerr == nil && len(data) >= 8 + quake3.BSP_LUMP_COUNT * 8, "Quake III BSP has a header")
@@ -216,4 +254,34 @@ game_surface_compile_q3_shader_flags :: proc(t: ^testing.T) {
 	testing.expect(t, slick_shader, "Quake III slick shader has SURF_SLICK (0x2) in its surface flags")
 	testing.expect(t, nonsolid_shader, "Quake III nonsolid shader has SURF_NONSOLID (0x4000) in its surface flags")
 	testing.expect(t, !ladder_shader, "Quake III BSP has no _ladder shader variant (ladders are skipped)")
+
+	// Game! preview lookup: variant shaders resolve through the compiled loose shader script to
+	// mat0.tga, and the water shader is see-through by its alphaGen const.
+	imp, imp_ok, imp_msg := quake3.read_bsp_level(data, root)
+	testing.expectf(t, imp_ok, "Quake III compiled level imports with its assets, giving preview images: %s", imp_msg)
+	if imp_msg != "" do delete(imp_msg)
+	if !imp_ok do return
+	defer levels.destroy_imported_level(&imp)
+	found_water, found_slick, found_nonsolid := false, false, false
+	for tex in imp.textures {
+		lname := strings.to_lower(tex.name, context.temp_allocator)
+		is_water := strings.contains(lname, "_water")
+		is_slick := strings.contains(lname, "_slick")
+		is_nonsolid := strings.contains(lname, "_nonsolid")
+		if !is_water && !is_slick && !is_nonsolid do continue
+		if is_water do found_water = true
+		if is_slick do found_slick = true
+		if is_nonsolid do found_nonsolid = true
+		on_disk := tex.image_path != "" && !strings.has_prefix(tex.image_path, "data:") && os.exists(tex.image_path) && !os.is_dir(tex.image_path)
+		testing.expectf(t, on_disk, "%s resolves to a loose material image on disk, got %q", tex.name, tex.image_path)
+		if on_disk {
+			low_path := strings.to_lower(tex.image_path, context.temp_allocator)
+			testing.expectf(t, strings.has_suffix(low_path, "mat0.tga"), "%s resolves to mat0.tga, got %q", tex.name, tex.image_path)
+		}
+		if is_water {
+			testing.expectf(t, tex.opacity > 0 && tex.opacity <= 1, "water preview opacity is see-through: %v", tex.opacity)
+			testing.expectf(t, abs(tex.opacity - 0.5) < 0.01, "water preview opacity follows alphaGen const 0.5: %v", tex.opacity)
+		}
+	}
+	testing.expect(t, found_water && found_slick && found_nonsolid, "imported textures include _water, _slick and _nonsolid variants")
 }

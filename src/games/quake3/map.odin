@@ -104,6 +104,7 @@ q3_before_seal :: proc(b: ^quake.Map_Builder, user_data: rawptr) {
 	for curve in ctx.lvl.curves {
 		if !curve_patchable(curve) do continue
 		include_curve_bounds(b, curve)
+		if !curve_needs_clip_brush(curve) do continue
 		if clip, ok := make_curve_clip_brush(curve); ok {
 			append(&b.brushes, clip)
 			b.clip_brushes += 1
@@ -124,7 +125,7 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 		grids, ok := build_curve_grids(curve, material_scale)
 		if ok {
 			for &grid in grids {
-				write_patch_def2(b, &grid, curve.material, levels.asset_dir(ctx.lvl))
+				write_patch_def2(b, &grid, curve.material, levels.asset_dir(ctx.lvl), curve.surface)
 				bld.patches += 1
 			}
 		}

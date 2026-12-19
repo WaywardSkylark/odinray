@@ -147,11 +147,12 @@ tessellate_patch :: proc(grid: ^Patch_Grid, segments := PATCH_TESS_SEGMENTS) -> 
 }
 
 // Write one patchDef2 worldspawn primitive. Caller supplies the material index (into the
-// shader table) and the level's asset folder; the texture token is the one brushes use.
-write_patch_def2 :: proc(b: ^strings.Builder, grid: ^Patch_Grid, material: int, dir: string = levels.ASSET_DIR_DEFAULT) {
+// shader table), the level's asset folder and the surface variant; the texture token is the
+// one brushes use.
+write_patch_def2 :: proc(b: ^strings.Builder, grid: ^Patch_Grid, material: int, dir: string = levels.ASSET_DIR_DEFAULT, surface: scene.Game_Surface = .Solid) {
 	if grid == nil do return
 	strings.write_string(b, "{\npatchDef2\n{\n")
-	strings.write_string(b, material_map_name(dir, material))
+	strings.write_string(b, q3_material_surface_map_name(dir, material, surface))
 	strings.write_string(b, "\n( ")
 	strings.write_int(b, grid.width)
 	strings.write_byte(b, ' ')
