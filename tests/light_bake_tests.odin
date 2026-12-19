@@ -6,6 +6,8 @@ import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
+import "core:time"
+import app "src:."
 import "src:games/quake"
 import "src:games/quake3"
 import "src:levels"
@@ -161,4 +163,33 @@ lamp_light_follows_glowing_area :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(lvl.lights[1].brightness - 8) < 1e-3, "twice the radius, four times the light: %v", lvl.lights[1].brightness)
 	area := f32(2 * (2 * 0.1 + 0.1 * 1 + 1 * 2))
 	testing.expectf(t, abs(lvl.lights[2].brightness - 40 * area * levels.LIGHT_PER_AREA) < 1e-3, "box lamp by its area: %v", lvl.lights[2].brightness)
+}
+
+@(private = "file")
+stop_bake :: proc(step, total: int, label: string) -> bool { return false }
+
+// Cancel during the bake: the export's progress hook says stop, and the bake ends within a
+// moment with nothing claimed done, instead of lighting every point first.
+@(test)
+light_bake_stops_when_the_export_is_canceled :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	b := trace.bake_prepare(&s)
+	defer trace.bake_free(b)
+	N :: 200_000   // far more than a moment's work
+	points := make([]scene.Vec3, N)
+	defer delete(points)
+	normals := make([]scene.Vec3, N)
+	defer delete(normals)
+	out := make([]scene.Vec3, N)
+	defer delete(out)
+	for i in 0 ..< N {
+		points[i] = {f32(i % 100) * 0.05, 0.01, f32(i / 100) * 0.005}
+		normals[i] = {0, 1, 0}
+	}
+	glue := app.Bake_Glue{baker = b, progress = stop_bake}
+	start := time.tick_now()
+	ok := app.bake_glue(&glue, points, normals, out)
+	testing.expect(t, !ok, "the bake reports it was stopped")
+	testing.expectf(t, time.tick_since(start) < 3 * time.Second, "and stops within a moment: %v", time.tick_since(start))
 }
