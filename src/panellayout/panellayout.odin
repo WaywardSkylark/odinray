@@ -337,5 +337,16 @@ RENDER_SIZE_W :: 104
 RENDER_SIZE_H :: 18
 render_size_fits :: proc(w: int) -> bool { return stamp_x(3) + 2 + RENDER_SIZE_W + 4 + HELPER_MIN_W <= w }
 
+// The Sky tab's cartoon look, in the tray after the picture size: a switch over a list of bands.
+CEL_X_IN :: 4            // from the picture-size list's right edge
+CEL_W :: 98
+CEL_TOGGLE_Y_IN :: 3
+CEL_TOGGLE_H :: 16
+CEL_BANDS_Y_IN :: 21
+CEL_BANDS_H :: 18
+CEL_LABEL :: "Cartoon look"
+cel_x :: proc() -> int { return stamp_x(3) + 2 + RENDER_SIZE_W + CEL_X_IN }
+cel_fits :: proc(w: int) -> bool { return cel_x() + CEL_W + 4 + HELPER_MIN_W <= w }
+
 // How many stamps fit in the tray beside the helper in a window w pixels wide.
 stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }

@@ -286,6 +286,12 @@ The Rig tool poses a model with bones.
   four times the work. The window shows a bigger picture shrunk to fit (with black bars if its
   shape differs), the status line shows its size and how far it is, and F12 saves it at full
   size. Back, R or Esc stops a render at any point. The choice is not saved with the scene.
+- **Cartoon look**, next to it, draws light in a few flat bands instead of a smooth fall-off, in
+  the working view and in the render. The list under it picks **2 to 5 bands**: fewer is bolder.
+  Choosing a number turns the look on. It is saved with the scene and is one undo step. Models
+  with Prelight colours keep them in the working view; game lightmaps and Prelight stay smooth.
+  There is no dark outline yet, and the working view's band edges are a little soft on round
+  shapes; the render's are sharp.
 
 ## Level
 

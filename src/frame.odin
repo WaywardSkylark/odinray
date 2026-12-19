@@ -21,6 +21,9 @@ shelf_scroll: int
 want_render_toggle: bool   // the title bar's Render! button, acted on like the R key next frame
 want_game_press: bool      // the title bar's Game! (Cancel, Back) button, acted on next frame
 
+// The cartoon look's list: one row for each count from scene.CEL_BANDS_MIN to CEL_BANDS_MAX.
+CEL_BAND_NAMES :: [scene.CEL_BANDS_MAX - scene.CEL_BANDS_MIN + 1]string{"2 bands", "3 bands", "4 bands", "5 bands"}
+
 // Widget ids for the frame, clear of the tools' own (which stay below 300).
 ID_TOOL :: 600       // 600..606
 ID_UNDO :: 610
@@ -31,6 +34,8 @@ ID_GAME :: 614
 ID_BUDGET :: 617     // the title bar's triangle budget field
 ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
+ID_CEL :: 620        // the Sky tray's Cartoon look switch
+ID_CEL_BANDS :: 621  // and its list of bands
 ID_STAMP :: 640      // 640..659: shape and quality stamps
 ID_BALL :: 660       // 660..679: material stamps
 ID_SWATCH :: 680     // 680..689: paint colours
@@ -496,6 +501,21 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				render_size = Render_Size(ui.dropdown(c, ID_RENDER_SIZE, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, size_names[:], int(render_size)))
 				ui.tooltip(c, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, "How big the picture is. Bigger takes longer.")
 				used_x = sx + panellayout.RENDER_SIZE_W
+				// The cartoon look: on or off, and how many bands of light. Saved with the scene.
+				if panellayout.cel_fits(c.w) {
+					k := s.sky
+					cx := panellayout.cel_x()
+					ty1, ty2 := ty + panellayout.CEL_TOGGLE_Y_IN, ty + panellayout.CEL_BANDS_Y_IN
+					k.cel = ui.toggle(c, ID_CEL, cx, ty1, panellayout.CEL_W, panellayout.CEL_TOGGLE_H, panellayout.CEL_LABEL, k.cel)
+					ui.tooltip(c, cx, ty1, panellayout.CEL_W, panellayout.CEL_TOGGLE_H, "Light in a few flat bands, like a cartoon")
+					band_names := CEL_BAND_NAMES
+					bands := k.cel_bands if k.cel_bands != 0 else scene.CEL_BANDS_DEFAULT
+					picked := ui.dropdown(c, ID_CEL_BANDS, cx, ty2, panellayout.CEL_W, panellayout.CEL_BANDS_H, band_names[:], bands - scene.CEL_BANDS_MIN) + scene.CEL_BANDS_MIN
+					ui.tooltip(c, cx, ty2, panellayout.CEL_W, panellayout.CEL_BANDS_H, "How many bands of light the cartoon look has")
+					if picked != bands do k.cel_bands, k.cel = picked, true   // choosing bands turns the look on
+					scene.set_sky(s, history, k)
+					used_x = cx + panellayout.CEL_W
+				}
 			}
 		}
 	}

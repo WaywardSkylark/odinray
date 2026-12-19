@@ -161,6 +161,10 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, fmt.tprintf("polygon budget %d", s.triangle_budget))
 		wline(w)
 	}
+	if bands := scene.cel_bands(s.sky); bands > 0 {   // off, the default, writes nothing
+		wstr(w, fmt.tprintf("cartoon bands %d", bands))
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 || k.exposure != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -1003,6 +1007,15 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 				fail(&r, fmt.tprintf("polygon budget must be at most %d", scene.TRIANGLE_BUDGET_MAX))
 			} else {
 				tmp.triangle_budget = v
+			}
+		case "cartoon":
+			if !need(&r, 3) || !words(&r, 1, "bands") do break
+			v := integer(&r, 2)
+			if r.err != "" do break
+			if v < scene.CEL_BANDS_MIN || v > scene.CEL_BANDS_MAX {
+				fail(&r, fmt.tprintf("cartoon bands must be %d to %d", scene.CEL_BANDS_MIN, scene.CEL_BANDS_MAX))
+			} else {
+				tmp.sky.cel, tmp.sky.cel_bands = true, v
 			}
 		case "pattern":
 			read_pattern(&r, &tmp)

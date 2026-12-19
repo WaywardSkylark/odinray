@@ -595,6 +595,7 @@ hxf :: proc(h: u64, x: scene.Transform) -> u64 {
 scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 	h: u64 = 1469598103934665603
 	h = hu32(h, u32(s.render_mode))
+	h = hu32(h, u32(scene.cel_bands(s.sky)))   // the cartoon look changes every shaded corner
 	for n in s.nodes {
 		h = hu32(h, u32(n.id))
 		h = hu32(h, u32(n.parent))

@@ -34,6 +34,11 @@ shade_point_lit :: proc(s: ^scene.Scene, lights: Point_Lights, color, normal, po
 	}
 	d := max(maths.dot(normal, light), 0)
 	amb := POINT_AMBIENT if lights.glows > 0 else AMBIENT
+	if bands := scene.cel_bands(s.sky); bands > 0 {   // the cartoon look: all the light, in flat steps
+		lit := maths.Vec3{amb, amb, amb} + light_col * d
+		for i in 0 ..< lights.count do lit += lights.items[i].color * point_light_at(lights.items[i], point, normal)
+		return color * scene.cel_light(lit, bands)
+	}
 	out := color * (maths.Vec3{amb, amb, amb} + light_col * d)
 	for i in 0 ..< lights.count do out += color * lights.items[i].color * point_light_at(lights.items[i], point, normal)
 	return out
@@ -130,6 +135,11 @@ shade_node_local_lit :: proc(
 		slope := clamp(1 - abs(normal.y), 0, 1)
 		sky := (s.sky.top + s.sky.horizon) * 0.5
 		ambient = ambient * (1 - slope) + sky * (0.22 * slope)
+	}
+	if bands := scene.cel_bands(s.sky); bands > 0 {
+		lit := ambient + light_col * d
+		for pi in 0 ..< lights.count do lit += lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
+		return base * scene.cel_light(lit, bands)
 	}
 	out := base * (ambient + light_col * d)
 	for pi in 0 ..< lights.count do out += base * lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
