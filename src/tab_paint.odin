@@ -106,7 +106,7 @@ prelight_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n
 	m := scene.find_mesh(s, ref.mesh)
 	if m == nil do return
 	half := (row.w - 2) / 2
-	if ui.button(c, 240, row.x, row.y, half, row.h, "Prelight") {
+	if ui.button(c, 245, row.x, row.y, half, row.h, "Prelight") {
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		// shortcut: bakes on the UI thread (the window waits); move to a job if big models stall it.
 		if trace.prelight_node(s, n.id) {
@@ -118,7 +118,7 @@ prelight_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n
 	}
 	ui.tooltip(c, row.x, row.y, half, row.h, "Bake the sun and lamps into this model, as old consoles did; it then keeps that light (one undo step)")
 	clear_x := row.x + half + 2
-	if ui.button(c, 241, clear_x, row.y, half, row.h, "Clear", nil, scene.mesh_has_colors(m^)) {
+	if ui.button(c, 246, clear_x, row.y, half, row.h, "Clear", nil, scene.mesh_has_colors(m^)) {
 		before := scene.mesh_edit_begin(s, ref.mesh)
 		scene.mesh_clear_colors(m)
 		scene.mesh_edit_commit(s, history, ref.mesh, before)
