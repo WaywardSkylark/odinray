@@ -88,12 +88,13 @@ link_pairs_round_trip_through_the_scene_file :: proc(t: ^testing.T) {
 	tp, is_tele := scene.find_node(&back, tele).kind.(scene.Teleporter)
 	testing.expect(t, is_tele && scene.find_node(&back, tp.destination) != nil, "the teleporter comes back linked")
 
-	// A target that is not an arrival is refused.
+	// A target that is not an arrival is relinked, with a warning; the file still opens.
 	bad, _ := strings.replace(text, "arrival", "player_start", 1, context.temp_allocator)
 	wrong: scene.Scene
 	defer scene.destroy(&wrong)
 	ok, msg = scenefile.read(bad, &wrong)
-	testing.expectf(t, !ok && strings.contains(msg, "not an arrival"), "a target must be an arrival: %v %s", ok, msg)
+	testing.expectf(t, ok && strings.contains(msg, "not an arrival"), "a bad target is reported, not refused: %v %s", ok, msg)
+	if msg != "" do delete(msg)
 }
 
 @(test)
