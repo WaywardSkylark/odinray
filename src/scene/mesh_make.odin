@@ -120,3 +120,33 @@ mesh_from_shape :: proc(shape: Shape, detail := Shape_Detail{}) -> (m: Mesh, ok:
 	append(&m.groups, strings.clone("shape"))
 	return m, true
 }
+
+LATHE_ON_AXIS :: f32(0.02)   // a lathe outline point this close to the axis sits on it
+
+// A lathe: the outline (distance from the axis, height), as the user drew it, spun `sides`
+// times into a closed, editable mesh. Points near the axis go onto it, repeats are dropped, an
+// outline drawn downwards is turned round so the faces look outwards, and an end off the axis
+// gets a flat cap. False when fewer than two points remain or every point is on the axis.
+mesh_lathe :: proc(outline: [][2]f32, sides: int) -> (m: Mesh, ok: bool) {
+	profile := make([dynamic][2]f32, context.temp_allocator)
+	for p in outline {
+		q := [2]f32{max(p.x, 0), p.y}
+		if q.x < LATHE_ON_AXIS do q.x = 0
+		if len(profile) > 0 {
+			last := profile[len(profile) - 1]
+			if abs(last.x - q.x) < 1e-4 && abs(last.y - q.y) < 1e-4 do continue
+			if last.x == 0 && q.x == 0 do continue   // two axis points in a row would make a face of no area
+		}
+		append(&profile, q)
+	}
+	off_axis := false
+	for p in profile do if p.x > 0 do off_axis = true
+	if len(profile) < 2 || !off_axis || sides < 3 do return {}, false
+	if profile[0].y > profile[len(profile) - 1].y {
+		for i in 0 ..< len(profile) / 2 do profile[i], profile[len(profile) - 1 - i] = profile[len(profile) - 1 - i], profile[i]
+	}
+	mesh_revolve(&m, profile[:], sides, false, true, true, true)
+	_ = mesh_unwrap(&m, 0.02)
+	append(&m.groups, strings.clone("lathe"))
+	return m, true
+}

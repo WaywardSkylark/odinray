@@ -558,7 +558,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	if editing do return "Click points, edges or faces to pick them, then drag to move them. Tab or Esc when done."
 	switch panel_tab {
-	case panellayout.TAB_ADD:   return "Click a stamp to drop it where you're looking."
+	case panellayout.TAB_ADD:   return "Click in the pad to draw half an outline; it spins round the dotted line. Done makes it." if lathe.on else "Click a stamp to drop it where you're looking."
 	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; right-drag lifts it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
 	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
 	case panellayout.TAB_PAINT:

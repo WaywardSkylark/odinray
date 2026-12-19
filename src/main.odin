@@ -1051,7 +1051,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.overlays(c)
 		return selected
 	}
+	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
 	switch {
+	case panel_tab == panellayout.TAB_ADD && lathe.on:
+		selected = lathe_tab(c, s, history, selected)
 	case panel_tab == panellayout.TAB_ADD:
 		selected = add_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SHAPE && n != nil:
@@ -1449,6 +1452,7 @@ main :: proc() {
 	rig_bone_drawn := -1
 	rig_weights_drawn := false
 	rig_xray_drawn := false
+	lathe_drawn := -1   // the lathe version whose preview is in the picture
 	screen := make([]u32, w * h)
 	defer delete(screen)
 	defer delete(rig_weight_hits)
@@ -2615,12 +2619,14 @@ main :: proc() {
 			if changed_glass || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
-			   (rig_now && rig_selected_bone != rig_bone_drawn) {
+			   (rig_now && rig_selected_bone != rig_bone_drawn) || lathe.version != lathe_drawn {
 				changed_glass = false
 				start := time.now()
 				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
 				raster.draw_ground_grid(&view, &s)
 				if edit.on do edit_overlay(&view, &s)
+				if lathe.on do lathe_overlay(&view, &s)
+				lathe_drawn = lathe.version
 				if rig_now {
 					if n := scene.find_node(&s, selected); n != nil && !n.hidden {
 						if rig_weights_on do raster.draw_rig_weights(&view, &s, n, rig_selected_bone)

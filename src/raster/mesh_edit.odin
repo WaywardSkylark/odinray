@@ -120,7 +120,14 @@ draw_mesh_wire :: proc(target: ^Target, s: ^scene.Scene, node: ^scene.Node, colo
 	if !is_mesh do return
 	mesh := scene.find_mesh(s, ref.mesh)
 	if mesh == nil do return
+	draw_wire_of(target, s, mesh, node, colour, xray)
+}
 
+// The wire of a mesh that need not be in the scene, placed by `node`'s own transform: the
+// lathe's preview, and draw_mesh_wire.
+draw_wire_of :: proc(target: ^Target, s: ^scene.Scene, mesh: ^scene.Mesh, node: ^scene.Node, colour: u32, xray: bool = false) {
+	if target == nil || s == nil || mesh == nil || node == nil || target.w <= 0 || target.h <= 0 do return
+	if len(target.color) < target.w * target.h || len(target.depth) < target.w * target.h do return
 	vp := viewport_matrix(s, f32(target.w) / f32(target.h))
 	view := scene.camera_view(s.camera)
 	for face in mesh.faces {
