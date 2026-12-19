@@ -42,8 +42,10 @@ ID_SWATCH :: 680     // 680..689: paint colours
 ID_THING :: 1000     // 1000 + row: a chip on the Things shelf
 ID_SHELF_FOLD :: 3000   // 3000 + row: a group's fold button on the shelf
 ID_SHELF_SEARCH :: 690
+SHELF_ARROW_W :: 9   // the fold arrow's room at the left of every shelf row
+SHELF_INDENT :: 8    // how far each level of the shelf's tree steps in
 
-// The shelf's search text: rows whose name holds it are shown, flat, groups opened.
+// The shelf's search text: rows whose name holds it are shown, each under its parents.
 shelf_query_buf: [32]u8
 shelf_query_len: int
 // The groups (and other parents) opened on the shelf to show the things inside; folded by default.
@@ -59,41 +61,55 @@ is_selected_also :: proc(id: scene.Node_ID) -> bool {
 	return false
 }
 
-// One row of the shelf: a thing, how deep it sits, and whether it holds things of its own.
+// One row of the shelf: a thing, how deep it sits, whether it holds things of its own and they
+// are shown under it, and whether it moves (a model with bone keys or frames).
 Shelf_Row :: struct {
-	node:  ^scene.Node,
-	depth: int,
-	kids:  bool,
+	node:     ^scene.Node,
+	depth:    int,
+	kids:     bool,
+	open:     bool,
+	animated: bool,
 }
 
-// The shelf's rows. With a search, every shown thing whose name holds it, flat; without, each
-// free-standing thing followed by what it holds when it is opened.
+// The shelf's rows: a tree, each free-standing thing followed by what it holds when it is
+// opened. With a search, only the things whose name holds it, each under its parents, which are
+// shown opened (the fold state itself is left as it was).
 shelf_rows :: proc(s: ^scene.Scene, query: string) -> []Shelf_Row {
 	rows := make([dynamic]Shelf_Row, context.temp_allocator)
+	found: map[scene.Node_ID]bool   // with a search: the matches and everything above them
+	found.allocator = context.temp_allocator
 	if query != "" {
 		q := strings.to_lower(query, context.temp_allocator)
 		for &n in s.nodes do if !n.hidden && strings.contains(strings.to_lower(n.name, context.temp_allocator), q) {
-			append(&rows, Shelf_Row{node = &n})
-		}
-		return rows[:]
-	}
-	has_kids :: proc(s: ^scene.Scene, id: scene.Node_ID) -> bool {
-		for &n in s.nodes do if !n.hidden && n.parent == id do return true
-		return false
-	}
-	walk :: proc(s: ^scene.Scene, rows: ^[dynamic]Shelf_Row, parent: scene.Node_ID, depth: int) {
-		for &n in s.nodes do if !n.hidden && n.parent == parent {
-			kids := has_kids(s, n.id)
-			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids})
-			opened := false
-			for u in shelf_unfolded do if u == n.id do opened = true
-			if kids && opened && depth < 8 do walk(s, rows, n.id, depth + 1)
+			p := &n
+			for _ in 0 ..< len(s.nodes) {   // bounded, so a parent loop cannot hang the shelf
+				if p == nil || p.hidden || p.id in found do break
+				found[p.id] = true
+				p = scene.find_node(s, p.parent) if p.parent != 0 else nil
+			}
 		}
 	}
-	walk(s, &rows, 0, 0)
+	walk :: proc(s: ^scene.Scene, rows: ^[dynamic]Shelf_Row, found: ^map[scene.Node_ID]bool, searching: bool, parent: scene.Node_ID, depth: int) {
+		for &n in s.nodes do if !n.hidden && n.parent == parent && (!searching || n.id in found) {
+			kids := false
+			for &k in s.nodes do if !k.hidden && k.parent == n.id && (!searching || k.id in found) do kids = true
+			open := searching
+			if !searching do for u in shelf_unfolded do if u == n.id do open = true
+			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids, open = kids && open, animated = node_animated(s, &n)})
+			if kids && open && depth < 8 do walk(s, rows, found, searching, n.id, depth + 1)
+		}
+	}
+	walk(s, &rows, &found, query != "", 0, 0)
 	return rows[:]
 }
 
+// Whether a thing moves: a model with keys on its bones or frames past the first.
+node_animated :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	r, ok := mesh_ref_of(n)
+	if !ok do return false
+	m := scene.find_mesh(s, r.mesh)
+	return m != nil && (len(m.keys) > 0 || len(m.frames) > 0)
+}
 
 // Whether the interface covers pixel x, y of a w by h window: the title bar, the tool column
 // and drawer, the shelf and the tray. Everything else is the picture.
@@ -340,11 +356,15 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 		c.changed = true
 	}
 	shelf_scroll = clamp(shelf_scroll, 0, max(content - list.h, 0))
+	arrows := 0   // the arrows' room, only when some row has one, so a flat list keeps full names
+	for r in rows do if r.kids do arrows = SHELF_ARROW_W
 	for r, row in rows {
 		n := r.node
 		y := list.y + row * panellayout.SHELF_ROW_STEP - shelf_scroll
 		if y + panellayout.SHELF_ROW_H + ui.SHADOW <= list.y || y >= list.y + list.h do continue
-		indent := min(r.depth, 3) * 5   // what a group holds sits a little in, under it
+		// A tree like the Rig tab's bone list: a fold arrow's room at the left, then each level
+		// steps in under its parent (capped, so names still fit the narrow shelf).
+		indent := arrows + min(r.depth, 3) * SHELF_INDENT
 		chip := ui.Rect{list.x + 1 + indent, y, list.w - 2 - ui.SHADOW - indent, panellayout.SHELF_ROW_H}
 		chosen := n.id == selected || (selected_also_for == selected && is_selected_also(n.id))
 		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), n.name, chosen) {
@@ -361,16 +381,21 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 				clear(&selected_also)
 			}
 		}
-		if r.kids {
-			// Drawn after the chip, so a click on it folds or opens rather than selecting.
+		if r.animated {
+			mark := ui.Rect{chip.x + chip.w - 7, chip.y + 3, 4, 4}
+			ui.fill_at(c, list, mark.x, mark.y, mark.w, mark.h, ui.COLORS.title)
+			ui.tooltip(c, mark.x - 2, mark.y - 2, mark.w + 4, mark.h + 4, "It moves: it has animation keys or frames")
+		}
+		if r.kids && shelf_query_len == 0 {
+			// While finding, every row on a found thing's path is open and the arrows rest.
 			at := -1
 			for u, i in shelf_unfolded do if u == n.id do at = i
-			fold := ui.Rect{chip.x + chip.w - 13, chip.y + 4, 11, 11}
-			if ui.block_button(c, ID_SHELF_FOLD + row, fold, "-" if at >= 0 else "+") {
+			fold := ui.Rect{chip.x - SHELF_ARROW_W, chip.y + 4, SHELF_ARROW_W - 1, 11}
+			if ui.block_button(c, ID_SHELF_FOLD + row, fold, "v" if at >= 0 else ">") {
 				if at >= 0 do ordered_remove(&shelf_unfolded, at)
 				else do append(&shelf_unfolded, n.id)
 			}
-			ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Close the group" if at >= 0 else "Show what the group holds")
+			ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold away what it holds" if at >= 0 else "Show what it holds")
 		}
 	}
 	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing found" if shelf_query_len > 0 else "Nothing yet", ui.COLORS.dim)

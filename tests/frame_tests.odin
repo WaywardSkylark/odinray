@@ -114,7 +114,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	// On the shelf the group is one row, folded; its + opens it to show what it holds.
 	testing.expectf(t, len(app.shelf_rows(&s, "")) == 2, "Box and the folded group, got %d rows", len(app.shelf_rows(&s, "")))
 	list_x := 640 - panellayout.SHELF_W + 3
-	row_fold_x := list_x + 1 + (panellayout.SHELF_W - 6 - 2 - ui.SHADOW) - 13 + 5
+	row_fold_x := list_x + 1 + 4   // the fold arrow at the left of a top-level row
 	group_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_STEP + 9
 	sel = frame_click(&c, &s, &h, sel, row_fold_x, group_y)
 	testing.expectf(t, len(app.shelf_rows(&s, "")) == 4, "opened, it shows Ball and Crate under it, got %d rows", len(app.shelf_rows(&s, "")))
@@ -122,7 +122,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	sel = frame_click(&c, &s, &h, sel, row_fold_x, group_y)
 	testing.expect(t, len(app.shelf_rows(&s, "")) == 2, "and folds again")
 	// The search box above the list: typing shows only the rows whose name holds it, even
-	// things inside a folded group.
+	// things inside a folded group, each under its parents.
 	search_y := panellayout.SHELF_SEARCH_Y + panellayout.SHELF_SEARCH_H / 2
 	sel = frame_click(&c, &s, &h, sel, list_x + 20, search_y)
 	c.text_input.bytes = transmute([]u8)string("CRA")
@@ -130,8 +130,8 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	c.text_input = {}
 	query := string(app.shelf_query_buf[:app.shelf_query_len])
 	rows := app.shelf_rows(&s, query)
-	testing.expectf(t, query == "CRA" && len(rows) == 1 && rows[0].node.id == b, "the search finds Crate alone, %q gives %d rows", query, len(rows))
-	sel = frame_click(&c, &s, &h, sel, list_x + 1 + 20, panellayout.SHELF_ROW_Y + 9)
+	testing.expectf(t, query == "CRA" && len(rows) == 2 && rows[0].node.id == group.id && rows[1].node.id == b, "the search finds Crate, under its group, %q gives %d rows", query, len(rows))
+	sel = frame_click(&c, &s, &h, sel, list_x + 1 + 30, panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_STEP + 9)
 	testing.expect(t, sel == b, "a found row selects its thing")
 	app.shelf_query_len = 0
 	c.focus_id = 0
