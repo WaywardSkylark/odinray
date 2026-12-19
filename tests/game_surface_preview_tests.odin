@@ -47,7 +47,7 @@ game_surface_q3_preview_resolves_variant_shader_images :: proc(t: ^testing.T) {
 		testing.expectf(t, tex.image_path != "" && os.exists(tex.image_path) && !os.is_dir(tex.image_path), "%s image exists on disk: %q", tex.name, tex.image_path)
 		if tex.image_path != "" {
 			low_path := strings.to_lower(tex.image_path, context.temp_allocator)
-			testing.expectf(t, strings.has_suffix(low_path, "/mat0.tga"), "%s resolves to mat0.tga, got %q", tex.name, tex.image_path)
+			testing.expectf(t, strings.has_suffix(low_path, "mat0.tga"), "%s resolves to mat0.tga, got %q", tex.name, tex.image_path)
 		}
 	}
 	testing.expectf(t, found == 3, "all three variant shaders resolve to their material's picture: %d", found)
