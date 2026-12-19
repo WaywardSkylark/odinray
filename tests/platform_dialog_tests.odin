@@ -141,9 +141,17 @@ platform_dialog_gives_up_on_a_request_that_never_answers :: proc(t: ^testing.T) 
 	platform.dialog_waiting_for_test(100)
 	testing.expect(t, platform.dialog_begin_for_test(.Save) == 0, "a fresh request still blocks a new one")
 
-	// Asked long ago and never answered (a dropped request): a new one takes over.
+	// Asked long ago and never answered. Only Linux portals drop requests: elsewhere a dialog
+	// that is still up is never taken over, however long it shows.
 	old := platform.dialog_waiting_for_test(5000)
 	new_gen := platform.dialog_begin_for_test(.Save)
+	when ODIN_OS != .Linux {
+		testing.expect(t, new_gen == 0, "a dialog still showing is not taken over")
+		platform.dialog_answer_for_test(old, "C:/user/old.odinray")
+		_, old_path, _, old_ready := platform.poll_dialog_result()
+		testing.expect(t, old_ready && old_path == "C:/user/old.odinray", "and its answer arrives")
+		return
+	}
 	testing.expect(t, new_gen != 0 && new_gen != old, "a request that never answered is given up on")
 
 	// A late answer to the dropped request is ignored; the new request's answer arrives.

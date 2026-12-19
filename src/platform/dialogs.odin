@@ -15,8 +15,6 @@ DIALOG_PATH_CAP :: 4096
 @(private = "file")
 DIALOG_TITLE_CAP :: 256
 @(private = "file")
-DIALOG_MAX_FILTERS :: 8
-@(private = "file")
 DIALOG_FILTER_CAP :: 64
 
 @(private = "file")
@@ -34,9 +32,11 @@ Dialog_State :: struct {
 	result_path_len:   int,
 	poll_path:         [DIALOG_PATH_CAP]u8,
 	poll_path_len:     int,
-	filter_names:      [DIALOG_MAX_FILTERS][DIALOG_FILTER_CAP]u8,
-	filter_patterns:   [DIALOG_MAX_FILTERS][DIALOG_FILTER_CAP]u8,
-	filters:           [DIALOG_MAX_FILTERS]sdl.DialogFileFilter,
+	// Two slots, alternating per request: a given-up dialog that is still showing keeps reading
+	// its own filters while the next request fills the other slot.
+	filter_names:      [2][DIALOG_FILTER_CAP]u8,
+	filter_patterns:   [2][DIALOG_FILTER_CAP]u8,
+	filters:           [2]sdl.DialogFileFilter,
 	default_location:  [DIALOG_PATH_CAP]u8,
 	title:             [DIALOG_TITLE_CAP]u8,
 }
@@ -130,8 +130,9 @@ dialog_failure :: proc() -> string {
 @(private = "file")
 dialog_build_filters :: proc(patterns: []string) -> (filters: [^]sdl.DialogFileFilter, nfilters: c.int) {
 	if len(patterns) == 0 do return nil, 0
-	dialog_copy_string(dialog_state.filter_names[0][:], "Files")
-	pattern := dialog_state.filter_patterns[0][:]
+	slot := int(dialog_state.generation & 1)
+	dialog_copy_string(dialog_state.filter_names[slot][:], "Files")
+	pattern := dialog_state.filter_patterns[slot][:]
 	n := 0
 	for raw in patterns {
 		pat := raw
@@ -154,11 +155,11 @@ dialog_build_filters :: proc(patterns: []string) -> (filters: [^]sdl.DialogFileF
 		n = 1
 	}
 	pattern[n] = 0
-	dialog_state.filters[0] = sdl.DialogFileFilter{
-		name    = cstring(&dialog_state.filter_names[0][0]),
-		pattern = cstring(&dialog_state.filter_patterns[0][0]),
+	dialog_state.filters[slot] = sdl.DialogFileFilter{
+		name    = cstring(&dialog_state.filter_names[slot][0]),
+		pattern = cstring(&dialog_state.filter_patterns[slot][0]),
 	}
-	return &dialog_state.filters[0], 1
+	return &dialog_state.filters[slot], 1
 }
 
 @(private = "file")
@@ -169,7 +170,7 @@ dialog_begin :: proc(kind: Dialog_Kind) -> bool {
 	// A finished, unread result is still refused. A request with no answer after a while is
 	// given up on: some desktops' dialog services drop requests without a word, which would
 	// otherwise block every dialog until odinray restarts.
-	if dialog_state.active && (dialog_state.result_ready || now - dialog_state.started_ms < DIALOG_STALE_MS) do return false
+	if dialog_state.active && (dialog_state.result_ready || DIALOG_STALE_MS == 0 || now - dialog_state.started_ms < DIALOG_STALE_MS) do return false
 	dialog_state.active = true
 	dialog_state.active_kind = kind
 	dialog_state.generation += 1
@@ -177,8 +178,10 @@ dialog_begin :: proc(kind: Dialog_Kind) -> bool {
 	return true
 }
 
-// How long an unanswered dialog request blocks a new one.
-DIALOG_STALE_MS :: 2000
+// How long an unanswered dialog request blocks a new one. Only Linux desktop portals drop a
+// request without a word; elsewhere a dialog always answers, so one that is still up is never
+// taken over (its answer would be dropped and its filters overwritten while it shows).
+DIALOG_STALE_MS :: 2000 when ODIN_OS == .Linux else 0
 
 @(private = "file")
 dialog_abort :: proc() {
@@ -219,7 +222,7 @@ dialog_show :: proc(kind: Dialog_Kind, title, default_name: cstring, patterns: [
 		}
 	}
 	if nfilters > 0 {
-		if !sdl.SetPointerProperty(props, sdl.PROP_FILE_DIALOG_FILTERS_POINTER, rawptr(&dialog_state.filters[0])) ||
+		if !sdl.SetPointerProperty(props, sdl.PROP_FILE_DIALOG_FILTERS_POINTER, rawptr(filters)) ||
 		   !sdl.SetNumberProperty(props, sdl.PROP_FILE_DIALOG_NFILTERS_NUMBER, sdl.Sint64(nfilters)) {
 			dialog_abort()
 			return false
