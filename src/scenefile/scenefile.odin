@@ -283,7 +283,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wvec3(w, b.move)
 					wline(w)
 				}
-				// Animation keys: key FRAME BONE qx qy qz qw mx my mz.
+				// Animation keys: key FRAME BONE qx qy qz qw mx my mz [KIND]; no kind is smooth.
 				for k in m.keys {
 					if k.bone < 0 || k.bone >= len(m.bones) do continue
 					wstr(w, "  key ")
@@ -300,6 +300,14 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wfloat(w, k.turn.w)
 					wbyte(w, ' ')
 					wvec3(w, k.move)
+					if k.kind != .Smooth {
+						wbyte(w, ' ')
+						wstr(w, scene.KEY_KIND_WORDS[k.kind])
+					}
+					wline(w)
+				}
+				if m.loop {
+					wstr(w, "  loop on")
 					wline(w)
 				}
 				// Named moves: move FRAME WORD.
@@ -1149,6 +1157,12 @@ read_pose :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	}
 	defer if name_owned do delete(name)
 	numbers := strings.fields(strings.trim_space(raw[i:]), context.temp_allocator)
+	kind := scene.Key_Kind.Smooth
+	if keyed && len(numbers) == 8 {
+		// A word the reader does not know (from a newer odinray) leaves the key Smooth.
+		for word, k in scene.KEY_KIND_WORDS do if word == numbers[7] do kind = k
+		numbers = numbers[:7]
+	}
 	if len(numbers) != 7 {
 		fail(r, fmt.tprintf("pose needs 7 numbers (qx qy qz qw mx my mz), got %d", len(numbers)))
 		return false
@@ -1186,10 +1200,10 @@ read_pose :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	if keyed {
 		// Two nodes showing one model both write its keys: the second copy replaces the first.
 		for &k in m.keys do if k.bone == bone && k.frame == key_frame {
-			k.turn, k.move = turn, {mx, my, mz}
+			k.turn, k.move, k.kind = turn, {mx, my, mz}, kind
 			return true
 		}
-		append(&m.keys, scene.Bone_Key{bone = bone, frame = key_frame, turn = turn, move = {mx, my, mz}})
+		append(&m.keys, scene.Bone_Key{bone = bone, frame = key_frame, turn = turn, move = {mx, my, mz}, kind = kind})
 		return true
 	}
 	m.bones[bone].turn = turn
@@ -1204,7 +1218,12 @@ apply_pose_line :: proc(line: string, s: ^scene.Scene, current: int) -> (ok: boo
 	trimmed := strings.trim_space(line)
 	fields := strings.fields(trimmed, context.temp_allocator)
 	r := Reader{fields = fields, rest = trimmed, line = 1}
-	read := read_move(&r, s, current) if len(fields) > 0 && fields[0] == "move" else read_pose(&r, s, current)
+	read: bool
+	switch fields[0] if len(fields) > 0 else "" {
+	case "move": read = read_move(&r, s, current)
+	case "loop": read = read_loop(r = &r, s = s, current = current)
+	case:        read = read_pose(&r, s, current)
+	}
 	if !read {
 		if r.err == "" do r.err = fmt.aprintf("line 1: bad pose line")
 		return false, r.err
@@ -1308,6 +1327,18 @@ read_heights :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	return true
 }
 
+// loop on: the mesh above plays its keys round (Mesh.loop). "loop off" is accepted too.
+@(private)
+read_loop :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
+	if !need(r, 2) || current < 0 || current >= len(s.nodes) do return false
+	shape, _ := s.nodes[current].kind.(scene.Shape)
+	ref, is_mesh := shape.(scene.Mesh_Ref)
+	m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+	if m == nil do return false
+	m.loop = r.fields[1] == "on"
+	return true
+}
+
 // move FRAME WORD: a named move starts at FRAME on the mesh above. An unknown word or a model
 // that did not load skips the line, so the scene still opens.
 @(private)
@@ -1339,6 +1370,8 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		return read_pose(r, s, current)
 	case "move":
 		return read_move(r, s, current)
+	case "loop":
+		return read_loop(r, s, current)
 	case "heights":
 		return read_heights(r, s, current)
 	case "parent":

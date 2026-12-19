@@ -85,6 +85,7 @@ Mesh :: struct {
 	skin:         [dynamic]Mesh_Skin,  // one per point when rigged; a point past the end follows no bone
 	keys:         [dynamic]Bone_Key,   // animation keys on the bones, see rig_keys.odin
 	moves:        [dynamic]Move_Mark,  // named moves on the key timeline, see rig_moves.odin
+	loop:         bool,                // the keys play round: after the last key the pose blends back to the first
 	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
 }
 
@@ -152,7 +153,7 @@ mesh_all_frames :: proc(m: ^Mesh) -> []^[dynamic]Vec3 {
 }
 
 mesh_clone :: proc(m: Mesh) -> Mesh {
-	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color, import_scale = m.import_scale, shown = m.shown}
+	out := Mesh{source = strings.clone(m.source), version = m.version, saved = m.saved, import_color = m.import_color, has_import_color = m.has_import_color, import_scale = m.import_scale, shown = m.shown, loop = m.loop}
 	append(&out.positions, ..m.positions[:])
 	append(&out.corners, ..m.corners[:])
 	append(&out.faces, ..m.faces[:])

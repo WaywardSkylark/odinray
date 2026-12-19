@@ -89,6 +89,7 @@ Mesh_Meta :: struct {
 	has_import_color:  bool,
 	import_scale:      f32,
 	lightmap:          string,
+	loop:              bool,
 }
 
 Mesh_Shape_Delta :: struct {
@@ -122,6 +123,7 @@ mesh_meta_from :: proc(m: ^Mesh) -> Mesh_Meta {
 		has_import_color = m.has_import_color,
 		import_scale = m.import_scale,
 		lightmap = strings.clone(m.lightmap),
+		loop = m.loop,
 	}
 }
 
@@ -236,6 +238,7 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	m.import_color = meta.import_color
 	m.has_import_color = meta.has_import_color
 	m.import_scale = meta.import_scale
+	m.loop = meta.loop
 	if m.lightmap != meta.lightmap {
 		delete(m.lightmap)
 		m.lightmap = strings.clone(meta.lightmap)
@@ -377,7 +380,7 @@ mesh_frames_delta_matches_side :: proc(d: ^Mesh_Frames_Delta, frames: [][dynamic
 @(private)
 mesh_meta_matches :: proc(meta: ^Mesh_Meta, m: ^Mesh) -> bool {
 	return m.source == meta.source && m.saved == meta.saved && m.import_color == meta.import_color &&
-		m.has_import_color == meta.has_import_color && m.import_scale == meta.import_scale && m.lightmap == meta.lightmap
+		m.has_import_color == meta.has_import_color && m.import_scale == meta.import_scale && m.lightmap == meta.lightmap && m.loop == meta.loop
 }
 
 // True when m holds the chosen side of the delta, not merely the same lengths.
@@ -413,7 +416,7 @@ mesh_snapshot_is_empty :: proc(m: Mesh) -> bool {
 		len(m.frames) == 0 && len(m.frame_names) == 0 && len(m.group_images) == 0 &&
 		len(m.group_texture_paths) == 0 && len(m.group_alpha_cutoff) == 0 &&
 		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && len(m.group_opacity) == 0 && len(m.group_fullbright) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&
-		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 && len(m.keys) == 0 && len(m.moves) == 0 &&
+		m.import_scale == 0 && len(m.tags) == 0 && len(m.bones) == 0 && len(m.skin) == 0 && len(m.keys) == 0 && len(m.moves) == 0 && !m.loop &&
 		len(m.posed) == 0
 }
 

@@ -286,6 +286,17 @@ gltf_bake_animations :: proc(ctx: ^Gltf_Context, m: ^scene.Mesh) -> (ok: bool, m
 			if s, sok := gltf_string(nv); sok do anim_name = s
 		}
 		if anim_name == "" do anim_name = fmt.tprintf("animation%d", ai)
+		// odinray's own keys: take them back as they were instead of baking frames from the samples.
+		if extras, has_extras := gltf_field_obj(aobj, "extras"); has_extras {
+			if keys, has_keys := gltf_field_arr(extras, "odinray_keys"); has_keys {
+				kok, kmsg := gltf_read_odinray_keys(m, keys)
+				if !kok do return false, kmsg
+				if lv, has_loop := extras["odinray_loop"]; has_loop {
+					if b, is_bool := lv.(json.Boolean); is_bool do m.loop = bool(b)
+				}
+				continue
+			}
+		}
 		channels, cok := gltf_field_arr(aobj, "channels")
 		samplers, smok := gltf_field_arr(aobj, "samplers")
 		if !cok || !smok do return false, "an animation has no channels or samplers"
@@ -542,5 +553,34 @@ gltf_build_skin :: proc(ctx: ^Gltf_Context, skin_idx: int, mesh_world: scene.Mat
 	}
 	ctx.skin_remap = remap
 	ctx.has_skin = true
+	return true, ""
+}
+
+// The keys an odinray glTF keeps in its animation's extras: [bone, frame, kind, qx, qy, qz, qw,
+// mx, my, mz] each. A key naming a bone the model lacks, or a damaged one, is refused.
+@(private)
+gltf_read_odinray_keys :: proc(m: ^scene.Mesh, keys: []json.Value) -> (ok: bool, message: string) {
+	if len(keys) > 1_000_000 do return false, "the model has too many keys"
+	for kv in keys {
+		row, rok := gltf_arr(kv)
+		if !rok || len(row) != 10 do return false, "an odinray key is not ten numbers"
+		n: [10]f32
+		for v, i in row {
+			#partial switch x in v {
+			case json.Integer: n[i] = f32(x)
+			case json.Float:   n[i] = f32(x)
+			case:              return false, "an odinray key is not ten numbers"
+			}
+			if !gltf_finite(n[i]) do return false, "an odinray key has a non-number"
+		}
+		bone, frame, kind := int(n[0]), int(n[1]), int(n[2])
+		if bone < 0 || bone >= len(m.bones) || frame < 0 || frame > 1_000_000 do return false, "an odinray key names a bone or frame that is not there"
+		if kind < 0 || kind >= len(scene.Key_Kind) do kind = 0
+		q := quaternion(x = n[3], y = n[4], z = n[5], w = n[6])
+		ql := math.sqrt(q.x * q.x + q.y * q.y + q.z * q.z + q.w * q.w)
+		if ql < 1e-12 do return false, "an odinray key's turn is zero"
+		q = quaternion(x = q.x / ql, y = q.y / ql, z = q.z / ql, w = q.w / ql)
+		append(&m.keys, scene.Bone_Key{bone = bone, frame = frame, kind = scene.Key_Kind(kind), turn = q, move = {n[7], n[8], n[9]}})
+	}
 	return true, ""
 }

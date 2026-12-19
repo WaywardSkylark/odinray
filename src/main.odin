@@ -1590,10 +1590,10 @@ main :: proc() {
 			if n := scene.find_node(&s, selected); n != nil && !edit.on && !rig_dragging {
 				if ref, is_mesh := mesh_ref_of(n); is_mesh do keyed = scene.find_mesh(&s, ref.mesh)
 			}
-			if keyed == nil || scene.mesh_last_key(keyed^) <= 0 {
+			if keyed == nil || scene.mesh_anim_frames(keyed^) <= 1 {
 				playing = false
 			} else if time.since(play_at) >= 100 * time.Millisecond {
-				rig_frame = (rig_frame + 1) % (scene.mesh_last_key(keyed^) + 1)
+				rig_frame = (rig_frame + 1) % scene.mesh_anim_frames(keyed^)
 				scene.mesh_pose_at(keyed, f32(rig_frame))
 				scene.touch(&s)
 				play_at = time.now()
