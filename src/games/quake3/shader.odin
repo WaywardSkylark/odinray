@@ -75,13 +75,6 @@ METAL_ENV_MAX :: f32(0.12)
 METAL_ENV_GROUND :: f32(0.01)
 METAL_ENV_TINT :: f32(0.30)
 
-// Metal reflections are a faint tinted sheen, never the sky at full strength: the brightest
-// linear channel in the env map is METAL_ENV_MAX, and the stage multiplies it by the material
-// colour times METAL_ENV_TINT. Their product bounds the strongest possible addition.
-METAL_ENV_MAX :: f32(0.12)
-METAL_ENV_GROUND :: f32(0.01)
-METAL_ENV_TINT :: f32(0.30)
-
 // Build the level's shader script (scripts/<asset folder>.shader). Each material gets a small shader over its solid TGA, and the
 // seal's sky shader carries the sky surfaceparm, skyParms and q3map_sun sun. Caller deletes it.
 build_shader :: proc(lvl: ^levels.Level) -> string {
@@ -114,22 +107,7 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		m: levels.Material
 		if curve.material >= 0 && curve.material < len(lvl.materials) do m = lvl.materials[curve.material]
 		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m)
-	}	}
-	seen_variants := make(map[[2]int]bool)
-	defer delete(seen_variants)
-	for solid in lvl.solids {
-		key, ok := q3_surface_variant_key(solid.material, solid.surface)
-		if !ok || key in seen_variants do continue
-		seen_variants[key] = true
-		metal := solid.material >= 0 && solid.material < len(lvl.materials) && lvl.materials[solid.material].metal > 0
-		write_surface_variant_shader(&b, dir, solid.material, solid.surface, metal)
 	}
-	for curve in lvl.curves {
-		key, ok := q3_surface_variant_key(curve.material, curve.surface)
-		if !ok || key in seen_variants do continue
-		seen_variants[key] = true
-		metal := curve.material >= 0 && curve.material < len(lvl.materials) && lvl.materials[curve.material].metal > 0
-		write_surface_variant_shader(&b, dir, curve.material, curve.surface, metal)	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
 	strings.write_string(&b, "\tsurfaceparm noimpact\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm sky\n")
@@ -207,13 +185,13 @@ write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int,
 		}
 		strings.write_string(b, "\t{\n\t\tmap ")
 		strings.write_string(b, metal_env_name(dir))
-		strings.write_string(b, "\n\t\ttcGen environment\n\t\trgbGen const ")
+		strings.write_string(b, "\n\t\ttcGen environment\n\t\trgbGen const ( ")
 		quake.wfloat(b, tint.x)
 		strings.write_byte(b, ' ')
 		quake.wfloat(b, tint.y)
 		strings.write_byte(b, ' ')
 		quake.wfloat(b, tint.z)
-		strings.write_string(b, "\n\t\tblendFunc GL_ONE GL_ONE\n\t\ttcMod scale 0.5 0.5\n\t}\n")
+		strings.write_string(b, " )\n\t\tblendFunc GL_ONE GL_ONE\n\t\ttcMod scale 0.5 0.5\n\t}\n")
 	}
 }
 

@@ -165,14 +165,20 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 	return texels, pages, true, ""
 }
 
-// How a baked colour is stored: q3map2's linear lightmap bytes (full 255), which the games
-// scale with their overbright shift and odinray's game-light view decodes the same way. Light
-// brighter than the byte can hold is scaled down as a whole, keeping its colour, as q3map2 does.
+// How a baked colour is stored. The engine doubles lightmap values (its overbright shift), and a
+// texture is already in sRGB, so storing half the sRGB of the light makes texture x lightmap x 2
+// come out as the sRGB of colour x light: odinray's own picture. Light brighter than the byte can
+// hold is scaled down as a whole, keeping its colour, as q3map2 does.
 lightmap_rgb :: proc(c: scene.Vec3) -> [3]u8 {
-	v := [3]f32{max(c.x, 0), max(c.y, 0), max(c.z, 0)}
-	top := max(v[0], max(v[1], v[2]))
-	if top > 1 do v *= 1 / top
-	return {u8(v[0] * 255 + 0.5), u8(v[1] * 255 + 0.5), u8(v[2] * 255 + 0.5)}
+	enc :: proc(v: f32) -> f32 {
+		c := max(v, 0)
+		s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
+		return s * 0.5 * 255
+	}
+	v := [3]f32{enc(c.x), enc(c.y), enc(c.z)}
+	top := max(v[0], v[1], v[2])
+	if top > 255 do v *= 255 / top
+	return {u8(v[0] + 0.5), u8(v[1] + 0.5), u8(v[2] + 0.5)}
 }
 
 // Replace the BSP's lightmap texels with baked ones, in place. progress counts nothing itself:
