@@ -108,7 +108,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		surface_x := X + panellayout.LEVEL_SURFACE_LABEL_W
 		surface_w := W - panellayout.LEVEL_SURFACE_LABEL_W
 		current := int(n.game_surface)
-		choice := ui.dropdown(c, 250, surface_x, panellayout.LEVEL_SURFACE_Y, surface_w,
+		choice := ui.dropdown(c, 254, surface_x, panellayout.LEVEL_SURFACE_Y, surface_w,
 			panellayout.LEVEL_SURFACE_H, scene.GAME_SURFACE_NAMES[:], current)
 		if choice != current {
 			scene.set_game_surface(s, history, selected, scene.Game_Surface(choice))

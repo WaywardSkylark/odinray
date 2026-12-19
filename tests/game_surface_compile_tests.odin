@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Compile small sealed rooms with each game's real tools and read the exported surfaces back
+// from the compiled BSP.
+package tests
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "src:games/quake"
+import "src:games/quake2"
+import "src:games/quake3"
+import "src:levels"
+import "src:scene"
+
+// A sealed room with interior x/z [-4, 4] and y [0, 4], a player start, a light and a camera.
+// Returns material 0, which the room and the tagged test boxes share.
+@(private = "file")
+gsc_make_room :: proc(s: ^scene.Scene) -> scene.Material_ID {
+	mat := scene.add_material(s, scene.Material{color = {0.5, 0.52, 0.5}, roughness = 1})
+	lamp := scene.add_material(s, scene.Material{color = {1, 0.9, 0.7}, roughness = 0.5, emission = {2, 1.5, 0.8}})
+	scene.add_node(s, "Floor", scene.Shape(scene.Box{size = {8, 0.5, 8}}), {0, -0.25, 0}, mat)
+	scene.add_node(s, "Ceiling", scene.Shape(scene.Box{size = {8, 0.5, 8}}), {0, 4.25, 0}, mat)
+	scene.add_node(s, "Wall -X", scene.Shape(scene.Box{size = {0.5, 4, 8}}), {-4.25, 2, 0}, mat)
+	scene.add_node(s, "Wall +X", scene.Shape(scene.Box{size = {0.5, 4, 8}}), {4.25, 2, 0}, mat)
+	scene.add_node(s, "Wall -Z", scene.Shape(scene.Box{size = {8, 4, 0.5}}), {0, 2, -4.25}, mat)
+	scene.add_node(s, "Wall +Z", scene.Shape(scene.Box{size = {8, 4, 0.5}}), {0, 2, 4.25}, mat)
+	scene.add_node(s, "Lamp", scene.Shape(scene.Box{size = {0.4, 0.4, 0.4}}), {0, 3.7, 0}, lamp)
+	scene.add_node(s, "Start", scene.Node_Kind(scene.Player_Start{}), {0, 0.75, 0}, mat)
+	s.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
+	s.sky.top = {0.25, 0.4, 0.65}
+	append(&s.lights, scene.Light{dir = {0.5, 0.8, 0.3}, color = {1, 0.97, 0.9}})
+	return mat
+}
+
+@(private = "file")
+gsc_add_surface_box :: proc(s: ^scene.Scene, name: string, position: scene.Vec3, mat: scene.Material_ID, surface: scene.Game_Surface) {
+	id := scene.add_node(s, name, scene.Shape(scene.Box{size = {1, 1, 1}}), position, mat)
+	scene.find_node(s, id).game_surface = surface
+}
+
+@(private = "file")
+gsc_have_q12_tools :: proc(what: string) -> bool {
+	qbsp := quake.find_tool_bin("qbsp")
+	vis := quake.find_tool_bin("vis")
+	light := quake.find_tool_bin("light")
+	if qbsp == "" || vis == "" || light == "" {
+		fmt.printf("note: qbsp, vis or light not found in tools/bin; skipping %s\n", what)
+		return false
+	}
+	return true
+}
+
+@(test)
+game_surface_compile_q1_water_leaf :: proc(t: ^testing.T) {
+	if !gsc_have_q12_tools("Quake 1 surface compile test") do return
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := gsc_make_room(&s)
+	gsc_add_surface_box(&s, "Water", {-2, 1, -2}, mat, scene.Game_Surface.Water)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+
+	root := strings.concatenate({test_temp_path(t), "/odinray-q1-surfaces"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
+	ok, msg := quake.export_level(&lvl, out_bsp, "")
+	testing.expectf(t, ok, "Quake 1 water level compiles with qbsp/vis/light: %s", msg)
+	defer if msg != "" do delete(msg)
+	if !ok do return
+	testing.expectf(t, msg == "", "Quake 1 water-only level has no export note: %q", msg)
+
+	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
+	testing.expect(t, rerr == nil && len(data) >= 4 + quake.BSP_LUMP_COUNT * 8, "Quake 1 BSP has a header")
+	if rerr != nil || len(data) < 4 + quake.BSP_LUMP_COUNT * 8 do return
+	version, lumps, hok := quake.read_bsp_header(data)
+	testing.expectf(t, hok && version == quake.BSP_VERSION, "compiled BSP is version 29, got %d", version)
+	if !hok || version != quake.BSP_VERSION do return
+
+	// BSP29 lump 10 is leaves; each dleaf_t is 28 bytes with int32 contents at offset 0.
+	leaf_lump := lumps[10]
+	leaf_ok := testing.expect(t, leaf_lump.offset >= 0 && leaf_lump.length >= 0 && leaf_lump.offset + leaf_lump.length <= len(data) && leaf_lump.length % 28 == 0,
+		"Quake 1 leaf lump is in range and made of 28-byte leaves")
+	if !leaf_ok do return
+	water_leaves, other_leaves := 0, 0
+	for at := leaf_lump.offset; at + 28 <= leaf_lump.offset + leaf_lump.length; at += 28 {
+		contents := i32(quake.read_le32(data, at))
+		if contents == -3 do water_leaves += 1
+		else do other_leaves += 1
+	}
+	testing.expectf(t, water_leaves > 0, "Quake 1 BSP has water leaves (contents -3), got %d", water_leaves)
+	testing.expectf(t, other_leaves > 0, "Quake 1 BSP has non-water leaves, got %d", other_leaves)
+}
+
+@(test)
+game_surface_compile_q2_brushes_and_texinfo :: proc(t: ^testing.T) {
+	if !gsc_have_q12_tools("Quake II surface compile test") do return
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := gsc_make_room(&s)
+	gsc_add_surface_box(&s, "Ladder", {0, 1, -2}, mat, scene.Game_Surface.Ladder)
+	gsc_add_surface_box(&s, "Water", {-2, 1, -2}, mat, scene.Game_Surface.Water)
+	gsc_add_surface_box(&s, "Slick", {2, 1, -2}, mat, scene.Game_Surface.Slick)
+	gsc_add_surface_box(&s, "NoCollision", {0, 1, 2}, mat, scene.Game_Surface.No_Collision)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+
+	root := strings.concatenate({test_temp_path(t), "/odinray-q2-surfaces"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
+	ok, msg := quake2.export_level(&lvl, out_bsp, "")
+	testing.expectf(t, ok, "Quake II surface level compiles with qbsp/vis/light: %s", msg)
+	defer if msg != "" do delete(msg)
+	if !ok do return
+	testing.expectf(t, strings.contains(msg, "surfaces skipped: no collision"),
+		"Quake II export note names skipped no collision: %q", msg)
+
+	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
+	testing.expect(t, rerr == nil && len(data) >= 8 + quake2.BSP_LUMP_COUNT * 8, "Quake II BSP has a header")
+	if rerr != nil || len(data) < 8 + quake2.BSP_LUMP_COUNT * 8 do return
+	version, lumps, hok := quake2.read_bsp_header(data)
+	testing.expectf(t, hok && version == quake2.BSP_VERSION, "compiled BSP is IBSP version 38, got %d", version)
+	if !hok || version != quake2.BSP_VERSION do return
+
+	// Quake II lump 5 is texinfo (76 bytes): flags int32 at 32, texture name at 40.
+	texinfo_lump := lumps[5]
+	tex_ok := testing.expect(t, texinfo_lump.offset >= 0 && texinfo_lump.length >= 0 && texinfo_lump.offset + texinfo_lump.length <= len(data) && texinfo_lump.length % 76 == 0,
+		"Quake II texinfo lump is in range and made of 76-byte entries")
+	if !tex_ok do return
+	warp_flags, slick_flags := false, false
+	for at := texinfo_lump.offset; at + 76 <= texinfo_lump.offset + texinfo_lump.length; at += 76 {
+		flags := quake.read_le32(data, at + 32)
+		if flags & u32(8) != 0 do warp_flags = true
+		if flags & u32(2) != 0 do slick_flags = true
+	}
+	testing.expect(t, warp_flags, "Quake II texinfo has SURF_WARP (8) for water")
+	testing.expect(t, slick_flags, "Quake II texinfo has SURF_SLICK (2) for slick")
+
+	// Quake II lump 14 is brushes (12 bytes): firstside, numsides, contents int32 at 8.
+	brush_lump := lumps[14]
+	brush_ok := testing.expect(t, brush_lump.offset >= 0 && brush_lump.length >= 0 && brush_lump.offset + brush_lump.length <= len(data) && brush_lump.length % 12 == 0,
+		"Quake II brush lump is in range and made of 12-byte entries")
+	if !brush_ok do return
+	ladder_brush, water_brush := false, false
+	for at := brush_lump.offset; at + 12 <= brush_lump.offset + brush_lump.length; at += 12 {
+		contents := quake.read_le32(data, at + 8)
+		if contents & u32(0x20000000) != 0 do ladder_brush = true
+		if contents & u32(32) != 0 do water_brush = true
+	}
+	testing.expect(t, ladder_brush, "Quake II brush has CONTENTS_LADDER (0x20000000)")
+	testing.expect(t, water_brush, "Quake II brush has CONTENTS_WATER (32)")
+}
+
+@(test)
+game_surface_compile_q3_shader_flags :: proc(t: ^testing.T) {
+	if quake.find_q3map2_bin() == "" {
+		fmt.printf("note: q3map2 not found in tools/bin; skipping Quake III surface compile test\n")
+		return
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := gsc_make_room(&s)
+	gsc_add_surface_box(&s, "NoCollision", {0, 1, 2}, mat, scene.Game_Surface.No_Collision)
+	gsc_add_surface_box(&s, "Water", {-2, 1, -2}, mat, scene.Game_Surface.Water)
+	gsc_add_surface_box(&s, "Slick", {2, 1, -2}, mat, scene.Game_Surface.Slick)
+	gsc_add_surface_box(&s, "Ladder", {0, 1, -2}, mat, scene.Game_Surface.Ladder)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+
+	root := strings.concatenate({test_temp_path(t), "/odinray-q3-surfaces"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
+	ok, msg := quake3.export_level(&lvl, out_bsp, "", .Quake3)
+	testing.expectf(t, ok, "Quake III surface level compiles with q3map2: %s", msg)
+	defer if msg != "" do delete(msg)
+	if !ok do return
+	testing.expectf(t, strings.contains(msg, "surfaces skipped: ladder"),
+		"Quake III export note names skipped ladder: %q", msg)
+	testing.expectf(t, !strings.contains(msg, "water") && !strings.contains(msg, "slick") && !strings.contains(msg, "nonsolid"),
+		"Quake III export note mentions only ladder, not water/slick/nonsolid: %q", msg)
+
+	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
+	testing.expect(t, rerr == nil && len(data) >= 8 + quake3.BSP_LUMP_COUNT * 8, "Quake III BSP has a header")
+	if rerr != nil || len(data) < 8 + quake3.BSP_LUMP_COUNT * 8 do return
+	version, lumps, hok := quake3.read_bsp_header(data)
+	testing.expectf(t, hok && version == quake3.BSP_VERSION, "compiled BSP is IBSP version 46, got %d", version)
+	if !hok || version != quake3.BSP_VERSION do return
+
+	// Quake III lump 1 is shaders (72 bytes): 64-byte NUL-terminated name, surface flags at 64,
+	// content flags at 68.
+	shader_lump := lumps[1]
+	shader_ok := testing.expect(t, shader_lump.offset >= 0 && shader_lump.length >= 0 && shader_lump.offset + shader_lump.length <= len(data) && shader_lump.length % 72 == 0,
+		"Quake III shader lump is in range and made of 72-byte entries")
+	if !shader_ok do return
+	water_shader, slick_shader, nonsolid_shader, ladder_shader := false, false, false, false
+	for at := shader_lump.offset; at + 72 <= shader_lump.offset + shader_lump.length; at += 72 {
+		raw_name := data[at : at + 64]
+		n := 0
+		for n < 64 && raw_name[n] != 0 do n += 1
+		name := string(raw_name[:n])
+		surface_flags := quake.read_le32(data, at + 64)
+		content_flags := quake.read_le32(data, at + 68)
+		if strings.has_suffix(name, "_water") && content_flags & u32(0x20) != 0 do water_shader = true
+		if strings.has_suffix(name, "_slick") && surface_flags & u32(0x2) != 0 do slick_shader = true
+		if strings.has_suffix(name, "_nonsolid") && surface_flags & u32(0x4000) != 0 do nonsolid_shader = true
+		if strings.has_suffix(name, "_ladder") do ladder_shader = true
+	}
+	testing.expect(t, water_shader, "Quake III water shader has CONTENTS_WATER (0x20) in its content flags")
+	testing.expect(t, slick_shader, "Quake III slick shader has SURF_SLICK (0x2) in its surface flags")
+	testing.expect(t, nonsolid_shader, "Quake III nonsolid shader has SURF_NONSOLID (0x4000) in its surface flags")
+	testing.expect(t, !ladder_shader, "Quake III BSP has no _ladder shader variant (ladders are skipped)")
+}

@@ -8,6 +8,7 @@ import "core:strings"
 import "src:games/quake"
 import "src:maths"
 import "src:levels"
+import "src:scene"
 
 SKYBOX_SUFFIXES :: [6]string{"bk", "dn", "ft", "lf", "rt", "up"}
 
@@ -34,6 +35,29 @@ material_image_name :: proc(dir: string, index: int) -> string {
 	return fmt.tprintf("textures/%s/mat%d.tga", dir, index)
 }
 
+// Suffix appended to a material's map/shader name for non-solid game surfaces. Quake III
+// gets surface behaviour from shaders, not the numeric flags on .map faces.
+q3_surface_suffix :: proc(surface: scene.Game_Surface) -> string {
+	switch surface {
+	case .No_Collision: return "_nonsolid"
+	case .Water:        return "_water"
+	case .Slick:        return "_slick"
+	case .Solid, .Ladder:
+		return ""
+	}
+	return ""
+}
+
+q3_material_surface_map_name :: proc(dir: string, material: int, surface: scene.Game_Surface) -> string {
+	suffix := q3_surface_suffix(surface)
+	if suffix == "" do return material_map_name(dir, material)
+	return fmt.tprintf("%s%s", material_map_name(dir, material), suffix)
+}
+
+q3_material_surface_shader_name :: proc(dir: string, material: int, surface: scene.Game_Surface) -> string {
+	return fmt.tprintf("textures/%s", q3_material_surface_map_name(dir, material, surface))
+}
+
 skybox_name :: proc(dir, suffix: string) -> string {
 	return fmt.tprintf("env/%s_%s.tga", dir, suffix)
 }
@@ -49,12 +73,17 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 			write_glass_shader(&b, dir, i, lvl.materials[i].transmission)
 			continue
 		}
-		strings.write_string(&b, material_shader_name(dir, i))
-		strings.write_string(&b, "\n{\n\tqer_editorimage ")
-		strings.write_string(&b, material_image_name(dir, i))
-		strings.write_string(&b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
-		strings.write_string(&b, material_image_name(dir, i))
-		strings.write_string(&b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n}\n\n")
+		write_base_material_shader(&b, dir, i)
+	}
+	seen_variants := make(map[[2]int]bool)
+	defer delete(seen_variants)
+	for solid in lvl.solids {
+		if solid.material < 0 do continue
+		if solid.surface != .No_Collision && solid.surface != .Water && solid.surface != .Slick do continue
+		key := [2]int{solid.material, int(solid.surface)}
+		if key in seen_variants do continue
+		seen_variants[key] = true
+		write_surface_variant_shader(&b, dir, solid.material, solid.surface)
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
@@ -102,6 +131,50 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	strings.write_string(&b, trigger_shader_name(dir))
 	strings.write_string(&b, "\n{\n\tsurfaceparm nodraw\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tsurfaceparm nonsolid\n\tsurfaceparm trans\n\tsurfaceparm trigger\n}\n")
 	return strings.to_string(b)
+}
+
+@(private)
+write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int) {
+	strings.write_string(b, material_shader_name(dir, index))
+	strings.write_string(b, "\n{\n\tqer_editorimage ")
+	strings.write_string(b, material_image_name(dir, index))
+	write_base_material_stages(b, dir, index)
+	strings.write_string(b, "}\n\n")
+}
+
+@(private)
+write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int) {
+	strings.write_string(b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
+	strings.write_string(b, material_image_name(dir, index))
+	strings.write_string(b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n")
+}
+
+@(private)
+write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: int, surface: scene.Game_Surface) {
+	strings.write_string(b, q3_material_surface_shader_name(dir, index, surface))
+	strings.write_string(b, "\n{\n\tqer_editorimage ")
+	strings.write_string(b, material_image_name(dir, index))
+	switch surface {
+	case .No_Collision:
+		strings.write_string(b, "\n\tsurfaceparm nonsolid")
+		write_base_material_stages(b, dir, index)
+	case .Slick:
+		strings.write_string(b, "\n\tsurfaceparm slick")
+		write_base_material_stages(b, dir, index)
+	case .Water:
+		strings.write_string(b, "\n\tqer_trans 0.5")
+		strings.write_string(b, "\n\tsurfaceparm water")
+		strings.write_string(b, "\n\tsurfaceparm trans")
+		strings.write_string(b, "\n\tsurfaceparm nomarks")
+		strings.write_string(b, "\n\tsurfaceparm nosteps")
+		strings.write_string(b, "\n\tcull none")
+		strings.write_string(b, "\n\t{\n\t\tmap ")
+		strings.write_string(b, material_image_name(dir, index))
+		strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const 0.5\n\t}\n")
+	case .Solid, .Ladder:
+		return
+	}
+	strings.write_string(b, "}\n\n")
 }
 
 // How opaque glass looks in Quake III, for its shader and the game preview: 1 for a solid material.

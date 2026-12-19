@@ -16,20 +16,15 @@ ENTITY_PLAYER_DEATHMATCH :: "info_player_deathmatch"
 ENTITY_PLAYER_START :: "info_player_start"
 ENTITY_LIGHT :: "light"
 
-Q3_CONTENTS_WATER :: 32
-Q3_SURF_NONSOLID :: 0x4000
-Q3_SURF_LADDER :: 0x8
-Q3_SURF_SLICK :: 0x2
-Q3_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Ladder, .Water, .Slick}
+Q3_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Water, .Slick}
 
-// Quake III / OpenArena can target every game surface.
+// Quake III / OpenArena has no ladder surface, so ladders are reported skipped.
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
 	return levels.surface_note(lvl, Q3_SURFACES_SUPPORTED, allocator)
 }
 
 @(private)
 q3_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder) {
-	_ = surface   // Quake III keeps the material texture; the face tail carries the surface
 	if material == CLIP_MATERIAL {
 		strings.write_string(b, clip_map_name(dir))
 	} else if material == TRIGGER_MATERIAL {
@@ -37,25 +32,15 @@ q3_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 	} else if material < 0 {
 		strings.write_string(b, sky_map_name(dir))
 	} else {
-		strings.write_string(b, material_map_name(dir, material))
+		// Quake III gets surface behaviour from the shader name, not the face flags.
+		strings.write_string(b, q3_material_surface_map_name(dir, material, surface))
 	}
 }
 
 @(private)
 q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
-	_, _ = material, transmission   // the shader script makes glass see-through
-	switch surface {
-	case .No_Collision:
-		fmt.sbprintf(b, " 0 %d 0\n", Q3_SURF_NONSOLID)
-	case .Ladder:
-		fmt.sbprintf(b, " 0 %d 0\n", Q3_SURF_LADDER)
-	case .Water:
-		fmt.sbprintf(b, " %d 0 0\n", Q3_CONTENTS_WATER)
-	case .Slick:
-		fmt.sbprintf(b, " 0 %d 0\n", Q3_SURF_SLICK)
-	case .Solid:
-		strings.write_string(b, " 0 0 0\n")
-	}
+	_, _, _ = material, transmission, surface   // shaders, not face flags, carry contents/surface
+	strings.write_string(b, " 0 0 0\n")
 }
 
 @(private)

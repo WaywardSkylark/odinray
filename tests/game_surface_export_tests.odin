@@ -206,55 +206,97 @@ game_surface_q2_solid_glass_is_unchanged :: proc(t: ^testing.T) {
 
 @(test)
 game_surface_q3_surface_tails_and_note :: proc(t: ^testing.T) {
+	// One material on all five surfaces, so the surface suffix alone names each variant shader.
 	s: scene.Scene
 	defer scene.destroy(&s)
-	gse_box_scene(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.5, 0.6}, roughness = 1})
+	for surface in scene.Game_Surface {
+		id := scene.add_node(&s, fmt.tprintf("Box%d", int(surface)), scene.Shape(scene.Box{size = {2, 2, 2}}),
+			{f32(int(surface)) * 3, 1, 0}, mat)
+		scene.find_node(&s, id).game_surface = surface
+	}
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
 	gse_check_box_solids(t, &lvl)
 
+	testing.expectf(t, quake3.q3_surface_suffix(.Solid) == "", "solid has no surface suffix")
+	testing.expectf(t, quake3.q3_surface_suffix(.Ladder) == "", "ladder keeps the base material suffix")
+	testing.expectf(t, quake3.q3_surface_suffix(.No_Collision) == "_nonsolid", "no collision gets the nonsolid suffix")
+	testing.expectf(t, quake3.q3_surface_suffix(.Water) == "_water", "water gets the water suffix")
+	testing.expectf(t, quake3.q3_surface_suffix(.Slick) == "_slick", "slick gets the slick suffix")
+	testing.expectf(t, quake3.q3_material_surface_map_name("odinray", 0, .Water) == "odinray/mat0_water", "surface map name")
+	testing.expectf(t, quake3.q3_material_surface_shader_name("odinray", 0, .Slick) == "textures/odinray/mat0_slick", "surface shader name")
+
 	res := quake3.build_map(&lvl)
 	defer delete(res.text)
-	counts := [5]int{}
+	base_faces, nonsolid_faces, water_faces, slick_faces := 0, 0, 0, 0
 	sky_faces := 0
 	for line in strings.split_lines(res.text, context.temp_allocator) {
 		trimmed := strings.trim_space(line)
 		if !strings.has_prefix(trimmed, "(") do continue
 		face, ok := quake.read_map_face(trimmed)
 		if !testing.expectf(t, ok, "Quake III face parses: %s", trimmed) do continue
-		if face.texture == "odinray/sky" {
+		testing.expectf(t, face.has_extras && face.contents == 0 && face.surface == 0 && face.value == 0,
+			"Quake III face tail is 0 0 0, got %d %d %d", face.contents, face.surface, face.value)
+		testing.expectf(t, !strings.has_prefix(face.texture, "textures/") && !strings.contains(face.texture, ".tga"),
+			"Quake III map face uses a relative texture token: %q", face.texture)
+		switch face.texture {
+		case "odinray/sky":
 			sky_faces += 1
-			testing.expectf(t, face.has_extras && face.contents == 0 && face.surface == 0 && face.value == 0,
-				"Quake III seal sky tail stays 0 0 0: %d %d %d", face.contents, face.surface, face.value)
-			continue
-		}
-		idx := gse_mat_index(face.texture, "odinray/mat")
-		if idx < 0 || idx >= 5 {
+		case "odinray/mat0":
+			base_faces += 1
+		case "odinray/mat0_nonsolid":
+			nonsolid_faces += 1
+		case "odinray/mat0_water":
+			water_faces += 1
+		case "odinray/mat0_slick":
+			slick_faces += 1
+		case:
 			testing.expectf(t, false, "unexpected Quake III texture %q", face.texture)
-			continue
 		}
-		counts[idx] += 1
-		want_contents, want_surface: int
-		switch scene.Game_Surface(idx) {
-		case .Solid:        want_contents, want_surface = 0, 0
-		case .No_Collision: want_contents, want_surface = 0, 0x4000
-		case .Ladder:       want_contents, want_surface = 0, 0x8
-		case .Water:        want_contents, want_surface = 32, 0
-		case .Slick:        want_contents, want_surface = 0, 0x2
-		}
-		testing.expectf(t, face.has_extras && face.contents == want_contents && face.surface == want_surface && face.value == 0,
-			"Quake III %v face tail is %d %d 0, got %d %d %d", scene.Game_Surface(idx),
-			want_contents, want_surface, face.contents, face.surface, face.value)
 	}
-	for surface in scene.Game_Surface {
-		i := int(surface)
-		testing.expectf(t, counts[i] == 6, "Quake III box %v has six faces, got %d", surface, counts[i])
-	}
+	testing.expectf(t, base_faces == 12, "solid and ladder boxes use base mat0, got %d faces", base_faces)
+	testing.expectf(t, nonsolid_faces == 6, "no collision box uses mat0_nonsolid, got %d faces", nonsolid_faces)
+	testing.expectf(t, water_faces == 6, "water box uses mat0_water, got %d faces", water_faces)
+	testing.expectf(t, slick_faces == 6, "slick box uses mat0_slick, got %d faces", slick_faces)
 	testing.expectf(t, sky_faces == 36, "Quake III seal has 36 sky faces, got %d", sky_faces)
 
 	note := quake3.skipped_surface_note(&lvl)
 	defer if note != "" do delete(note)
-	testing.expectf(t, note == "", "Quake III supports every surface: %q", note)
+	testing.expectf(t, note == "surfaces skipped: ladder", "Quake III skips ladders: %q", note)
+
+	shader := quake3.build_shader(&lvl)
+	defer delete(shader)
+	for name in ([3]string{"textures/odinray/mat0_nonsolid\n", "textures/odinray/mat0_water\n", "textures/odinray/mat0_slick\n"}) {
+		testing.expectf(t, strings.count(shader, name) == 1, "exactly one %s variant shader", strings.trim_space(name))
+	}
+	block_at := strings.index(shader, "textures/odinray/mat0_nonsolid\n")
+	if block_at >= 0 {
+		block := shader[block_at:]
+		block = block[:strings.index(block, "\n}\n") + 3]
+		testing.expect(t, strings.contains(block, "surfaceparm nonsolid"), "nonsolid variant has surfaceparm nonsolid")
+		for want in ([]string{"map $lightmap", "blendFunc GL_DST_COLOR GL_ZERO", "qer_editorimage textures/odinray/mat0.tga"}) {
+			testing.expectf(t, strings.contains(block, want), "nonsolid variant has %q:\n%s", want, block)
+		}
+	}
+	block_at = strings.index(shader, "textures/odinray/mat0_slick\n")
+	if block_at >= 0 {
+		block := shader[block_at:]
+		block = block[:strings.index(block, "\n}\n") + 3]
+		testing.expect(t, strings.contains(block, "surfaceparm slick"), "slick variant has surfaceparm slick")
+		for want in ([]string{"map $lightmap", "blendFunc GL_DST_COLOR GL_ZERO"}) {
+			testing.expectf(t, strings.contains(block, want), "slick variant has %q:\n%s", want, block)
+		}
+	}
+	block_at = strings.index(shader, "textures/odinray/mat0_water\n")
+	if block_at >= 0 {
+		block := shader[block_at:]
+		block = block[:strings.index(block, "\n}\n") + 3]
+		for want in ([]string{"surfaceparm water", "surfaceparm trans", "surfaceparm nomarks", "surfaceparm nosteps", "qer_trans 0.5", "cull none", "blendFunc blend", "alphaGen const 0.5", "map textures/odinray/mat0.tga"}) {
+			testing.expectf(t, strings.contains(block, want), "water variant has %q:\n%s", want, block)
+		}
+		testing.expect(t, !strings.contains(block, "$lightmap"), "water variant draws its blended stage without a lightmap stage")
+	}
 }
 
 @(test)
