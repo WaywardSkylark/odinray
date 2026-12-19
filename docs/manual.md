@@ -16,14 +16,20 @@ starts again whenever you move the camera.
 - **Title bar** (top): odinray's name, the scene's name (a `*` after it means unsaved changes),
   the **File** menu, **Undo** and **Redo**, and on the right **Game!** (see **Seeing it as the
   game does** under Level), **Render!** (the same as R; it reads **Back** while the render shows)
-  and **Keys** (the same as F1).
+  and **Keys** (the same as F1). In the middle it counts the scene's **Triangles** and the
+  selected thing's; type a number in **Budget** and the count turns red when the scene goes over
+  it (blank or `off` turns the budget off; it is saved with the scene).
 - **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Rig, Sky
   and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
   controls. Shape and Look ask you to click a thing first when nothing is selected.
 - **Things shelf** (right): everything in the scene, each with a little picture (shapes
   in their own colour); click one to select it, and use the mouse wheel when the list is long. The `>`
-  button folds the shelf away for a bigger picture, and `<` brings it back.
+  button folds the shelf away for a bigger picture, and `<` brings it back. The shelf is a tree:
+  what a group or boolean holds sits indented under it, and the arrow at a row's left folds it
+  away or opens it. A small filled square marks a model that has animation, a hollow one a
+  **Reference** guide. **Find** shows the things whose name holds what you type, under their
+  parents.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
   paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
@@ -45,6 +51,10 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Mouse wheel | move the camera in or out |
 | Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
+| Right-drag a shape | lift or lower it, straight up and down |
+| Middle-drag a shape | slide it along one floor line (X or Z, whichever you move along first) |
+| Hold Ctrl while dragging | snap the move to tidy steps |
+| Type a number while dragging | move exactly that far; let go to keep it |
 | Click the ground or sky | select nothing |
 | R | switch between the fast view and the raytraced picture; back from Game! |
 | F | turn the camera onto the selection (in edit mode, onto the picked parts) |
@@ -144,6 +154,13 @@ The Shape drawer moves, sizes and turns the selected thing.
   the angle from the middle of its cone to the edge. A spot points straight down; **Turn** and
   **Tilt** aim it, and the view draws its cone. Drag the bulb in the view to move it sideways.
 - **Look at it** (or F): turn the camera onto the selected thing.
+- For a sphere, cylinder, cone or torus: **Sides** sets how many sides it is drawn and exported
+  with (24 to start with), and **About** takes a number of triangles and picks the most sides that
+  stay at or under it. The raytraced render keeps truly round shapes whatever Sides says. Levels
+  exported from a scene that never changed Sides come out as before.
+- **Reference** turns the thing into a guide: it is drawn dimmer, points still snap to it, clicks
+  in the picture pass through it (select it from the shelf), and it is left out of the render,
+  the triangle count and exported levels. What it holds is not affected.
 
 ## Editing a shape
 
@@ -203,6 +220,9 @@ The buttons change with what is picked:
 Each change is one undo step. An animated model shows frame 0 while you edit it, and moving
 points moves them by the same amount in every frame.
 
+After **Extrude**, **Inset**, **Flip** or **Subdivide** on faces, pick other faces and press
+**Again** (or the `.` key) to do the same to them; an extrude goes as far as the last one.
+
 ## Sculpting terrain
 
 - Select a terrain (or add one with the Hills stamp), choose the Shape tool and press **Sculpt**.
@@ -253,6 +273,27 @@ The Look drawer sets the selected thing's material.
 - A model with no picture gets a white one. Saving the scene writes painted pictures as PNG files
   beside it and never changes the original picture file.
 
+The card's top line chooses what a drag paints: **Picture** (the brush above), **Colours** or
+**Tiles**.
+
+- **Colours** paints a colour at each corner of the model's faces; the colours blend across each
+  face. The drawer has the colour, the brush size and **Strength**. **Prelight** on the card
+  fills these colours with the scene's own light (sun, lamps, shadows), so the model looks lit
+  without any live light, the way early 3D games did it; **Clear** takes the colours away.
+  **Shadows** and **Grey** choose whether Prelight casts shadows and whether it keeps the light's
+  colour. To prelight only some faces, pick them in edit mode, leave it, and the button reads
+  **Prelight picked**. glTF files keep the colours; OBJ, Quake models and levels do not.
+- **Tiles** textures a model from one small sheet of square tiles. Click a tile on the sheet,
+  then click faces of the model (or drag across several): each face shows the whole tile.
+  **Turn** and **Mirror** change the faces just done and the next ones; **Size** sets the tile to
+  8, 16 or 32 pixels. Drag on the big tile to draw its pixels in the paint colour. **Lay flat**
+  spreads one tile over a stretch of faces: click where its top left, top right and bottom left
+  corners go. **Load tile picture...** uses your own picture (8 to 256 pixels a side) as the
+  sheet, and **16 colours** / **256 colours** bring the sheet down to that many.
+- **Places...** (on Picture) shows the model's picture with the outlines of its faces on it:
+  the faces picked in edit mode, or all of them. Drag to move them, in steps of the **Grid**;
+  **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.
+
 ## Rig
 
 The Rig tool poses a model with bones.
@@ -265,8 +306,7 @@ The Rig tool poses a model with bones.
   becomes a child of the selected bone; with none selected it starts a new chain of its own.
 - Rename a bone in the text box above the buttons; Enter or a click elsewhere keeps the name.
 - **Delete**, beside Add bone, removes the selected bone. **Reset bone** and **Reset pose**, side
-  by side, clear one bone's pose or every bone's pose. **Keep pose as frame** stores the pose as a
-  new animation frame. **Auto weights** makes the nearby points follow each bone. Every change can
+  by side, clear one bone's pose or every bone's pose. **Auto weights** makes the nearby points follow each bone. Every change can
   be undone.
 - **Weights** shows the selected bone's weights as a colour map on the model; drag on the model to
   paint them, and the pose follows as you paint. **Add**, **Subtract** and **Smooth** choose what
@@ -274,6 +314,20 @@ The Rig tool poses a model with bones.
   the weights change and **Soft** how quickly the edge fades. Turn Weights off to go back to
   posing. Each brush drag is one undo step.
 - **X-ray** lets the weight brush reach points on the far side of the model.
+- Dragging a hand or foot (a bone at the end of a chain with two bones above it) pulls it toward
+  the pointer and the two bones above bend to follow. Shift+drag turns it instead.
+- Animation: move the **Frame** slider to a frame, pose the model, and press **Key** to keep that
+  pose there. Between keys the pose blends; the button beside Key chooses how the stretch after a
+  key runs: **Smooth**, **Linear**, **Step** (hold, then jump) or **Flat** (ease out and in).
+  **Del key** forgets the keys at the frame shown. **Play** runs the frames at 10 a second, and
+  **Loop** makes the last key blend back to the first. Moving the slider drops a pose you have
+  not keyed. Quake model files get one frame per frame of the animation; glTF files get it as an
+  animation on the bones.
+- **Player** exports the model as a Quake III Arena player. Name a bone `waist` and a bone `head`
+  above it (a bone named `hand` holds the weapon); mark where each move starts with **Move** at
+  the frame shown (stand, walk, run, jump and so on; a move you leave out borrows the nearest
+  one); then **Export player** writes `NAME.pk3` beside the scene, 56 units tall. Put it in the
+  game's `baseq3` folder.
 
 ## Sky
 
@@ -326,6 +380,10 @@ it.
   III Arena and OpenArena need none. It is also where imported levels find their texture
   pictures. The folder is remembered on this computer.
 - **Light with odinray** (Quake III Arena and OpenArena): see below.
+- **Surface**, for a selected plain shape: **Solid**, **No collision** (seen, but walked
+  through), **Ladder**, **Water** or **Slick**. Each game takes the ones it has: Quake has water;
+  Quake II ladder, water and slick; Quake III Arena and OpenArena water, slick and no collision.
+  The export says which it left out.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
   folder for a scene that has not been saved) while you keep working. The drawer shows each step;
   **Cancel** stops it: a compiler is stopped at once, and odinray's own lighting step finishes
