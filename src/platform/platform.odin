@@ -15,6 +15,7 @@ Window :: struct {
 	fb_w, fb_h: int,
 	mouse_x, mouse_y: f32,   // the pointer, remembered between frames
 	held:       bool,        // the left button is down
+	other_held: int,         // the middle (2) or right (3) button is down, 0 when neither is
 	last_click_valid: bool,
 	last_click_ticks: u64,
 	last_click_x, last_click_y: f32,
@@ -32,6 +33,11 @@ Input :: struct {
 	released:      bool,   // the left button came up this frame
 	held:          bool,   // the left button is down
 	double_click:  bool,   // the left button went down twice close in time and place
+	// The middle (2) or right (3) button: which went down or came up this frame, and which is
+	// down. Kept apart from the left button's fields, which everything else reads.
+	other_pressed:  int,
+	other_released: int,
+	other_held:     int,
 	undo, redo:    bool,   // Ctrl+Z; Ctrl+Y or Ctrl+Shift+Z
 	new_scene:     bool,   // Ctrl+N
 	open_scene:    bool,   // Ctrl+O
@@ -51,6 +57,7 @@ Input :: struct {
 	shift:         bool,   // a Shift key is held
 	ctrl:          bool,   // a Ctrl key is held
 	axis:          int,    // X, Y or Z was pressed: 1, 2 or 3
+	again:         bool,   // . (full stop): editing, do the last face action again
 	// While a text field has the keyboard (poll's `typing`): what was typed, and the editing keys.
 	text:          [32]u8,
 	text_len:      int,
@@ -136,11 +143,18 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 				w.last_click_ticks, w.last_click_x, w.last_click_y = now, x, y
 				w.held = true
 				input.pressed = true
+			} else if b := other_button(e.button.button); b != 0 && w.other_held == 0 && !w.held {
+				w.mouse_x, w.mouse_y = e.button.x, e.button.y
+				w.other_held = b
+				input.other_pressed = b
 			}
 		case .MOUSE_BUTTON_UP:
 			if e.button.button == sdl.BUTTON_LEFT {
 				w.held = false
 				input.released = true
+			} else if b := other_button(e.button.button); b != 0 && b == w.other_held {
+				w.other_held = 0
+				input.other_released = b
 			}
 		case .MOUSE_WHEEL:
 			input.wheel += e.wheel.y
@@ -195,10 +209,12 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_L:      input.connected_pick = true
 			case sdl.K_F1:     input.help = true
 			case sdl.K_DELETE: input.delete = true
+			case sdl.K_PERIOD, sdl.K_KP_PERIOD: input.again = true
 			}
 		}
 	}
 	input.mouse_x, input.mouse_y, input.held = w.mouse_x, w.mouse_y, w.held
+	input.other_held = w.other_held
 	input.shift = sdl.GetModState() & sdl.KMOD_SHIFT != {}
 	input.ctrl = sdl.GetModState() & sdl.KMOD_CTRL != {}
 	return
@@ -216,3 +232,13 @@ set_title :: proc(w: ^Window, title: cstring) { sdl.SetWindowTitle(w.window, tit
 
 // Rest for a moment when there is nothing new to show, so an idle window uses no CPU.
 rest :: proc(ms: int) { sdl.DelayNS(u64(ms) * 1_000_000) }
+
+// 2 for the middle button, 3 for the right one, 0 for any other.
+@(private = "file")
+other_button :: proc(button: u8) -> int {
+	switch button {
+	case sdl.BUTTON_MIDDLE: return 2
+	case sdl.BUTTON_RIGHT:  return 3
+	}
+	return 0
+}
