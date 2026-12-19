@@ -56,10 +56,17 @@ curve_mirrored :: proc(curve: levels.Curve) -> bool {
 
 @(private)
 curve_patchable :: proc(curve: levels.Curve) -> bool {
+	if curve.surface == .Water || curve.surface == .Slick do return false
 	if curve.radius <= 0 do return false
 	if curve.kind != .Sphere && curve.height <= 0 do return false
 	s := curve.transform.scale
 	return abs(s.x) > 1e-6 && abs(s.y) > 1e-6 && abs(s.z) > 1e-6
+}
+
+// No-collision curves still emit their patches but need no player-clipping inset brush.
+@(private)
+curve_needs_clip_brush :: proc(curve: levels.Curve) -> bool {
+	return curve.surface != .No_Collision
 }
 
 // World-size texture coordinates for patch surfaces: one texture tile spans 64*material_scale
@@ -315,6 +322,7 @@ make_curve_clip_brush :: proc(curve: levels.Curve) -> (brush: quake.Map_Brush, o
 		{0, 2, 3, 1},
 	}
 	brush.material = CLIP_MATERIAL
+	brush.surface = .Solid
 	for f in faces {
 		pts: [4]scene.Vec3
 		fc: scene.Vec3

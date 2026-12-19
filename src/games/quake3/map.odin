@@ -8,6 +8,7 @@ import "core:math/linalg"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
+import "src:scene"
 
 // Quake III entity class names used by the level exporter.
 ENTITY_WORLDSPAWN :: "worldspawn"
@@ -15,8 +16,15 @@ ENTITY_PLAYER_DEATHMATCH :: "info_player_deathmatch"
 ENTITY_PLAYER_START :: "info_player_start"
 ENTITY_LIGHT :: "light"
 
+Q3_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Water, .Slick}
+
+// Quake III / OpenArena has no ladder surface, so ladders are reported skipped.
+skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
+	return levels.surface_note(lvl, Q3_SURFACES_SUPPORTED, allocator)
+}
+
 @(private)
-q3_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
+q3_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder) {
 	if material == CLIP_MATERIAL {
 		strings.write_string(b, clip_map_name(dir))
 	} else if material == TRIGGER_MATERIAL {
@@ -24,13 +32,14 @@ q3_write_texture_name :: proc(material: int, dir: string, b: ^strings.Builder) {
 	} else if material < 0 {
 		strings.write_string(b, sky_map_name(dir))
 	} else {
-		strings.write_string(b, material_map_name(dir, material))
+		// Quake III gets surface behaviour from the shader name, not the face flags.
+		strings.write_string(b, q3_material_surface_map_name(dir, material, surface))
 	}
 }
 
 @(private)
-q3_write_face_tail :: proc(material: int, transmission: f32, b: ^strings.Builder) {
-	_, _ = material, transmission   // the shader script makes glass see-through
+q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+	_, _, _ = material, transmission, surface   // shaders, not face flags, carry contents/surface
 	strings.write_string(b, " 0 0 0\n")
 }
 
@@ -95,6 +104,7 @@ q3_before_seal :: proc(b: ^quake.Map_Builder, user_data: rawptr) {
 	for curve in ctx.lvl.curves {
 		if !curve_patchable(curve) do continue
 		include_curve_bounds(b, curve)
+		if !curve_needs_clip_brush(curve) do continue
 		if clip, ok := make_curve_clip_brush(curve); ok {
 			append(&b.brushes, clip)
 			b.clip_brushes += 1
@@ -115,7 +125,7 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 		grids, ok := build_curve_grids(curve, material_scale)
 		if ok {
 			for &grid in grids {
-				write_patch_def2(b, &grid, curve.material, levels.asset_dir(ctx.lvl))
+				write_patch_def2(b, &grid, curve.material, levels.asset_dir(ctx.lvl), curve.surface)
 				bld.patches += 1
 			}
 		}

@@ -8,6 +8,16 @@ import "src:scene"
 import "src:ui"
 import "src:panellayout"
 
+// Whether the selected node is a plain shape that can carry a game surface: any Shape other
+// than an imported mesh model.
+level_surface_shape :: proc(n: ^scene.Node) -> bool {
+	if n == nil do return false
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return false
+	_, is_mesh := shape.(scene.Mesh_Ref)
+	return !is_mesh
+}
+
 level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
 	X :: panellayout.CONTENT_X
@@ -92,6 +102,24 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)
 	if hint_full != "" do ui.tooltip(c, X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H, hint_full)
 
+	// Game surface for the selected plain shape; models and marker nodes have none.
+	if level_surface_shape(n) {
+		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, panellayout.LEVEL_SURFACE_LABEL)
+		surface_x := X + panellayout.LEVEL_SURFACE_LABEL_W
+		surface_w := W - panellayout.LEVEL_SURFACE_LABEL_W
+		current := int(n.game_surface)
+		choice := ui.dropdown(c, 254, surface_x, panellayout.LEVEL_SURFACE_Y, surface_w,
+			panellayout.LEVEL_SURFACE_H, scene.GAME_SURFACE_NAMES[:], current)
+		if choice != current {
+			scene.set_game_surface(s, history, selected, scene.Game_Surface(choice))
+		}
+		ui.tooltip(c, X, panellayout.LEVEL_SURFACE_Y, W, panellayout.LEVEL_SURFACE_H,
+			"Game surface for this shape in exported levels: solid, no collision, ladder, water or slick. Each game exports what it has.")
+	} else {
+		surface_clip := ui.Rect{X, panellayout.LEVEL_SURFACE_LABEL_Y, W, ui.GLYPH_H}
+		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, "Surface: select a shape", true, &surface_clip)
+	}
+
 	half := (W - 2) / 2
 	can_play := job_state == .Done
 	if ui.button(c, 214, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, "Play", nil, can_play) {
@@ -113,7 +141,6 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	play_clip := ui.Rect{X, panellayout.LEVEL_PLAY_MESSAGE_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_PLAY_MESSAGE_Y, level_play_status, true, &play_clip)
 
-	_ = n
 	return selected
 }
 

@@ -31,6 +31,7 @@ Solid :: struct {
 	faces:      [MAX_SOLID_FACES]Face,
 	face_count: int,
 	material:   int,   // index into Level.materials, or -1 for a solid with no material
+	surface:    scene.Game_Surface,   // game collision/surface type, applied to every face
 }
 
 Spawn :: struct {
@@ -81,6 +82,7 @@ Curve :: struct {
 	height:    f32,               // 0 for a sphere
 	material:  int,               // index into Level.materials
 	solid:     int,               // index in Level.solids for the curve's brush, or -1 if none
+	surface:   scene.Game_Surface,
 }
 
 Skipped_Counts :: struct {
@@ -103,6 +105,7 @@ Level :: struct {
 	lights:          [dynamic]Point_Light,
 	sun:             Sun,
 	have_sun:        bool,
+	surfaces_used:   [scene.Game_Surface]int,   // exported solids per non-solid game surface
 	background_color: scene.Vec3,
 	have_bounds:     bool,
 	have_geometry:   bool,
@@ -179,8 +182,9 @@ include_point :: proc(l: ^Level, p: scene.Vec3) {
 // Add a convex polygon face. n is the Newell normal of the polygon; it is turned away from the
 // solid's centroid so any winding (and mirrored scales) still give outward planes.
 @(private)
-add_face :: proc(l: ^Level, solid: ^Solid, pts: []scene.Vec3, centroid: scene.Vec3) {
+add_face :: proc(l: ^Level, solid: ^Solid, pts: []scene.Vec3, centroid: scene.Vec3, surface := scene.Game_Surface.Solid) {
 	if len(pts) < 3 do return
+	solid.surface = surface
 	n: scene.Vec3
 	fc: scene.Vec3
 	for p in pts {
@@ -206,7 +210,14 @@ add_face :: proc(l: ^Level, solid: ^Solid, pts: []scene.Vec3, centroid: scene.Ve
 }
 
 @(private)
-add_box :: proc(l: ^Level, xf: scene.Transform, size: scene.Vec3, material: int) {
+record_solid :: proc(l: ^Level, solid: Solid) {
+	if solid.face_count <= 0 do return
+	append(&l.solids, solid)
+	if solid.surface != .Solid do l.surfaces_used[solid.surface] += 1
+}
+
+@(private)
+add_box :: proc(l: ^Level, xf: scene.Transform, size: scene.Vec3, material: int, surface := scene.Game_Surface.Solid) {
 	h := size * 0.5
 	local := [8]scene.Vec3{
 		{-h.x, -h.y, -h.z}, { h.x, -h.y, -h.z}, { h.x,  h.y, -h.z}, {-h.x,  h.y, -h.z},
@@ -229,13 +240,13 @@ add_box :: proc(l: ^Level, xf: scene.Transform, size: scene.Vec3, material: int)
 	for f in faces {
 		pts: [4]scene.Vec3
 		for k in 0 ..< 4 do pts[k] = q[f[k]]
-		add_face(l, &solid, pts[:], centroid)
+		add_face(l, &solid, pts[:], centroid, surface)
 	}
-	if solid.face_count > 0 do append(&l.solids, solid)
+	record_solid(l, solid)
 }
 
 @(private)
-add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int) {
+add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid) {
 	SEGS :: 16
 	bottom, top: [SEGS]scene.Vec3
 	centroid: scene.Vec3
@@ -253,15 +264,15 @@ add_cylinder :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, materi
 	for i in 0 ..< SEGS {
 		j := (i + 1) % SEGS
 		pts := [4]scene.Vec3{bottom[i], bottom[j], top[j], top[i]}
-		add_face(l, &solid, pts[:], centroid)
+		add_face(l, &solid, pts[:], centroid, surface)
 	}
-	add_face(l, &solid, bottom[:], centroid)
-	add_face(l, &solid, top[:], centroid)
-	if solid.face_count > 0 do append(&l.solids, solid)
+	add_face(l, &solid, bottom[:], centroid, surface)
+	add_face(l, &solid, top[:], centroid, surface)
+	record_solid(l, solid)
 }
 
 @(private)
-add_cone :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int) {
+add_cone :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: int, surface := scene.Game_Surface.Solid) {
 	SEGS :: 16
 	base: [SEGS]scene.Vec3
 	centroid: scene.Vec3
@@ -278,14 +289,14 @@ add_cone :: proc(l: ^Level, xf: scene.Transform, radius, height: f32, material: 
 	for i in 0 ..< SEGS {
 		j := (i + 1) % SEGS
 		pts := [3]scene.Vec3{base[i], base[j], apex}
-		add_face(l, &solid, pts[:], centroid)
+		add_face(l, &solid, pts[:], centroid, surface)
 	}
-	add_face(l, &solid, base[:], centroid)
-	if solid.face_count > 0 do append(&l.solids, solid)
+	add_face(l, &solid, base[:], centroid, surface)
+	record_solid(l, solid)
 }
 
 @(private)
-add_prism :: proc(l: ^Level, top_arg, bottom_arg: [3]scene.Vec3, material: int) {
+add_prism :: proc(l: ^Level, top_arg, bottom_arg: [3]scene.Vec3, material: int, surface := scene.Game_Surface.Solid) {
 	top := top_arg
 	bottom := bottom_arg
 	centroid: scene.Vec3
@@ -294,21 +305,21 @@ add_prism :: proc(l: ^Level, top_arg, bottom_arg: [3]scene.Vec3, material: int) 
 	centroid /= 6
 	solid: Solid
 	solid.material = material
-	add_face(l, &solid, top[:], centroid)
-	add_face(l, &solid, bottom[:], centroid)
+	add_face(l, &solid, top[:], centroid, surface)
+	add_face(l, &solid, bottom[:], centroid, surface)
 	for i in 0 ..< 3 {
 		j := (i + 1) % 3
 		pts := [4]scene.Vec3{top[i], top[j], bottom[j], bottom[i]}
-		add_face(l, &solid, pts[:], centroid)
+		add_face(l, &solid, pts[:], centroid, surface)
 	}
-	if solid.face_count > 0 do append(&l.solids, solid)
+	record_solid(l, solid)
 }
 
 // Only the top surface is raytraced, so the solid terrain is a slab of triangular prisms down
 // to a fixed base.  Large height grids are sampled down to max_terrain_cells per axis so the
 // description stays compact enough for real-time level formats.
 @(private)
-add_terrain :: proc(l: ^Level, xf: scene.Transform, sh: scene.Heightfield, material: int, max_cells: int) {
+add_terrain :: proc(l: ^Level, xf: scene.Transform, sh: scene.Heightfield, material: int, max_cells: int, surface := scene.Game_Surface.Solid) {
 	resx, resz := sh.res[0], sh.res[1]
 	if resx < 2 || resz < 2 || len(sh.samples) < resx * resz do return
 	cells := max_cells
@@ -343,8 +354,8 @@ add_terrain :: proc(l: ^Level, xf: scene.Transform, sh: scene.Heightfield, mater
 			b10 := xf_point(xf, {x1, TERRAIN_BASE, z0})
 			b01 := xf_point(xf, {x0, TERRAIN_BASE, z1})
 			b11 := xf_point(xf, {x1, TERRAIN_BASE, z1})
-			add_prism(l, {p00, p10, p11}, {b00, b10, b11}, material)
-			add_prism(l, {p00, p11, p01}, {b00, b11, b01}, material)
+			add_prism(l, {p00, p10, p11}, {b00, b10, b11}, material, surface)
+			add_prism(l, {p00, p11, p01}, {b00, b11, b01}, material, surface)
 			l.terrain_prisms += 2
 		}
 	}
@@ -469,32 +480,33 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			}
 			mi := orig_mi
 			if mi < 0 || mi >= len(l.materials) do mi = 0
+			surface := n.game_surface
 			switch sh in k {
 			case scene.Box:
 				before := len(l.solids)
-				add_box(&l, xf, sh.size, mi)
+				add_box(&l, xf, sh.size, mi, surface)
 				if emits do append(&pending_lights, Pending_Light{kind = .Box, xf = xf, emission = emission, size = sh.size, solid = before if len(l.solids) > before else -1})
 			case scene.Cylinder:
 				before := len(l.solids)
-				add_cylinder(&l, xf, sh.radius, sh.height, mi)
+				add_cylinder(&l, xf, sh.radius, sh.height, mi, surface)
 				solid := before if len(l.solids) > before else -1
-				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid})
+				append(&l.curves, Curve{kind = .Cylinder, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cylinder, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Cone:
 				before := len(l.solids)
-				add_cone(&l, xf, sh.radius, sh.height, mi)
+				add_cone(&l, xf, sh.radius, sh.height, mi, surface)
 				solid := before if len(l.solids) > before else -1
-				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid})
+				append(&l.curves, Curve{kind = .Cone, transform = xf, radius = sh.radius, height = sh.height, material = mi, solid = solid, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Cone, xf = xf, emission = emission, radius = sh.radius, height = sh.height, solid = solid})
 			case scene.Heightfield:
-				add_terrain(&l, xf, sh, mi, options.max_terrain_cells)
+				add_terrain(&l, xf, sh, mi, options.max_terrain_cells, surface)
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Sphere:
 				before := len(l.solids)
 				// A glowing sphere is a lamp: its light entity sits at the centre, and a brush around it
 				// would leave the whole level unlit, so it keeps no brush.
-				if !emits do add_sphere(&l, xf, sh.radius, mi)
-				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1})
+				if !emits do add_sphere(&l, xf, sh.radius, mi, surface)
+				append(&l.curves, Curve{kind = .Sphere, transform = xf, radius = sh.radius, height = 0, material = mi, solid = before if len(l.solids) > before else -1, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Sphere, xf = xf, emission = emission, radius = sh.radius, solid = -1})
 			case scene.Torus:
 				l.skipped.tori += 1
@@ -503,7 +515,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				l.skipped.meshes += 1
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Plane:
-				append(&planes, Plane_Info{xf = xf, material = mi})
+				append(&planes, Plane_Info{xf = xf, material = mi, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			}
 		case scene.Player_Start:

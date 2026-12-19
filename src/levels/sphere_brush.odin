@@ -11,7 +11,7 @@ SPHERE_RINGS :: 6
 SPHERE_FACE_COUNT :: 2 + SPHERE_AROUND * (SPHERE_RINGS - 1)
 
 @(private)
-add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int) {
+add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int, surface := scene.Game_Surface.Solid) {
 	if radius <= 0 do return
 	verts: [SPHERE_AROUND * SPHERE_RINGS]scene.Vec3
 	for j in 0 ..< SPHERE_RINGS {
@@ -34,8 +34,8 @@ add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int) {
 		top[i] = verts[i]
 		bottom[i] = verts[(SPHERE_RINGS - 1) * SPHERE_AROUND + (SPHERE_AROUND - 1 - i)]
 	}
-	add_face(l, &solid, top[:], centroid)
-	add_face(l, &solid, bottom[:], centroid)
+	add_face(l, &solid, top[:], centroid, surface)
+	add_face(l, &solid, bottom[:], centroid, surface)
 	for j in 0 ..< SPHERE_RINGS - 1 {
 		for i in 0 ..< SPHERE_AROUND {
 			i2 := (i + 1) % SPHERE_AROUND
@@ -45,8 +45,8 @@ add_sphere :: proc(l: ^Level, xf: scene.Transform, radius: f32, material: int) {
 				verts[(j + 1) * SPHERE_AROUND + i2],
 				verts[(j + 1) * SPHERE_AROUND + i],
 			}
-			add_face(l, &solid, pts[:], centroid)
+			add_face(l, &solid, pts[:], centroid, surface)
 		}
 	}
-	if solid.face_count > 0 do append(&l.solids, solid)
+	record_solid(l, solid)
 }

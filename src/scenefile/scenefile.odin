@@ -421,6 +421,11 @@ write_node :: proc(w: Writer, node: scene.Node, mapping: []int, node_mesh_source
 		wstr(w, node.tag)
 		wline(w)
 	}
+	if node.game_surface != .Solid {
+		wstr(w, "  surface ")
+		wstr(w, scene.game_surface_key(node.game_surface))
+		wline(w)
+	}
 	if node.hidden {
 		wstr(w, "  hidden")
 		wline(w)
@@ -1346,6 +1351,14 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "tag":   // a parent mesh tag to attach at
 		if !need(r, 2) { return false }
 		s.nodes[current].tag = strings.clone(r.fields[1])
+	case "surface":   // a plain shape's game surface
+		if !need(r, 2) { return false }
+		surface, known := scene.game_surface_from_key(r.fields[1])
+		if !known {
+			fail(r, fmt.tprintf("unknown surface \"%s\"", r.fields[1]))
+			return false
+		}
+		s.nodes[current].game_surface = surface
 	case "frame":   // which animation frame a model shows; 0 is its first
 		if !need(r, 2) { return false }
 		shape, _ := s.nodes[current].kind.(scene.Shape)
