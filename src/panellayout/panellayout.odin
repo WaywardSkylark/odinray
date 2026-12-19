@@ -316,5 +316,13 @@ view_rect :: proc(w, h: int, shelf_open: bool) -> ui.Rect {
 // The x of stamp `i` in the tray.
 stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
 
+// The Sky tab's picture-size list, in the tray after the three quality stamps.
+RENDER_SIZE_LABEL :: "Picture size"
+RENDER_SIZE_LABEL_Y_IN :: 5
+RENDER_SIZE_Y_IN :: 16
+RENDER_SIZE_W :: 104
+RENDER_SIZE_H :: 18
+render_size_fits :: proc(w: int) -> bool { return stamp_x(3) + 2 + RENDER_SIZE_W + 4 + HELPER_MIN_W <= w }
+
 // How many stamps fit in the tray beside the helper in a window w pixels wide.
 stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }

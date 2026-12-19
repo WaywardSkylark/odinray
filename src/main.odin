@@ -1387,6 +1387,9 @@ main :: proc() {
 	}
 
 	rendering := false
+	big: []u32          // a render bigger than the window, whole; traced holds it shrunk to fit
+	defer delete(big)
+	big_stale := false
 	shots := 0
 	drawn_edit: u64 = 0          // the edit_count the viewport picture was drawn from; 0 is "never"
 	drawn_scene_number: u64 = game_scene_number
@@ -2412,10 +2415,18 @@ main :: proc() {
 			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
 		}
 		pixels := view.color
-		if render_quality != quality {   // a new preset means a new renderer; the picture starts again
+		// A new preset or picture size means a new renderer; the picture starts again. The big
+		// buffers live only while a bigger render shows.
+		want_w, want_h := w, h
+		if rendering && game_view.state != .Showing do want_w, want_h = render_size_pixels(render_size, w, h)
+		if render_quality != quality || render.out_w != want_w || render.out_h != want_h {
 			trace.destroy(&render)
-			render = trace.make_renderer_quality(w, h, quality)
+			render = trace.make_renderer_quality(want_w, want_h, quality)
 			render_quality = quality
+			delete(big)
+			big = nil
+			if want_w != w || want_h != h do big = make([]u32, want_w * want_h)
+			big_stale = true
 			changed = true
 		}
 		if game_view.state == .Showing {
@@ -2429,8 +2440,15 @@ main :: proc() {
 				changed = true
 			}
 		} else if rendering {
-			if trace.step(&render, &s) do changed = true
-			trace.resolve(&render, traced)
+			stepped := trace.step(&render, &s)
+			if stepped do changed = true
+			if len(big) == 0 {
+				trace.resolve(&render, traced)
+			} else if stepped || big_stale {   // a big picture is resolved and shrunk only when it changed
+				trace.resolve(&render, big)
+				fit_picture(big, render.out_w, render.out_h, traced, w, h)
+				big_stale = false
+			}
 			pixels = traced
 		} else {
 			game_drawn = false
@@ -2467,15 +2485,24 @@ main :: proc() {
 		if input.save_png {
 			shots += 1
 			name := fmt.tprintf("odinray-%03d.png", shots)
-			if !save_png(name, pixels, w, h) do fmt.eprintf("odinray: could not write %s\n", name)
+			saved, sw, sh := pixels, w, h
+			if rendering && game_view.state != .Showing && len(big) > 0 do saved, sw, sh = big, render.out_w, render.out_h   // the whole picture, not the fitted one
+			if save_png(name, saved, sw, sh) {
+				notice = fmt.bprintf(notice_buf[:], "Saved %s (%d x %d).", name, sw, sh)
+			} else {
+				fmt.eprintf("odinray: could not write %s\n", name)
+				notice = fmt.bprintf(notice_buf[:], "error: could not save %s", name)
+			}
+			notice_until = time.time_add(time.now(), 4 * time.Second)
+			status_at = {}
 		}
 		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
 			status_at = time.now()
 			mode: string
 			switch {
 			case !rendering:           mode = ""   // the frame time is for developers, not the status line
-			case trace.done(&render):  mode = "Render finished."
-			case:                      mode = fmt.tprintf("Rendering %d%%.", int(trace.progress(&render) * 100))
+			case trace.done(&render):  mode = fmt.tprintf("Render finished, %d x %d. F12 saves it.", render.out_w, render.out_h)
+			case:                      mode = fmt.tprintf("Rendering %d x %d: %d%%.", render.out_w, render.out_h, int(trace.progress(&render) * 100))
 			}
 			game_job_buf, game_text_buf: [256]u8
 			game_text := game_view_text(&game_view, game_key(&history), export_job_status_text(&game_job, game_job_buf[:]), game_text_buf[:])
@@ -2566,7 +2593,7 @@ main :: proc() {
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
-			if n := scene.find_node(&s, selected); n != nil && rendering && game_view.state != .Showing do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
+			if n := scene.find_node(&s, selected); n != nil && rendering && game_view.state != .Showing && render.out_w * h == render.out_h * w do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
 			if !rendering do draw_axes_marker(screen, w, h, s.camera)
 			if !over_panel {
 				if rig_mode && rig_weights_on {
