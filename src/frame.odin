@@ -533,6 +533,7 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; right-drag lifts it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
 	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
 	case panellayout.TAB_PAINT:
+		if paint_tiles && paint_target_of(s, n) == .Paintable do return "Click a tile on the sheet, then click faces of the model. Drag across faces to tile a row."
 		switch paint_target_of(s, n) {
 		case .None:        return "Click a thing in the picture to paint it."
 		case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."

@@ -216,12 +216,13 @@ mesh_unwrap_step :: proc(s: ^Scene, h: ^History, id: Mesh_ID, margin: f32 = 0.02
 
 // Whether two faces share texture space, or a texture place lies outside the square, so paint on
 // one face would also show on another. Checked on a coarse grid of sample points.
-mesh_uvs_overlap :: proc(m: Mesh) -> bool {
+// Faces of group `skip` (a tile sheet's, which share tiles on purpose) are left out.
+mesh_uvs_overlap :: proc(m: Mesh, skip := -1) -> bool {
 	GRID :: 128
 	owner := make([]i32, GRID * GRID, context.temp_allocator)
 	for &o in owner do o = -1
 	for f, fi in m.faces {
-		if f.count < 3 do continue
+		if f.count < 3 || int(f.group) == skip do continue
 		for k in 0 ..< f.count {
 			uv := m.corners[f.first + k].uv
 			if uv.x < -0.001 || uv.x > 1.001 || uv.y < -0.001 || uv.y > 1.001 do return true

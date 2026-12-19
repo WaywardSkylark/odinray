@@ -470,14 +470,14 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
 		for g in 0 ..< len(m.groups) {
 			tex, ok, _ := texture.load_mesh_group(m, g)
-			if ok do set.groups[g] = cached_group_tex(t, tex)
+			if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
 		}
 		return set.groups
 	}
 	set := Mesh_Textures{mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups))}
 	for g in 0 ..< len(m.groups) {
 		tex, ok, _ := texture.load_mesh_group(m, g)
-		if ok do set.groups[g] = cached_group_tex(t, tex)
+		if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
 	}
 	append(&t.tex_cache, set)
 	return set.groups
@@ -503,9 +503,10 @@ mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -
 }
 
 @(private)
-cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture) -> ^Mesh_Group_Tex {
+cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false) -> ^Mesh_Group_Tex {
 	g: ^Mesh_Group_Tex
 	for old in t.tex_groups do if old.tex == tex {
+		old.sharp = sharp
 		if old.version == tex.version do return old
 		g = old   // painted since: refill the copy in place
 		break
@@ -516,6 +517,7 @@ cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture) -> ^Mesh_Group_Tex {
 	}
 	delete(g.linear)
 	g.tex = tex
+	g.sharp = sharp
 	g.version = tex.version
 	g.w, g.h = tex.width, tex.height
 	g.pw, g.ph = tex.width + 2, tex.height + 2
@@ -546,6 +548,9 @@ fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> m
 	if u < 0 || u >= 1 do u -= math.floor(u)
 	v := uv.y
 	if v < 0 || v >= 1 do v -= math.floor(v)
+	if tex.sharp {   // the texel the point is in, unblended
+		return texel_rgb(tex.linear[(min(int(v * tex.fh), tex.h - 1) + 1) * tex.pw + min(int(u * tex.fw), tex.w - 1) + 1])
+	}
 	x := u * tex.fw - 0.5
 	y := v * tex.fh - 0.5
 	xi := int(x)
@@ -566,6 +571,9 @@ fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> m
 	out := (c00 * f1x + c10 * fx) * f1y + (c01 * f1x + c11 * fx) * fy
 	return {simd.extract(out, 0), simd.extract(out, 1), simd.extract(out, 2)}
 }
+
+@(private = "file")
+texel_rgb :: #force_inline proc(c: simd.f32x4) -> maths.Vec3 { return {simd.extract(c, 0), simd.extract(c, 1), simd.extract(c, 2)} }
 
 hu32 :: proc(h: u64, v: u32) -> u64 { return (h ~ u64(v)) * 0x100000001B3 }
 

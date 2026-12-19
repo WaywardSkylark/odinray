@@ -20,6 +20,7 @@ Dialog_Request :: enum {
 	Import_Model,
 	Game_Folder,
 	Engine_Path,
+	Tile_Sheet,
 }
 
 // What to do after a save succeeds, when the save started from an unsaved-changes prompt.
@@ -34,6 +35,7 @@ File_Outcome_Kind :: enum {
 	Import_Model,
 	Set_Game_Folder,
 	Set_Engine_Path,
+	Set_Tile_Sheet,
 	Toggle_Sounds,
 	Next_Palette,   // File > Colours: the next panel palette
 	Path_Too_Long,  // the picked path does not fit: refused, never cut short
@@ -167,6 +169,8 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Set_Game_Folder, path = path}
 	case .Engine_Path:
 		return File_Outcome{kind = .Set_Engine_Path, path = path}
+	case .Tile_Sheet:
+		return File_Outcome{kind = .Set_Tile_Sheet, path = path}
 	}
 	return File_Outcome{kind = .Cancelled}
 }

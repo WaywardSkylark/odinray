@@ -68,10 +68,13 @@ linear_to_srgb :: proc(c: f32) -> f32 {
 	return 12.92 * x if x <= 0.0031308 else 1.055 * math.pow(x, 1 / 2.4) - 0.055
 }
 
+// Tiled faces (the tile sheet's group) do not count: their places are the tiles, not a layout.
 @(private)
 mesh_has_uvs :: proc(m: scene.Mesh) -> bool {
-	for c in m.corners {
-		if c.uv.x != 0 || c.uv.y != 0 do return true
+	tiles := scene.mesh_tiles_group(m)
+	for f in m.faces {
+		if int(f.group) == tiles do continue
+		for c in m.corners[f.first:][:f.count] do if c.uv.x != 0 || c.uv.y != 0 do return true
 	}
 	return false
 }
@@ -87,7 +90,10 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
 	}
-	if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id); !rok do return nil, false, rmsg
+	// The tile sheet is painted where it is: its faces share tiles on purpose.
+	if m.groups[group] != scene.TILES_GROUP {
+		if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id); !rok do return nil, false, rmsg
+	}
 	m = scene.find_mesh(s, mesh_id)
 	if m == nil do return nil, false, "mesh does not exist"
 	img = m.group_images[group]
@@ -144,10 +150,11 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID) -> (ok: bool, message: string) {
 	m := scene.find_mesh(s, mesh_id)
 	if m == nil do return false, "mesh does not exist"
-	if !mesh_has_uvs(m^) || !scene.mesh_uvs_overlap(m^) do return true, ""
+	tiles := scene.mesh_tiles_group(m^)
+	if !mesh_has_uvs(m^) || !scene.mesh_uvs_overlap(m^, tiles) do return true, ""
 	old_tex := make([]^texture.Texture, len(m.groups), context.temp_allocator)
 	for g in 0 ..< min(len(m.groups), len(m.group_images)) {
-		if m.group_images[g] == "" do continue
+		if m.group_images[g] == "" || g == tiles do continue
 		t, tok, tmsg := texture.load_mesh_group(m, g)
 		if !tok do return false, tmsg
 		old_tex[g] = t
@@ -159,6 +166,10 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 	if !scene.mesh_unwrap(m, 0.02) {
 		if h != nil do scene.mesh_destroy(&before)
 		return false, "could not lay out the mesh's texture for painting"
+	}
+	// Tiled faces keep their tiles.
+	for f in m.faces do if int(f.group) == tiles {
+		for k in f.first ..< f.first + f.count do m.corners[k].uv = old_uv[k]
 	}
 	for t, g in old_tex {
 		if t == nil do continue
@@ -527,3 +538,36 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 
 // Alias matching the meshio save entry point's wording.
 save_scene :: paint_save_scene
+
+// For a model export to `stem`.obj: each painted picture of the mesh not yet in a file is written
+// as `stem`-groupG.png (replacing only a picture odinray wrote), and the image list to export
+// with is returned (temp memory); the mesh itself is not changed. ok is false when a picture
+// could not be written.
+paint_export_images :: proc(m: scene.Mesh, stem: string) -> (images: [dynamic]string, ok: bool) {
+	sync.mutex_lock(&paint_lock)
+	defer sync.mutex_unlock(&paint_lock)
+	images = make([dynamic]string, len(m.group_images), context.temp_allocator)
+	ok = true
+	for img, g in m.group_images {
+		images[g] = img
+		if img == "" || os.exists(img) || !texture.texture_is_painted(img) do continue
+		tex := texture.texture_lookup(img)
+		if tex == nil do continue
+		path := fmt.tprintf("%s-group%d.png", stem, g)
+		if os.exists(path) {
+			old, rerr := os.read_entire_file(path, context.temp_allocator)
+			if rerr != nil || !paint_png_is_ours(old) {
+				ok = false
+				continue
+			}
+		}
+		png, pok := paint_png_encode(tex)
+		if !pok || savefile.write(path, png) != nil {
+			ok = false
+			continue
+		}
+		abs, aerr := filepath.abs(path, context.temp_allocator)
+		images[g] = abs if aerr == nil else path
+	}
+	return
+}
