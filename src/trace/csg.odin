@@ -259,7 +259,7 @@ csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
 	return Hit{
 		t = best, point = maths.ray_at(r, best), normal = best_n,
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
-		color = sh.color, emission = sh.emission,
+		color = sh.color, emission = sh.emission, node = sh.node,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
 	}, true, shape_index
 }

@@ -165,6 +165,10 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, fmt.tprintf("cartoon bands %d", bands))
 		wline(w)
 	}
+	if s.sky.outline {   // off, the default, writes nothing
+		wstr(w, "outline on")
+		wline(w)
+	}
 	if k := s.sky; k.sun_disc || k.sun_glow != 0 || k.horizon_glow != 0 || k.haze != 0 || k.exposure != 0 {
 		wstr(w, "atmosphere sun ")
 		wstr(w, "1" if k.sun_disc else "0")
@@ -1018,6 +1022,8 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			} else {
 				tmp.triangle_budget = v
 			}
+		case "outline":
+			if need(&r, 2) && words(&r, 1, "on") do tmp.sky.outline = true
 		case "cartoon":
 			if !need(&r, 3) || !words(&r, 1, "bands") do break
 			v := integer(&r, 2)

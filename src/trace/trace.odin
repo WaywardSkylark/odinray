@@ -43,6 +43,7 @@ Flat_Shape :: struct {
 	emission: Vec3,
 	local:   Vec3,
 	mat:     int,
+	node:    u32,   // the scene node this shape came from
 	pattern: Material_Pattern,
 	roughness, metal, ior, transmission: f32,
 }
@@ -144,6 +145,7 @@ Hit :: struct {
 	emission: Vec3,
 	local:   Vec3,
 	mat:     int,
+	node:    u32,   // the scene node hit, for the outline's id picture; set where the nearest hit is chosen
 	pattern: Material_Pattern,
 	roughness, metal, ior, transmission: f32,
 }
@@ -178,6 +180,7 @@ Snapshot :: struct {
 	scene: Flat_Scene,
 	accum:   []Vec3,   // completed passes, owned by the main thread
 	partial: []Vec3,   // the pass in flight, written only by workers
+	ids:     []u32,    // the node under each pixel's centre, 0 for sky; filled by the first full pass when the outline is on
 	edit:    u64,      // the edit_count this copy was made from
 	generation: u64,   // the scene identity this copy was made from
 	height_cache: ^[dynamic]Height_Cache,

@@ -388,6 +388,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 		t0 = now
 	}
 	if s.sky.exposure != 0 do apply_exposure(t, s.sky.exposure)
+	if s.sky.outline do scene.draw_outline(t.color, t.w, t.h, t.ids, t.w, t.h)
 	t.sel_visible = false
 	if hover != 0 && hover != selected do hover_ring(t, hover, s)
 	if selected != 0 do outline(t, selected, s)

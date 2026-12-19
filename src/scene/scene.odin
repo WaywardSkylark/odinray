@@ -226,6 +226,7 @@ Sky :: struct {
 	exposure:     f32,      // picture exposure in stops, -3..+5; 0 is as rendered before exposure
 	cel:          bool,     // the cartoon look: light in a few flat bands
 	cel_bands:    int,      // how many bands, CEL_BANDS_MIN..CEL_BANDS_MAX; 0 means CEL_BANDS_DEFAULT
+	outline:      bool,     // a dark line round every thing (see outline.odin); works with or without cel
 }
 
 CEL_BANDS_MIN :: 2

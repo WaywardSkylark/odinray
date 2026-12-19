@@ -359,8 +359,13 @@ CEL_TOGGLE_H :: 16
 CEL_BANDS_Y_IN :: 21
 CEL_BANDS_H :: 18
 CEL_LABEL :: "Cartoon look"
+CEL_BANDS_W :: 60        // the list of bands, under the switch
+OUTLINE_X_IN :: 62       // the Outline switch, beside the list
+OUTLINE_W :: 62
+OUTLINE_LABEL :: "Outline"
+CEL_COLUMN_W :: OUTLINE_X_IN + OUTLINE_W
 cel_x :: proc() -> int { return stamp_x(3) + 2 + RENDER_SIZE_W + CEL_X_IN }
-cel_fits :: proc(w: int) -> bool { return cel_x() + CEL_W + 4 + HELPER_MIN_W <= w }
+cel_fits :: proc(w: int) -> bool { return cel_x() + CEL_COLUMN_W + 4 + HELPER_MIN_W <= w }
 
 // How many stamps fit in the tray beside the helper in a window w pixels wide.
 stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }
