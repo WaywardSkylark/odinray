@@ -3,6 +3,7 @@
 package tests
 
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:panellayout"
 import "src:raster"
@@ -103,6 +104,10 @@ item_ui_click_add_row :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History
 	return app.add_tab(c, s, h, 0, nil)
 }
 
+// The tests that use the Add drawer's pickup choice (app.add_item_kind) take turns.
+@(private = "file")
+add_item_kind_lock: sync.Mutex
+
 @(test)
 item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	s: scene.Scene
@@ -114,12 +119,17 @@ item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	defer delete(canvas)
 	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
+	sync.mutex_lock(&add_item_kind_lock)
+	defer sync.mutex_unlock(&add_item_kind_lock)
 	old_import_len := app.import_len
 	old_edit_message := app.edit_message
+	old_kind := app.add_item_kind
 	app.import_len = 0
+	app.add_item_kind = 0   // Health: the drawer's pickup choice is shared, another test may have changed it
 	defer {
 		app.import_len = old_import_len
 		app.edit_message = old_edit_message
+		app.add_item_kind = old_kind
 	}
 
 	// Existing rows still work and are packed around the new Game item row.
@@ -404,6 +414,8 @@ item_ui_add_kind_choice_follows_each_change :: proc(t: ^testing.T) {
 	canvas := item_ui_canvas_make(200, 360)
 	defer delete(canvas)
 	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
+	sync.mutex_lock(&add_item_kind_lock)
+	defer sync.mutex_unlock(&add_item_kind_lock)
 	old_kind, old_import := app.add_item_kind, app.import_len
 	app.add_item_kind, app.import_len = 0, 0
 	defer app.add_item_kind, app.import_len = old_kind, old_import
