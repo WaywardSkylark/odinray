@@ -607,12 +607,26 @@ number_commit :: proc(c: ^Context, value, min_v, max_v: f32) -> f32 {
 
 // The number at x: the text being typed with its caret, or the value.
 @(private)
-draw_number_text :: proc(c: ^Context, r: Rect, id, x: int, value: f32) {
+draw_number_text :: proc(c: ^Context, r: Rect, id, x: int, value: f32, max_chars := 0) {
 	y := r.y + (r.h - GLYPH_H) / 2
 	if c.focus_id == id {
 		text_at(c, r, x, y, string(c.number_buf[:c.number_len]), COLORS.text)
 		fill_at(c, r, x + min(c.number_len, len(c.number_buf)) * GLYPH_W, r.y + 3, 1, r.h - 6, COLORS.accent)
 	} else {
-		text_at(c, r, x, y, fmt.tprintf("%.3g", value), COLORS.text)
+		text_at(c, r, x, y, number_text(value, max_chars), COLORS.text)
 	}
+}
+
+// The value as %.3g; with max_chars, shortened to fit: whole numbers from 1000 up, else fewer
+// digits (12345 shows as 12345, not 1.23e+04).
+number_text :: proc(value: f32, max_chars := 0) -> string {
+	text := fmt.tprintf("%.3g", value)
+	if max_chars <= 0 do return text
+	if abs(value) >= 1000 {   // a whole number beats 1e+05 whenever it fits
+		whole := fmt.tprintf("%.0f", value)
+		if len(whole) <= max_chars do return whole
+	}
+	if len(text) <= max_chars do return text
+	for digits := 2; digits >= 1 && len(text) > max_chars; digits -= 1 do text = fmt.tprintf("%.*g", digits, value)
+	return text
 }

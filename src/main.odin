@@ -2151,6 +2151,7 @@ main :: proc() {
 			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}
 		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
+		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
