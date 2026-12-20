@@ -24,6 +24,7 @@ Settings :: struct {
 	game_folder_len: int,
 	engine: [PATH_CAP]u8,
 	engine_len: int,
+	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
 }
 
 settings_game_folder :: proc(s: ^Settings) -> string { return string(s.game_folder[:s.game_folder_len]) }
@@ -114,6 +115,12 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			if parsed, ok := parse_bool(value); ok {
 				settings.enabled = parsed
 			}
+		} else if strings.equal_fold(key, "drawer_folded") {
+			if parsed, ok := parse_bool(value); ok do settings.drawer_folded = parsed
+		} else if strings.equal_fold(key, "tray_folded") {
+			if parsed, ok := parse_bool(value); ok do settings.tray_folded = parsed
+		} else if strings.equal_fold(key, "shelf_folded") {
+			if parsed, ok := parse_bool(value); ok do settings.shelf_folded = parsed
 		}
 	}
 	return settings, true
@@ -144,6 +151,9 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 		strings.write_string(&b, p)
 		strings.write_byte(&b, '\n')
 	}
+	if settings.drawer_folded do strings.write_string(&b, "drawer_folded=true\n")
+	if settings.tray_folded do strings.write_string(&b, "tray_folded=true\n")
+	if settings.shelf_folded do strings.write_string(&b, "shelf_folded=true\n")
 	return savefile.write(path, b.buf[:]) == nil
 }
 

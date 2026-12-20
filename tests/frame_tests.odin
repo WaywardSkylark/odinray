@@ -4,6 +4,7 @@
 package tests
 
 import "core:math/linalg"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -29,6 +30,8 @@ frame_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected
 
 @(test)
 frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History
@@ -162,6 +165,8 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 
 @(test)
 frame_covers_only_the_interface :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	old := app.shelf_open
 	defer app.shelf_open = old
 	app.shelf_open = true
@@ -213,6 +218,8 @@ selection_halo_ring_and_hover_target :: proc(t: ^testing.T) {
 
 @(test)
 camera_target_lands_in_the_middle_of_the_view_rect :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.8, 0.3, 0.2}, roughness = 0.5})

@@ -3,6 +3,7 @@
 package tests
 
 import "core:math/linalg"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -98,6 +99,8 @@ lathe_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, sel: sce
 
 @(test)
 lathe_drawer_draws_drags_removes_and_makes_one_undo_step :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History

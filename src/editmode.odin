@@ -137,6 +137,7 @@ make_editable :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 
 edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 	edit.on, edit.node, edit.changed = true, id, true
+	if !drawer_open do set_folds(drawer = true, tray = tray_open, shelf = shelf_open)   // its tools are in the drawer
 	edit.xray = false
 	edit.owner = rawptr(s)
 	// Editing changes frame 0, so that is the frame on show.

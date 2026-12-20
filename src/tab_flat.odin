@@ -47,7 +47,7 @@ flat_shown :: proc() -> bool {
 
 // Where the box sits: over the view, at its top left, as big as the view allows.
 flat_box :: proc(w, h: int) -> ui.Rect {
-	v := panellayout.view_rect(w, h, shelf_open)
+	v := view_area(w, h)
 	side := max(min(v.w - 16 - FLAT_TOOLS_W, v.h - 12), 0)
 	return {v.x + 8, v.y + 6, FLAT_TOOLS_W + side, max(side, FLAT_ROWS * FLAT_ROW + 4)}
 }

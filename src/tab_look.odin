@@ -64,7 +64,7 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	ui.tooltip(c, none_x, y + 122, X + W - ui.SHADOW - none_x, 18, "Take the picture off")
 	scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed && !draw_new)   // one drag, one undo step
 	if draw_new && flat_open_material(s, int(n.material)) {
-		panel_tab = panellayout.TAB_PAINT   // the editor uses the Paint drawer's colour and brush
+		show_tool(panellayout.TAB_PAINT)   // the editor uses the Paint drawer's colour and brush
 		paint_kind = .Picture
 	}
 	shared := 0

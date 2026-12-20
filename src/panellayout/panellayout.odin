@@ -359,12 +359,17 @@ tray_y :: proc(h: int) -> int { return h - TRAY_H }
 // The shelf's width as drawn, open or folded.
 shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W }
 
-// The part of the window the picture shows through: right of the drawer, left of the shelf,
-// between the title bar and the tray.
-view_rect :: proc(w, h: int, shelf_open: bool) -> ui.Rect {
-	x := DRAWER_X + PANEL_W
-	return {x, TOP_H, max(w - shelf_w(shelf_open) - x, 0), max(tray_y(h) - TOP_H, 0)}
+// The part of the window the picture shows through: right of the drawer (or of the tool column
+// when the drawer is folded), left of the shelf, between the title bar and the tray (or its strip).
+view_rect :: proc(w, h: int, shelf_open: bool, drawer_open := true, tray_open := true) -> ui.Rect {
+	x := DRAWER_X + (PANEL_W if drawer_open else 0)
+	return {x, TOP_H, max(w - shelf_w(shelf_open) - x, 0), max(tray_top(h, tray_open) - TOP_H, 0)}
 }
+
+TRAY_FOLDED_H :: 12   // the folded tray: a strip with the button that brings it back
+
+// The tray's top, open or folded.
+tray_top :: proc(h: int, open: bool) -> int { return h - (TRAY_H if open else TRAY_FOLDED_H) }
 
 // The x of stamp `i` in the tray.
 stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
