@@ -292,3 +292,12 @@ moves_go_through_undo_and_the_scene_file :: proc(t: ^testing.T) {
 	if msg != "" do delete(msg)
 	testing.expect(t, !ok, "an unknown move is skipped")
 }
+
+// Quake III drops "_1", "_2" and the like from the end of a surface name, so no surface may end so.
+@(test)
+player_surface_names_survive_quake3 :: proc(t: ^testing.T) {
+	testing.expect_value(t, quake3.player_surface_name("body"), "body")
+	testing.expect_value(t, quake3.player_surface_name("body_2"), "body_2x")
+	testing.expect_value(t, quake3.player_surface_name("a_b"), "a_bx")
+	testing.expect_value(t, quake3.player_surface_name("skin_part2"), "skin_part2")
+}

@@ -128,6 +128,13 @@ player_clean_name :: proc(name: string, fallback: string, allocator := context.t
 	return out if out != "" else strings.clone(fallback, allocator)
 }
 
+// Quake III cuts a surface name's last two letters when the first of them is "_" (so the smaller
+// copies head_1.md3 and head_2.md3 share a skin): "body_2" would lose its skin. Such a name gets an x.
+player_surface_name :: proc(name: string) -> string {
+	if len(name) > 2 && name[len(name) - 2] == '_' do return fmt.tprintf("%sx", name)
+	return name
+}
+
 // Where a sequence's frames come from on the key timeline.
 Anim_Source :: struct { first, count: int, reverse: bool }
 
@@ -252,13 +259,13 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string) -> (entries
 	// Surface names: one per group, lowercase and different from each other.
 	surf := make([]string, max(len(m.groups), 1), context.temp_allocator)
 	for g in 0 ..< len(surf) {
-		base := player_clean_name(m.groups[g] if g < len(m.groups) else "", "skin")
+		base := player_surface_name(player_clean_name(m.groups[g] if g < len(m.groups) else "", "skin"))
 		name_try := base
 		for n := 2; ; n += 1 {
 			taken := false
 			for other in surf[:g] do if other == name_try do taken = true
 			if !taken do break
-			name_try = fmt.tprintf("%s_%d", base, n)
+			name_try = fmt.tprintf("%s_part%d", base, n)
 		}
 		surf[g] = name_try
 	}
