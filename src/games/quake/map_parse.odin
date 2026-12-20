@@ -9,7 +9,6 @@ import "src:levels"
 import "src:maths"
 import "src:scene"
 
-@(private)
 Map_Source_Face :: struct {
 	normal, point:   scene.Vec3,
 	u_axis, v_axis:  scene.Vec3,
@@ -361,7 +360,7 @@ map_parse_text :: proc(text: string) -> (doc: Map_Document, ok: bool, message: s
 		preferred = .Quake2
 	}
 	order: [3]Item_Game
-	switch preferred {
+	#partial switch preferred {
 	case .Quake1: order = {.Quake1, .Quake2, .Quake3}
 	case .Quake2: order = {.Quake2, .Quake3, .Quake1}
 	case .Quake3: order = {.Quake3, .Quake2, .Quake1}
