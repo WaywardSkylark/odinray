@@ -68,20 +68,23 @@ draw_line_3d :: proc(t: ^Target, vp: maths.Mat4, a_in, b_in: maths.Vec3, color: 
 	}
 }
 
-// The viewport colour of a game item: health green, armor blue, weapons orange and ammo yellow.
+// The viewport colour of a game item: health green, armor blue, weapons orange, ammo yellow and
+// powerups violet.
 // A selected marker is brighter than the same item unselected.
 item_marker_color :: proc(kind: scene.Item_Kind, selected: bool) -> u32 {
 	base: u32
 	switch kind {
-	case .Health, .Mega_Health:
+	case .Health, .Mega_Health, .Small_Health, .Large_Health, .Medkit:
 		base = 0x0038E070
-	case .Armor, .Heavy_Armor:
+	case .Armor, .Heavy_Armor, .Armor_Shard:
 		base = 0x003890FF
 	case .Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher,
-	     .Lightning_Gun, .Railgun, .Plasma_Gun:
+	     .Lightning_Gun, .Railgun, .Plasma_Gun, .BFG:
 		base = 0x00FF7828
-	case .Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs:
+	case .Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs, .Lightning_Ammo, .BFG_Ammo:
 		base = 0x00E8D038
+	case .Quad_Damage, .Haste, .Regeneration, .Invisibility, .Battle_Suit, .Flight, .Personal_Teleporter:
+		base = 0x00C060FF
 	}
 	if !selected do return base
 	brighten :: proc(c: u32) -> u32 { return min(u32(255), c + (255 - c) / 2 + 32) }

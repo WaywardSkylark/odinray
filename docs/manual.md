@@ -452,8 +452,13 @@ Each import is one undo step.
   Its Turn is the way the player faces.
 - Jump pads and teleporters are exported for every game, each with the arrival it points at. A
   level you import does not bring its pads and teleporters back.
-- Game items become real pickups in every game: each health, armor, weapon and ammo kind becomes
-  the closest pickup the game has.
+- Game items become real pickups in every game. The list has every Quake III Arena pickup: the
+  four healths (5, 25, 50 and mega), armor shards and both armors, the weapons with the BFG, each
+  weapon's ammo, the powerups (quad damage, haste, regeneration, invisibility, battle suit,
+  flight) and the two carried items (medkit and hand teleporter, which Quake III calls the personal
+  teleporter). Quake and Quake II get the
+  closest pickup they have; haste, flight and the hand teleporter have none there and are
+  left out.
 - **Export level**, or `./odinray scene.odinray --level q1|q2|q3|oa out.bsp` from a terminal,
   writes `<name>.map` and runs the level compilers to make `<name>.bsp`. To get the compilers
   (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on

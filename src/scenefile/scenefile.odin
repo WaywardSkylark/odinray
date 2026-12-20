@@ -780,6 +780,20 @@ ITEM_NAMES := [scene.Item_Kind]string{
 	.Rockets          = "rockets",
 	.Cells            = "cells",
 	.Slugs            = "slugs",
+	.Small_Health = "small_health",
+	.Large_Health = "large_health",
+	.Armor_Shard = "armor_shard",
+	.BFG = "bfg",
+	.Lightning_Ammo = "lightning",
+	.BFG_Ammo = "bfg_ammo",
+	.Quad_Damage = "quad_damage",
+	.Haste = "haste",
+	.Regeneration = "regeneration",
+	.Invisibility = "invisibility",
+	.Battle_Suit = "battle_suit",
+	.Flight = "flight",
+	.Medkit = "medkit",
+	.Personal_Teleporter = "personal_teleporter",
 }
 
 item_kind_from_name :: proc(name: string) -> (kind: scene.Item_Kind, ok: bool) {

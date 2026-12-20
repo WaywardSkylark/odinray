@@ -6,7 +6,9 @@ import "src:games/quake"
 import "src:scene"
 
 // Quake II pickup class names, one per scene.Item_Kind. Kinds Quake II lacks use the closest
-// pickup: lightning gun uses the hyperblaster and plasma gun uses the BFG.
+// pickup: lightning gun uses the hyperblaster and plasma gun uses the BFG; lightning and BFG ammo
+// are cells, regeneration and the medkit are adrenaline, invisibility is invulnerability. Haste,
+// flight and the personal teleporter have none (an empty name: left out of the level).
 ITEM_CLASSNAMES := [scene.Item_Kind]string{
 	.Health = "item_health",
 	.Mega_Health = "item_health_mega",
@@ -25,6 +27,20 @@ ITEM_CLASSNAMES := [scene.Item_Kind]string{
 	.Rockets = "item_rockets",
 	.Cells = "item_cells",
 	.Slugs = "item_slugs",
+	.Small_Health = "item_health_small",
+	.Large_Health = "item_health_large",
+	.Armor_Shard = "item_armor_shard",
+	.BFG = "weapon_bfg",
+	.Lightning_Ammo = "item_cells",
+	.BFG_Ammo = "item_cells",
+	.Quad_Damage = "item_quad",
+	.Haste = "",
+	.Regeneration = "item_adrenaline",
+	.Invisibility = "item_invulnerability",
+	.Battle_Suit = "item_enviro",
+	.Flight = "",
+	.Medkit = "item_adrenaline",
+	.Personal_Teleporter = "",
 }
 
 item_classname :: proc(kind: scene.Item_Kind) -> string {

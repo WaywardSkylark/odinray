@@ -392,3 +392,27 @@ item_games_real_compilers_keep_items_in_bsp :: proc(t: ^testing.T) {
 		item_games_compile_q3_or_oa(t, "oa", &lvl, strings.concatenate({root, "/oa/level.bsp"}, context.temp_allocator))
 	}
 }
+
+// The pickups added after the first seventeen: Quake III has every one, under its own class name.
+@(test)
+item_games_quake3_has_every_pickup :: proc(t: ^testing.T) {
+	seen := make(map[string]bool, context.temp_allocator)
+	for kind in scene.Item_Kind {
+		class := quake3.item_classname(kind)
+		testing.expectf(t, class != "" && !seen[class], "%v has its own Quake III class, got %q", kind, class)
+		seen[class] = true
+		back, ok := quake3.item_kind_for_classname(class)
+		testing.expectf(t, ok && back == kind, "%s reads back as %v, got %v", class, kind, back)
+	}
+	shard, shard_ok := quake3.item_kind_for_classname("item_armor_shard")
+	testing.expect(t, shard_ok && shard == .Armor_Shard, "an imported armor shard stays a shard")
+	testing.expect_value(t, quake3.item_classname(.Lightning_Ammo), "ammo_lightning")
+	testing.expect_value(t, quake3.item_classname(.Small_Health), "item_health_small")
+	// Older games: a kind they lack is the closest pickup, or left out; the first kinds keep their lookups.
+	testing.expect_value(t, quake.item_classname(.Flight), "")
+	testing.expect_value(t, quake2.item_classname(.Armor_Shard), "item_armor_shard")
+	health, _ := quake.item_kind_for_classname("item_health")
+	testing.expect(t, health == .Health, "Quake item_health is still Health")
+	bfg, _ := quake2.item_kind_for_classname("weapon_bfg")
+	testing.expect(t, bfg == .Plasma_Gun, "Quake II weapon_bfg still reads as the plasma gun")
+}

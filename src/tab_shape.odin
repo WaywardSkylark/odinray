@@ -11,11 +11,12 @@ import "src:ui"
 import "src:panellayout"
 import "src:sound"
 
-// The item kinds in enum order, so the Kind dropdown matches the scene's Item_Kind order.
-ITEM_KINDS :: [17]scene.Item_Kind{
-	.Health, .Mega_Health, .Armor, .Heavy_Armor,
-	.Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher, .Lightning_Gun, .Railgun, .Plasma_Gun,
-	.Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs,
+// The item kinds in the order the Kind dropdowns list them: health, armor, weapons, ammo, powerups.
+ITEM_KINDS :: [31]scene.Item_Kind{
+	.Small_Health, .Health, .Large_Health, .Mega_Health, .Armor_Shard, .Armor, .Heavy_Armor,
+	.Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher, .Lightning_Gun, .Railgun, .Plasma_Gun, .BFG,
+	.Shells, .Bullets, .Grenades, .Rockets, .Lightning_Ammo, .Cells, .Slugs, .BFG_Ammo,
+	.Quad_Damage, .Haste, .Regeneration, .Invisibility, .Battle_Suit, .Flight, .Medkit, .Personal_Teleporter,
 }
 
 // Shape tab controls for round shapes' tessellation. 255 and 256 are free widget ids.

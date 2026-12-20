@@ -20,6 +20,7 @@ item_scenefile_round_trips_every_kind_and_rejects_unknown_names :: proc(t: ^test
 		.Shotgun, .Machine_Gun, .Grenade_Launcher, .Rocket_Launcher,
 		.Lightning_Gun, .Railgun, .Plasma_Gun,
 		.Shells, .Bullets, .Grenades, .Rockets, .Cells, .Slugs,
+		.Small_Health, .Large_Health, .Armor_Shard, .BFG, .Lightning_Ammo, .BFG_Ammo, .Quad_Damage, .Haste, .Regeneration, .Invisibility, .Battle_Suit, .Flight, .Medkit, .Personal_Teleporter,
 	}
 	s: scene.Scene
 	defer scene.destroy(&s)

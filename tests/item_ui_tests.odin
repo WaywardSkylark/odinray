@@ -73,16 +73,18 @@ item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 	testing.expectf(t, ui.text_width(panellayout.ITEM_KIND_LABEL) + ui.PAD <= panellayout.ITEM_KIND_LABEL_W,
 		"the Kind label fits its %d px column", panellayout.ITEM_KIND_LABEL_W)
 
-	// The dropdown lists all 17 display names in enum order and fits the longest label.
-	expected := [17]string{
-		"Health", "Mega health", "Armor", "Heavy armor",
-		"Shotgun", "Machine gun", "Grenade launcher", "Rocket launcher", "Lightning gun", "Railgun", "Plasma gun",
-		"Shells", "Bullets", "Grenades", "Rockets", "Cells", "Slugs",
+	// The dropdown lists all 31 display names, grouped: health, armor, weapons, ammo, powerups.
+	expected := [31]string{
+		"Small health", "Health", "Large health", "Mega health", "Armor shard", "Armor", "Heavy armor",
+		"Shotgun", "Machine gun", "Grenade launcher", "Rocket launcher", "Lightning gun", "Railgun", "Plasma gun", "BFG",
+		"Shells", "Bullets", "Grenades", "Rockets", "Lightning", "Cells", "Slugs", "BFG ammo",
+		"Quad damage", "Haste", "Regeneration", "Invisibility", "Battle suit", "Flight", "Medkit", "Hand teleporter",
 	}
 	kinds := app.ITEM_KINDS
-	testing.expectf(t, len(kinds) == len(expected), "17 item kinds in the dropdown, got %d", len(kinds))
+	testing.expectf(t, len(kinds) == len(expected) && len(kinds) == len(scene.Item_Kind), "every item kind is in the dropdown once, got %d", len(kinds))
 	testing.expectf(t, ui.MAX_DROPDOWN_ROWS >= len(expected),
-		"the dropdown can show all 17 item kinds, has %d rows", ui.MAX_DROPDOWN_ROWS)
+		"the dropdown can show all 31 item kinds, has %d rows", ui.MAX_DROPDOWN_ROWS)
+	testing.expectf(t, len(expected) * ui.ROW_H <= 360, "the whole list fits the smallest window")
 	kind_w := inner - panellayout.ITEM_KIND_LABEL_W
 	testing.expectf(t, kind_w > 0, "the item Kind dropdown has positive width")
 	for kind, i in kinds {
@@ -125,7 +127,7 @@ item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
 	old_edit_message := app.edit_message
 	old_kind := app.add_item_kind
 	app.import_len = 0
-	app.add_item_kind = 0   // Health: the drawer's pickup choice is shared, another test may have changed it
+	app.add_item_kind = 1   // Health: the drawer's pickup choice is shared, another test may have changed it
 	defer {
 		app.import_len = old_import_len
 		app.edit_message = old_edit_message
@@ -213,13 +215,14 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	testing.expect(t, c.open_id == 94, "the Kind dropdown opens")
 
-	// The list opens below the control, or above it when it would run off a 360 px window;
-	// pick Rocket launcher (index 7).
-	list_count := min(len(app.ITEM_KINDS), ui.MAX_DROPDOWN_ROWS)
-	list_y := panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H
-	if list_y + list_count * ui.ROW_H > 360 do list_y = panellayout.ITEM_KIND_Y - list_count * ui.ROW_H
-	row_y := list_y + 7 * ui.ROW_H + ui.ROW_H / 2
-	row_x := kind_x + 20
+	// The list is too long to open under or over the control, so it stands where it fits whole;
+	// pick Rocket launcher.
+	list := ui.dropdown_list_rect(&c, c.overlay)
+	testing.expectf(t, list.h == len(app.ITEM_KINDS) * ui.ROW_H, "the whole list shows: %d px", list.h)
+	rocket := 0
+	for k, i in app.ITEM_KINDS do if k == .Rocket_Launcher do rocket = i
+	row_y := list.y + rocket * ui.ROW_H + ui.ROW_H / 2
+	row_x := list.x + 20
 	item_ui_press(&c, row_x, row_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	ui.overlays(&c)
@@ -417,7 +420,7 @@ item_ui_add_kind_choice_follows_each_change :: proc(t: ^testing.T) {
 	sync.mutex_lock(&add_item_kind_lock)
 	defer sync.mutex_unlock(&add_item_kind_lock)
 	old_kind, old_import := app.add_item_kind, app.import_len
-	app.add_item_kind, app.import_len = 0, 0
+	app.add_item_kind, app.import_len = 1, 0
 	defer app.add_item_kind, app.import_len = old_kind, old_import
 
 	X :: panellayout.CONTENT_X
@@ -425,15 +428,13 @@ item_ui_add_kind_choice_follows_each_change :: proc(t: ^testing.T) {
 	y := panellayout.ADD_GAME_ITEM_Y
 	kind_x := X + panellayout.ADD_ITEM_BTN_W + 2
 	kind_w := W - panellayout.ADD_ITEM_BTN_W - 2
-	list_y := y + panellayout.ADD_BUTTON_H
-	rows := len(app.ITEM_KINDS) * ui.ROW_H
-	if list_y + rows > c.h && y - rows >= 0 do list_y = y - rows
 	kinds := app.ITEM_KINDS
 	for want in ([3]scene.Item_Kind{.Rocket_Launcher, .Armor, .Health}) {
 		row := -1
 		for k, i in kinds do if k == want do row = i
 		item_ui_add_click(&c, &s, &h, kind_x + kind_w / 2, y + panellayout.ADD_BUTTON_H / 2)   // open the list
-		item_ui_add_click(&c, &s, &h, kind_x + 10, list_y + row * ui.ROW_H + ui.ROW_H / 2)   // choose
+		list := ui.dropdown_list_rect(&c, c.overlay)   // too long to open under the button: it stands where it fits
+		item_ui_add_click(&c, &s, &h, list.x + 10, list.y + row * ui.ROW_H + ui.ROW_H / 2)   // choose
 		id := item_ui_add_click(&c, &s, &h, X + 10, y + panellayout.ADD_BUTTON_H / 2)   // Game item
 		n := scene.find_node(&s, id)
 		item: scene.Item

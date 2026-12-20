@@ -25,6 +25,20 @@ ITEM_CLASSNAMES := [scene.Item_Kind]string{
 	.Rockets = "ammo_rockets",
 	.Cells = "ammo_cells",
 	.Slugs = "ammo_slugs",
+	.Small_Health = "item_health_small",
+	.Large_Health = "item_health_large",
+	.Armor_Shard = "item_armor_shard",
+	.BFG = "weapon_bfg",
+	.Lightning_Ammo = "ammo_lightning",
+	.BFG_Ammo = "ammo_bfg",
+	.Quad_Damage = "item_quad",
+	.Haste = "item_haste",
+	.Regeneration = "item_regen",
+	.Invisibility = "item_invis",
+	.Battle_Suit = "item_enviro",
+	.Flight = "item_flight",
+	.Medkit = "holdable_medkit",
+	.Personal_Teleporter = "holdable_teleporter",
 }
 
 item_classname :: proc(kind: scene.Item_Kind) -> string {

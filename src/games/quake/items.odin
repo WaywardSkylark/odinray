@@ -11,6 +11,9 @@ Item_Game :: enum { Quake1, Quake2, Quake3 }
 // Quake 1 pickup class names, one per scene.Item_Kind. Kinds Quake 1 lacks use the closest
 // pickup: mega health shares item_health, the railgun uses the super nailgun and its slugs use
 // nail ammo, the plasma gun uses the lightning gun, while grenade and rocket ammo both use item_rockets.
+// Small and large health, regeneration and the medkit are item_health, a shard is green armor, the
+// BFG is the rocket launcher, lightning and BFG ammo are cells. Haste, flight and the personal
+// teleporter have none (an empty name: left out of the level).
 ITEM_CLASSNAMES := [scene.Item_Kind]string{
 	.Health = "item_health",
 	.Mega_Health = "item_health",
@@ -29,6 +32,20 @@ ITEM_CLASSNAMES := [scene.Item_Kind]string{
 	.Rockets = "item_rockets",
 	.Cells = "item_cells",
 	.Slugs = "item_spikes",
+	.Small_Health = "item_health",
+	.Large_Health = "item_health",
+	.Armor_Shard = "item_armor1",
+	.BFG = "weapon_rocketlauncher",
+	.Lightning_Ammo = "item_cells",
+	.BFG_Ammo = "item_cells",
+	.Quad_Damage = "item_artifact_super_damage",
+	.Haste = "",
+	.Regeneration = "item_health",
+	.Invisibility = "item_artifact_invisibility",
+	.Battle_Suit = "item_artifact_envirosuit",
+	.Flight = "",
+	.Medkit = "item_health",
+	.Personal_Teleporter = "",
 }
 
 @(private)

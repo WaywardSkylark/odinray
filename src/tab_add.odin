@@ -18,7 +18,7 @@ add_game_item :: proc(s: ^scene.Scene, history: ^scene.History, kind: scene.Item
 	return scene.add_node_step(s, history, scene.item_display_name(kind), scene.Node_Kind(scene.Item{kind = kind}), at, material)
 }
 
-add_item_kind: int   // the Add drawer's pickup choice, an index into ITEM_KINDS
+add_item_kind: int = 1   // the Add drawer's pickup choice, an index into ITEM_KINDS; starts on Health
 
 add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected

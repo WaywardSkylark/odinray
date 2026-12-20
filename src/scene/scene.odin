@@ -87,6 +87,22 @@ Item_Kind :: enum {
 	Rockets,
 	Cells,
 	Slugs,
+	// Added after the first seventeen, and kept after them so a game's shared class names still
+	// read back as the earlier kinds.
+	Small_Health,
+	Large_Health,
+	Armor_Shard,
+	BFG,
+	Lightning_Ammo,
+	BFG_Ammo,
+	Quad_Damage,
+	Haste,
+	Regeneration,
+	Invisibility,
+	Battle_Suit,
+	Flight,
+	Medkit,
+	Personal_Teleporter,
 }
 Item :: struct { kind: Item_Kind }   // a pickup marker for exported levels; ignored by the raytracer
 
@@ -109,6 +125,20 @@ item_display_name :: proc(kind: Item_Kind) -> string {
 	case .Rockets:          return "Rockets"
 	case .Cells:            return "Cells"
 	case .Slugs:            return "Slugs"
+	case .Small_Health: return "Small health"
+	case .Large_Health: return "Large health"
+	case .Armor_Shard: return "Armor shard"
+	case .BFG: return "BFG"
+	case .Lightning_Ammo: return "Lightning"
+	case .BFG_Ammo: return "BFG ammo"
+	case .Quad_Damage: return "Quad damage"
+	case .Haste: return "Haste"
+	case .Regeneration: return "Regeneration"
+	case .Invisibility: return "Invisibility"
+	case .Battle_Suit: return "Battle suit"
+	case .Flight: return "Flight"
+	case .Medkit: return "Medkit"
+	case .Personal_Teleporter: return "Hand teleporter"
 	}
 	return ""
 }

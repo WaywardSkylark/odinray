@@ -56,15 +56,30 @@ dropdown_list_width :: proc(names: []string, button_w: int) -> int {
 	return w
 }
 
+// Where an open dropdown's list goes: under its button; above it when there is no room below; and
+// beside it, as low as fits, when it is too long for either (the 31 game items).
+dropdown_list_rect :: proc(c: ^Context, o: Overlay) -> Rect {
+	o := o
+	list := Rect{o.rect.x, o.rect.y + o.rect.h, dropdown_list_width(o.names[:o.count], o.rect.w), o.count * ROW_H}
+	if list.x + list.w > c.w do list.x = max(0, c.w - list.w)   // a wide list near the right edge stays on screen
+	if list.y + list.h > c.h {
+		if o.rect.y - list.h >= 0 {
+			list.y = o.rect.y - list.h
+		} else {
+			list.y = max(0, c.h - list.h)
+			if o.rect.x + o.rect.w + list.w <= c.w do list.x = o.rect.x + o.rect.w
+			else do list.x = max(0, o.rect.x - list.w)
+		}
+	}
+	return intersect(list, o.clip)
+}
+
 draw_dropdown_overlay :: proc(c: ^Context) {
 	if c.modal_all do return
 	o := c.overlay
 	if !o.active do return
 	row_h := ROW_H
-	list := Rect{o.rect.x, o.rect.y + o.rect.h, dropdown_list_width(o.names[:o.count], o.rect.w), o.count * row_h}
-	if list.x + list.w > c.w do list.x = max(0, c.w - list.w)   // a wide list near the right edge stays on screen
-	if list.y + list.h > c.h && o.rect.y - list.h >= 0 do list.y = o.rect.y - list.h
-	list = intersect(list, o.clip)
+	list := dropdown_list_rect(c, o)
 	if list.w <= 0 || list.h <= 0 do return
 	draw_bevel(c, list, list, COLORS.field, false)
 	for i in 0 ..< o.count {

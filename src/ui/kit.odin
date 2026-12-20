@@ -19,7 +19,7 @@ Pointer :: struct {
 	ctrl:     bool,   // a Ctrl key is held: a shelf click adds to the selection; a number drag snaps
 }
 
-MAX_DROPDOWN_ROWS :: 18
+MAX_DROPDOWN_ROWS :: 32
 
 Text_Input :: struct {
 	bytes:     []u8,
