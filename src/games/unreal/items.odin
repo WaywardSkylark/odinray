@@ -86,11 +86,13 @@ item_class :: proc(game: quake.Item_Game, kind: scene.Item_Kind) -> string {
 }
 
 // The item kind of a class, bare ("HealthPack") or with its package ("XPickups.HealthPack"),
-// from the UT99 table and then the UT2004 one.
-item_kind_for_class :: proc(name: string) -> (scene.Item_Kind, bool) {
+// from the game's own table and then the other one. The game matters: HealthPack is the big
+// +100 keg in UT99 and the plain +25 pack in UT2004.
+item_kind_for_class :: proc(name: string, game := quake.Item_Game.UT99) -> (scene.Item_Kind, bool) {
 	class := name[strings.last_index_byte(name, '.') + 1:]
-	if kind, ok := quake.item_kind_for_game_classname(.UT99, class); ok do return kind, true
-	return quake.item_kind_for_game_classname(.UT2004, class)
+	other := quake.Item_Game.UT99 if game == .UT2004 else .UT2004
+	if kind, ok := quake.item_kind_for_game_classname(game, class); ok do return kind, true
+	return quake.item_kind_for_game_classname(other, class)
 }
 
 @(private)

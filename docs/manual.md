@@ -380,10 +380,10 @@ The Rig tool poses a model with bones.
 
 ## Level
 
-The Level drawer exports the scene as a game level. See **Quake levels** below for what goes in
-it.
+The Level drawer exports the scene as a game level. See **Quake levels** and **Unreal maps**
+below for what goes in it.
 
-- **Game** chooses Quake, Quake II, Quake III Arena or OpenArena. The game and **Light with odinray** are saved with the scene.
+- **Game** chooses Quake, Quake II, Quake III Arena, OpenArena, UT99 (Unreal Tournament) or UT2004. The game and **Light with odinray** are saved with the scene.
 - **Game look** (under Game, saved with the scene) changes how glass looks in the view. Off, the
   default: glass bends what is behind it, takes the material's tint and reflects the sky toward
   its edges. On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena
@@ -464,6 +464,7 @@ odinray closes.
 - A `.map` source file, turned into meshes the same way, with its player starts, its pickups and
   its lights as Lamps. Quake III curved patches and brush primitives are skipped, and
   the helper's bubble says so.
+- An Unreal `.t3d` map (UT99 or UT2004, from UnrealEd's File > Export): see **Unreal maps**.
 
 Each import is one undo step.
 
@@ -520,6 +521,36 @@ Each import is one undo step.
   `./odinray --import level.bsp`. A level inside a game archive can be named like
   `pak0.pak:maps/e1m1.bsp` or `pak0.pk3:maps/q3dm1.bsp` (`.pak`, `.pk3` and `.zip`).
 
+## Unreal maps
+
+UT99 (Unreal Tournament) and UT2004 levels go both ways as `.t3d` text maps, the kind UnrealEd
+exports and imports. odinray does not build or play them: that happens in UnrealEd.
+
+- **Export level** with UT99 or UT2004 chosen, or `./odinray scene.odinray --level ut99 out.bsp`
+  (or `ut2004`), writes `<name>.t3d` beside the scene. In UnrealEd, open it with File > Import,
+  then Build All, add path nodes for bots if you like, and save the map. **Play** and **Game!**
+  are for the Quake games only.
+- An Unreal level starts as solid rock. The export first carves a room around the whole level,
+  with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
+  same solids the Quake games get. The builder brush (UnrealEd's red brush) comes first, as
+  UnrealEd expects.
+- Player starts become PlayerStarts facing the same way, and Lamps become lights of their colour
+  (a spot stays a spot). Game items become the game's closest pickup. In UT99, for example, the
+  shotgun is the flak cannon, the railgun the shock rifle and the BFG the redeemer. In UT2004 the
+  link gun stands for lightning and plasma, and adrenaline for regeneration and invisibility.
+  Haste, the hand teleporter (and flight in UT2004) have none and are left out. Jump pads,
+  teleporters and the sun are left out too; the helper says so.
+- Sizes: one odinray unit is 48 Unreal units in UT99 and 60 in UT2004, whose maps are 1.25 times
+  bigger.
+- Textures are named, not written: `odinray_<name>_m0`, `_m1` and so on in UT99, and
+  `odinray_<name>.m0` (a package and a texture) in UT2004. Import textures with those names in
+  UnrealEd, or replace them there.
+- Import... with a `.t3d` file brings the map in: each brush as a mesh, with its lights, player
+  starts and pickups. A `.t3d` has no built level in it, so brushes are not carved into each other:
+  a subtract brush shows as a room seen from inside, an add brush as a solid, and where brushes
+  overlap you see both. The builder brush is left out. Textures get flat colours, and anything
+  else (path nodes, zones and so on) is named in the helper's bubble.
+
 ## glTF models
 
 - Import keeps up to four bone weights per point. Skinned animations are sampled at 15 frames a
@@ -535,7 +566,7 @@ Each import is one undo step.
 - `./odinray myscene.odinray` opens a scene file.
 - `--save other.odinray` writes the scene to a file and exits (with `--shot` or `--level` it does
   those too, then exits).
-- `--import FILE` brings a model, a `.bsp` level, a `.map` file or an archive entry
+- `--import FILE` brings a model, a `.bsp` level, a `.map` or `.t3d` file or an archive entry
   (`archive.pk3:maps/x.bsp`) into the scene first.
 - `--shot picture.png` draws the scene to a PNG without opening a window. Add `--trace` to
   raytrace it, `--size 1280x720` to choose the size (640x360 if you don't say), `--panel` to
@@ -543,7 +574,8 @@ Each import is one undo step.
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
 - `--palette sky` or `--palette mint` chooses the panel colours for this run.
-- `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`) exports a level and exits; the
+- `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, or `ut99` and `ut2004` for an
+  Unreal `.t3d`) exports a level and exits; the
   scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder, and
   `--bake` lights a Quake III Arena or OpenArena level with odinray's raytracer.
 - An unknown option prints the list of options.

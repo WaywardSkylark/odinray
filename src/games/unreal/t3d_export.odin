@@ -1,0 +1,229 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Write a levels.Level as a T3D map for UnrealEd (File > Import) in UT99 or UT2004. An Unreal
+// level starts as solid rock: the first brush after the builder brush subtracts a room around
+// the whole level, then every odinray solid is added back as a brush. Lights, player starts and
+// pickups become actors. Textures are named, not written: odinray_<stem>_m<N> for UT99,
+// odinray_<stem>.m<N> (package.texture) for UT2004.
+package unreal
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "src:games/quake"
+import "src:levels"
+import "src:maths"
+import "src:scene"
+
+T3D_MARK :: "Tag=odinray"   // on the builder brush: a .t3d with it was written here and may be written over
+WORLD_MARGIN :: f32(2)       // odinray units of air between the level and the rock around it
+
+// Half a player's height, from the floor to a PlayerStart's middle.
+player_half_height :: proc(game: quake.Item_Game) -> f32 {
+	return 44 if game == .UT2004 else 39
+}
+
+// Export a level as <stem>.t3d beside out_path (a .bsp path, as the other games are given).
+// On success message lists what was left out ("" when nothing); either way the caller owns it.
+export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game) -> (ok: bool, message: string) {
+	if lvl == nil do return false, fmt.aprintf("no level to export")
+	out_dir, stem, out_ok, out_msg := quake.level_output(out_path)
+	if !out_ok do return false, out_msg
+	path, _ := filepath.join({out_dir, strings.concatenate({stem, ".t3d"}, context.temp_allocator)}, context.temp_allocator)
+	if os.exists(path) {
+		head: [4096]u8
+		f, err := os.open(path)
+		if err != nil do return false, fmt.aprintf("cannot read %s.t3d", stem)
+		n, _ := os.read(f, head[:])
+		os.close(f)
+		if !strings.contains(string(head[:n]), T3D_MARK) {
+			return false, fmt.aprintf("%s.t3d was not written by odinray: save the scene under another name, or move that file", stem)
+		}
+	}
+	text := write_t3d(lvl, game, levels.asset_dir_for_stem(stem))
+	defer delete(text)
+	if os.write_entire_file(path, transmute([]u8)text) != nil do return false, fmt.aprintf("could not write %s", path)
+	return true, export_note(lvl, game)
+}
+
+// The T3D text of a level; the caller deletes it. tex_base names the level's textures.
+write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -> string {
+	b := strings.builder_make()
+	w := &b
+	strings.write_string(w, "Begin Map\n")
+	brushes := 0
+
+	// The builder brush comes first: UnrealEd takes it as its red brush, not as level geometry.
+	strings.write_string(w, "Begin Actor Class=Brush Name=Brush\n    " + T3D_MARK + "\n")
+	builder := box_faces({-128, -128, -128}, {128, 128, 128})
+	write_brush(w, "Brush", builder[:], "", 1)
+	strings.write_string(w, "End Actor\n")
+
+	// The room carved out of the rock: the level's bounds and some air.
+	lo, hi := scene.Vec3{-8, 0, -8}, scene.Vec3{8, 8, 8}
+	if lvl.have_bounds do lo, hi = lvl.lo, lvl.hi
+	lo -= WORLD_MARGIN
+	hi += WORLD_MARGIN
+	a, c := to_unreal(lo, game), to_unreal(hi, game)
+	world := tex_name(tex_base, -1, game)
+	brushes += 1
+	fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Subtract\n", brushes)
+	room := box_faces({min(a.x, c.x), min(a.y, c.y), min(a.z, c.z)}, {max(a.x, c.x), max(a.y, c.y), max(a.z, c.z)})
+	write_brush(w, fmt.tprintf("Model%d", brushes), room[:], world, texels_per_unit(1, game))
+	strings.write_string(w, "End Actor\n")
+
+	for &solid in lvl.solids {
+		faces := make([]quake.Map_Source_Face, solid.face_count, context.temp_allocator)
+		for f, i in solid.faces[:solid.face_count] {
+			faces[i] = {normal = maths.normalize(to_unreal_dir(f.normal)), point = to_unreal(f.point, game)}
+		}
+		scale := f32(1)
+		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
+		brushes += 1
+		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
+		write_brush(w, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game))
+		strings.write_string(w, "End Actor\n")
+	}
+
+	for l, i in lvl.lights {
+		bright := clamp(math.round(l.brightness * 128), 1, 255)
+		// Quake's light value (300 per brightness) is roughly its reach in Quake units.
+		reach := l.brightness * 300 * unreal_scale(game) / quake.Q1_SCALE
+		radius := clamp(math.round(reach / 25) - 1, 1, 255)   // Unreal's reach is 25 * (LightRadius + 1)
+		hue, sat := light_hue(l.color)
+		class := "Spotlight" if l.spot > 0 else "Light"
+		fmt.sbprintf(w, "Begin Actor Class=%s Name=%s%d\n", class, class, i)
+		fmt.sbprintf(w, "    LightBrightness=%d\n    LightHue=%d\n    LightSaturation=%d\n    LightRadius=%d\n", int(bright), hue, sat, int(radius))
+		if l.spot > 0 {
+			u := to_unreal_dir(l.aim)
+			yaw := math.atan2(u.y, u.x) / math.TAU * TURN
+			pitch := math.atan2(u.z, math.sqrt(u.x * u.x + u.y * u.y)) / math.TAU * TURN
+			// The cone's edge is where the cosine falls to 1 - LightCone / 256.
+			cone := clamp(math.round(256 * (1 - math.cos(l.spot))), 1, 255)
+			fmt.sbprintf(w, "    LightCone=%d\n    Rotation=(Pitch=%d,Yaw=%d)\n", int(cone), int(math.round(pitch)), int(math.round(yaw)))
+		}
+		write_location(w, to_unreal(l.position, game))
+		strings.write_string(w, "End Actor\n")
+	}
+
+	for sp, i in lvl.spawns {
+		fmt.sbprintf(w, "Begin Actor Class=PlayerStart Name=PlayerStart%d\n", i)
+		write_location(w, to_unreal(sp.position, game) + {0, 0, player_half_height(game)})
+		fmt.sbprintf(w, "    Rotation=(Yaw=%d)\n", unreal_yaw(sp.forward))
+		strings.write_string(w, "End Actor\n")
+	}
+
+	for it, i in lvl.items {
+		class := item_class(game, it.kind)
+		if class == "" do continue
+		fmt.sbprintf(w, "Begin Actor Class=%s Name=%s%d\n", class, class, i)
+		write_location(w, to_unreal(it.position, game))
+		strings.write_string(w, "End Actor\n")
+	}
+	strings.write_string(w, "End Map\n")
+	return strings.to_string(b)
+}
+
+// What the export left out, in plain words; "" when nothing. Owned by the caller.
+@(private)
+export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> string {
+	parts: [dynamic]string
+	parts.allocator = context.temp_allocator
+	if lvl.skipped_message != "" do append(&parts, lvl.skipped_message)
+	if note := levels.surface_note(lvl, {.Solid}, context.temp_allocator); note != "" do append(&parts, note)
+	if n := len(lvl.jumps) + len(lvl.teleports); n > 0 {
+		append(&parts, fmt.tprintf("%d jump pad%s and teleporter%s left out", n, "" if n == 1 else "s", "" if n == 1 else "s"))
+	}
+	none := 0
+	for it in lvl.items do if item_class(game, it.kind) == "" do none += 1
+	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))
+	if lvl.have_sun do append(&parts, "the sun is left out: add lights in UnrealEd")
+	if len(parts) == 0 do return ""
+	return strings.join(parts[:], "; ")
+}
+
+@(private)
+tex_name :: proc(base: string, material: int, game: quake.Item_Game) -> string {
+	sep := "." if game == .UT2004 else "_"
+	if material < 0 do return fmt.tprintf("%s%sworld", base, sep)
+	return fmt.tprintf("%s%sm%d", base, sep, material)
+}
+
+// A 64-texel tile spans 2 * scale odinray units, as on the other games' maps.
+@(private)
+texels_per_unit :: proc(scale: f32, game: quake.Item_Game) -> f32 {
+	return f32(levels.MATERIAL_TILE_SIZE) / (2 * scale * unreal_scale(game))
+}
+
+// Hue and saturation (0..255) of a colour whose largest part is 1; Unreal's 255 is white.
+@(private)
+light_hue :: proc(color: scene.Vec3) -> (hue, sat: int) {
+	mx := max(color.x, color.y, color.z)
+	mn := min(color.x, color.y, color.z)
+	if mx <= 0 || mx - mn < 1e-4 do return 0, 255
+	d := mx - mn
+	h: f32
+	switch mx {
+	case color.x: h = (color.y - color.z) / d
+	case color.y: h = 2 + (color.z - color.x) / d
+	case:         h = 4 + (color.x - color.y) / d
+	}
+	h = h / 6
+	if h < 0 do h += 1
+	return int(math.round(h * 255)) % 256, int(math.round((1 - d / mx) * 255))
+}
+
+@(private)
+box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
+	return {
+		{normal = {-1, 0, 0}, point = lo}, {normal = {1, 0, 0}, point = hi},
+		{normal = {0, -1, 0}, point = lo}, {normal = {0, 1, 0}, point = hi},
+		{normal = {0, 0, -1}, point = lo}, {normal = {0, 0, 1}, point = hi},
+	}
+}
+
+// A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
+// so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
+@(private)
+write_brush :: proc(w: ^strings.Builder, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32) {
+	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
+	verts := quake.map_brush_vertices(faces)
+	for f in faces {
+		poly := quake.map_face_polygon(verts[:], f, maths.dot(f.normal, f.point))
+		if len(poly) < 3 do continue
+		u, v := texture_axes(f.normal)
+		if texture != "" {
+			fmt.sbprintf(w, "          Begin Polygon Texture=%s\n", texture)
+		} else {
+			strings.write_string(w, "          Begin Polygon\n")
+		}
+		write_vector(w, "Origin  ", poly[0])
+		write_vector(w, "Normal  ", f.normal)
+		write_vector(w, "TextureU", u * texels)
+		write_vector(w, "TextureV", v * texels)
+		for p in poly do write_vector(w, "Vertex  ", p)
+		strings.write_string(w, "          End Polygon\n")
+	}
+	fmt.sbprintf(w, "       End PolyList\n    End Brush\n    Brush=Model'MyLevel.%s'\n", model)
+}
+
+// Texture axes along the two world axes the face is least turned to (Unreal space; V points down
+// on walls, as UnrealEd's own brushes have it).
+@(private)
+texture_axes :: proc(n: scene.Vec3) -> (u, v: scene.Vec3) {
+	ax, ay, az := abs(n.x), abs(n.y), abs(n.z)
+	if az >= ax && az >= ay do return {1, 0, 0}, {0, 1, 0}
+	if ax >= ay do return {0, 1, 0}, {0, 0, -1}
+	return {1, 0, 0}, {0, 0, -1}
+}
+
+@(private)
+write_vector :: proc(w: ^strings.Builder, key: string, p: scene.Vec3) {
+	fmt.sbprintf(w, "             %s %+013.6f,%+013.6f,%+013.6f\n", key, p.x, p.y, p.z)
+}
+
+@(private)
+write_location :: proc(w: ^strings.Builder, p: scene.Vec3) {
+	fmt.sbprintf(w, "    Location=(X=%.3f,Y=%.3f,Z=%.3f)\n", p.x, p.y, p.z)
+}

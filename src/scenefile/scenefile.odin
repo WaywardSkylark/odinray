@@ -1065,7 +1065,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			case "game-light": tmp.render_mode = .Game_Light
 			case:            fail(&r, fmt.tprintf("unknown render mode \"%s\"", r.fields[1]))
 			}
-		case "level":   // level game q1|q2|q3|oa bake on|off
+		case "level":   // level game q1|q2|q3|oa|ut99|ut2004 bake on|off
 			if !need(&r, 5) || !words(&r, 1, "game") || !words(&r, 3, "bake") do break
 			game := -1
 			for k, i in scene.LEVEL_GAME_KEYS do if k == r.fields[2] do game = i

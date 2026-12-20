@@ -35,7 +35,7 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	if ui.button(c, 61, X, panellayout.ADD_IMPORT_Y, W, 18, "Import...") {
 		request_file_dialog(.Import_Model, "")
 	}
-	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or level file (.obj, .gltf, .glb, .md3, .md2, .mdl, a compiled .bsp level or a .map file)")
+	ui.tooltip(c, X, panellayout.ADD_IMPORT_Y, W, 18, "Open a model or level file (.obj, .gltf, .glb, .md3, .md2, .mdl, a compiled .bsp level, a .map or an Unreal .t3d map)")
 	// The rows under Import follow it with no gaps; Import whole player shows only for a player part.
 	y := panellayout.ADD_PLAYER_Y
 	if import_len > 0 {
