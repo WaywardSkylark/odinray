@@ -2,6 +2,9 @@
 // Reading material pictures for the renderers: scene.picture_sampler, filled in at start.
 package texture
 
+import "core:fmt"
+import "core:slice"
+import "core:strings"
 import "core:sync"
 import "src:scene"
 
@@ -26,4 +29,21 @@ picture_sample :: proc(id: u32, uv: [2]f32) -> (colour: scene.Vec3, ok: bool) {
 	if picture_last.tex == nil do return {}, false
 	c := sample(picture_last.tex, uv)
 	return {c.x, c.y, c.z}, true
+}
+
+// A picture known only as a data: image (one read out of a game file) made a painted picture of
+// its own, so that saving the scene writes it beside the scene as a file. Returns the new
+// picture's number, or id itself when it is no such picture or cannot be read.
+picture_adopt_embedded :: proc(id: u32) -> u32 {
+	uri := scene.picture_name(id)
+	if !strings.has_prefix(uri, "data:") do return id
+	tex, ok, _ := texture_load(uri)
+	if !ok || len(tex.pixels) < tex.width * tex.height * 4 do return id
+	name: string
+	for i := 1; ; i += 1 {
+		name = fmt.tprintf("picture-%d.png", i)
+		if texture_lookup(name) == nil do break
+	}
+	texture_register_painted(name, tex.width, tex.height, slice.clone(tex.pixels[:tex.width * tex.height * 4]))
+	return scene.picture_intern(name)
 }
