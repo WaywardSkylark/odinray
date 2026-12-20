@@ -17,6 +17,7 @@ Pointer :: struct {
 	released: bool,
 	wheel:    int,
 	ctrl:     bool,   // a Ctrl key is held: a shelf click adds to the selection; a number drag snaps
+	middle:   bool,   // the middle button is down (a flat picture pans with it)
 }
 
 MAX_DROPDOWN_ROWS :: 32

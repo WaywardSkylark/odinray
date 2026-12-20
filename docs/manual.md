@@ -293,6 +293,15 @@ The card's top line chooses what a drag paints: **Picture** (the brush above), *
 - **Places...** (on Picture) shows the model's picture with the outlines of its faces on it:
   the faces picked in edit mode, or all of them. Drag to move them, in steps of the **Grid**;
   **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.
+- **Edit flat...** (on Picture) lays the model's picture flat in a big box over the view, to
+  draw on it pixel by pixel. Turn the wheel to zoom and drag with the middle button to move it;
+  **Fit** shows all of it again. **Pencil** draws with the brush, **Line** draws a straight line
+  from where you press to where you let go, **Fill** fills an area of one colour, and **Pick
+  colour** takes a pixel's colour for the paint. They use the drawer's colour, brush size,
+  **Soft** and **Opacity**. Every stroke shows on the model at once and is one undo step.
+  **Repeat** shows the picture 3 by 3, to check that its edges meet without a seam;
+  **Outlines** shows where the faces sit; **16 colours** and **256 colours** bring the picture
+  down to that many. **Done** closes it.
 
 ## Rig
 

@@ -192,6 +192,13 @@ sort_channel :: proc(pixels: []u8, run: []int, ch: int) {
 sheet_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, count: int) -> (colours: int, ok: bool) {
 	tex, g := sheet_of(s, mesh_id)
 	if tex == nil do return 0, false
+	return picture_fewer_colours(s, h, mesh_id, g, count)
+}
+
+// The same for any one picture of a mesh (its group's): at most `count` colours, one undo step.
+picture_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, g: int, count: int) -> (colours: int, ok: bool) {
+	tex, prepared, _ := paint_prepare(s, h, mesh_id, g)
+	if !prepared do return 0, false
 	pal: quake.Palette
 	colours = sheet_palette(tex.pixels, count, &pal)
 	if colours == 0 do return 0, false
