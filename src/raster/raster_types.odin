@@ -134,6 +134,8 @@ World_Tri :: struct {
 	pattern_base: maths.Vec3,
 	pattern_pixel: bool,
 	back_dark: bool,
+	back_lit: bool,                // b0..b2 are its colours lit from its back: used when the back faces the eye
+	b0, b1, b2: maths.Vec3,
 	tex: ^Mesh_Group_Tex,
 	uv0, uv1, uv2: [2]f32,
 	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
