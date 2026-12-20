@@ -62,12 +62,25 @@ Imported_Item :: struct {
 	position: scene.Vec3,
 }
 
+// A terrain: res by res heights 0..1 (row z, column x) spread over size and centred on position
+// as a Heightfield is. Its picture repeats every 2 * tile units.
+Imported_Terrain :: struct {
+	name:     string,
+	res:      int,
+	heights:  []f32,
+	size:     scene.Vec3,
+	position: scene.Vec3,
+	texture:  int,   // index into Imported_Level.textures, -1 for none
+	tile:     f32,
+}
+
 Imported_Level :: struct {
 	models:   [dynamic]Imported_Model,
 	textures: [dynamic]Imported_Texture,
 	spawns:   [dynamic]Imported_Spawn,
 	items:    [dynamic]Imported_Item,
 	lights:   [dynamic]Imported_Light,
+	terrains: [dynamic]Imported_Terrain,
 }
 
 destroy_imported_level :: proc(l: ^Imported_Level) {
@@ -79,6 +92,11 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 		lightmap_atlas_destroy(&m.lightmap)
 	}
 	delete(l.models)
+	for t in l.terrains {
+		delete(t.name)
+		delete(t.heights)
+	}
+	delete(l.terrains)
 	for t in l.textures {
 		delete(t.name)
 		delete(t.image_path)
@@ -259,8 +277,9 @@ destroy_import_result :: proc(r: ^Import_Result) {
 	r^ = {}
 }
 
-// Add an imported level to a scene: one mesh node per imported model, one Player_Start node per
-// spawn and one Item node per pickup. With a history, all nodes are one undo action. The returned
+// Add an imported level to a scene: one mesh node per imported model, one terrain node per
+// terrain (its heights move to the scene), one Player_Start node per spawn and one Item node
+// per pickup. With a history, all nodes are one undo action. The returned
 // result owns its lists.
 add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Imported_Level, options := Import_Options{}) -> (result: Import_Result, ok: bool, message: string) {
 	if s == nil do return {}, false, fmt.aprintf("no scene to import into")
@@ -295,6 +314,27 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		name := names[mi] if names[mi] != "" else "mesh"
 		kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
 		node := scene.add_node_step(s, history, name, kind, options.at, white) if history != nil else scene.add_node(s, name, kind, options.at, white)
+		append(&result.nodes, node)
+	}
+	for &t in imp.terrains {
+		if t.res < 2 || len(t.heights) != t.res * t.res do continue
+		// its own material: a terrain shows one picture laid from above, not the faces' textures
+		mat := scene.Material{color = {1, 1, 1}, roughness = 0.9}
+		if t.texture >= 0 && t.texture < len(imp.textures) {
+			tex := imp.textures[t.texture]
+			if tex.image_path != "" {
+				mat.pattern = {kind = .Picture, scale = t.tile if t.tile > 0 else 1, picture = scene.picture_intern(tex.image_path)}
+			} else {
+				mat.color = tex.color
+			}
+		}
+		mid := scene.add_material(s, mat)
+		append(&result.materials, mid)
+		// heights not made from a seed: saved beside the scene, as sculpted heights are
+		kind := scene.Node_Kind(scene.Shape(scene.Heightfield{res = {t.res, t.res}, samples = t.heights, size = t.size, roughness = 0.5, sculpted = true}))
+		t.heights = nil   // the scene owns them now
+		name := t.name if t.name != "" else "Terrain"
+		node := scene.add_node_step(s, history, name, kind, options.at + t.position, mid) if history != nil else scene.add_node(s, name, kind, options.at + t.position, mid)
 		append(&result.nodes, node)
 	}
 	for sp in imp.spawns {

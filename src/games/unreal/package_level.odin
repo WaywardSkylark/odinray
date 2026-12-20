@@ -286,7 +286,8 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 
 	// the level's own model is the one with compiled faces that no actor uses as its brush
 	brush_models := make(map[int]bool, 64, context.temp_allocator)
-	terrains, meshes_skipped := 0, 0
+	terrains, meshes_skipped, terrain_holes := 0, 0, 0
+	pending_terrains := make([dynamic]Pending_Terrain, 0, 4, context.temp_allocator)
 	for &e in p.exports {
 		if e.class == 0 do continue
 		class := export_class(&p, &e)
@@ -304,7 +305,12 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 				forward = forward_from_yaw(f32(prop_rot(props, "Rotation")[1])),
 			})
 		case strings.equal_fold(class, "TerrainInfo"):
-			terrains += 1
+			if pt, hidden, tok := read_terrain(&b, props, e.name); tok {
+				append(&pending_terrains, pt)
+				terrain_holes += hidden
+			} else {
+				terrains += 1   // its heightmap could not be read, or the game draws none of it
+			}
 		case class_is_light(class):
 			build_light(&b, class, props)
 		case prop_object(props, "StaticMesh") != 0:
@@ -346,8 +352,9 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 	for br in brushes do if is_mover(br) do build_mover(&b, br)
 	meshes_skipped = build_static_meshes(&b)
 	build_resolve_textures(&b)
+	build_terrains(&b, pending_terrains[:])
 
-	if len(out.models) == 0 && len(out.spawns) == 0 && len(out.lights) == 0 {
+	if len(out.models) == 0 && len(out.spawns) == 0 && len(out.lights) == 0 && len(out.terrains) == 0 {
 		levels.destroy_imported_level(&out)
 		if unreadable do return {}, false, fmt.aprintf("this map's walls could not be read (package version %d is laid out differently)", p.version)
 		return {}, false, fmt.aprintf("this Unreal package holds no level (is it a map?)")
@@ -364,6 +371,7 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 		append(&notes, fmt.tprintf("%d textures not found in the game folder", b.missing))
 	}
 	if terrains > 0 do append(&notes, fmt.tprintf("%d terrain left out", terrains))
+	if terrain_holes > 0 do append(&notes, fmt.tprintf("%d terrain holes shown filled", terrain_holes))
 	if meshes_skipped > 0 do append(&notes, fmt.tprintf("%d meshes not found", meshes_skipped))
 	if len(notes) > 0 do message = strings.join(notes[:], "; ")
 	return out, true, message

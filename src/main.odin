@@ -750,6 +750,11 @@ import_unreal_map :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 		delete(message)
 		return 0, imsg if imsg != "" else fmt.aprintf("could not import level")
 	}
+	// a terrain's picture comes out of the game's files: make it one the scene saves beside itself
+	for mid in res.materials {
+		p := &s.materials[mid].pattern
+		if p.kind == .Picture do p.picture = texture.picture_adopt_embedded(p.picture)
+	}
 	if len(res.nodes) > 0 do return res.nodes[0], message
 	if len(res.spawns) > 0 do return res.spawns[0], message
 	delete(message)
