@@ -144,10 +144,14 @@ paste_nodes :: proc(s: ^Scene, h: ^History, clip: ^Scene, parent: Node_ID) -> []
 	return tops[:]
 }
 
-// Copy things and paste the copy beside them, under the same parent as the first. One undo step.
+DUPLICATE_OFFSET :: Vec3{0.5, 0, 0.5}   // how far a duplicate sits from its original, so both show
+
+// Copy things and paste the copy beside them, a little off, under the same parent as the first.
+// One undo step.
 duplicate_nodes :: proc(s: ^Scene, h: ^History, ids: []Node_ID) -> []Node_ID {
 	clip := copy_nodes(s, ids)
 	defer destroy(&clip)
+	for &n in clip.nodes do if n.parent == 0 do n.xform.position += DUPLICATE_OFFSET
 	parent := Node_ID(0)
 	if len(ids) > 0 do if n := find_node(s, ids[0]); n != nil do parent = n.parent
 	return paste_nodes(s, h, &clip, parent)

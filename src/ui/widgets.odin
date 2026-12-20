@@ -92,14 +92,16 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 		if o.off[i] {   // greyed as a disabled button is: the panel's face, dim text
 			fill_at(c, list, row.x + 2, row.y + 1, row.w - 4, row_h - 2, COLORS.background)
 			text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.dim)
+			if o.hints[i] != "" do text_at(c, list, row.x + row.w - PAD - text_width(o.hints[i]), row.y + 2, o.hints[i], COLORS.dim)
+			continue
 		}
-		if o.hints[i] != "" do text_at(c, list, row.x + row.w - PAD - text_width(o.hints[i]), row.y + 2, o.hints[i], COLORS.dim)
-		if o.off[i] do continue
 		// The row pressed is kept in list_row, not as a widget id, which a button could share.
 		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active, c.list_row = o.id, i + 1
 		if i == o.current do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.accent)
+		else if o.current < 0 && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y + 1, row.w - 4, row_h - 2, COLORS.hover)   // a menu: the row under the pointer
 		else if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.hover)
 		text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.text)
+		if o.hints[i] != "" do text_at(c, list, row.x + row.w - PAD - text_width(o.hints[i]), row.y + 2, o.hints[i], COLORS.dim)
 	}
 	if c.pointer.released {
 		for i in 0 ..< o.count {

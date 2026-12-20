@@ -7,6 +7,7 @@ import "core:math"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
+import "src:platform"
 import "src:scene"
 import "src:ui"
 
@@ -314,4 +315,30 @@ shelf_menu_and_rename_by_clicks :: proc(t: ^testing.T) {
 app_frame_typing :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, sel: scene.Node_ID) {
 	_ = app.draw_shelf(c, s, h, sel)
 	c.text_input = {}
+}
+
+// The main loop draws the panel only when the pointer did something: a right press alone must
+// count, or the shelf never sees it and its menu never opens.
+@(test)
+right_press_redraws_the_panel :: proc(t: ^testing.T) {
+	still := platform.Input{mouse_x = 10, mouse_y = 20}
+	testing.expect(t, !app.pointer_changed(still, 10, 20), "a still pointer changes nothing")
+	right := still
+	right.other_pressed = 3
+	testing.expect(t, app.pointer_changed(right, 10, 20), "a right press draws the panel again")
+	right.other_pressed, right.other_released = 0, 3
+	testing.expect(t, app.pointer_changed(right, 10, 20), "and so does its release")
+}
+
+@(test)
+duplicate_sits_a_little_aside :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	mat := scene.add_material(&s, scene.Material{color = {1, 1, 1}})
+	a := scene.add_node(&s, "A", scene.Shape(BOX), {1, 2, 3}, mat)
+	got := scene.duplicate_nodes(&s, &h, {a})
+	testing.expect(t, near(scene.find_node(&s, got[0]).xform.position, scene.Vec3{1, 2, 3} + scene.DUPLICATE_OFFSET), "the copy sits aside")
+	testing.expect(t, scene.DUPLICATE_OFFSET.x != 0 || scene.DUPLICATE_OFFSET.z != 0, "by some distance")
 }
