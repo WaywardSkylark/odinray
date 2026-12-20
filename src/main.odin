@@ -20,6 +20,7 @@ import "src:scene"
 import "src:scenefile"
 import "src:levels"
 import "src:games/quake"
+import "src:games/unreal"
 import "src:games/quake2"
 import "src:games/quake3"
 import "src:trace"
@@ -42,7 +43,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --help, -h       print this help and exit
   --version        print the version and exit
   --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
-  --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
+  --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.unr, .ut2), or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -732,6 +733,24 @@ import_level_data :: proc(s: ^scene.Scene, history: ^scene.History, data: []u8, 
 	return 0, fmt.aprintf("level has no models or player starts")
 }
 
+// Open an Unreal Tournament (.unr) or UT2004 (.ut2) map. Returns the first added node and a
+// plain note of what was left out, or 0 and an error; the message is owned by the caller.
+import_unreal_map :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string) -> (scene.Node_ID, string) {
+	imp, ok, message := unreal.load_map_level(path, game_dir)
+	if !ok do return 0, message
+	defer levels.destroy_imported_level(&imp)
+	res, iok, imsg := levels.add_imported_level(s, history, &imp)
+	defer levels.destroy_import_result(&res)
+	if !iok {
+		delete(message)
+		return 0, imsg if imsg != "" else fmt.aprintf("could not import level")
+	}
+	if len(res.nodes) > 0 do return res.nodes[0], message
+	if len(res.spawns) > 0 do return res.spawns[0], message
+	delete(message)
+	return 0, fmt.aprintf("this map has nothing odinray can show")
+}
+
 // Read a compiled level by its BSP header into plain level data, then add its mesh and player
 // start nodes. An archive path (archive.pak:maps/x.bsp or archive.pk3:maps/x.bsp) reads the
 // entry through the existing PAK/PK3 readers first. Returns the first added node, or 0 and an
@@ -774,7 +793,8 @@ clear_starter_scene :: proc(s: ^scene.Scene, history: ^scene.History) -> bool {
 // import summary. With a history, adding it is an undo step. Returns the node, or an error message.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
 	lower := strings.to_lower(path, context.temp_allocator)
-	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") {
+	unreal_map := strings.has_suffix(lower, ".unr") || strings.has_suffix(lower, ".ut2")
+	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") || unreal_map {
 		// A whole level replaces the untouched starter scene's ground and ball rather than
 		// mixing with them (the ground would cut through the level's floors); one undo step.
 		from := history.at if history != nil else 0
@@ -785,6 +805,8 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 			ok: bool
 			node, ok, message = quake.import_map_scene(s, history, path, game_dir)
 			if !ok do node = 0
+		} else if unreal_map {
+			node, message = import_unreal_map(s, history, path, game_dir)
 		} else {
 			node, message = import_level_file(s, history, path, game_dir)
 		}
