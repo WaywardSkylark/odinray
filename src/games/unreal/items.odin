@@ -92,7 +92,32 @@ item_kind_for_class :: proc(name: string, game := quake.Item_Game.UT99) -> (scen
 	class := name[strings.last_index_byte(name, '.') + 1:]
 	other := quake.Item_Game.UT99 if game == .UT2004 else .UT2004
 	if kind, ok := quake.item_kind_for_game_classname(game, class); ok do return kind, true
-	return quake.item_kind_for_game_classname(other, class)
+	if kind, ok := quake.item_kind_for_game_classname(other, class); ok do return kind, true
+	for alias in UT99_ALIASES do if strings.equal_fold(alias.class, class) do return alias.kind, true
+	return {}, false
+}
+
+// Pickup classes stock UT99 maps place that the tables above do not write: UT99's own sniper
+// rifle, ripper and enforcer with their ammo, and older Unreal pickups still in some maps.
+// Read only; an export writes the one class per kind above.
+UT99_ALIASES := [?]struct { class: string, kind: scene.Item_Kind }{
+	{"SniperRifle", .Railgun},
+	{"BulletBox", .Slugs},
+	{"RifleShell", .Slugs},
+	{"ripper", .Plasma_Gun},
+	{"BladeHopper", .Cells},
+	{"RazorAmmo", .Cells},
+	{"enforcer", .Machine_Gun},
+	{"EClip", .Bullets},
+	{"ShellBox", .Bullets},
+	{"ShieldBelt", .Battle_Suit},
+	{"Armor", .Heavy_Armor},
+	{"Invisibility", .Invisibility},
+	{"FlakBox", .Shells},
+	{"RocketCan", .Rockets},
+	{"Eightball", .Rocket_Launcher},
+	{"GESBioRifle", .Grenade_Launcher},
+	{"Bandages", .Small_Health},
 }
 
 @(private)
