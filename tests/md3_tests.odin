@@ -86,3 +86,24 @@ damaged_md3_files_are_refused_without_a_crash :: proc(t: ^testing.T) {
 	_, fok, fmessage := quake.write_md3(far, "far")
 	testing.expect(t, !fok && strings.contains(fmessage, "511"), "a model too big for 16-bit points is not written")
 }
+
+// MD3 counts t from the picture's top row, as the mesh's v does: a stock Quake III head has its
+// face at the bottom of its skin and t between 0.55 and 1. The file must hold v unchanged.
+@(test)
+md3_keeps_v_from_the_top :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.positions, scene.Vec3{0, 0, 0}, scene.Vec3{1, 0, 0}, scene.Vec3{0, 1, 0})
+	scene.mesh_add_face(&m, []u32{0, 1, 2}, [][2]f32{{0.1, 0.2}, {0.1, 0.2}, {0.1, 0.2}}, 0, true)
+	bytes, ok, _ := quake.write_md3(m, "t")
+	defer delete(bytes)
+	testing.expect(t, ok, "writes")
+	// The first surface follows the 108-byte header and one 56-byte frame; its st offset is at +96.
+	surface := int((cast(^i32le)&bytes[100])^)
+	st := surface + int((cast(^i32le)&bytes[surface + 96])^)
+	testing.expect_value(t, (cast(^f32le)&bytes[st + 4])^, f32le(0.2))
+	back, rok, _ := quake.read_md3(bytes)
+	defer scene.mesh_destroy(&back)
+	testing.expect(t, rok && len(back.corners) == 3, "reads back")
+	if rok && len(back.corners) == 3 do testing.expect_value(t, back.corners[0].uv.y, f32(0.2))
+}

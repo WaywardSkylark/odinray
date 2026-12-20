@@ -139,7 +139,7 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 			for k in 0 ..< 3 {
 				if idx[k] < 0 || int(idx[k]) >= num_verts do return fail(&m, fmt.tprintf("surface %d: a triangle names a point that is not there", s + 1))
 				vs[k] = base + u32(idx[k])
-				uvs[k] = {get_f32(&b, ofs_st + int(idx[k]) * 8), 1 - get_f32(&b, ofs_st + int(idx[k]) * 8 + 4)}   // Quake's t runs down the image
+				uvs[k] = {get_f32(&b, ofs_st + int(idx[k]) * 8), get_f32(&b, ofs_st + int(idx[k]) * 8 + 4)}   // t counts from the top row, as odinray does
 			}
 			scene.mesh_add_face(&m, vs[:], uvs[:], u16(s), true)
 		}
@@ -303,7 +303,7 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		for t in surf_tris do for i in t do put_i32(&out, i)
 		for k in keys {
 			put_f32(&out, k.uv.x)
-			put_f32(&out, 1 - k.uv.y)
+			put_f32(&out, k.uv.y)   // t counts from the top row of the picture, as odinray's v does
 		}
 		for f in 0 ..< frames {
 			for &n in normals do n = {}
