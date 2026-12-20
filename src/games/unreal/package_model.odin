@@ -123,7 +123,9 @@ read_model :: proc(p: ^Package, e: ^Export) -> (m: Model, ok: bool) {
 		r_index(&r)
 		r_index(&r)      // collision bound
 		r_index(&r)      // render bound
-		if is_ue2(p) do r_take(&r, 32)   // UT2004: two bounding spheres
+		// UT2004: a bounding sphere. Packages before version 126 are taken to keep two; none
+		// was at hand to check, and all of UT2004's own maps are 126 to 128.
+		if is_ue2(p) do r_take(&r, 16 if p.version >= 126 else 32)
 		r_index(&r)      // zones
 		r_index(&r)
 		n.count = int(r_u8(&r))
