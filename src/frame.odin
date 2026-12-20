@@ -44,7 +44,7 @@ ID_THING :: 1000     // 1000 + row: a chip on the Things shelf
 ID_SHELF_FOLD :: 3000   // 3000 + row: a group's fold button on the shelf
 ID_SHELF_SEARCH :: 690
 SHELF_ARROW_W :: 9   // the fold arrow's room at the left of every shelf row
-SHELF_INDENT :: 8    // how far each level of the shelf's tree steps in
+SHELF_INDENT :: 4    // how far each level of the shelf's tree steps in
 SHELF_MARKER_SIZE :: 4   // the little square markers at a chip's right edge
 SHELF_ANIMATED_DX :: 7   // animated markers sit 7 px in from the chip's right edge
 SHELF_REFERENCE_DX :: 13   // reference guides sit beside them, 6 px further left

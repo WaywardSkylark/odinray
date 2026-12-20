@@ -42,6 +42,8 @@ Overlay :: struct {
 }
 
 Context :: struct {
+	labels_cut:  int,      // button and toggle labels drawn too narrow to read whole (tests check it stays 0)
+	label_cut:   string,   // the last of them
 	framebuffer: []u32,
 	w, h:        int,
 	pointer:     Pointer,
@@ -305,6 +307,7 @@ button_label :: proc(c: ^Context, r: Rect, text: string, enabled, pressed: bool)
 	tw := display_width(text)
 	display := iw + gap + tw <= inner && r.h >= 11
 	if !display do tw = text_width(text)
+	if tw > r.w - 2 do c.labels_cut, c.label_cut = c.labels_cut + 1, text   // past the bevel: letters lost
 	if iw + gap + tw > inner || r.h < ih + 4 {
 		ic = nil
 		iw, gap = 0, 0
@@ -354,6 +357,7 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 		tick := [?][2]int{{2, 4}, {3, 5}, {4, 6}, {5, 5}, {6, 4}, {7, 3}, {8, 2}}
 		for p in tick do fill_at(c, r, box.x + p[0] - 1, box.y + p[1] - 1, 2, 2, COLORS.text)
 	}
+	if box.x + box.w + 3 + text_width(text) > r.x + r.w do c.labels_cut, c.label_cut = c.labels_cut + 1, text
 	text_at(c, r, box.x + box.w + 3, r.y + (r.h - GLYPH_H) / 2 + push, text, COLORS.text)
 	if changed {
 		sound.play(.Toggle_On if !on else .Toggle_Off)

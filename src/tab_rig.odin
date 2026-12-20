@@ -83,8 +83,8 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		rig_name_editing = c.focus_id == RIG_NAME_FIELD
 
 		toggle_w := (W - 2 * panellayout.RIG_BTN_GAP) / 3
-		weights_on := ui.toggle(c, 188, X, panellayout.RIG_TOGGLE_Y, toggle_w,
-			panellayout.RIG_TOGGLE_H, "Weights", rig_weights_on)
+		// Three switches, orange when on: a tick box would leave their names no room.
+		weights_on := rig_switch(c, 188, {X, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H}, "Weights", rig_weights_on)
 		if weights_on != rig_weights_on {
 			rig_weights_on = weights_on
 			if rig_weights_on do rig_add_armed = false
@@ -93,14 +93,12 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 		ui.tooltip(c, X, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H,
 			"Show the selected bone's weights and paint them")
 		xray_x := X + toggle_w + panellayout.RIG_BTN_GAP
-		rig_xray = ui.toggle(c, 189, xray_x, panellayout.RIG_TOGGLE_Y, toggle_w,
-			panellayout.RIG_TOGGLE_H, "X-ray", rig_xray)
+		rig_xray = rig_switch(c, 189, {xray_x, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H}, "X-ray", rig_xray)
 		ui.tooltip(c, xray_x, panellayout.RIG_TOGGLE_Y, toggle_w, panellayout.RIG_TOGGLE_H,
 			"Weight brush passes through the model")
 		player_x := xray_x + toggle_w + panellayout.RIG_BTN_GAP
 		player_w := X + W - player_x
-		player_on := ui.toggle(c, 257, player_x, panellayout.RIG_TOGGLE_Y, player_w,
-			panellayout.RIG_TOGGLE_H, "Player", rig_player_on)
+		player_on := rig_switch(c, 257, {player_x, panellayout.RIG_TOGGLE_Y, player_w, panellayout.RIG_TOGGLE_H}, "Player", rig_player_on)
 		if player_on != rig_player_on {
 			rig_player_on = player_on
 			if rig_player_on {
@@ -319,4 +317,11 @@ rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> str
 	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path))
 	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
 	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
+}
+
+// A switch drawn as a button, orange while on; a click turns it over.
+@(private = "file")
+rig_switch :: proc(c: ^ui.Context, id: int, r: ui.Rect, label: string, on: bool) -> bool {
+	if ui.block_button(c, id, r, label, ui.COLORS.accent if on else ui.COLORS.button) do return !on
+	return on
 }

@@ -381,9 +381,17 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 						shade_node_lit(s, lights, n, nw[0], pw[0]),
 						shade_node_lit(s, lights, n, nw[1], pw[1]),
 						shade_node_lit(s, lights, n, nw[2], pw[2]))
+					// Seen from behind (a lathe outline turning back out), it is lit as its front would be.
+					tri.back_lit = true
+					tri.b0 = shade_node_lit(s, lights, n, -nw[0], pw[0])
+					tri.b1 = shade_node_lit(s, lights, n, -nw[1], pw[1])
+					tri.b2 = shade_node_lit(s, lights, n, -nw[2], pw[2])
 				} else {
 					c := shade_node_lit(s, lights, n, face_n, pw[0])
 					tri = flat_tri(pw[0], pw[1], pw[2], face, c, false)
+					tri.back_lit = true
+					tri.b0 = shade_node_lit(s, lights, n, -face_n, pw[0])
+					tri.b1, tri.b2 = tri.b0, tri.b0
 				}
 				tri.tex = face_tex
 				tri.uv0, tri.uv1, tri.uv2 = uvs[0], uvs[1], uvs[2]

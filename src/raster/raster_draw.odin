@@ -26,7 +26,9 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	// Closed plain shapes are culled before touching the clipper or any pixel. Meshes are
 	// two-sided: their back faces are drawn darker so an open or flipped face does not vanish.
 	if !tri.ghost && !tri.two_sided && maths.dot(tri.normal, eye - tri.a) <= 0 do return
-	if tri.back_dark && maths.dot(tri.normal, eye - tri.a) < 0 {
+	if tri.back_lit && maths.dot(tri.normal, eye - tri.a) < 0 {
+		tri.c0, tri.c1, tri.c2 = tri.b0, tri.b1, tri.b2
+	} else if tri.back_dark && maths.dot(tri.normal, eye - tri.a) < 0 {
 		tri.c0 *= 0.42
 		tri.c1 *= 0.42
 		tri.c2 *= 0.42
