@@ -41,6 +41,8 @@ starts again whenever you move the camera.
 - The picture grows into the room a folded panel leaves. odinray remembers which panels were
   folded and starts that way next time.
 - Rest the pointer on a button and a short hint says what it does.
+- Every slider's number is a box too: click it, type a value and press Enter (Esc keeps the old one).
+  A colour's swatch opens a picker: drag in the square or the rainbow, or click a ready colour.
 
 The pointer changes with what it is over: an arrow over the panels, a crosshair over the view, an
 open hand over a shape you can pick up, a closed hand while you drag the view, a shape or a

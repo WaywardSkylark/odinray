@@ -2,7 +2,6 @@
 // Sliders, colour fields and tabs for the immediate-mode kit.
 package ui
 
-import "core:fmt"
 import "core:math"
 import "src:sound"
 
@@ -57,11 +56,14 @@ slider :: proc(
 	tw := max(r.w - name_w - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
+	// The number at the right end is a field: click it to type a value.
+	vr := Rect{r.x + r.w - SLIDER_VALUE_W, r.y + 1, SLIDER_VALUE_W, r.h - 2}
+	v := value
+	if !blocked do v = number_typing(c, id, vr, value, min_v, max_v)
 	if !blocked && c.pointer.pressed && hit {
 		c.active = id
 		c.changed = true
 	}
-	v := value
 	if !blocked && c.active == id && c.pointer.down {
 		v = clamp(min_v + (f32(c.pointer.x - tx) / f32(tw)) * (max_v - min_v), min_v, max_v)
 		c.changed = true
@@ -78,8 +80,12 @@ slider :: proc(
 	kx := tr.x + 2 + int(f32(tr.w - 4 - kw) * frac)
 	draw_bevel(c, r, Rect{kx, tr.y - 2, kw, tr.h + 4}, COLORS.button, !(c.active == id && c.pointer.down))
 	text_at(c, r, r.x, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
-	num := fmt.tprintf("%.3g", v)
-	text_at(c, r, r.x + r.w - SLIDER_VALUE_W, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
+	// Raised like the Shape page's numbers; sunken, white and framed in orange while typing.
+	editing := c.focus_id == id
+	fr := intersect(r, vr)
+	draw_bevel(c, fr, vr, COLORS.editing if editing else COLORS.field, !editing)
+	if editing do draw_border(c, fr, vr, COLORS.accent)
+	draw_number_text(c, intersect(fr, Rect{vr.x + 1, vr.y + 1, vr.w - 2, vr.h - 2}), id, vr.x + 2, v)
 	return v
 }
 
@@ -104,7 +110,30 @@ color_field :: proc(
 	r := intersect(cr, {x, y, w, COLOR_FIELD_H})
 	if r.w <= 0 || r.h <= 0 do return color
 	label(c, r.x, r.y, name, false, &r)
-	swatch(c, r.x + r.w - 40, r.y, 40, 14, linear_rgb_u32(color), &r)
+	// The swatch is a button: it opens the colour picker under it.
+	sw := Rect{r.x + r.w - 40, r.y, 40, 14}
+	color := color
+	if c.picker.id == id {
+		color = color_picker_input(c, color)
+	} else if c.picker.fold_id == id {
+		c.picker.fold_id = 0
+	}
+	over_sw := !c.modal && inside(intersect(r, sw), c.pointer.x, c.pointer.y)
+	if over_sw {
+		c.over = true
+		if c.pointer.pressed {
+			hsv := hsv_from_linear(color)
+			if (hsv[1] < 1e-4 || hsv[2] < 1e-4) && c.hue_id == id do hsv[0] = c.hue_value
+			c.picker = {id = id, anchor = sw, start = color, last = color, hsv = hsv, seen = true}
+			c.changed = true
+		}
+	}
+	swatch(c, sw.x, sw.y, sw.w, sw.h, linear_rgb_u32(color), &r)
+	if over_sw || c.picker.id == id {
+		draw_border(c, r, sw, COLORS.accent)
+		draw_border(c, r, Rect{sw.x + 1, sw.y + 1, sw.w - 2, sw.h - 2}, COLORS.accent)
+	}
+	tooltip(c, sw.x, sw.y, sw.w, sw.h, "Pick a colour", &r)
 	// Hue, how vivid and how bright, on the sRGB values people see; the colour stays linear.
 	hsv := hsv_from_linear(color)
 	if (hsv[1] < 1e-4 || hsv[2] < 1e-4) && c.hue_id == id do hsv[0] = c.hue_value
@@ -115,6 +144,159 @@ color_field :: proc(
 	if out == hsv do return color   // untouched: no round trip, so the colour never drifts
 	c.hue_id, c.hue_value = id, out[0]
 	return linear_from_hsv(out)
+}
+
+PICKER_SQUARE :: 100
+PICKER_STRIP_W :: 12
+PICKER_PRESET_H :: 14
+PICKER_W :: PAD + PICKER_SQUARE + PAD + PICKER_STRIP_W + PAD
+PICKER_H :: PAD + PICKER_SQUARE + PAD + PICKER_PRESET_H + PAD
+
+// Ready colours along the picker's foot, as the eye sees them: the Paint tray's.
+PRESET_SRGB := [10]u32{
+	0x00E83A3A, 0x00FF8A00, 0x00FFD84F, 0x004FC860, 0x004FC8C0,
+	0x004F7AF0, 0x009A4FF0, 0x00FF4F9A, 0x00FFFFFF, 0x00182028,
+}
+
+Color_Picker :: struct {
+	id:      int,      // the colour field whose picker is open; 0 when shut
+	anchor:  Rect,     // its swatch
+	start:   [3]f32,   // the colour on opening: Escape puts it back
+	last:    [3]f32,   // the colour last given back; anything else came from outside (an undo)
+	hsv:     [3]f32,   // hue in degrees, vivid and light, as the eye sees them
+	drag:    int,      // 1 dragging in the square, 2 on the hue strip
+	changes: int,      // colours given back since opening
+	fold_id: int,      // the field whose change this frame folds into the picker's undo step
+	seen:    bool,     // its colour field was drawn this frame
+}
+
+color_picker_open :: proc(c: ^Context) -> bool { return c.picker.id != 0 }
+
+// After the first change an open picker makes, the rest fold into the same undo step: callers that
+// make undo steps pass this along with their own drag test.
+color_picking :: proc(c: ^Context) -> bool { return c.picker.fold_id != 0 }
+
+// Beside the swatch, out past the panel's edge, so the Hue, Vivid and Light rows stay in view as
+// they follow it; moved in to stay on screen.
+color_picker_rect :: proc(c: ^Context, anchor: Rect) -> Rect {
+	b := Rect{anchor.x + anchor.w + 4, anchor.y, PICKER_W, PICKER_H}
+	b.x = clamp(b.x, 0, max(c.w - b.w, 0))
+	b.y = clamp(b.y, 0, max(c.h - b.h, 0))
+	return b
+}
+
+@(private)
+picker_parts :: proc(b: Rect) -> (square, strip: Rect, presets: [10]Rect) {
+	square = {b.x + PAD, b.y + PAD, PICKER_SQUARE, PICKER_SQUARE}
+	strip = {square.x + square.w + PAD, square.y, PICKER_STRIP_W, PICKER_SQUARE}
+	pw := (b.w - 2 * PAD + 1) / len(presets)
+	for &p, i in presets do p = {b.x + PAD + i * pw, square.y + square.h + PAD, pw - 1, PICKER_PRESET_H}
+	return
+}
+
+// The open picker's keys and pointer, inside its colour field's call so a change reaches the
+// caller (and its undo step) in the same frame. A press outside keeps the colour and shuts it,
+// Enter too; Escape puts back the colour it opened with.
+@(private)
+color_picker_input :: proc(c: ^Context, color: [3]f32) -> [3]f32 {
+	p := &c.picker
+	p.seen = true
+	p.fold_id = 0
+	if c.modal_all do return color
+	if color != p.last {   // changed from outside: follow it, and start a new undo step
+		p.hsv, p.last, p.changes = hsv_from_linear(color), color, 0
+	}
+	out := color
+	hsv := p.hsv
+	b := color_picker_rect(c, p.anchor)
+	square, strip, presets := picker_parts(b)
+	px, py := c.pointer.x, c.pointer.y
+	if inside(b, px, py) do c.over = true
+	shut := false
+	if c.text_input.cancel {
+		out, shut = p.start, true
+	} else if c.text_input.submit {
+		shut = true
+	} else if c.pointer.pressed {
+		switch {
+		case inside(square, px, py): p.drag = 1
+		case inside(strip, px, py):  p.drag = 2
+		case inside(b, px, py):
+			for pr, i in presets do if inside(pr, px, py) {
+				out = linear_from_hex(PRESET_SRGB[i])
+				hsv = hsv_from_linear(out)
+				hsv[0] = hsv[0] if hsv[1] > 1e-4 else p.hsv[0]   // white and black keep the hue
+			}
+		case: shut = true   // outside, or the swatch again
+		}
+	}
+	if !shut && c.pointer.down {
+		if p.drag == 1 {
+			hsv[1] = clamp(f32(px - square.x) / f32(square.w - 1), 0, 1)
+			hsv[2] = 1 - clamp(f32(py - square.y) / f32(square.h - 1), 0, 1)
+		} else if p.drag == 2 {
+			hsv[0] = clamp(f32(py - strip.y) / f32(strip.h - 1), 0, 1) * 359.9
+		}
+		if hsv != p.hsv do out = linear_from_hsv(hsv)
+	}
+	if c.pointer.released || shut do p.drag = 0
+	p.hsv = hsv
+	if out != color {
+		if p.changes > 0 do p.fold_id = p.id
+		p.changes += 1
+		p.last = out
+		c.hue_id, c.hue_value = p.id, hsv[0]
+		c.changed = true
+	}
+	if shut {
+		fold := p.fold_id
+		c.picker = {fold_id = fold}
+		c.changed = true
+	}
+	return out
+}
+
+// Drawn in the overlay pass, over everything. A picker whose field was not drawn this frame (its
+// tab or thing went) shuts, keeping the colour.
+draw_color_picker :: proc(c: ^Context) {
+	p := &c.picker
+	if p.id == 0 do return
+	if !p.seen || c.modal_all {
+		if !p.seen do c.picker = {}
+		return
+	}
+	p.seen = false
+	b := color_picker_rect(c, p.anchor)
+	square, strip, presets := picker_parts(b)
+	draw_bevel(c, b, b, COLORS.background, true)
+	draw_border(c, b, b, COLORS.border)
+	for j in 0 ..< square.h {
+		v := 1 - f32(j) / f32(square.h - 1)
+		for i in 0 ..< square.w {
+			rgb := srgb_from_hsv({p.hsv[0], f32(i) / f32(square.w - 1), v})
+			fill_at(c, b, square.x + i, square.y + j, 1, 1, srgb8(rgb))
+		}
+	}
+	for j in 0 ..< strip.h {
+		fill_at(c, b, strip.x, strip.y + j, strip.w, 1, srgb8(srgb_from_hsv({f32(j) / f32(strip.h - 1) * 359.9, 1, 1})))
+	}
+	// A ring at the colour, and a bar across the strip at its hue, dark and light so both show.
+	mx := square.x + int(p.hsv[1] * f32(square.w - 1) + 0.5)
+	my := square.y + int((1 - p.hsv[2]) * f32(square.h - 1) + 0.5)
+	draw_border(c, square, Rect{mx - 3, my - 3, 7, 7}, COLORS.border)
+	draw_border(c, square, Rect{mx - 2, my - 2, 5, 5}, 0x00FFFFFF)
+	hy := strip.y + int(p.hsv[0] / 359.9 * f32(strip.h - 1) + 0.5)
+	fill_at(c, b, strip.x - 1, hy - 1, strip.w + 2, 3, COLORS.border)
+	fill_at(c, b, strip.x, hy, strip.w, 1, 0x00FFFFFF)
+	for pr, i in presets {
+		fill_at(c, b, pr.x, pr.y, pr.w, pr.h, PRESET_SRGB[i])
+		draw_border(c, b, pr, COLORS.border)
+	}
+}
+
+@(private)
+srgb8 :: proc(rgb: [3]f32) -> u32 {
+	return u32(clamp(rgb[0], 0, 1) * 255 + 0.5) << 16 | u32(clamp(rgb[1], 0, 1) * 255 + 0.5) << 8 | u32(clamp(rgb[2], 0, 1) * 255 + 0.5)
 }
 
 // Hue in degrees, saturation and value 0..1, of a linear colour as seen in sRGB.
@@ -136,6 +318,12 @@ hsv_from_linear :: proc(color: [3]f32) -> [3]f32 {
 }
 
 linear_from_hsv :: proc(hsv: [3]f32) -> [3]f32 {
+	s := srgb_from_hsv(hsv)
+	return {linear_from_srgb(s[0]), linear_from_srgb(s[1]), linear_from_srgb(s[2])}
+}
+
+// The sRGB colour, 0..1, of a hue in degrees and saturation and value 0..1.
+srgb_from_hsv :: proc(hsv: [3]f32) -> [3]f32 {
 	h := math.mod(hsv[0], 360) / 60
 	cc := hsv[2] * hsv[1]
 	xx := cc * (1 - abs(math.mod(h, 2) - 1))
@@ -149,7 +337,7 @@ linear_from_hsv :: proc(hsv: [3]f32) -> [3]f32 {
 	case 4: rgb = {xx, 0, cc}
 	case:   rgb = {cc, 0, xx}
 	}
-	return {linear_from_srgb(rgb[0] + m), linear_from_srgb(rgb[1] + m), linear_from_srgb(rgb[2] + m)}
+	return {rgb[0] + m, rgb[1] + m, rgb[2] + m}
 }
 
 @(private)

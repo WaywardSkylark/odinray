@@ -78,6 +78,7 @@ Context :: struct {
 	tooltip_seen: bool,   // a tooltip call covered the pointer this frame
 	hue_id:      int,    // the colour field last changed, and its hue: a grey has no hue of its own,
 	hue_value:   f32,    // so the slider keeps where it was left
+	picker:      Color_Picker,   // the colour field's open picker
 }
 
 Rect :: struct { x, y, w, h: int }
@@ -456,105 +457,20 @@ drag_number :: proc(
 	offset := value_x if r.w >= 90 else max(14, len(name) * GLYPH_W + 8)   // a narrow field keeps its label clear of the value
 	label_rect := Rect{r.x, r.y, offset - 4, r.h}
 	value_rect := Rect{r.x + offset - 4, r.y, r.w - offset + 4, r.h}
-	if !blocked && inside(value_rect, c.pointer.x, c.pointer.y) do c.over_text = true
 	out := value
-	v := value
-
-	// A press outside an active number commits it, even if it is on another field.
-	if !blocked && c.focus_id == id && (c.pointer.pressed || c.pointer.released) && !inside(value_rect, c.pointer.x, c.pointer.y) {
-		if c.pointer.pressed || c.pointer.released {
-			if !c.number_fresh {
-				if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
-			}
-			c.focus_id = 0
-			c.number_len = 0
-			c.number_fresh = false
-			c.number_focus = false
-			c.changed = true
-			v = out
-		}
-	}
-	if !blocked && c.pointer.pressed {
-		if inside(value_rect, c.pointer.x, c.pointer.y) {
-			c.number_pressed = id
-			c.changed = true
-		} else {
-			if c.number_pressed == id do c.number_pressed = 0
-			if inside(label_rect, c.pointer.x, c.pointer.y) {
-				c.active = id
-				c.drag_x = c.pointer.x
-				c.drag_value = out
-				c.changed = true
-			}
-		}
+	if !blocked do out = number_typing(c, id, value_rect, value, min_v, max_v)
+	if !blocked && c.pointer.pressed && !inside(value_rect, c.pointer.x, c.pointer.y) && inside(label_rect, c.pointer.x, c.pointer.y) {
+		c.active = id
+		c.drag_x = c.pointer.x
+		c.drag_value = out
+		c.changed = true
 	}
 	if !blocked && c.active == id && c.pointer.down {
-		v = c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel
+		v := c.drag_value + f32(c.pointer.x - c.drag_x) * per_pixel
 		if snap > 0 && c.pointer.ctrl do v = math.round(v / snap) * snap   // Ctrl held: tidy steps (15 degrees for a turn)
-		v = clamp(v, min_v, max_v)
-		out = v
+		out = clamp(v, min_v, max_v)
 	}
-	if !blocked && c.pointer.released {
-		if c.number_pressed == id {
-			if inside(value_rect, c.pointer.x, c.pointer.y) {
-				if c.focus_id != id {
-					c.focus_id = id
-					text := fmt.bprintf(c.number_buf[:], "%.3g", out)
-					c.number_len = len(text)
-					c.number_fresh = true
-					c.number_focus = true
-					c.text_start_len = 0
-					c.changed = true
-				} else {
-					c.number_fresh = true
-				}
-			}
-			c.number_pressed = 0
-		}
-		if c.active == id do c.active = 0
-	}
-
-	if !blocked && c.focus_id == id {
-		if c.text_input.cancel {
-			c.focus_id = 0
-			c.number_len = 0
-			c.number_fresh = false
-			c.number_focus = false
-			c.changed = true
-		} else if c.text_input.submit {
-			if !c.number_fresh {
-				if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
-			}
-			c.focus_id = 0
-			c.number_len = 0
-			c.number_fresh = false
-			c.number_focus = false
-			c.changed = true
-		} else {
-			if c.text_input.backspace {
-				if c.number_fresh {
-					c.number_len = 0
-					c.number_fresh = false
-					c.changed = true
-				} else if c.number_len > 0 {
-					c.number_len -= 1
-					c.changed = true
-				}
-			}
-			for b in c.text_input.bytes {
-				if b < 32 || b >= 127 do continue
-				if c.number_fresh {
-					c.number_len = 0
-					c.number_fresh = false
-				}
-				if c.number_len < len(c.number_buf) {
-					c.number_buf[c.number_len] = b
-					c.number_len += 1
-					c.changed = true
-				}
-			}
-		}
-	}
+	if !blocked && c.pointer.released && c.active == id do c.active = 0
 
 	// Raised at rest: the value can be changed. While typing it sinks in, turns white and gets an
 	// orange frame two pixels thick, so the editing state shows without relying on colour alone.
@@ -567,15 +483,7 @@ drag_number :: proc(
 		draw_border(c, r, r, COLORS.accent)
 	}
 	text_at(c, r, r.x + label_y, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
-	if c.focus_id == id {
-		text := string(c.number_buf[:c.number_len])
-		text_at(c, r, r.x + offset, r.y + (r.h - GLYPH_H) / 2, text, COLORS.text)
-		cx := r.x + offset + min(c.number_len, len(c.number_buf)) * GLYPH_W
-		fill_at(c, r, cx, r.y + 3, 1, r.h - 6, COLORS.accent)
-	} else {
-		num := fmt.tprintf("%.3g", out)
-		text_at(c, r, r.x + offset, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
-	}
+	draw_number_text(c, r, id, r.x + offset, out)
 	return out
 }
 
@@ -617,4 +525,91 @@ demo :: proc(fb: []u32, w, h: int) {
 	help_scroll := 0
 	help_panel(&c, 120, 220, 224, 400, 128, "Keyboard and mouse", help, &help_scroll)
 	overlays(&c)
+}
+
+// Click-to-type for a number shown in value_rect: releasing a click there starts typing, Enter or
+// a press elsewhere commits it clamped to min_v..max_v, Escape cancels. The value changes only on
+// a commit. The caller skips this while a modal is open.
+@(private)
+number_typing :: proc(c: ^Context, id: int, value_rect: Rect, value, min_v, max_v: f32) -> f32 {
+	out := value
+	in_value := inside(value_rect, c.pointer.x, c.pointer.y)
+	if in_value do c.over_text = true
+	// A press outside an active number commits it, even if it is on another field.
+	if c.focus_id == id && (c.pointer.pressed || c.pointer.released) && !in_value do out = number_commit(c, out, min_v, max_v)
+	if c.pointer.pressed {
+		if in_value {
+			c.number_pressed = id
+			c.changed = true
+		} else if c.number_pressed == id {
+			c.number_pressed = 0
+		}
+	}
+	if c.pointer.released && c.number_pressed == id {
+		if in_value {
+			if c.focus_id != id {
+				c.focus_id = id
+				text := fmt.bprintf(c.number_buf[:], "%.3g", out)
+				c.number_len = len(text)
+				c.number_focus = true
+				c.text_start_len = 0
+				c.changed = true
+			}
+			c.number_fresh = true   // the first key typed replaces the whole number
+		}
+		c.number_pressed = 0
+	}
+	if c.focus_id != id do return out
+	if c.text_input.cancel {
+		clear_number_focus(c)
+	} else if c.text_input.submit {
+		out = number_commit(c, out, min_v, max_v)
+	} else {
+		if c.text_input.backspace {
+			if c.number_fresh {
+				c.number_len = 0
+				c.number_fresh = false
+				c.changed = true
+			} else if c.number_len > 0 {
+				c.number_len -= 1
+				c.changed = true
+			}
+		}
+		for b in c.text_input.bytes {
+			if b < 32 || b >= 127 do continue
+			if c.number_fresh {
+				c.number_len = 0
+				c.number_fresh = false
+			}
+			if c.number_len < len(c.number_buf) {
+				c.number_buf[c.number_len] = b
+				c.number_len += 1
+				c.changed = true
+			}
+		}
+	}
+	return out
+}
+
+// The typed text, or nothing typed yet (fresh), leaves the value as it was.
+@(private)
+number_commit :: proc(c: ^Context, value, min_v, max_v: f32) -> f32 {
+	out := value
+	if !c.number_fresh {
+		if n, ok := strconv.parse_f32(string(c.number_buf[:c.number_len])); ok do out = clamp(n, min_v, max_v)
+	}
+	clear_number_focus(c)
+	return out
+}
+
+// The number at x: the text being typed with its caret, or the value.
+@(private)
+draw_number_text :: proc(c: ^Context, r: Rect, id, x: int, value: f32) {
+	y := r.y + (r.h - GLYPH_H) / 2
+	if c.focus_id == id {
+		text_at(c, r, x, y, string(c.number_buf[:c.number_len]), COLORS.text)
+		fill_at(c, r, x + min(c.number_len, len(c.number_buf)) * GLYPH_W, r.y + 3, 1, r.h - 6, COLORS.accent)
+	} else {
+		text_at(c, r, x, y, fmt.tprintf("%.3g", value), COLORS.text)
+	}
 }

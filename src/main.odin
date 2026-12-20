@@ -1556,7 +1556,7 @@ main :: proc() {
 		export_job_poll(&export_job)
 		export_job_poll(&game_job)
 		poll_engine_process()
-		raw := platform.poll(&win, typing = panel.focus_id != 0 || hand_on)
+		raw := platform.poll(&win, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
@@ -2855,7 +2855,7 @@ main :: proc() {
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2}
-			panel.modal = confirm_kind != .None
+			panel.modal = confirm_kind != .None || ui.color_picker_open(&panel)   // an open colour picker owns the pointer
 			panel.modal_all = confirm_kind != .None
 			panel.over_text = false   // draw_panel sets it again under the pointer
 			was := selected
