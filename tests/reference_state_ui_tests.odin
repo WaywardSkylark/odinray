@@ -202,7 +202,7 @@ reference_shelf_rows_markers_tooltip_and_selection :: proc(t: ^testing.T) {
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	_ = app.draw_shelf(&c, &s, 0)
+	_ = app.draw_shelf(&c, &s, nil, 0)
 
 	list_x := 640 - panellayout.SHELF_W + 3
 	list_w := panellayout.SHELF_W - 6
@@ -237,9 +237,9 @@ reference_shelf_rows_markers_tooltip_and_selection :: proc(t: ^testing.T) {
 	c.overlay = {}
 	c.tooltip_rect = {}
 	c.tooltip_text = ""
-	_ = app.draw_shelf(&c, &s, 0)
+	_ = app.draw_shelf(&c, &s, nil, 0)
 	c.time = 1
-	_ = app.draw_shelf(&c, &s, 0)
+	_ = app.draw_shelf(&c, &s, nil, 0)
 	testing.expect(t, c.overlay.tip_active, "the reference marker has a tooltip")
 	testing.expect_value(t, c.overlay.tip_text,
 		"Reference: a guide to snap to, not picked by clicks, not rendered or exported")

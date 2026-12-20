@@ -60,7 +60,9 @@ dropdown_list_width :: proc(names: []string, button_w: int) -> int {
 // beside it, as low as fits, when it is too long for either (the 31 game items).
 dropdown_list_rect :: proc(c: ^Context, o: Overlay) -> Rect {
 	o := o
-	list := Rect{o.rect.x, o.rect.y + o.rect.h, dropdown_list_width(o.names[:o.count], o.rect.w), o.count * ROW_H}
+	w := dropdown_list_width(o.names[:o.count], o.rect.w)
+	for i in 0 ..< o.count do if o.hints[i] != "" do w = max(w, text_width(o.names[i]) + text_width(o.hints[i]) + 4 * PAD)
+	list := Rect{o.rect.x, o.rect.y + o.rect.h, w, o.count * ROW_H}
 	if list.x + list.w > c.w do list.x = max(0, c.w - list.w)   // a wide list near the right edge stays on screen
 	if list.y + list.h > c.h {
 		if o.rect.y - list.h >= 0 {
@@ -87,6 +89,12 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 		ry := list.y + i * row_h
 		if ry + row_h <= list.y || ry >= list.y + list.h do continue
 		row := Rect{list.x, ry, list.w, row_h}
+		if o.off[i] {   // greyed as a disabled button is: the panel's face, dim text
+			fill_at(c, list, row.x + 2, row.y + 1, row.w - 4, row_h - 2, COLORS.background)
+			text_at(c, list, row.x + PAD, row.y + 2, name, COLORS.dim)
+		}
+		if o.hints[i] != "" do text_at(c, list, row.x + row.w - PAD - text_width(o.hints[i]), row.y + 2, o.hints[i], COLORS.dim)
+		if o.off[i] do continue
 		// The row pressed is kept in list_row, not as a widget id, which a button could share.
 		if c.pointer.pressed && inside(row, c.pointer.x, c.pointer.y) do c.active, c.list_row = o.id, i + 1
 		if i == o.current do fill_at(c, list, row.x + 2, row.y + 2, row.w - 4, row_h - 4, COLORS.accent)
@@ -116,6 +124,35 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 		c.modal = false
 		c.overlay.active = false
 	}
+}
+
+// A menu that opens at x, y (the pointer) when menu_open is called for its id, and shows while
+// the caller keeps calling this; its rows answer like a dropdown list's. Returns the row chosen, or
+// -1. Rows marked off are grey and take no click; hints are each row's key.
+menu :: proc(c: ^Context, id, x, y: int, names, hints: []string, off: []bool) -> int {
+	if c.pending_id == id {
+		choice := c.pending_choice
+		c.pending_id, c.pending_choice = 0, 0
+		return choice
+	}
+	if c.open_id != id || c.modal_all do return -1
+	c.overlay = Overlay{active = true, id = id, rect = {x, y, 0, 0}, clip = viewport(c), current = -1}
+	c.overlay.count = min(len(names), MAX_DROPDOWN_ROWS)
+	for i in 0 ..< c.overlay.count {
+		c.overlay.names[i] = names[i]
+		if i < len(hints) do c.overlay.hints[i] = hints[i]
+		if i < len(off) do c.overlay.off[i] = off[i]
+	}
+	return -1
+}
+
+menu_open :: proc(c: ^Context, id: int) {
+	c.open_id, c.modal, c.changed = id, true, true
+}
+
+menu_close :: proc(c: ^Context) {
+	c.open_id, c.modal, c.changed = 0, false, true
+	c.overlay.active = false
 }
 
 overlays :: proc(c: ^Context) {

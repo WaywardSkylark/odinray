@@ -18,6 +18,7 @@ Pointer :: struct {
 	wheel:    int,
 	ctrl:     bool,   // a Ctrl key is held: a shelf click adds to the selection; a number drag snaps
 	middle:   bool,   // the middle button is down (a flat picture pans with it)
+	right_pressed: bool,   // the right button went down this frame (a shelf chip's menu)
 }
 
 MAX_DROPDOWN_ROWS :: 32
@@ -37,6 +38,8 @@ Overlay :: struct {
 	names:   [MAX_DROPDOWN_ROWS]string,
 	count:   int,
 	current: int,
+	hints:   [MAX_DROPDOWN_ROWS]string,   // a menu row's key, shown dim at its right end
+	off:     [MAX_DROPDOWN_ROWS]bool,     // a menu row that does not apply: grey, takes no click
 	tip_active: bool,
 	tip_rect:   Rect,
 	tip_text:   string,

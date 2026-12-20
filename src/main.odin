@@ -999,7 +999,11 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 	} else if selected != 0 {
 		lo, hi, ok = node_bounds(s, selected)
 	}
-	if !ok do return
+	if ok do focus_on_bounds(s, lo, hi, w, h)
+}
+
+// Turn the camera, in a short glide, to frame the box lo..hi.
+focus_on_bounds :: proc(s: ^scene.Scene, lo, hi: maths.Vec3, w, h: int) {
 	v := view_area(w, h)   // the camera's lens fills this part of the window
 	target, distance := focus.frame_camera(s.camera, lo, hi, v.w, v.h)
 	focus_anim = Focus_Anim{
@@ -1091,7 +1095,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	draw_tool_column(c, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
-	selected = draw_shelf(c, s, selected)
+	if c.open_id == ID_THING_MENU do c.modal = true   // the shelf's menu owns the clicks while it is open
+	selected = draw_shelf(c, s, history, selected)
 	n = shown_node(s, selected)
 	if !drawer_open {
 		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
@@ -1560,6 +1565,11 @@ main :: proc() {
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
+		if raw.leave && panel.open_id == ID_THING_MENU {   // Esc closes the shelf's menu and nothing more
+			ui.menu_close(&panel)
+			raw.leave = false
+			force_changed = true
+		}
 		if confirm_kind != .None {
 			if raw.leave || raw.escape {
 				confirm_kind = .None
@@ -1599,6 +1609,7 @@ main :: proc() {
 		if game_view.state == .Showing {   // editing waits while the compiled level shows
 			input.delete, input.undo, input.redo, input.edit_mode = false, false, false, false
 			input.new_scene, input.open_scene, input.focus, input.xray = false, false, false, false
+			input.rename, input.cut, input.copy, input.paste = false, false, false, false
 			input.grow_pick, input.shrink_pick, input.connected_pick = false, false, false
 		}
 		if prompt_canceled {
@@ -1621,6 +1632,7 @@ main :: proc() {
 			input.save_scene_as = false
 			input.save_png = false
 			input.focus = false
+			input.rename, input.cut, input.copy, input.paste = false, false, false, false
 			input.xray = false
 			input.grow_pick = false
 			input.shrink_pick = false
@@ -1968,6 +1980,14 @@ main :: proc() {
 			ui.clear_number_focus(&panel)
 			status_at = {}
 		}
+		// F2 and Ctrl+X/C/V: the shelf menu's Rename, Cut, Copy and Paste for the selection.
+		if !edit.on && !stroking && !input.held && panel.focus_id == 0 {   // Ctrl+C in a name box is not a copy of things
+			if input.rename do selected = thing_do(&panel, &s, &history, .Rename, selected)
+			if input.cut do selected = thing_do(&panel, &s, &history, .Cut, selected)
+			if input.copy do selected = thing_do(&panel, &s, &history, .Copy, selected)
+			if input.paste do selected = thing_do(&panel, &s, &history, .Paste, selected)
+			if input.rename || input.cut || input.copy || input.paste do changed = true
+		}
 		if input.undo && !stroking {
 			if scene.undo(&s, &history) do sound.play(.Undo)
 			ui.clear_number_focus(&panel)
@@ -2119,7 +2139,7 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h)
+		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h) || panel.open_id == ID_THING_MENU
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
 			v := view_area(w, h)
 			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
@@ -2854,7 +2874,7 @@ main :: proc() {
 			}
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
-			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2}
+			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2, raw.other_pressed == 3}
 			panel.modal = confirm_kind != .None || ui.color_picker_open(&panel)   // an open colour picker owns the pointer
 			panel.modal_all = confirm_kind != .None
 			panel.over_text = false   // draw_panel sets it again under the pointer
@@ -2884,7 +2904,7 @@ main :: proc() {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
 				quit_ctx.modal = false
-				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false, false}
+				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false, false, false}
 				action_kind := confirm_kind
 				switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:
