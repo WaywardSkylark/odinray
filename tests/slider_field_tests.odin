@@ -152,3 +152,33 @@ slider_field_fits_the_narrowest_rows :: proc(t: ^testing.T) {
 		testing.expectf(t, track >= 16, "%s: a %d px slider keeps a %d px track", row.name, row.w, track)
 	}
 }
+
+// The number fits its field: six characters at most, long values shortened, short ones as before.
+@(test)
+slider_number_text_fits_its_field :: proc(t: ^testing.T) {
+	testing.expect(t, ui.SLIDER_VALUE_CHARS * ui.GLYPH_W <= ui.SLIDER_VALUE_W - 2, "six characters fit inside the field")
+	cases := []struct { v: f32, want: string }{
+		{0.0453, "0.0453"}, {42.4, "42.4"}, {1, "1"}, {-0.125, "-0.125"},
+		{12345, "12345"}, {99999, "99999"}, {-12345, "-12345"}, {1234567, "1e+06"}, {-0.00123, "-0.001"},
+	}
+	for tc in cases {
+		got := ui.number_text(tc.v, ui.SLIDER_VALUE_CHARS)
+		testing.expectf(t, got == tc.want && len(got) <= ui.SLIDER_VALUE_CHARS, "%v shows as %q, want %q", tc.v, got, tc.want)
+	}
+}
+
+// The 3D view asks whether the open picker is under the pointer, so a press there never reaches it.
+@(test)
+colour_picker_covers_the_view_under_it :: proc(t: ^testing.T) {
+	fb := make([]u32, 400 * 300)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 400, h = 300}
+	testing.expect(t, !ui.color_picker_covers(&c, 200, 50), "no picker, nothing covered")
+	c.pointer = {x = 5 + 140 - 20, y = 10, down = true, pressed = true}
+	_ = ui.color_field(&c, 60, 5, 5, 140, "Colour", {0.5, 0.1, 0.1})
+	b := ui.color_picker_rect(&c, c.picker.anchor)
+	testing.expect(t, b.x >= 5 + 140, "the picker lies out past the panel, over the view")
+	testing.expect(t, ui.color_picker_covers(&c, b.x + b.w / 2, b.y + b.h / 2), "inside the picker is the picker's")
+	testing.expect(t, ui.color_picker_covers(&c, b.x, b.y) && ui.color_picker_covers(&c, b.x + b.w - 1, b.y + b.h - 1), "to its very edges")
+	testing.expect(t, !ui.color_picker_covers(&c, b.x + b.w + 5, b.y), "beside it is the view's")
+}

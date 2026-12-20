@@ -7,6 +7,7 @@ import "src:sound"
 
 SLIDER_NAME_W :: 30
 SLIDER_VALUE_W :: 38
+SLIDER_VALUE_CHARS :: 6   // what the slider's number field shows whole
 COLOR_FIELD_H :: 76
 COLOR_ROW_Y :: 20
 COLOR_ROW_H :: 18
@@ -85,7 +86,7 @@ slider :: proc(
 	fr := intersect(r, vr)
 	draw_bevel(c, fr, vr, COLORS.editing if editing else COLORS.field, !editing)
 	if editing do draw_border(c, fr, vr, COLORS.accent)
-	draw_number_text(c, intersect(fr, Rect{vr.x + 1, vr.y + 1, vr.w - 2, vr.h - 2}), id, vr.x + 2, v)
+	draw_number_text(c, intersect(fr, Rect{vr.x + 1, vr.y + 1, vr.w - 2, vr.h - 2}), id, vr.x + 2, v, SLIDER_VALUE_CHARS)
 	return v
 }
 
@@ -171,6 +172,11 @@ Color_Picker :: struct {
 }
 
 color_picker_open :: proc(c: ^Context) -> bool { return c.picker.id != 0 }
+
+// The open picker is under the pointer: a press or drag there is the picker's, not the 3D view's.
+color_picker_covers :: proc(c: ^Context, x, y: int) -> bool {
+	return c.picker.id != 0 && inside(color_picker_rect(c, c.picker.anchor), x, y)
+}
 
 // After the first change an open picker makes, the rest fold into the same undo step: callers that
 // make undo steps pass this along with their own drag test.
