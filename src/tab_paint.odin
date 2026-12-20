@@ -78,13 +78,22 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		case .Paintable:
 			if paint_kind == .Picture {
 				// Where the faces sit on the picture: the editor opens in place of the brush.
-				if ui.block_button(c, 297, fix, "Places..." if !places_open else "Places: done", ui.COLORS.accent if places_open else ui.COLORS.button) {
+				places := ui.Rect{fix.x, fix.y, (fix.w - 2) / 2, fix.h}
+				if ui.block_button(c, 297, places, "Places..." if !places_open else "Places: done", ui.COLORS.accent if places_open else ui.COLORS.button) {
 					places_open = !places_open
 					if places_open {
+						flat.open = false
 						if ref, is_mesh := mesh_ref_of(n); is_mesh do places_prepare(s, history, ref.mesh)
 					}
 				}
-				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Move, turn, scale or flip where the faces sit on the picture")
+				ui.tooltip(c, places.x, places.y, places.w, places.h, "Move, turn, scale or flip where the faces sit on the picture")
+				// The picture laid flat over the view, to draw on pixel by pixel.
+				flat_r := ui.Rect{places.x + places.w + 2, fix.y, fix.w - places.w - 2, fix.h}
+				if ui.block_button(c, 310, flat_r, "Edit flat...", ui.COLORS.accent if flat.open else ui.COLORS.button) {
+					if flat.open do flat_close(s, history)
+					else do flat_open(s, history, n)
+				}
+				ui.tooltip(c, flat_r.x, flat_r.y, flat_r.w, flat_r.h, "Show the picture flat and big, to draw on it with Pencil, Line and Fill")
 			} else {
 				prelight_row(c, s, history, n, fix)
 			}

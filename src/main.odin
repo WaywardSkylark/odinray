@@ -1073,6 +1073,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 2, "Click a thing in the", true)
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
+	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
 	if show_help {
 		keys := [?]ui.Help_Pair{
 			{"Drag", "empty space: turn the camera"},
@@ -2051,6 +2052,7 @@ main :: proc() {
 			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
 			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}
+		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
@@ -2779,7 +2781,7 @@ main :: proc() {
 			}
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
-			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl}
+			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2}
 			panel.modal = confirm_kind != .None
 			panel.modal_all = confirm_kind != .None
 			panel.over_text = false   // draw_panel sets it again under the pointer
@@ -2809,7 +2811,7 @@ main :: proc() {
 				quit_ctx.framebuffer = screen
 				quit_ctx.w, quit_ctx.h = w, h
 				quit_ctx.modal = false
-				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false}
+				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false, false}
 				action_kind := confirm_kind
 				switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:
