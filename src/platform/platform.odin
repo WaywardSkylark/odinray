@@ -49,6 +49,8 @@ Input :: struct {
 	delete:        bool,   // Delete: remove the selection, or in edit mode the picks
 	edit_mode:     bool,   // Tab
 	focus:         bool,   // F: look at the selection
+	rename:        bool,   // F2: rename the selection on the Things shelf
+	cut, copy, paste: bool, // Ctrl+X, Ctrl+C, Ctrl+V: the selected things
 	xray:          bool,   // G: edit x-ray
 	grow_pick:     bool,   // + or =: grow the edit picks
 	shrink_pick:   bool,   // -: shrink the edit picks
@@ -191,6 +193,9 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 				case sdl.K_S: if shift { input.save_scene_as = true } else { input.save_scene = true }
 				case sdl.K_N: input.new_scene = true
 				case sdl.K_O: input.open_scene = true
+				case sdl.K_X: input.cut = true
+				case sdl.K_C: input.copy = true
+				case sdl.K_V: input.paste = true
 				}
 				continue
 			}
@@ -208,6 +213,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_MINUS, sdl.K_KP_MINUS:            input.shrink_pick = true
 			case sdl.K_L:      input.connected_pick = true
 			case sdl.K_F1:     input.help = true
+			case sdl.K_F2:     input.rename = true
 			case sdl.K_DELETE: input.delete = true
 			case sdl.K_PERIOD, sdl.K_KP_PERIOD: input.again = true
 			}

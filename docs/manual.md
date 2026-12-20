@@ -33,6 +33,25 @@ starts again whenever you move the camera.
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
   parents.
+
+  Right-click a thing on the shelf for its menu; it acts on that thing, or on all of a Ctrl+click
+  selection when you right-click one of them. Each item shows its key, and items that do not
+  apply are grey. Esc or a click outside closes the menu.
+
+  | Item | Key | Does |
+  | --- | --- | --- |
+  | Rename | F2 | turns the thing's name into a box to type in: Enter keeps the new name, Esc puts the old one back |
+  | Look at | F | turns the camera onto it |
+  | Cut | Ctrl+X | copies it and removes it |
+  | Copy | Ctrl+C | copies it, with everything inside it; a model's copy gets a mesh of its own, so the two edit apart |
+  | Paste | Ctrl+V | puts in a fresh copy of what was cut or copied, where it was. Right-click a group to paste into it; right-click empty shelf space to paste on its own |
+  | Duplicate | | copies it beside itself, in the same place and group |
+  | Group / Ungroup | | puts two or more things in a group, or takes a group apart |
+  | Delete | Delete | removes it |
+
+  Each is one step for Ctrl+Z. The keys act on the selection whenever you are not typing in a box
+  or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
+  along.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
   paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
@@ -65,6 +84,8 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | R | switch between the fast view and the raytraced picture; back from Game! |
 | F | turn the camera onto the selection (in edit mode, onto the picked parts) |
 | Delete | remove the selection, as the drawer's **Delete** does (Ctrl+Z brings it back). Not while you are typing in a field |
+| F2 | rename the selection on the Things shelf |
+| Ctrl+X, Ctrl+C, Ctrl+V | cut, copy and paste the selection (see the shelf's menu above) |
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |

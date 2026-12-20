@@ -359,8 +359,9 @@ draw_drawer :: proc(c: ^ui.Context, title, blurb: string) {
 	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 3, panellayout.CONTENT_W, 1, ui.COLORS.bevel_light)
 }
 
-// The Things shelf: every shown node as a chip with its picture. A click selects it.
-draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> scene.Node_ID {
+// The Things shelf: every shown node as a chip with its picture. A click selects it; a right-click
+// opens its menu (things_menu.odin).
+draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	selected := selected
 	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
@@ -393,6 +394,8 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 		c.changed = true
 	}
 	shelf_scroll = clamp(shelf_scroll, 0, max(content - list.h, 0))
+	right_on := scene.Node_ID(0)   // the chip right-clicked this frame
+	rename_shown := false
 	arrows := 0   // the arrows' room, only when some row has one, so a flat list keeps full names
 	for r in rows do if r.kids do arrows = SHELF_ARROW_W
 	for r, row in rows {
@@ -404,6 +407,20 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 		indent := arrows + min(r.depth, 3) * SHELF_INDENT
 		chip := ui.Rect{list.x + 1 + indent, y, list.w - 2 - ui.SHADOW - indent, panellayout.SHELF_ROW_H}
 		chosen := n.id == selected || (selected_also_for == selected && is_selected_also(n.id))
+		if c.pointer.right_pressed && !c.modal_all && ui.inside(ui.intersect(list, chip), c.pointer.x, c.pointer.y) {
+			right_on = n.id
+		}
+		if n.id == shelf_rename {
+			// Renaming: the chip is a name field. Enter keeps the name, Esc puts the old one back
+			// (so the rename below changes nothing), and a click elsewhere keeps it too.
+			_ = ui.text_field(c, ID_THING_RENAME, chip.x, chip.y, chip.w, chip.h, shelf_rename_buf[:], &shelf_rename_len, &list)
+			if c.focus_id != ID_THING_RENAME {
+				scene.rename_step(s, h, n.id, string(shelf_rename_buf[:shelf_rename_len]))
+				shelf_rename = 0
+			}
+			rename_shown = true
+			continue
+		}
 		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), n.name, chosen) {
 			if c.pointer.ctrl && selected != 0 && n.id != selected {
 				// Ctrl+click adds the thing to the selection, or takes it out again.
@@ -442,7 +459,14 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) -> 
 		}
 	}
 	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing found" if shelf_query_len > 0 else "Nothing yet", ui.COLORS.dim)
-	return selected
+	if shelf_rename != 0 && !rename_shown {   // its row is not on show (scrolled or found away, removed): no rename
+		if c.focus_id == ID_THING_RENAME do c.focus_id = 0
+		shelf_rename = 0
+	}
+	if c.pointer.right_pressed && !c.modal_all && ui.inside(list, c.pointer.x, c.pointer.y) {
+		selected = thing_menu_open(c, right_on, selected)
+	}
+	return thing_menu(c, s, h, selected)
 }
 
 // Add one of the tray's shape stamps where the camera is looking, resting on the ground.
