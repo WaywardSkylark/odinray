@@ -219,15 +219,23 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	put_i32(&out, i32(ofs_surfaces))
 	put_i32(&out, 0)   // end of file, set below
 
+	// Bounds cover only the points this file's faces use: a player's head.md3 holds the whole
+	// model's points, and Quake III sizes the head on the status bar from these bounds.
+	point_used := make([]bool, len(m.positions), context.temp_allocator)
+	for f in m.faces {
+		if int(f.group) >= len(used) || !used[f.group] do continue
+		for c in f.first ..< f.first + f.count do point_used[m.corners[c].vertex] = true
+	}
 	for f in 0 ..< frames {
 		lo, hi := [3]f32{1e30, 1e30, 1e30}, [3]f32{-1e30, -1e30, -1e30}
 		radius: f32
-		for v in frame_pos[f] {
+		for v, i in frame_pos[f] {
+			if i < len(point_used) && !point_used[i] do continue
 			q := md3_to_quake(v)
 			lo, hi = linalg.min(lo, q), linalg.max(hi, q)
 			radius = max(radius, linalg.length(q))
 		}
-		if len(frame_pos[f]) == 0 do lo, hi = {}, {}
+		if lo.x > hi.x do lo, hi = {}, {}
 		put_vec(&out, lo)
 		put_vec(&out, hi)
 		put_vec(&out, {})

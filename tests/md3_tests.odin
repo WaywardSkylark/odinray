@@ -107,3 +107,19 @@ md3_keeps_v_from_the_top :: proc(t: ^testing.T) {
 	testing.expect(t, rok && len(back.corners) == 3, "reads back")
 	if rok && len(back.corners) == 3 do testing.expect_value(t, back.corners[0].uv.y, f32(0.2))
 }
+
+// A player's head file holds the whole model's points; its bounds are the head's alone, since
+// Quake III sizes the head on the status bar from them.
+@(test)
+md3_bounds_cover_only_points_in_use :: proc(t: ^testing.T) {
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.positions, scene.Vec3{0, 0, 0}, scene.Vec3{1, 0, 0}, scene.Vec3{0, 1, 0}, scene.Vec3{0, -50, 0})
+	scene.mesh_add_face(&m, []u32{0, 1, 2}, [][2]f32{{0, 0}, {1, 0}, {0, 1}}, 0, true)
+	bytes, ok, _ := quake.write_md3(m, "t")
+	defer delete(bytes)
+	if !testing.expect(t, ok, "writes") do return
+	// The first frame follows the 108-byte header: mins then maxs. odinray's y is Quake's z.
+	testing.expect_value(t, (cast(^f32le)&bytes[108 + 8])^, f32le(0))
+	testing.expect_value(t, (cast(^f32le)&bytes[108 + 20])^, f32le(1))
+}
