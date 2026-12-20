@@ -83,6 +83,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		tip := "Write this scene as a .t3d map beside the scene file; open it in UnrealEd with File > Import" if game_is_unreal(level.game) else "Compile this scene to a game level beside the scene file"
 		ui.tooltip(c, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, tip)
 	}
+	export_folder_line(c, .Level, X, panellayout.EXPORT_FOLDER_Y, W, game_display_name(game_code_for_index(level.game)))
 
 	status_buf: [256]u8
 	status := export_job_status_text(&export_job, status_buf[:])

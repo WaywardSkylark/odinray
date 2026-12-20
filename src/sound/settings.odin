@@ -25,6 +25,21 @@ Settings :: struct {
 	engine: [PATH_CAP]u8,
 	engine_len: int,
 	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
+	export_folders: [len(EXPORT_FOLDER_KEYS)][PATH_CAP]u8,   // pictures, odinray; "" (length 0): beside the scene file
+	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
+}
+
+// Where exports go: the Pictures folder (rendered pictures) and the odinray folder (everything
+// else, laid out inside it). Unset means beside the scene file.
+EXPORT_FOLDER_KEYS :: [2]string{"pictures_folder", "odinray_folder"}
+
+settings_export_folder :: proc(s: ^Settings, kind: int) -> string {
+	return string(s.export_folders[kind][:s.export_folder_lens[kind]])
+}
+
+set_settings_export_folder :: proc(s: ^Settings, kind: int, path: string) {
+	s.export_folder_lens[kind] = min(len(path), PATH_CAP)
+	copy(s.export_folders[kind][:], path[:s.export_folder_lens[kind]])
 }
 
 settings_game_folder :: proc(s: ^Settings) -> string { return string(s.game_folder[:s.game_folder_len]) }
@@ -94,6 +109,12 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 		key := strings.trim_space(line[:eq])
 		value := line[eq + 1:]
 		// A path may hold # or ;, so the folder and engine lines have no end-of-line comments.
+		keys := EXPORT_FOLDER_KEYS
+		for k, i in keys do if strings.equal_fold(key, k) {
+			set_settings_export_folder(&settings, i, strings.trim_space(value))
+			key = ""
+		}
+		if key == "" do continue
 		if strings.equal_fold(key, "game_folder") || strings.equal_fold(key, "engine") {
 			value = strings.trim_space(value)
 			if strings.equal_fold(key, "engine") do set_settings_engine(&settings, value)
@@ -148,6 +169,12 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	}
 	if p := settings_engine(&settings); p != "" {
 		strings.write_string(&b, "engine=")
+		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	for k, i in EXPORT_FOLDER_KEYS do if p := settings_export_folder(&settings, i); p != "" {
+		strings.write_string(&b, k)
+		strings.write_byte(&b, '=')
 		strings.write_string(&b, p)
 		strings.write_byte(&b, '\n')
 	}

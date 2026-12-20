@@ -91,7 +91,7 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
-| F12 | save what you see as `odinray-001.png`, `-002` and so on, in the current folder; a render is saved at its full **Picture size** |
+| F12 | save what you see as `odinray-001.png`, `-002` and so on (the next number not taken), beside the scene file or in the **Pictures** folder (see **Export folders**); a render is saved at its full **Picture size** |
 | F1 | show or hide the list of keys |
 | Esc | leave edit mode; back from Game! (or stop its compile); otherwise quit |
 
@@ -112,6 +112,24 @@ remembered between sessions.
 
 **Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
 Mint (green). The 3D view keeps its own colours. The choice is remembered between sessions.
+
+### Export folders
+
+Exports go beside the scene file unless you choose folders for them. Under **Export level**,
+**Export player** and **Save OBJ** a line says where the file goes (`To: beside the scene`, or
+the folder; rest the pointer on it for the whole path). Click it to open the **Export folders**
+box, which has two settings, each with **Choose...** and **Clear**:
+
+- **Pictures**: where F12 saves pictures.
+- **odinray folder**: everything else, sorted inside it. Levels go in `Games/<game>/Maps` and
+  player models in `Games/<game>/Models` (`Games/Quake III Arena/Maps`, for example), and OBJ
+  files in `Models`. odinray makes these folders the first time it writes into them.
+
+Clear goes back to beside the scene. Both are remembered between sessions on this computer, not
+in the scene. If a chosen folder is gone, the export stops and says so rather than writing
+somewhere else. An export still only replaces files odinray made, in whichever folder it
+writes. Play finds the level where it was written, and the command line still takes its own
+output path.
 
 ## Add
 
@@ -242,8 +260,9 @@ The buttons change with what is picked:
 - Always there: **Round** rounds the whole shape off (corners soften, each face becomes four, with
   smooth shading; press again to round more). **Mirror X** builds the other half of the shape
   across its own middle and joins the halves: model one half, then mirror it. **Pick all** picks
-  every point, edge or face. **Save OBJ** writes the shape to `<its name>.obj` in the folder
-  odinray was started from, for other programs; if that file exists, the first press only warns
+  every point, edge or face. **Save OBJ** writes the shape to `<its name>.obj` beside the scene
+  file (in the folder odinray was started from for a scene not saved yet, or in `Models` inside the
+  odinray folder: see **Export folders**), for other programs; if that file exists, the first press only warns
   and a second press replaces it.
 
 Each change is one undo step. An animated model shows frame 0 while you edit it, and moving
@@ -370,7 +389,8 @@ The Rig tool poses a model with bones.
 - **Player** exports the model as a Quake III Arena player. Name a bone `waist` and a bone `head`
   above it (a bone named `hand` holds the weapon); mark where each move starts with **Move** at
   the frame shown (stand, walk, run, jump and so on; a move you leave out borrows the nearest
-  one); then **Export player** writes `NAME.pk3` beside the scene, 56 units tall. Put it in the
+  one); then **Export player** writes `NAME.pk3` beside the scene (or in `Games/Quake III Arena/Models`, or
+  OpenArena's, inside the odinray folder), 56 units tall. Put it in the
   game's `baseq3` folder.
 
 ## Sky
@@ -429,7 +449,8 @@ below for what goes in it.
   Quake II ladder, water and slick; Quake III Arena and OpenArena water, slick and no collision.
   The export says which it left out.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
-  folder for a scene that has not been saved) while you keep working. The drawer shows each step;
+  folder for a scene that has not been saved, or in `Games/<game>/Maps` inside the odinray folder:
+  see **Export folders**) while you keep working. The drawer shows each step;
   **Cancel** stops it: a compiler is stopped at once, and odinray's own lighting step finishes
   first.
   - Export only replaces files it made. If a `.map`, `.bsp`, `.wad`, `.aas` or `.pk3` with the

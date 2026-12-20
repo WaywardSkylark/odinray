@@ -195,14 +195,16 @@ can_combine :: proc(n: ^scene.Node) -> bool {
 	return !is_flat(n^) && !scene.is_level_marker(n)
 }
 
-// Where the Level tab's Export level button writes: beside the scene file named in path_buf.
-level_output_path :: proc() -> string {
-	path := string(path_buf[:path_len])
-	if path == "" do return strings.concatenate({"level.bsp"}, context.temp_allocator)
-	lower := strings.to_lower(path, context.temp_allocator)
-	if strings.has_suffix(lower, ".odinray") do path = path[:len(path) - len(".odinray")]
-	if strings.has_suffix(strings.to_lower(path, context.temp_allocator), ".bsp") do return path
-	return strings.concatenate({path, ".bsp"}, context.temp_allocator)
+// Where the Level tab's Export level button writes: <scene name>.bsp beside the scene file, or
+// in Games/<game>/Maps inside the odinray folder when one is set; level.bsp for a scene not saved yet.
+level_output_path :: proc(s: ^scene.Scene) -> (path: string, ok: bool, message: string) {
+	stem := "level"
+	if scene_path := string(path_buf[:path_len]); scene_path != "" {
+		stem = filepath.base(scene_path)
+		if strings.has_suffix(strings.to_lower(stem, context.temp_allocator), ".odinray") do stem = stem[:len(stem) - len(".odinray")]
+		if strings.has_suffix(strings.to_lower(stem, context.temp_allocator), ".bsp") do stem = stem[:len(stem) - len(".bsp")]
+	}
+	return export_path(.Level, strings.concatenate({stem, ".bsp"}, context.temp_allocator), game_display_name(game_code_for_index(s.level.game)))
 }
 
 // The scene's version as Game! sees it: which scene, and where its undo history stands.
@@ -516,6 +518,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Import a model or level", pats[:])
 	case .Game_Folder:
 		started = platform.request_folder("Choose game folder")
+	case .Export_Folder:
+		started = platform.request_folder("Choose the export folder")
 	case .Engine_Path:
 		started = platform.request_open_file("Choose engine executable")
 	case .Tile_Sheet:
@@ -1148,6 +1152,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	if export_folders_open do export_folders_box(c)
 	if show_help {
 		keys := [?]ui.Help_Pair{
 			{"Drag", "empty space: turn the camera"},
@@ -1469,6 +1474,7 @@ main :: proc() {
 			drawer_open = !settings.drawer_folded || tab_asked
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
 			folds_settings_path = strings.clone(settings_path)
+			for f in Export_Folder do export_folder_lens[f] = copy(export_folder_bufs[f][:], sound.settings_export_folder(&settings, int(f)))
 		}
 		delete(settings_path)
 		audio_open = sound.open_device()
@@ -1841,6 +1847,16 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 				status_at = {}
+			case .Set_Export_Folder:
+				if set_export_folder(export_folder_asking, outcome.path) {
+					notice = fmt.bprintf(notice_buf[:], "exports go to %s", outcome.path)
+				} else {
+					notice = fmt.bprintf(notice_buf[:], "exports go to %s (not remembered: could not save the settings file)", outcome.path)
+				}
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
 			case .Set_Material_Picture:
 				if n := scene.find_node(&s, selected); n != nil {
 					if ok, message := look_set_picture(&s, &history, n, outcome.path); ok {
@@ -2013,9 +2029,13 @@ main :: proc() {
 				notice_until = time.time_add(time.now(), 3 * time.Second)
 				sound.play(.Error)
 			} else if !export_job_running(&export_job) {
-				out_path := level_output_path()
+				out_path, out_ok, out_why := level_output_path(&s)
 				game := game_code_for_index(s.level.game)
-				if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
+				if !out_ok {
+					notice = fmt.bprintf(notice_buf[:], "%s", out_why)
+					notice_until = time.time_add(time.now(), 8 * time.Second)
+					sound.play(.Error)
+				} else if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
 					notice = "an export is already running"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
 					sound.play(.Error)
@@ -2159,6 +2179,7 @@ main :: proc() {
 		}
 		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
 		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
+		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
@@ -2753,11 +2774,12 @@ main :: proc() {
 			}
 		}
 		if input.save_png {
-			shots += 1
-			name := fmt.tprintf("odinray-%03d.png", shots)
+			name, name_ok, name_why := next_picture_path(&shots)
 			saved, sw, sh := pixels, w, h
 			if rendering && game_view.state != .Showing && len(big) > 0 do saved, sw, sh = big, render.out_w, render.out_h   // the whole picture, not the fitted one
-			if save_png(name, saved, sw, sh) {
+			if !name_ok {
+				notice = fmt.bprintf(notice_buf[:], "%s", name_why)
+			} else if save_png(name, saved, sw, sh) {
 				notice = fmt.bprintf(notice_buf[:], "Saved %s (%d x %d).", name, sw, sh)
 			} else {
 				fmt.eprintf("odinray: could not write %s\n", name)

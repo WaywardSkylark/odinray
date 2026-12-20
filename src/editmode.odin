@@ -64,7 +64,8 @@ export_armed_buf: [200]u8
 export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 	clean, _ := strings.replace_all(name if name != "" else "mesh", "/", "_", context.temp_allocator)
 	clean, _ = strings.replace_all(clean, "\\", "_", context.temp_allocator)
-	path := fmt.tprintf("%s.obj", clean)
+	path, path_ok, why := export_path(.Model, fmt.tprintf("%s.obj", clean))
+	if !path_ok do return fmt.bprintf(edit_message_buf[:], "%s", why)
 	if os.exists(path) && path != export_armed {
 		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
 		return fmt.bprintf(edit_message_buf[:], "%s exists: press Save OBJ again to replace it", path)
@@ -72,7 +73,7 @@ export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 	export_armed = ""
 	// Pictures painted since the last save go beside the OBJ, so it does not lose them.
 	out := m^
-	images, images_ok := paint.paint_export_images(out, clean)
+	images, images_ok := paint.paint_export_images(out, path[:len(path) - len(".obj")])
 	out.group_images = images
 	ok := meshio.save_obj(path, out)
 	if ok && !images_ok do return fmt.bprintf(edit_message_buf[:], "wrote %s, but not all its pictures (a file in the way?)", path)
@@ -904,6 +905,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	ui.tooltip(c, X, editlayout.ROW_Y[4], half_w, 18, "Round the whole shape off (four times the faces)")
 	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
+	export_folder_line(c, .Model, X, panellayout.EXPORT_FOLDER_Y, W)
 	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP
 	done_x := xray_x + editlayout.XRAY_W + editlayout.BUTTON_GAP
 	if ui.button(c, 141, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
