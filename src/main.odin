@@ -935,7 +935,7 @@ node_bounds :: proc(s: ^scene.Scene, id: scene.Node_ID) -> (lo, hi: maths.Vec3, 
 // The camera's lens for a w x h window: the part between the drawer and the shelf, under the
 // title bar and over the tray.
 view_lens :: proc(w, h: int) -> [4]f32 {
-	v := panellayout.view_rect(w, h, shelf_open)
+	v := view_area(w, h)
 	return {f32(v.x) / f32(w), f32(v.y) / f32(h), f32(v.x + v.w) / f32(w), f32(v.y + v.h) / f32(h)}
 }
 
@@ -948,7 +948,7 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 		lo, hi, ok = node_bounds(s, selected)
 	}
 	if !ok do return
-	v := panellayout.view_rect(w, h, shelf_open)   // the camera's lens fills this part of the window
+	v := view_area(w, h)   // the camera's lens fills this part of the window
 	target, distance := focus.frame_camera(s.camera, lo, hi, v.w, v.h)
 	focus_anim = Focus_Anim{
 		active = true,
@@ -1041,20 +1041,23 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, selected)
 	n = shown_node(s, selected)
-	if editing {
+	if !drawer_open {
+		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
+	} else if editing {
 		draw_drawer(c, "EDIT", n.name if n != nil else "")
 	} else {
 		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
 	}
 	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
 	n = shown_node(s, selected)
-	if editing {
+	if editing && drawer_open {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
 		ui.overlays(c)
 		return selected
 	}
 	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
 	switch {
+	case !drawer_open || editing:   // folded: the drawer's controls take no clicks and show no tips
 	case panel_tab == panellayout.TAB_ADD && lathe.on:
 		selected = lathe_tab(c, s, history, selected)
 	case panel_tab == panellayout.TAB_ADD:
@@ -1110,7 +1113,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"F1", "show or hide this help"},
 			{"Esc", "leave editing, or quit"},
 		}
-		v := panellayout.view_rect(c.w, c.h, shelf_open)
+		v := view_area(c.w, c.h)
 		ui.help_panel(c, 95, v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12), "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
@@ -1162,6 +1165,7 @@ main :: proc() {
 	with_panel := false
 	shot_splash := false
 	palette_given := false   // --palette wins over the settings file
+	tab_asked := false       // a --tab choice opens the drawer even if it was folded
 	w, h := FB_W, FB_H
 	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
@@ -1193,21 +1197,21 @@ main :: proc() {
 			ui.set_palette(ui.palette_index(args[i]))
 			palette_given = true
 		case "--tab1":   // with --panel: show the Look tab
-			panel_tab = panellayout.TAB_LOOK
+			panel_tab, tab_asked = panellayout.TAB_LOOK, true
 		case "--tab3":   // with --panel: show the Sky tab
-			panel_tab = panellayout.TAB_SKY
+			panel_tab, tab_asked = panellayout.TAB_SKY, true
 		case "--keys":   // with --panel: show the F1 help
 			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
-			panel_tab = panellayout.TAB_ADD
+			panel_tab, tab_asked = panellayout.TAB_ADD, true
 		case "--tab4":   // with --panel: show the Paint tab
-			panel_tab = panellayout.TAB_PAINT
+			panel_tab, tab_asked = panellayout.TAB_PAINT, true
 		case "--tab5":   // with --panel: show the Rig tab
-			panel_tab = panellayout.TAB_RIG
+			panel_tab, tab_asked = panellayout.TAB_RIG, true
 		case "--tab6":   // with --panel: show the Level tab
-			panel_tab = panellayout.TAB_LEVEL
+			panel_tab, tab_asked = panellayout.TAB_LEVEL, true
 		case "--tab7":   // with --panel: show the Shape tab
-			panel_tab = panellayout.TAB_SHAPE
+			panel_tab, tab_asked = panellayout.TAB_SHAPE, true
 		case "--level":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
@@ -1391,6 +1395,10 @@ main :: proc() {
 				game_len = copy(game_buf[:len(game_buf) - 1], sound.settings_game_folder(&settings))
 			}
 			engine_len = copy(engine_buf[:len(engine_buf) - 1], sound.settings_engine(&settings))
+			// The panels as they were folded last time (a --tab choice opens the drawer).
+			drawer_open = !settings.drawer_folded || tab_asked
+			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
+			folds_settings_path = strings.clone(settings_path)
 		}
 		delete(settings_path)
 		audio_open = sound.open_device()
@@ -2060,7 +2068,7 @@ main :: proc() {
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
 		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h)
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
-			v := panellayout.view_rect(w, h, shelf_open)
+			v := view_area(w, h)
 			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
 			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
 		}

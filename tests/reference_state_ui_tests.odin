@@ -3,6 +3,7 @@
 // selected node kind, and the Things shelf's reference flag, marker and tooltip.
 package tests
 
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -158,6 +159,8 @@ reference_toggle_tooltip_matches_exact_text :: proc(t: ^testing.T) {
 
 @(test)
 reference_shelf_rows_markers_tooltip_and_selection :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History

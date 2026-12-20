@@ -22,7 +22,10 @@ starts again whenever you move the camera.
 - **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Rig, Sky
   and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
-  controls. Shape and Look ask you to click a thing first when nothing is selected.
+  controls. Shape and Look ask you to click a thing first when nothing is selected. Click the
+  tool that is already on to fold the drawer away for a bigger picture; click any tool to open
+  it again on that tool. Editing a shape's points, and anything else that needs the drawer,
+  opens it.
 - **Things shelf** (right): everything in the scene, each with a little picture (shapes
   in their own colour); click one to select it, and use the mouse wheel when the list is long. The `>`
   button folds the shelf away for a bigger picture, and `<` brings it back. The shelf is a tree:
@@ -33,7 +36,10 @@ starts again whenever you move the camera.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
   paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
-  file was saved, or what went wrong.
+  file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
+  and `^` on the strip brings it back.
+- The picture grows into the room a folded panel leaves. odinray remembers which panels were
+  folded and starts that way next time.
 - Rest the pointer on a button and a short hint says what it does.
 
 The pointer changes with what it is over: an arrow over the panels, a crosshair over the view, an
