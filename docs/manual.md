@@ -45,7 +45,7 @@ starts again whenever you move the camera.
   | Cut | Ctrl+X | copies it and removes it |
   | Copy | Ctrl+C | copies it, with everything inside it; a model's copy gets a mesh of its own, so the two edit apart |
   | Paste | Ctrl+V | puts in a fresh copy of what was cut or copied, where it was. Right-click a group to paste into it; right-click empty shelf space to paste on its own |
-  | Duplicate | | copies it beside itself, in the same place and group |
+  | Duplicate | | copies it, set a little to the side so both show, in the same group |
   | Group / Ungroup | | puts two or more things in a group, or takes a group apart |
   | Delete | Delete | removes it |
 

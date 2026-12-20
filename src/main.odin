@@ -1007,6 +1007,13 @@ request_focus :: proc(s: ^scene.Scene, selected: scene.Node_ID, w, h: int) {
 	if ok do focus_on_bounds(s, lo, hi, w, h)
 }
 
+// Whether the pointer did anything the panel must be drawn again for: moved, a button went down
+// or up (the right one opens the shelf's menu), or the wheel turned.
+pointer_changed :: proc(raw: platform.Input, last_x, last_y: f32) -> bool {
+	return raw.mouse_x != last_x || raw.mouse_y != last_y || raw.pressed || raw.released ||
+		raw.other_pressed != 0 || raw.other_released != 0 || raw.wheel != 0
+}
+
 // Turn the camera, in a short glide, to frame the box lo..hi.
 focus_on_bounds :: proc(s: ^scene.Scene, lo, hi: maths.Vec3, w, h: int) {
 	v := view_area(w, h)   // the camera's lens fills this part of the window
@@ -2834,7 +2841,7 @@ main :: proc() {
 		}
 		// A hint appears after the pointer has rested on a control: that needs one more frame.
 		if panel.tooltip_text != "" && !panel.overlay.tip_active && f32(time.duration_seconds(time.since(started))) - panel.tooltip_start >= ui.TOOLTIP_DELAY do changed = true
-		if raw.mouse_x != last_x || raw.mouse_y != last_y || raw.pressed || raw.released || raw.wheel != 0 {
+		if pointer_changed(raw, last_x, last_y) {
 			last_x, last_y = raw.mouse_x, raw.mouse_y
 			changed = true   // the panel and modal show hover and presses
 		}
