@@ -162,7 +162,7 @@ material_pattern :: proc(s: ^scene.Scene, id: scene.Material_ID) -> (pattern: sc
 		pattern = m.pattern
 		base = m.color
 	}
-	pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
+	pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag || pattern.kind == .Picture
 	return
 }
 

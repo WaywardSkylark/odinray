@@ -199,10 +199,19 @@ sheet_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.M
 picture_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, g: int, count: int) -> (colours: int, ok: bool) {
 	tex, prepared, _ := paint_prepare(s, h, mesh_id, g)
 	if !prepared do return 0, false
+	if !paint_stroke_begin(s, h, mesh_id, g) do return 0, false
+	colours = picture_reduce(tex, count)
+	if m := scene.find_mesh(s, mesh_id); m != nil do m.version += 1
+	paint_stroke_end(s, h, mesh_id, g)
+	return colours, colours > 0
+}
+
+// Bring a picture down to at most `count` colours inside the stroke going on it (if any).
+// Returns how many colours it has now; 0 when it has no pixels to go by.
+picture_reduce :: proc(tex: ^texture.Texture, count: int) -> (colours: int) {
 	pal: quake.Palette
 	colours = sheet_palette(tex.pixels, count, &pal)
-	if colours == 0 do return 0, false
-	if !paint_stroke_begin(s, h, mesh_id, g) do return 0, false
+	if colours == 0 do return 0
 	sync.mutex_lock(&paint_lock)
 	st := active_strokes[tex] if active_strokes != nil else nil
 	changed := false
@@ -220,10 +229,8 @@ picture_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene
 	if changed {
 		tex.version += 1
 		texture.texture_mark_dirty(tex)
-		if m := scene.find_mesh(s, mesh_id); m != nil do m.version += 1
-		scene.touch(s)
+		if st != nil do scene.touch(st.scr)
 	}
 	sync.mutex_unlock(&paint_lock)
-	paint_stroke_end(s, h, mesh_id, g)
-	return colours, true
+	return colours
 }

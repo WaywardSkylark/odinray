@@ -290,6 +290,7 @@ texture_register_painted :: proc(name: string, width, height: int, pixels: []u8)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
 	if old, has := texture_cache[name]; has {
+		texture_generation += 1   // the old one is freed: remembered pointers must look again
 		delete(old.pixels)
 		free(old)
 	}

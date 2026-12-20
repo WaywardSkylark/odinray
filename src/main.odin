@@ -514,6 +514,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Choose engine executable")
 	case .Tile_Sheet:
 		started = platform.request_open_file("Choose a tile picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
+	case .Material_Picture:
+		started = platform.request_open_file("Choose a picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	}
 	if started do dialog_pending = request
 	return started
@@ -1754,6 +1756,16 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 				status_at = {}
+			case .Set_Material_Picture:
+				if n := scene.find_node(&s, selected); n != nil {
+					if ok, message := look_set_picture(&s, &history, n, outcome.path); ok {
+						edit_message = fmt.bprintf(edit_message_buf[:], "%s shows %s now", n.name, outcome.path)
+					} else {
+						edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
+					}
+				}
+				changed = true
+				redraw_next = true
 			case .Set_Tile_Sheet:
 				mesh: scene.Mesh_ID
 				if n := scene.find_node(&s, selected); n != nil {

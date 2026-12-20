@@ -288,6 +288,24 @@ paint_stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Me
 	return true
 }
 
+// Start one undoable stroke on a material's painted picture (it belongs to no model: its strokes
+// are ended with mesh 0, group -1).
+picture_stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, tex: ^texture.Texture, name: string) -> bool {
+	sync.mutex_lock(&paint_lock)
+	defer sync.mutex_unlock(&paint_lock)
+	paint_ensure_hook()
+	if tex == nil || name == "" do return false
+	if active_strokes == nil do active_strokes = make(map[^texture.Texture]^Stroke)
+	if _, has := active_strokes[tex]; has do return false
+	st := new(Stroke)
+	st.tex, st.scr, st.mesh_id, st.group = tex, s, 0, -1
+	st.name = strings.clone(name)
+	st.tiles = make(map[Tile_Key]Stroke_Tile)
+	st.active = true
+	active_strokes[tex] = st
+	return true
+}
+
 // Begin a stroke with a token. Monotonic names are also available as paint_stroke_begin/end.
 stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> bool {
 	return paint_stroke_begin(s, h, mesh_id, group)
@@ -533,6 +551,32 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			m.version += 1
 			scene.touch(s)
 		}
+	}
+	// Materials' painted pictures, the same way: NAME-pictureM.png, pointed at by the material.
+	for &mat, mi in s.materials {
+		p := mat.pattern
+		img := scene.picture_name(p.picture)
+		if p.kind != .Picture || img == "" || !texture.texture_is_painted(img) do continue
+		tex := texture.texture_lookup(img)
+		if tex == nil do continue
+		candidate := fmt.aprintf("%s-picture%d.png", base, mi + 1, allocator = context.temp_allocator)
+		for suffix := 1; os.exists(candidate); suffix += 1 {
+			old, rerr := os.read_entire_file(candidate, context.temp_allocator)
+			if rerr == nil && paint_png_is_ours(old) do break
+			candidate = fmt.aprintf("%s-picture%d-%d.png", base, mi + 1, suffix, allocator = context.temp_allocator)
+		}
+		abs, aerr := filepath.abs(candidate, context.temp_allocator)
+		saved_path := abs if aerr == nil else candidate
+		if !tex.paint_dirty && img == saved_path && os.exists(saved_path) do continue
+		png, pok := paint_png_encode(tex)
+		if !pok || savefile.write(candidate, png) != nil {
+			all_ok = false
+			continue
+		}
+		texture.texture_mark_clean(tex)
+		texture.texture_alias(saved_path, tex)
+		mat.pattern.picture = scene.picture_intern(saved_path)
+		scene.touch(s)
 	}
 	return all_ok
 }

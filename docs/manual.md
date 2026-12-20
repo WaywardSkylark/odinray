@@ -256,6 +256,12 @@ The Look drawer sets the selected thing's material.
   see-through like glass, and **Glow** makes it give off light.
 - The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
   it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
+- A picture can take the pattern's place. **Picture...** puts a picture from a file on it;
+  **Draw...** makes a new 64 by 64 picture in the material's colour and opens it flat on the
+  Paint tool to draw on (see **Edit flat** under Paint); **None** takes the picture off. The
+  picture is laid across each face the way it looks (floors from above, walls upright), one copy
+  every two units at **Size** 1. It shows in the view and in **Render!**, a drawn picture is saved
+  as a PNG beside the scene, and level exports use it for the material's game texture.
 - Things that share a material change together. **Own copy** (shown when they share one) gives
   the selected thing its own copy, so changes stop affecting the others.
 

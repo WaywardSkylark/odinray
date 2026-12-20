@@ -434,7 +434,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		out[i].node = u32(n.id)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
-		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag
+		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag || pattern.kind == .Picture
 		if n.reference {
 			out[i].c0 *= REFERENCE_DIM
 			out[i].c1 *= REFERENCE_DIM
@@ -675,7 +675,7 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 		h = hf32(h, m.ior); h = hf32(h, m.transmission); h = hvec(h, m.emission)
 		h = hu32(h, u32(m.pattern.kind)); h = hvec(h, m.pattern.color_b); h = hvec(h, m.pattern.color_c)
 		h = hf32(h, m.pattern.scale); h = hf32(h, m.pattern.low)
-		h = hf32(h, m.pattern.high); h = hf32(h, m.pattern.slope)
+		h = hf32(h, m.pattern.high); h = hf32(h, m.pattern.slope); h = hu32(h, m.pattern.picture)
 	}
 	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
 	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)

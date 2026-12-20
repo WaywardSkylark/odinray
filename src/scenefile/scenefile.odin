@@ -210,7 +210,13 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		p := m.pattern
 		if p.kind == .None do continue
 		wstr(w, fmt.tprintf("pattern %d ", i))
-		if p.kind == .Terrain {
+		if p.kind == .Picture {
+			// pattern M picture "file" scale S: the picture is saved beside the scene first
+			wstr(w, "picture \"")
+			write_escaped(w, path_from(w.base, scene.picture_name(p.picture)))
+			wstr(w, "\" scale ")
+			wfloat(w, p.scale if p.scale > 0 else 1)
+		} else if p.kind == .Terrain {
 			wstr(w, "terrain rock ")
 			wvec3(w, p.color_b)
 			wstr(w, " snow ")
@@ -760,7 +766,7 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 	s.sky.horizon = vec3(r, 6)
 }
 
-PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag"}
+PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag", .Picture = "picture"}
 
 ITEM_NAMES := [scene.Item_Kind]string{
 	.Health           = "health",
@@ -851,6 +857,30 @@ read_pattern :: proc(r: ^Reader, s: ^scene.Scene) {
 		return
 	}
 	p: scene.Pattern
+	if r.fields[2] == "picture" {
+		at := strings.index(r.rest, "picture")
+		if at < 0 {
+			fail(r, "pattern picture needs a quoted file name")
+			return
+		}
+		path, next, path_ok := read_name(r.rest[at:], len("picture"))
+		if !path_ok {
+			fail(r, "pattern picture needs a quoted file name")
+			return
+		}
+		defer delete(path)
+		rest := strings.fields(r.rest[at + next:], context.temp_allocator)
+		scale, sok := f32(0), false
+		if len(rest) == 2 && rest[0] == "scale" do scale, sok = strconv.parse_f32(rest[1])
+		if !sok || !(scale > 0) || scale > 1000 {
+			fail(r, "pattern picture takes a quoted file name and scale S (a number above 0)")
+			return
+		}
+		full := path
+		if r.base != "" && !filepath.is_abs(path) do full, _ = filepath.join({r.base, path}, context.temp_allocator)
+		s.materials[m].pattern = {kind = .Picture, scale = scale, picture = scene.picture_intern(full)}
+		return
+	}
 	switch r.fields[2] {
 	case "checker": p.kind = .Checker
 	case "stripes": p.kind = .Stripes
@@ -1067,6 +1097,7 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 				tmp.sky.cel, tmp.sky.cel_bands = true, v
 			}
 		case "pattern":
+			r.rest = line   // a picture's quoted file name needs the raw line
 			read_pattern(&r, &tmp)
 		case "material":
 			read_material(&r, &tmp)

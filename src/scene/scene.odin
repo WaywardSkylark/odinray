@@ -224,12 +224,13 @@ Node :: struct {
 // A procedural pattern that changes a material's colour across a surface, in the shape's own
 // space so it moves with the shape. Terrain colours by height and steepness: the material's colour
 // low down, color_b (rock) where it is steeper than `slope`, color_c (snow) above `high`.
-Pattern_Kind :: enum { None, Checker, Stripes, Noise, Terrain, Zigzag }   // Zigzag: chevron bands across x, running along z
+Pattern_Kind :: enum { None, Checker, Stripes, Noise, Terrain, Zigzag, Picture }   // Zigzag: chevron bands across x, running along z
 Pattern :: struct {
 	kind:             Pattern_Kind,
 	color_b, color_c: Vec3,
 	scale:            f32,
 	low, high, slope: f32,
+	picture:          u32,   // Picture: the picture's number (picture_name gives its file or name); 0 is none
 }
 
 Material :: struct {
