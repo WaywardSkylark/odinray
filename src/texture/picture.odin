@@ -1,0 +1,32 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Reading material pictures for the renderers: scene.picture_sampler, filled in at start.
+package texture
+
+import "core:sync"
+import "src:scene"
+
+@(init, private = "file")
+picture_sampler_install :: proc "contextless" () {
+	scene.picture_sampler = picture_sample
+}
+
+// The last picture this thread read, so a picture is looked up once, not at every pixel.
+@(private = "file", thread_local)
+picture_last: struct { id: u32, generation: u64, tex: ^Texture }
+
+@(private = "file")
+picture_sample :: proc(id: u32, uv: [2]f32) -> (colour: scene.Vec3, ok: bool) {
+	generation := sync.atomic_load(&texture_generation)
+	if picture_last.id != id || picture_last.generation != generation || picture_last.tex == nil {
+		name := scene.picture_name(id)
+		tex := texture_lookup(name)   // a painted picture, or a file already read
+		if tex == nil {
+			loaded, lok, _ := texture_load(name)
+			if !lok do return {}, false
+			tex = loaded
+		}
+		picture_last = {id, generation, tex}
+	}
+	c := sample(picture_last.tex, uv)
+	return {c.x, c.y, c.z}, true
+}

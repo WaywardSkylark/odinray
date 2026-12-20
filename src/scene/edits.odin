@@ -662,7 +662,7 @@ apply_paint :: proc(s: ^Scene, e: Edit, after: bool) {
 
 // Record a finished paint stroke as one undo step. `tiles` and its pixel buffers move to history.
 push_paint_edit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, name: string, tiles: []Paint_Tile) {
-	if find_mesh(s, id) == nil {
+	if id != 0 && find_mesh(s, id) == nil {   // 0: a material's picture, which belongs to no model
 		for t in tiles {
 			delete(t.before)
 			delete(t.after)

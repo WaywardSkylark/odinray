@@ -26,6 +26,10 @@ pattern_color :: proc(base: Vec3, p: Pattern, local, normal: Vec3) -> Vec3 {
 		slope := clamp((1 - abs(normal.y) - p.slope) * 4, 0, 1)
 		c := base + (p.color_b - base) * slope
 		return c + (p.color_c - c) * height
+	case .Picture:
+		if picture_sampler != nil && p.picture != 0 {
+			if c, ok := picture_sampler(p.picture, picture_uv(local, normal, scale)); ok do return c
+		}
 	case .None:
 	}
 	return base

@@ -17,8 +17,9 @@ Flat_Tool :: enum { Pencil, Line, Fill, Pick }
 
 Flat :: struct {
 	open:      bool,
-	mesh:      scene.Mesh_ID,
+	mesh:      scene.Mesh_ID,   // the model's picture: its mesh and group
 	group:     int,
+	material:  int,             // or, when 0 or more, this material's picture (mesh 0, group -1)
 	tool:      Flat_Tool,
 	repeat:    bool,
 	outlines:  bool,
@@ -67,14 +68,42 @@ flat_open :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) -> b
 	faces := places_faces(s, ref.mesh)
 	g := int(m.faces[faces[0] if len(faces) > 0 else 0].group)
 	if _, ok, _ := paint.paint_prepare(s, history, ref.mesh, g); !ok do return false
-	flat = {open = true, mesh = ref.mesh, group = g, outlines = true}
+	flat = {open = true, mesh = ref.mesh, group = g, material = -1, outlines = true}
 	places_open = false
 	return true
+}
+
+// Open the editor on a material's painted picture.
+flat_open_material :: proc(s: ^scene.Scene, material: int) -> bool {
+	if material < 0 || material >= len(s.materials) do return false
+	p := s.materials[material].pattern
+	if p.kind != .Picture || !texture.texture_is_painted(scene.picture_name(p.picture)) do return false
+	flat = {open = true, group = -1, material = material}
+	places_open = false
+	return true
+}
+
+// Begin and end one undo step on the editor's picture.
+@(private = "file")
+flat_begin :: proc(s: ^scene.Scene, history: ^scene.History, tex: ^texture.Texture) -> bool {
+	if flat.material >= 0 do return paint.picture_stroke_begin(s, history, tex, scene.picture_name(s.materials[flat.material].pattern.picture))
+	return paint.paint_stroke_begin(s, history, flat.mesh, flat.group)
+}
+@(private = "file")
+flat_end :: proc(s: ^scene.Scene, history: ^scene.History) {
+	paint.paint_stroke_end(s, history, flat.mesh, flat.group)
 }
 
 // The picture the editor shows and draws on.
 flat_picture :: proc(s: ^scene.Scene) -> ^texture.Texture {
 	if !flat.open do return nil
+	if flat.material >= 0 {
+		if flat.material >= len(s.materials) do return nil
+		p := s.materials[flat.material].pattern
+		if p.kind != .Picture do return nil
+		name := scene.picture_name(p.picture)
+		return texture.texture_lookup(name) if texture.texture_is_painted(name) else nil
+	}
 	tex, ok, _ := paint.paint_prepare(s, nil, flat.mesh, flat.group)
 	return tex if ok else nil
 }
@@ -98,13 +127,14 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	ref: scene.Mesh_Ref
 	is_mesh := false
 	if n != nil do ref, is_mesh = mesh_ref_of(n)
-	if !is_mesh || ref.mesh != flat.mesh {   // another thing chosen: the editor goes
+	same := n != nil && int(n.material) == flat.material if flat.material >= 0 else is_mesh && ref.mesh == flat.mesh
+	if !same {   // another thing chosen: the editor goes
 		flat_close(s, history)
 		return
 	}
 	tex := flat_picture(s)
-	m := scene.find_mesh(s, flat.mesh)
-	if tex == nil || m == nil {
+	m := scene.find_mesh(s, flat.mesh)   // nil for a material's picture
+	if tex == nil || (m == nil && flat.material < 0) {
 		flat_close(s, history)
 		return
 	}
@@ -149,8 +179,10 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	for count, i in ([2]int{16, 256}) {
 		r = {X, row(&y), W, FLAT_ROW - 3}
 		if ui.block_button(c, FLAT_ID + 7 + i, r, fmt.tprintf("%d colours", count)) {
-			if got, ok := paint.picture_fewer_colours(s, history, flat.mesh, flat.group, count); ok {
-				edit_message = fmt.bprintf(edit_message_buf[:], "The picture has %d colours now", got)
+			if flat_begin(s, history, tex) {
+				got := paint.picture_reduce(tex, count)
+				flat_end(s, history)
+				if got > 0 do edit_message = fmt.bprintf(edit_message_buf[:], "The picture has %d colours now", got)
 			}
 		}
 		ui.tooltip(c, r.x, r.y, r.w, r.h, fmt.tprintf("Bring the picture down to %d colours, as old games had (one undo step)", count))
@@ -164,7 +196,7 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 
 	// The picture, zoomed and moved.
 	flat_draw(c, canvas, tex)
-	if flat.outlines do flat_outlines(c, canvas, m, tex)
+	if flat.outlines && m != nil do flat_outlines(c, canvas, m, tex)
 	outline(c, {canvas.x - 1, canvas.y - 1, canvas.w + 2, canvas.h + 2}, ui.COLORS.border)
 
 	// The pointer on the picture.
@@ -189,7 +221,7 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	if over && c.pointer.pressed && !flat.drawing && !flat.lining {
 		switch flat.tool {
 		case .Pencil:
-			if paint.paint_stroke_begin(s, history, flat.mesh, flat.group) {
+			if flat_begin(s, history, tex) {
 				flat.drawing, flat.last = true, at
 				flat_dab(tex, at, at)
 			}
@@ -197,9 +229,9 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 			flat.lining, flat.line_from = true, at
 		case .Fill:
 			x, y := flat_pixel(tex, at)
-			if paint.paint_stroke_begin(s, history, flat.mesh, flat.group) {
+			if flat_begin(s, history, tex) {
 				paint.picture_fill(tex, x, y, paint_color, paint_opacity)
-				paint.paint_stroke_end(s, history, flat.mesh, flat.group)
+				flat_end(s, history)
 			}
 		case .Pick:
 			x, y := flat_pixel(tex, at)
@@ -233,14 +265,14 @@ flat_close :: proc(s: ^scene.Scene, history: ^scene.History) {
 @(private = "file")
 flat_stop :: proc(s: ^scene.Scene, history: ^scene.History, at: [2]f32 = {}) {
 	if flat.drawing {
-		paint.paint_stroke_end(s, history, flat.mesh, flat.group)
+		flat_end(s, history)
 		flat.drawing = false
 	}
 	if flat.lining {
 		flat.lining = false
-		if tex := flat_picture(s); tex != nil && paint.paint_stroke_begin(s, history, flat.mesh, flat.group) {
+		if tex := flat_picture(s); tex != nil && flat_begin(s, history, tex) {
 			flat_dab(tex, flat.line_from, at)
-			paint.paint_stroke_end(s, history, flat.mesh, flat.group)
+			flat_end(s, history)
 		}
 	}
 }
