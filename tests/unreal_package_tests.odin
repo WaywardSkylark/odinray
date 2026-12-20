@@ -495,9 +495,11 @@ up_model :: proc(u: ^Up, name: string, polys: int, vectors: [][3]f32 = nil, poin
 		up_index(&o, n.first)
 		up_index(&o, n.surf)
 		for _ in 0 ..< 5 do up_index(&o, -1)   // children and bounds: none
-		if u.version >= 100 do for _ in 0 ..< 32 do append(&o, 0)   // two bounding spheres
+		// one bounding sphere from version 126 on, two before; filled, as are the leaves, so
+		// that a reader taking the wrong number of bytes lands on nonsense
+		if u.version >= 100 do for _ in 0 ..< (16 if u.version >= 126 else 32) do append(&o, 0x44)
 		append(&o, 0, 0, u8(n.count))
-		for _ in 0 ..< 8 do append(&o, 0)
+		for _ in 0 ..< 8 do append(&o, 0xff)   // leaves: none
 		if u.version >= 100 do for _ in 0 ..< 12 do append(&o, 0)
 	}
 	up_index(&o, len(surfs))
@@ -859,6 +861,28 @@ up_prop_scale_ut2004 :: proc(u: ^Up, o: ^[dynamic]u8, name: string, scale: [3]f3
 	up_prop_vec(u, &d, "Scale", scale)
 	up_prop_end(u, &d)
 	up_prop(u, o, name, 10, d[:], "Scale")
+}
+
+// UT2004's own maps are versions 126, 127 and 128 and share one layout of the compiled walls;
+// 123 stands for the older packages, which keep a second sphere in every node.
+@(test)
+unreal_ut2004_walls_read_at_each_version :: proc(t: ^testing.T) {
+	for version in ([4]int{123, 126, 127, 128}) {
+		u := up_new(version)
+		wall := up_texture(&u, "Wall", 5, {{4, 4}}, 255)
+		// two faces, so that the second node is found only where the first one really ends
+		up_model(&u, "Model0", 0, {{0, 0, 1}, {1, 0, 0}, {0, 1, 0}},
+			{{0, 0, 0}, {120, 0, 0}, {120, 60, 0}, {0, 60, 0}, {240, 0, 0}, {240, 60, 0}},
+			{{surf = 0, first = 0, count = 4}, {surf = 1, first = 4, count = 4}},
+			{{texture = wall, base = 0, normal = 0, tu = 1, tv = 2}, {texture = wall, base = 1, normal = 0, tu = 1, tv = 2}},
+			{0, 1, 2, 3, 1, 4, 5, 2})
+		imp, ok, message := unreal.read_map_level(up_bytes(&u, wide_names = true))
+		defer levels.destroy_imported_level(&imp)
+		defer delete(message)
+		if !testing.expectf(t, ok && message == "", "version %d: %s", version, message) do continue
+		if !testing.expectf(t, len(imp.models) == 1, "version %d: %d models", version, len(imp.models)) do continue
+		testing.expectf(t, len(imp.models[0].faces) == 2, "version %d: %d faces", version, len(imp.models[0].faces))
+	}
 }
 
 @(test)
