@@ -57,7 +57,7 @@ File_Plan :: struct {
 	needs_confirm: bool,
 }
 
-FILE_IMPORT_PATTERNS :: [8]string{"obj", "gltf", "glb", "md3", "md2", "mdl", "bsp", "map"}
+FILE_IMPORT_PATTERNS :: [9]string{"obj", "gltf", "glb", "md3", "md2", "mdl", "bsp", "map", "t3d"}
 
 // True when path ends with suffix, ignoring ASCII case.
 path_has_suffix_ci :: proc(path, suffix: string) -> bool {
@@ -200,13 +200,17 @@ GAME_Q1 :: 0
 GAME_Q2 :: 1
 GAME_Q3 :: 2
 GAME_OA :: 3
-GAME_NAMES := [4]string{"Quake", "Quake II", "Quake III Arena", "OpenArena"}
+GAME_UT99 :: 4     // Unreal Tournament and UT2004: a .t3d map to import in UnrealEd, nothing compiled
+GAME_UT2004 :: 5
+GAME_NAMES := [6]string{"Quake", "Quake II", "Quake III Arena", "OpenArena", "UT99", "UT2004"}   // UT99: Unreal Tournament
+
+game_is_unreal :: proc(index: int) -> bool { return index == GAME_UT99 || index == GAME_UT2004 }
 
 // How the picked game shows glass, for the viewport's game look: each game keeps its own rule.
 game_glass_opacity :: proc(index: int) -> proc(transmission: f32) -> f32 {
 	switch index {
 	case GAME_Q2:          return quake2.q2_glass_opacity
-	case GAME_Q3, GAME_OA: return quake3.q3_glass_opacity
+	case GAME_Q3, GAME_OA, GAME_UT99, GAME_UT2004: return quake3.q3_glass_opacity
 	}
 	return quake.q1_glass_opacity
 }
@@ -216,6 +220,8 @@ game_code_for_index :: proc(index: int) -> string {
 	case GAME_Q2: return "q2"
 	case GAME_Q3: return "q3"
 	case GAME_OA: return "oa"
+	case GAME_UT99: return "ut99"
+	case GAME_UT2004: return "ut2004"
 	}
 	return "q1"
 }
@@ -225,6 +231,8 @@ game_display_name :: proc(game: string) -> string {
 	case "q2": return "Quake II"
 	case "q3": return "Quake III Arena"
 	case "oa": return "OpenArena"
+	case "ut99": return "Unreal Tournament"
+	case "ut2004": return "UT2004"
 	}
 	return "Quake"
 }

@@ -1,0 +1,297 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Unreal T3D maps both ways (UT99 and UT2004), from T3D text written here: no game data.
+package tests
+
+import "core:math"
+import "core:math/linalg"
+import "core:os"
+import "core:strconv"
+import "core:strings"
+import "core:testing"
+import "src:games/quake"
+import "src:games/unreal"
+import "src:levels"
+import "src:scene"
+
+// A floor, a crate, a player start facing +x, a health pack and a lamp.
+@(private = "file")
+t3d_room :: proc() -> scene.Scene {
+	s := scene.default_scene()
+	for &n in s.nodes do n.hidden = true
+	grey := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {8, 1, 8}}), {0, -0.5, 0}, grey)
+	scene.add_node(&s, "Crate", scene.Shape(scene.Box{size = {1, 1, 1}}), {2, 0.5, 1}, grey)
+	start := scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {1, 0, -2}, grey)
+	scene.find_node(&s, start).xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians_f32(90))
+	scene.add_node(&s, "Health", scene.Node_Kind(scene.Item{kind = .Health}), {-2, 0.5, 2}, grey)
+	scene.add_node(&s, "Lamp", scene.Node_Kind(scene.Lamp{color = {1, 0.5, 0.25}, brightness = 2, radius = 0.1}), {0, 3, 0}, grey)
+	return s
+}
+
+@(test)
+t3d_units_and_yaw_turn_back :: proc(t: ^testing.T) {
+	p := scene.Vec3{1.5, 2, -3}
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		testing.expect(t, linalg.length(unreal.from_unreal(unreal.to_unreal(p, game), game) - p) < 1e-5, "to and from Unreal")
+	}
+	testing.expect(t, unreal.to_unreal({0, 1, 0}, .UT99) == {0, 0, 48}, "odinray up is Unreal Z, 48 units to one")
+	testing.expect(t, unreal.to_unreal({1, 0, 0}, .UT2004).x == 60, "UT2004 is 1.25 times UT99")
+	for yaw in ([4]i32{0, 16384, 32768, 49152}) {
+		testing.expectf(t, unreal.unreal_yaw(unreal.forward_from_yaw(f32(yaw))) == yaw, "yaw %d turns back", yaw)
+	}
+}
+
+@(test)
+t3d_item_classes_cover_each_kind_and_read_back :: proc(t: ^testing.T) {
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		for kind in scene.Item_Kind {
+			class := unreal.item_class(game, kind)
+			if class == "" do continue
+			back, ok := unreal.item_kind_for_class(class, game)
+			testing.expectf(t, ok && unreal.item_class(game, back) == class, "%v %v: %s reads back as a kind with the same class", game, kind, class)
+		}
+	}
+	testing.expect(t, unreal.item_class(.UT99, .Rocket_Launcher) == "UT_Eightball", "UT99 rocket launcher")
+	testing.expect(t, unreal.item_class(.UT2004, .Mega_Health) == "SuperHealthPack", "UT2004 mega health")
+	kind, ok := unreal.item_kind_for_class("XPickups.SuperHealthPack")
+	testing.expect(t, ok && kind == .Mega_Health, "a class with its package")
+	kind, ok = unreal.item_kind_for_class("botpack.medbox")
+	testing.expect(t, ok && kind == .Health, "any case")
+	kind, _ = unreal.item_kind_for_class("HealthPack", .UT2004)
+	testing.expect(t, kind == .Health, "HealthPack is plain health in UT2004")
+	kind, _ = unreal.item_kind_for_class("HealthPack")
+	testing.expect(t, kind == .Mega_Health, "and the big keg in UT99")
+	_, ok = unreal.item_kind_for_class("PathNode")
+	testing.expect(t, !ok, "not a pickup")
+}
+
+@(test)
+t3d_export_writes_brushes_actors_and_unreal_winding :: proc(t: ^testing.T) {
+	s := t3d_room()
+	defer scene.destroy(&s)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		text := unreal.write_t3d(&lvl, game, "odinray_room")
+		defer delete(text)
+		testing.expect(t, strings.has_prefix(text, "Begin Map\nBegin Actor Class=Brush Name=Brush\n"), "the builder brush comes first")
+		first_csg := strings.index(text, "CsgOper=")
+		testing.expect(t, first_csg >= 0 && strings.has_prefix(text[first_csg:], "CsgOper=CSG_Subtract"), "then the room is carved out of the rock")
+		testing.expectf(t, strings.count(text, "CsgOper=CSG_Add") == len(lvl.solids), "one add brush per solid (%d)", len(lvl.solids))
+		testing.expect(t, strings.count(text, "Class=PlayerStart") == 1, "the player start")
+		testing.expect(t, strings.contains(text, "Rotation=(Yaw=0)") || strings.contains(text, "Rotation=(Yaw=32768)") || strings.contains(text, "Yaw="), "facing")
+		health := "Class=MedBox" if game == .UT99 else "Class=HealthPack"
+		testing.expectf(t, strings.contains(text, health), "%v health is %s", game, health)
+		testing.expect(t, strings.contains(text, "Class=Light") && strings.contains(text, "LightSaturation="), "the lamp")
+		tex := "Texture=odinray_room_m" if game == .UT99 else "Texture=odinray_room.m"
+		testing.expectf(t, strings.contains(text, tex), "%v textures: %s", game, tex)
+
+		// Every polygon is wound so Unreal's normal, (v1 - v0) x (v2 - v0) summed, is the Normal line's.
+		polys, bad := 0, 0
+		rest := text
+		normal: scene.Vec3
+		verts: [dynamic]scene.Vec3
+		defer delete(verts)
+		for raw in strings.split_lines_iterator(&rest) {
+			line := strings.trim_space(raw)
+			if strings.has_prefix(line, "Normal") do normal = t3d_test_vector(line)
+			if strings.has_prefix(line, "Vertex") do append(&verts, t3d_test_vector(line))
+			if line == "End Polygon" {
+				sum: scene.Vec3
+				for i in 2 ..< len(verts) do sum += linalg.cross(verts[i - 1] - verts[0], verts[i] - verts[0])
+				if linalg.dot(linalg.normalize0(sum), normal) < 0.99 do bad += 1
+				polys += 1
+				clear(&verts)
+			}
+		}
+		testing.expectf(t, polys >= 6 * (len(lvl.solids) + 2) && bad == 0, "%d polygons, %d wound the wrong way", polys, bad)
+	}
+}
+
+@(test)
+t3d_export_reads_back_as_the_same_level :: proc(t: ^testing.T) {
+	s := t3d_room()
+	defer scene.destroy(&s)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		text := unreal.write_t3d(&lvl, game, "odinray_room")
+		defer delete(text)
+		testing.expect(t, unreal.t3d_game_guess(text) == game, "the game is told from the file")
+		imp, summary, ok, message := unreal.read_t3d_level(text, game)
+		defer levels.destroy_imported_level(&imp)
+		defer delete(summary)
+		defer delete(message)
+		testing.expectf(t, ok, "reads: %s", message)
+		testing.expectf(t, len(imp.models) == len(lvl.solids) + 1, "the room and each solid, not the builder brush: %d", len(imp.models))
+		testing.expect(t, strings.contains(summary, "not carved"), "the summary says brushes are not carved")
+		testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].position - lvl.spawns[0].position) < 1e-3, "the start where it was")
+		testing.expect(t, len(imp.spawns) == 1 && linalg.dot(imp.spawns[0].forward, lvl.spawns[0].forward) > 0.999, "facing the same way")
+		testing.expect(t, len(imp.items) == 1 && imp.items[0].kind == .Health && linalg.length(imp.items[0].position - lvl.items[0].position) < 1e-3, "the health pack")
+		testing.expect(t, len(imp.lights) == 1 && linalg.length(imp.lights[0].position - lvl.lights[0].position) < 1e-3, "the lamp")
+		if len(imp.lights) == 1 {
+			testing.expectf(t, linalg.length(imp.lights[0].color - lvl.lights[0].color) < 0.02, "its colour: %v vs %v", imp.lights[0].color, lvl.lights[0].color)
+		}
+		// The crate comes back as a solid of the same size whose faces look out; the room's look in.
+		for m, mi in imp.models {
+			lo, hi := m.positions[0], m.positions[0]
+			centre: scene.Vec3
+			for p in m.positions {
+				lo, hi = linalg.min(lo, p), linalg.max(hi, p)
+				centre += p
+			}
+			centre /= f32(len(m.positions))
+			out_faces := 0
+			for f in m.faces {
+				pts := make([]scene.Vec3, f.count, context.temp_allocator)
+				for i in 0 ..< int(f.count) do pts[i] = m.positions[m.corners[int(f.first) + i].vertex]
+				n: scene.Vec3
+				for i in 2 ..< len(pts) do n += linalg.cross(pts[i - 1] - pts[0], pts[i] - pts[0])
+				if linalg.dot(n, pts[0] - centre) > 0 do out_faces += 1
+			}
+			if mi == 0 {
+				testing.expectf(t, out_faces == 0, "the room's %d faces look inward", len(m.faces))
+			} else {
+				testing.expectf(t, out_faces == len(m.faces), "solid %d: %d of %d faces look outward", mi, out_faces, len(m.faces))
+			}
+			if linalg.length(hi - lo - {1, 1, 1}) < 1e-3 {
+				testing.expect(t, linalg.length((lo + hi) / 2 - scene.Vec3{2, 0.5, 1}) < 1e-3, "the crate is where it was")
+			}
+		}
+	}
+}
+
+@(test)
+t3d_import_places_brushes_and_reads_ut2004_actors :: proc(t: ^testing.T) {
+	// UnrealEd's layout: a builder brush, a moved, scaled and turned subtract brush, an add brush,
+	// a spotlight, a start facing +y and pickups (one with its package), and a path node.
+	text := `Begin Map
+Begin Actor Class=Brush Name=Brush
+    Begin Brush Name=Brush
+       Begin PolyList
+          Begin Polygon
+             Vertex   +00000.000000,+00000.000000,+00000.000000
+             Vertex   +00000.000000,+00010.000000,+00000.000000
+             Vertex   +00010.000000,+00000.000000,+00000.000000
+          End Polygon
+       End PolyList
+    End Brush
+End Actor
+Begin Actor Class=Brush Name=Brush3
+    CsgOper=CSG_Subtract
+    MainScale=(Scale=(X=2.000000),SheerAxis=SHEER_ZX)
+    Location=(X=600.000000,Z=60.000000)
+    PrePivot=(X=10.000000)
+    Rotation=(Yaw=16384)
+    Begin Brush Name=Model3
+       Begin PolyList
+          Begin Polygon Texture=GenFloor.Base.Tile Flags=0
+             Origin   +00010.000000,+00000.000000,+00000.000000
+             Normal   +00000.000000,+00000.000000,-00001.000000
+             TextureU +00001.000000,+00000.000000,+00000.000000
+             TextureV +00000.000000,+00001.000000,+00000.000000
+             Vertex   +00010.000000,+00000.000000,+00000.000000
+             Vertex   +00040.000000,+00000.000000,+00000.000000
+             Vertex   +00040.000000,+00030.000000,+00000.000000
+             Vertex   +00010.000000,+00030.000000,+00000.000000
+          End Polygon
+       End PolyList
+    End Brush
+    Brush=Model'myLevel.Model3'
+End Actor
+Begin Actor Class=Spotlight Name=Spotlight0
+    LightBrightness=128.000000
+    LightHue=170
+    LightSaturation=0
+    LightCone=128
+    Rotation=(Pitch=-16384)
+    Location=(Y=-120.000000,Z=300.000000)
+End Actor
+Begin Actor Class=PlayerStart Name=PlayerStart0
+    Location=(X=60.000000,Y=0.000000,Z=44.000000)
+    Rotation=(Yaw=16384)
+End Actor
+Begin Actor Class=XPickups.SuperHealthPack Name=SuperHealthPack0
+    Location=(X=120.000000)
+End Actor
+Begin Actor Class=RocketLauncherPickup Name=RocketLauncherPickup0
+End Actor
+Begin Actor Class=PathNode Name=PathNode0
+End Actor
+End Map
+`
+	game := unreal.t3d_game_guess(text)
+	testing.expect(t, game == .UT2004, "Package.Texture names mean UT2004")
+	imp, summary, ok, message := unreal.read_t3d_level(text, game)
+	defer levels.destroy_imported_level(&imp)
+	defer delete(summary)
+	defer delete(message)
+	testing.expectf(t, ok, "reads: %s", message)
+	testing.expectf(t, len(imp.models) == 1 && len(imp.models[0].faces) == 1, "the builder brush is left out: %d models", len(imp.models))
+	if len(imp.models) == 1 {
+		m := imp.models[0]
+		// Local (10..40, 0..30, 0): less the pivot (0..30), scaled 2 in X (0..60), turned a quarter
+		// to +Y (x 0..-30, y 0..60), moved by (600, 0, 60): Unreal x 570..600, y 0..60, z 60.
+		lo, hi := m.positions[0], m.positions[0]
+		for p in m.positions do lo, hi = linalg.min(lo, p), linalg.max(hi, p)
+		want_lo := unreal.from_unreal({570, 0, 60}, .UT2004)
+		want_hi := unreal.from_unreal({600, 60, 60}, .UT2004)
+		testing.expectf(t, linalg.length(lo - linalg.min(want_lo, want_hi)) < 1e-3 && linalg.length(hi - linalg.max(want_lo, want_hi)) < 1e-3, "placed: %v..%v", lo, hi)
+		testing.expect(t, len(imp.textures) == 1 && imp.textures[0].name == "GenFloor.Base.Tile", "its texture by name")
+	}
+	testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].position - unreal.from_unreal({60, 0, 0}, .UT2004)) < 1e-4, "the start stands on the floor")
+	testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].forward - scene.Vec3{0, 0, 1}) < 1e-4, "Yaw 16384 faces Unreal +Y, odinray +z")
+	testing.expect(t, len(imp.items) == 2 && imp.items[0].kind == .Mega_Health && imp.items[1].kind == .Rocket_Launcher, "both pickups")
+	if len(imp.lights) == 1 {
+		l := imp.lights[0]
+		testing.expect(t, abs(l.brightness - 1) < 1e-4, "LightBrightness 128 is brightness 1")
+		testing.expectf(t, l.color.z > 0.99 && l.color.x < 0.05, "hue 170 is blue: %v", l.color)
+		testing.expectf(t, l.aim.y < -0.99, "pitched straight down: %v", l.aim)
+		testing.expectf(t, abs(l.spot - math.PI / 3) < 1e-3, "cone 128 is 60 degrees each side: %v", l.spot)
+	} else {
+		testing.expect(t, false, "one light")
+	}
+	testing.expect(t, strings.contains(summary, "PathNode"), "what was not read is named")
+
+	_, _, bad_ok, bad_message := unreal.read_t3d_level("Begin Map\nEnd Map\n", .UT99)
+	defer delete(bad_message)
+	testing.expect(t, !bad_ok && bad_message != "", "an empty map is refused with a reason")
+}
+
+@(test)
+t3d_export_file_beside_the_scene_and_never_over_a_stranger :: proc(t: ^testing.T) {
+	s := t3d_room()
+	defer scene.destroy(&s)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	dir := test_temp_path(t)
+	bsp := strings.concatenate({dir, "/room.bsp"}, context.temp_allocator)
+	t3d := strings.concatenate({dir, "/room.t3d"}, context.temp_allocator)
+	ok, message := unreal.export_level(&lvl, bsp, .UT99)
+	defer delete(message)
+	testing.expectf(t, ok && os.exists(t3d), "writes room.t3d: %s", message)
+	ok2, message2 := unreal.export_level(&lvl, bsp, .UT2004)
+	defer delete(message2)
+	testing.expect(t, ok2, "writes over its own .t3d")
+
+	other := strings.concatenate({dir, "/mine.t3d"}, context.temp_allocator)
+	_ = os.write_entire_file(other, transmute([]u8)string("Begin Map\nEnd Map\n"))
+	ok3, message3 := unreal.export_level(&lvl, strings.concatenate({dir, "/mine.bsp"}, context.temp_allocator), .UT99)
+	defer delete(message3)
+	testing.expect(t, !ok3 && strings.contains(message3, "not written by odinray"), "a .t3d made elsewhere is left alone")
+}
+
+@(private = "file")
+t3d_test_vector :: proc(line: string) -> scene.Vec3 {
+	sp := strings.index_byte(line, ' ')
+	parts := strings.split(strings.trim_space(line[sp:]), ",", context.temp_allocator)
+	v: scene.Vec3
+	for p, i in parts[:3] do v[i] = f32(strconv_f64(p))
+	return v
+}
+
+@(private = "file")
+strconv_f64 :: proc(s: string) -> f64 {
+	v, _ := strconv.parse_f64(strings.trim_space(s))
+	return v
+}

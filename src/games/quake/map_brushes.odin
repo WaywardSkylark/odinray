@@ -13,7 +13,6 @@ map_face_distance :: proc(f: Map_Source_Face) -> f32 {
 	return maths.dot(f.normal, f.point)
 }
 
-@(private)
 map_brush_vertices :: proc(faces: []Map_Source_Face) -> [dynamic]scene.Vec3 {
 	verts: [dynamic]scene.Vec3
 	verts.allocator = context.temp_allocator
@@ -65,7 +64,6 @@ map_newell_normal :: proc(pts: []scene.Vec3) -> scene.Vec3 {
 	return n
 }
 
-@(private)
 map_face_polygon :: proc(verts: []scene.Vec3, f: Map_Source_Face, d: f32) -> [dynamic]scene.Vec3 {
 	EPS :: f32(1e-3)
 	poly: [dynamic]scene.Vec3

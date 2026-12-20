@@ -42,7 +42,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	scene.set_render_mode(s, history, mode)
 	// Drawn after Game look, so its list opens over it.
 	level.game = ui.dropdown(c, 210, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_NAMES[:], level.game)
-	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, "Which game format to export this level for")
+	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, "Which game to export this level for; UT99 is Unreal Tournament, and UT99 and UT2004 give a .t3d map for UnrealEd")
 
 	// The game folder: the button, and beside it the folder chosen.
 	folder_w := panellayout.LEVEL_FOLDER_BTN_W
@@ -80,7 +80,8 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		if ui.button(c, 212, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, "Export level") {
 			want_export = true
 		}
-		ui.tooltip(c, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, "Compile this scene to a game level beside the scene file")
+		tip := "Write this scene as a .t3d map beside the scene file; open it in UnrealEd with File > Import" if game_is_unreal(level.game) else "Compile this scene to a game level beside the scene file"
+		ui.tooltip(c, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, tip)
 	}
 
 	status_buf: [256]u8
@@ -121,11 +122,12 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	}
 
 	half := (W - 2) / 2
-	can_play := job_state == .Done
+	can_play := job_state == .Done && !game_is_unreal(level.game)
 	if ui.button(c, 214, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, "Play", nil, can_play) {
 		want_play = true
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, "Start an installed engine on the exported level")
+	play_tip := "An Unreal map is built and played from UnrealEd" if game_is_unreal(level.game) else "Start an installed engine on the exported level"
+	ui.tooltip(c, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, play_tip)
 	engine_x := X + half + 2
 	engine_w := W - half - 2
 	if ui.button(c, 215, engine_x, panellayout.LEVEL_PLAY_Y, engine_w, panellayout.LEVEL_PLAY_H, "Engine...") {

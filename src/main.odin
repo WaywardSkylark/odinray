@@ -10,6 +10,7 @@ import "core:image/png"
 import "core:os"
 import "core:path/filepath"
 import "core:strconv"
+import "core:slice"
 import "core:strings"
 import "core:time"
 import "src:platform"
@@ -22,6 +23,7 @@ import "src:levels"
 import "src:games/quake"
 import "src:games/quake2"
 import "src:games/quake3"
+import "src:games/unreal"
 import "src:trace"
 import "src:ui"
 import "src:panellayout"
@@ -42,7 +44,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --help, -h       print this help and exit
   --version        print the version and exit
   --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
-  --import FILE    add a model, compiled level (.bsp), .map file, or archive.pak/pk3:maps/x.bsp to the scene
+  --import FILE    add a model, compiled level (.bsp), .map or Unreal .t3d file, or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -60,6 +62,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
+  --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd) and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
@@ -210,6 +213,7 @@ game_key :: proc(history: ^scene.History) -> Game_Key {
 // Start Game!'s compile of the scene for the Level drawer's game into its private temp folder.
 // Returns "" or a message saying why it could not start.
 game_compile_start :: proc(s: ^scene.Scene) -> string {
+	if game_is_unreal(s.level.game) do return "an Unreal map is built in UnrealEd, not here: choose a Quake game for Game!"
 	if game_temp_dir == "" {
 		dir, err := os.make_directory_temp("", "odinray-game-*", context.allocator)
 		if err != nil do return "could not make a temp folder"
@@ -251,8 +255,10 @@ export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: s
 	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
 	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress, lm)
 	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress, lm)
+	case "ut99": return unreal.export_level(lvl, out_path, .UT99)
+	case "ut2004": return unreal.export_level(lvl, out_path, .UT2004)
 	}
-	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa)", game)
+	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa, ut99, ut2004)", game)
 }
 
 // Marker warnings --------------------------------------------------------------------------
@@ -774,7 +780,7 @@ clear_starter_scene :: proc(s: ^scene.Scene, history: ^scene.History) -> bool {
 // import summary. With a history, adding it is an undo step. Returns the node, or an error message.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
 	lower := strings.to_lower(path, context.temp_allocator)
-	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") {
+	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") || strings.has_suffix(lower, ".t3d") {
 		// A whole level replaces the untouched starter scene's ground and ball rather than
 		// mixing with them (the ground would cut through the level's floors); one undo step.
 		from := history.at if history != nil else 0
@@ -784,6 +790,10 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		if strings.has_suffix(lower, ".map") {
 			ok: bool
 			node, ok, message = quake.import_map_scene(s, history, path, game_dir)
+			if !ok do node = 0
+		} else if strings.has_suffix(lower, ".t3d") {
+			ok: bool
+			node, ok, message = unreal.import_t3d_scene(s, history, path)
 			if !ok do node = 0
 		} else {
 			node, message = import_level_file(s, history, path, game_dir)
@@ -1214,7 +1224,7 @@ main :: proc() {
 			panel_tab, tab_asked = panellayout.TAB_SHAPE, true
 		case "--level":
 			if i + 1 >= len(args) {
-				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3 or oa)\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3, oa, ut99 or ut2004)\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			level_game = args[i + 1]
@@ -1311,8 +1321,9 @@ main :: proc() {
 		if shot == "" && level_game == "" do return
 	}
 	if level_game != "" {
-		if level_game != "q1" && level_game != "q2" && level_game != "q3" && level_game != "oa" {
-			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2, q3, oa)\n", level_game)
+		keys := scene.LEVEL_GAME_KEYS
+		if !slice.contains(keys[:], level_game) {
+			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2, q3, oa, ut99, ut2004)\n", level_game)
 			os.exit(2)
 		}
 		if level_out == "" {

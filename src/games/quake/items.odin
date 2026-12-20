@@ -5,8 +5,8 @@ package quake
 import "core:strings"
 import "src:scene"
 
-// Which game's item table to use when importing a .map or reading a BSP.
-Item_Game :: enum { Quake1, Quake2, Quake3 }
+// Which game's item table to use when importing a .map or reading a BSP (and an Unreal map).
+Item_Game :: enum { Quake1, Quake2, Quake3, UT99, UT2004 }
 
 // Quake 1 pickup class names, one per scene.Item_Kind. Kinds Quake 1 lacks use the closest
 // pickup: mega health shares item_health, the railgun uses the super nailgun and its slugs use
