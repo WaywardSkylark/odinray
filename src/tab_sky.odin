@@ -197,6 +197,7 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 
 	ui.label(c, X, panellayout.SKY_HINT_Y, panellayout.SKY_HINT_LINE1, true)
 
+	dragging = dragging || ui.color_picking(c)   // one colour picker session, one undo step
 	if sun_changed {
 		scene.set_sun(s, history, sun_dir, sun_color, dragging = dragging)
 	}

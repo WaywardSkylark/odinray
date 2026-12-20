@@ -120,6 +120,7 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 
 overlays :: proc(c: ^Context) {
 	draw_dropdown_overlay(c)
+	draw_color_picker(c)
 	draw_tooltip(c)
 }
 

@@ -32,13 +32,8 @@ paint_target_of :: proc(s: ^scene.Scene, n: ^scene.Node) -> Paint_Target {
 	return .Unpaintable
 }
 
-// The tray's paint colours, as the eye sees them (they are stored linear, as paint is).
-PAINT_SWATCH_SRGB := [panellayout.PAINT_SWATCH_COUNT]u32{
-	0x00E83A3A, 0x00FF8A00, 0x00FFD84F, 0x004FC860, 0x004FC8C0,
-	0x004F7AF0, 0x009A4FF0, 0x00FF4F9A, 0x00FFFFFF, 0x00182028,
-}
-
-paint_swatch :: proc(i: int) -> [3]f32 { return ui.linear_from_hex(PAINT_SWATCH_SRGB[i]) }
+// The tray's paint colours (ui.PRESET_SRGB, as the eye sees them) are stored linear, as paint is.
+paint_swatch :: proc(i: int) -> [3]f32 { return ui.linear_from_hex(ui.PRESET_SRGB[i]) }
 
 paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected

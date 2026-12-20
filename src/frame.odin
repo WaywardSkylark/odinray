@@ -551,7 +551,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
 				col := paint_swatch(i)
 				chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
-				if ui.colour_block(c, ID_SWATCH + i, sr, PAINT_SWATCH_SRGB[i], chosen) do paint_color = col
+				if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
 				used_x = sx + panellayout.PAINT_SWATCH_STEP
 			}
 		case panellayout.TAB_SKY:
