@@ -190,7 +190,7 @@ write_brush :: proc(w: ^strings.Builder, model: string, faces: []quake.Map_Sourc
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
 	for f in faces {
-		poly := quake.map_face_polygon(verts[:], f, maths.dot(f.normal, f.point))
+		poly := weld_polygon(quake.map_face_polygon(verts[:], f, maths.dot(f.normal, f.point))[:])
 		if len(poly) < 3 do continue
 		u, v := texture_axes(f.normal)
 		if texture != "" {
@@ -206,6 +206,20 @@ write_brush :: proc(w: ^strings.Builder, model: string, faces: []quake.Map_Sourc
 		strings.write_string(w, "          End Polygon\n")
 	}
 	fmt.sbprintf(w, "       End PolyList\n    End Brush\n    Brush=Model'MyLevel.%s'\n", model)
+}
+
+WELD :: f32(0.01)   // Unreal units: closer points are one (UnrealEd collapses them with a warning)
+
+// The polygon without points that sit on the one before them (or, for the last, on the first).
+// The plane corners come out of float maths, so one corner can arrive twice a hair apart.
+weld_polygon :: proc(poly: []scene.Vec3) -> []scene.Vec3 {
+	out := make([dynamic]scene.Vec3, 0, len(poly), context.temp_allocator)
+	for p in poly {
+		if len(out) > 0 && maths.length(p - out[len(out) - 1]) < WELD do continue
+		append(&out, p)
+	}
+	for len(out) > 1 && maths.length(out[len(out) - 1] - out[0]) < WELD do pop(&out)
+	return out[:]
 }
 
 // Texture axes along the two world axes the face is least turned to (Unreal space; V points down
