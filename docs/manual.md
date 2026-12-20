@@ -465,6 +465,13 @@ odinray closes.
   its lights as Lamps. Quake III curved patches and brush primitives are skipped, and
   the helper's bubble says so.
 - An Unreal `.t3d` map (UT99 or UT2004, from UnrealEd's File > Export): see **Unreal maps**.
+- An Unreal Tournament map (`.unr`) or an Unreal Tournament 2004 map (`.ut2`). Its walls come in
+  as one mesh called `world`, each door or lift as a mesh of its own, and its player starts,
+  pickups and lights as with the Quake levels. UT2004's ready-made models (static meshes) come
+  in as one mesh for each kind of model, holding every place it stands. Texture pictures are
+  found without any setting when the map is opened from the game's own Maps folder; otherwise
+  set the Level drawer's game folder to the game's folder (the one that holds Maps and
+  Textures). UT2004 terrain is left out, and the helper's bubble says so.
 
 Each import is one undo step.
 

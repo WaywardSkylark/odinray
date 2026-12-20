@@ -1,0 +1,154 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Textures out of Unreal packages: read a Texture export's stored pictures, follow UT2004's
+// materials down to the texture they show, and find the package a map names in the game folder.
+package unreal
+
+import "core:os"
+import "core:strings"
+import "src:games/quake"
+
+// Textures are stored at several sizes; the first no larger than this is used. The view is small
+// and a UT2004 map names hundreds of textures, so full size would cost minutes and much memory.
+// shortcut: one size for view and render; read the full size when 4K renders of game maps matter.
+TEXTURE_MAX_SIDE :: 256
+
+Picture :: struct {
+	width, height: int,   // the texture's full size, which its mapping counts in
+	w, h:          int,   // the size of rgba
+	rgba:          []u8,  // temp allocator
+}
+
+// The 256 RGBA colours of a Palette export, or nil.
+@(private)
+read_palette :: proc(p: ^Package, ref: int) -> []u8 {
+	e := export_of(p, ref)
+	if e == nil do return nil
+	_, r := export_props(p, e)
+	n := r_index(&r)
+	if r.bad || n < 256 do return nil
+	return r_take(&r, 256 * 4)
+}
+
+// Read a Texture export: the first stored size that fits TEXTURE_MAX_SIDE, as RGBA.
+read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
+	props, r := export_props(p, e)
+	format := Texture_Format(prop_byte(props, "Format", 0))
+	palette: []u8
+	if format == .P8 {
+		palette = read_palette(p, prop_object(props, "Palette"))
+		if palette == nil do return {}, false
+	}
+	count := r_index(&r)
+	if r.bad || count <= 0 || count > 16 do return {}, false
+	for i in 0 ..< count {
+		if p.version >= 63 do r_u32(&r)   // where this picture's bytes end
+		size := r_index(&r)
+		bytes := r_take(&r, size)
+		w, h := r_i32(&r), r_i32(&r)
+		r_take(&r, 2)   // the sizes again, as powers of two
+		if r.bad do break
+		if i == 0 do pic.width, pic.height = w, h
+		if max(w, h) > TEXTURE_MAX_SIDE && i < count - 1 do continue
+		rgba := decode_pixels(format, w, h, bytes, palette)
+		if rgba == nil do break
+		pic.w, pic.h, pic.rgba = w, h, rgba
+		// a masked 8-bit texture is see-through where it uses its first colour
+		if format == .P8 && prop_bool(props, "bMasked") {
+			for k in 0 ..< w * h do if bytes[k] == 0 do rgba[k * 4 + 3] = 0
+		}
+		return pic, pic.width > 0 && pic.height > 0
+	}
+	return {}, false
+}
+
+// Properties through which a UT2004 material (a shader, a panner, a blend...) names the picture
+// it mostly shows, in the order tried.
+MATERIAL_LINKS :: [6]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination"}
+
+// Finds textures for a map: in the map's own package, or in a package of the game folder. One
+// other package is kept open at a time, so ask for textures package by package.
+Texture_Finder :: struct {
+	index:      Package_Index,
+	map_pkg:    ^Package,
+	open_name:  string,   // lower case; "" when none is open
+	open_data:  []u8,
+	open_pkg:   Package,
+	open_ok:    bool,
+}
+
+texture_finder_destroy :: proc(f: ^Texture_Finder) {
+	finder_close(f)
+	package_index_destroy(&f.index)
+	f^ = {}
+}
+
+@(private)
+finder_close :: proc(f: ^Texture_Finder) {
+	destroy_package(&f.open_pkg)
+	delete(f.open_data)
+	delete(f.open_name)
+	f.open_data, f.open_name, f.open_ok = nil, "", false
+}
+
+// The package of that name ("" for the map itself), or nil when the game folder has none.
+@(private)
+finder_package :: proc(f: ^Texture_Finder, name: string) -> ^Package {
+	if name == "" do return f.map_pkg
+	lower := strings.to_lower(name, context.temp_allocator)
+	if lower != f.open_name {
+		finder_close(f)
+		f.open_name = strings.clone(lower)
+		path := package_index_find(f.index, lower)
+		if path == "" do return nil
+		data, err := os.read_entire_file(path, context.allocator)
+		if err != nil do return nil
+		f.open_data = data
+		pkg, ok, message := read_package(data)
+		delete(message)
+		f.open_pkg, f.open_ok = pkg, ok
+	}
+	return &f.open_pkg if f.open_ok else nil
+}
+
+// The picture an object reference of package pkg_name shows. A Texture is read; any other
+// material is followed through MATERIAL_LINKS, across packages when it must.
+texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (pic: Picture, ok: bool) {
+	pkg_name := pkg_name
+	ref := ref
+	for _ in 0 ..< 8 {
+		p := finder_package(f, pkg_name)
+		if p == nil do return {}, false
+		if im := import_of(p, ref); im != nil {
+			// it lives in another package: find it there by name
+			// (copied: opening the other package may close this one, and its names with it)
+			other := strings.clone(ref_package(p, ref), context.temp_allocator)
+			name := strings.clone(im.name, context.temp_allocator)
+			q := finder_package(f, other)
+			if q == nil do return {}, false
+			ref = 0
+			for &e, i in q.exports {
+				if !strings.equal_fold(e.name, name) || e.class == 0 do continue
+				if ref == 0 || strings.equal_fold(export_class(q, &e), "Texture") do ref = i + 1
+			}
+			if ref == 0 do return {}, false
+			pkg_name = other
+			p = q
+		}
+		e := export_of(p, ref)
+		if e == nil do return {}, false
+		if strings.equal_fold(export_class(p, e), "Texture") do return read_texture(p, e)
+		props, _ := export_props(p, e)
+		next := 0
+		for link in MATERIAL_LINKS {
+			if next = prop_object(props, link); next != 0 do break
+		}
+		if next == 0 do return {}, false
+		ref = next
+	}
+	return {}, false
+}
+
+// The picture as an image the scene can hold; owned by the caller, "" on failure.
+picture_uri :: proc(pic: Picture) -> string {
+	return quake.rgba_to_data_uri(pic.w, pic.h, pic.rgba)
+}
