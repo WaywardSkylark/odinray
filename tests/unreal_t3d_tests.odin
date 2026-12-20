@@ -12,6 +12,7 @@ import "src:games/quake"
 import "src:games/unreal"
 import "src:levels"
 import "src:scene"
+import "src:scenefile"
 
 // A floor, a crate, a player start facing +x, a health pack and a lamp.
 @(private = "file")
@@ -294,4 +295,42 @@ t3d_test_vector :: proc(line: string) -> scene.Vec3 {
 strconv_f64 :: proc(s: string) -> f64 {
 	v, _ := strconv.parse_f64(strings.trim_space(s))
 	return v
+}
+
+@(test)
+t3d_export_welds_points_unrealed_would_collapse :: proc(t: ^testing.T) {
+	// A corner twice, a hair apart, and the last point back on the first.
+	square := []scene.Vec3{{0, 0, 0}, {64, 0, 0}, {64, 0.0001, 0}, {64, 64, 0}, {0, 64, 0}, {0.004, 0, 0}}
+	welded := unreal.weld_polygon(square)
+	testing.expectf(t, len(welded) == 4, "a square keeps its four corners: %v", welded)
+	sliver := []scene.Vec3{{0, 0, 0}, {0.003, 0, 0}, {10, 0, 0}, {10.002, 0.001, 0}}
+	testing.expect(t, len(unreal.weld_polygon(sliver)) < 3, "a sliver is left with under three points, so it is not written")
+
+	// The hall (round pillars, balls): no polygon has two neighbouring points closer than 0.01.
+	s: scene.Scene
+	defer scene.destroy(&s)
+	ok, msg := scenefile.load("examples/hall.odinray", &s)
+	defer delete(msg)
+	testing.expectf(t, ok, "hall loads: %s", msg)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	text := unreal.write_t3d(&lvl, .UT99, "odinray_hall")
+	defer delete(text)
+	polys, close_pairs := 0, 0
+	verts: [dynamic]scene.Vec3
+	defer delete(verts)
+	rest := text
+	for raw in strings.split_lines_iterator(&rest) {
+		line := strings.trim_space(raw)
+		if strings.has_prefix(line, "Vertex") do append(&verts, t3d_test_vector(line))
+		if line == "End Polygon" {
+			if len(verts) < 3 do close_pairs += 1
+			for i in 0 ..< len(verts) {
+				if linalg.length(verts[i] - verts[(i + 1) % len(verts)]) < 0.01 do close_pairs += 1
+			}
+			polys += 1
+			clear(&verts)
+		}
+	}
+	testing.expectf(t, polys > 100 && close_pairs == 0, "%d polygons, %d with points closer than 0.01 or under three points", polys, close_pairs)
 }
