@@ -62,6 +62,24 @@ t3d_item_classes_cover_each_kind_and_read_back :: proc(t: ^testing.T) {
 	testing.expect(t, kind == .Health, "HealthPack is plain health in UT2004")
 	kind, _ = unreal.item_kind_for_class("HealthPack")
 	testing.expect(t, kind == .Mega_Health, "and the big keg in UT99")
+	// Older classes stock UT99 maps place are read too (any case, with or without a package),
+	// but never written.
+	aliases := [?]struct { class: string, kind: scene.Item_Kind }{
+		{"SniperRifle", .Railgun}, {"BulletBox", .Slugs}, {"Botpack.ripper", .Plasma_Gun},
+		{"bladehopper", .Cells}, {"enforcer", .Machine_Gun}, {"EClip", .Bullets},
+		{"UnrealShare.ShieldBelt", .Battle_Suit}, {"Armor", .Heavy_Armor}, {"FlakBox", .Shells},
+		{"RocketCan", .Rockets}, {"GESBioRifle", .Grenade_Launcher}, {"Bandages", .Small_Health},
+	}
+	for a in aliases {
+		kind, ok = unreal.item_kind_for_class(a.class)
+		testing.expectf(t, ok && kind == a.kind, "%s reads as %v, got %v", a.class, a.kind, kind)
+		short := a.class[strings.last_index_byte(a.class, '.') + 1:]
+		for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+			for k in scene.Item_Kind do testing.expectf(t, !strings.equal_fold(unreal.item_class(game, k), short), "%s is never written", a.class)
+		}
+	}
+	_, ok = unreal.item_kind_for_class("SCUBAGear")
+	testing.expect(t, !ok, "no kind fits the scuba gear")
 	_, ok = unreal.item_kind_for_class("PathNode")
 	testing.expect(t, !ok, "not a pickup")
 }
