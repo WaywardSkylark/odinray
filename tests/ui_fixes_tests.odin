@@ -63,3 +63,24 @@ shelf_names_fit_or_tip :: proc(t: ^testing.T) {
 	testing.expect(t, tip(fb, r, "Wall - north side") == "Wall - north side", "a cut name shows whole in a tooltip")
 	testing.expect(t, tip(fb, r, "Box") == "", "a short name keeps its icon and needs no tooltip")
 }
+
+// Dragging the view down stops the eye 0.05 above a shown Ground while the target is above it;
+// with no Ground, a hidden one, or the target below it, the full range is kept.
+@(test)
+camera_stays_above_the_ground :: proc(t: ^testing.T) {
+	low :: proc(s: ^scene.Scene, target_y: f32) -> f32 {
+		s.camera = scene.Camera{target = {0, target_y, 0}, yaw = 0, pitch = 0.3, distance = 5, fov_y = 0.8}
+		for _ in 0 ..< 40 do scene.orbit(s, 0, -0.1, 1)
+		scene.orbit(s, 0, 0, 1.5)   // zooming out, pointing down, must not take it under either
+		return scene.camera_eye(s.camera).y
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	testing.expect(t, low(&s, 1) < -1, "no Ground: the eye goes as low as the view turns")
+	ground := scene.add_node(&s, "Ground", scene.Shape(scene.Plane{}), {0, 0.5, 0}, 0)
+	y := low(&s, 1)
+	testing.expectf(t, y >= 0.5 + scene.GROUND_CLEARANCE - 1e-4 && y < 0.6, "over a Ground at 0.5 the eye stops just above it, got %v", y)
+	testing.expect(t, low(&s, 0) < -1, "a target under the Ground keeps the full range")
+	scene.find_node(&s, ground).hidden = true
+	testing.expect(t, low(&s, 1) < -1, "a hidden Ground does not hold the eye")
+}

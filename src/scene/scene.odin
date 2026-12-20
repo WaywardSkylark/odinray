@@ -384,7 +384,28 @@ orbit :: proc(s: ^Scene, dyaw, dpitch, zoom: f32) {
 	c.yaw += dyaw
 	c.pitch = clamp(c.pitch + dpitch, -PITCH_LIMIT, PITCH_LIMIT)
 	c.distance = clamp(c.distance * zoom, 0.5, 200)
+	// Over a shown Ground, the eye stays above it (under it everything vanishes); a scene with no
+	// Ground, or a target already below it, keeps the full range.
+	if y, ok := ground_height(s); ok && c.target.y > y {
+		floor := y + GROUND_CLEARANCE
+		if camera_eye(c^).y < floor do c.pitch = math.asin(clamp((floor - c.target.y) / c.distance, -1, 1))
+	}
 	touch(s)
+}
+
+GROUND_CLEARANCE :: 0.05
+
+// The height of the scene's ground: the first shown, level plane. ok false when there is none.
+ground_height :: proc(s: ^Scene) -> (y: f32, ok: bool) {
+	for &n in s.nodes {
+		shape, is_shape := n.kind.(Shape)
+		if !is_shape || n.reference || !polycount_node_visible(s, &n) do continue
+		if _, is_plane := shape.(Plane); !is_plane do continue
+		xf := node_world_xform(s, &n)
+		if linalg.quaternion_mul_vector3(xf.rotation, Vec3{0, 1, 0}).y < 0.99 do continue
+		return xf.position.y, true
+	}
+	return 0, false
 }
 
 camera_eye :: proc(c: Camera) -> Vec3 {
