@@ -2,7 +2,6 @@
 // Sliders, colour fields and tabs for the immediate-mode kit.
 package ui
 
-import "core:fmt"
 import "core:math"
 import "src:sound"
 
@@ -57,11 +56,14 @@ slider :: proc(
 	tw := max(r.w - name_w - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
+	// The number at the right end is a field: click it to type a value.
+	vr := Rect{r.x + r.w - SLIDER_VALUE_W, r.y + 1, SLIDER_VALUE_W, r.h - 2}
+	v := value
+	if !blocked do v = number_typing(c, id, vr, value, min_v, max_v)
 	if !blocked && c.pointer.pressed && hit {
 		c.active = id
 		c.changed = true
 	}
-	v := value
 	if !blocked && c.active == id && c.pointer.down {
 		v = clamp(min_v + (f32(c.pointer.x - tx) / f32(tw)) * (max_v - min_v), min_v, max_v)
 		c.changed = true
@@ -78,8 +80,12 @@ slider :: proc(
 	kx := tr.x + 2 + int(f32(tr.w - 4 - kw) * frac)
 	draw_bevel(c, r, Rect{kx, tr.y - 2, kw, tr.h + 4}, COLORS.button, !(c.active == id && c.pointer.down))
 	text_at(c, r, r.x, r.y + (r.h - GLYPH_H) / 2, name, COLORS.dim)
-	num := fmt.tprintf("%.3g", v)
-	text_at(c, r, r.x + r.w - SLIDER_VALUE_W, r.y + (r.h - GLYPH_H) / 2, num, COLORS.text)
+	// Raised like the Shape page's numbers; sunken, white and framed in orange while typing.
+	editing := c.focus_id == id
+	fr := intersect(r, vr)
+	draw_bevel(c, fr, vr, COLORS.editing if editing else COLORS.field, !editing)
+	if editing do draw_border(c, fr, vr, COLORS.accent)
+	draw_number_text(c, intersect(fr, Rect{vr.x + 1, vr.y + 1, vr.w - 2, vr.h - 2}), id, vr.x + 2, v)
 	return v
 }
 
