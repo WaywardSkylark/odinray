@@ -52,10 +52,13 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	if ui.button(c, 320, X, y + 122, pic_w, 18, "Picture...") do request_file_dialog(.Material_Picture, "")
 	ui.tooltip(c, X, y + 122, pic_w, 18, "Put a picture from a file on it; Size sets how big it shows")
 	if ui.button(c, 321, X + pic_w + 2, y + 122, draw_w, 18, "Draw...") {
-		m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = look_new_picture(m.color)}
+		// A picture drawn here already is opened again; anything else gets a new one.
+		if m.pattern.kind != .Picture || !texture.texture_is_painted(scene.picture_name(m.pattern.picture)) {
+			m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = look_new_picture(m.color)}
+		}
 		draw_new = true
 	}
-	ui.tooltip(c, X + pic_w + 2, y + 122, draw_w, 18, "Draw a new picture for it, 64 by 64 pixels")
+	ui.tooltip(c, X + pic_w + 2, y + 122, draw_w, 18, "Draw its picture: a new one, 64 by 64 pixels, or the one drawn here before")
 	none_x := X + pic_w + draw_w + 4
 	if ui.button(c, 322, none_x, y + 122, X + W - ui.SHADOW - none_x, 18, "None", nil, m.pattern.kind == .Picture) do m.pattern.kind = .None
 	ui.tooltip(c, none_x, y + 122, X + W - ui.SHADOW - none_x, 18, "Take the picture off")

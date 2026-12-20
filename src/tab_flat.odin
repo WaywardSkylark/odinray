@@ -252,7 +252,7 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 		flat_screen_line(c, canvas, a, b, 0x00FFFFFF)
 	}
 	if !c.pointer.down do flat_stop(s, history, at)
-	if over do ui.tooltip(c, canvas.x, canvas.y, canvas.w, canvas.h, fmt.tprintf("%s: %d by %d pixels", "The model's picture", tex.width, tex.height))
+	if over do ui.tooltip(c, canvas.x, canvas.y, canvas.w, canvas.h, fmt.tprintf("%s: %d by %d pixels", "The model's picture" if flat.material < 0 else "The picture", tex.width, tex.height))
 }
 
 // Close the editor, ending any stroke that is going.

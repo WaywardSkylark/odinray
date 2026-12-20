@@ -186,6 +186,14 @@ look_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	scene.undo(&s, &h)
 	testing.expect(t, tex.pixels[0] != 255, "which undo takes away")
 
+	// Draw... again opens the same picture, not a new one.
+	app.panel_tab, app.flat = panellayout.TAB_LOOK, {}
+	x = panellayout.CONTENT_X + 62 + 2 + 5
+	steps = h.at
+	look(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
+	look(&c, &s, &h, id, {x = x, y = y, released = true})
+	testing.expect(t, s.materials[0].pattern.picture == p.picture && h.at == steps && app.flat.open, "Draw... again opens the picture drawn before")
+
 	// None takes the picture off.
 	app.panel_tab = panellayout.TAB_LOOK
 	x = panellayout.CONTENT_X + 62 + 44 + 4 + 5
