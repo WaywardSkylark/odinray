@@ -121,6 +121,7 @@ centred_label :: proc(c: ^Context, r: Rect, y: int, text: string, color: u32) {
 	if dw := display_width(text); dw <= r.w - 4 {
 		display_text_at(c, r, r.x + (r.w - dw) / 2, y + 1, text, color)
 	} else {
+		if text_width(text) > r.w do c.labels_cut, c.label_cut = c.labels_cut + 1, text
 		text_at(c, r, r.x + (r.w - text_width(text)) / 2, y, text, color)
 	}
 }
