@@ -5,6 +5,7 @@ package tests
 
 import "core:testing"
 import app "src:."
+import "src:panellayout"
 import "src:scene"
 import "src:ui"
 
@@ -40,4 +41,25 @@ rig_labels_fit_their_buttons :: proc(t: ^testing.T) {
 	app.rig_weights_on, app.rig_player_on = false, true
 	draw(t, &s, &h, id, fb, "player")
 	app.rig_player_on, app.rig_selected_bone = false, -1
+}
+
+// A shelf row one level into a group: a name like "Ceiling" shows whole (it takes the icon's room
+// when it must), and a name too long even so shows whole in a tooltip.
+@(test)
+shelf_names_fit_or_tip :: proc(t: ^testing.T) {
+	fb := make([]u32, 200 * 100)
+	defer delete(fb)
+	list_w := panellayout.SHELF_W - 6
+	w := list_w - 2 - ui.SHADOW - (app.SHELF_ARROW_W + app.SHELF_INDENT)   // one level in, as the shelf draws it
+	r := ui.Rect{10, 10, w, panellayout.SHELF_ROW_H}
+	tip :: proc(fb: []u32, r: ui.Rect, name: string) -> string {
+		c := ui.Context{framebuffer = fb, w = 200, h = 100}
+		c.pointer = {x = r.x + 5, y = r.y + 5}
+		ui.thing_chip(&c, 1, r, {0, 0, 200, 100}, .None, 0, name, false)
+		return c.tooltip_text
+	}
+	testing.expectf(t, r.w - 7 >= ui.text_width("Ceiling"), "Ceiling fits a %d px row", r.w)
+	testing.expect(t, tip(fb, r, "Ceiling") == "", "a name that fits needs no tooltip")
+	testing.expect(t, tip(fb, r, "Wall - north side") == "Wall - north side", "a cut name shows whole in a tooltip")
+	testing.expect(t, tip(fb, r, "Box") == "", "a short name keeps its icon and needs no tooltip")
 }

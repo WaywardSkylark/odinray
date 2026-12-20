@@ -275,8 +275,15 @@ thing_chip :: proc(c: ^Context, id: int, r: Rect, clip: Rect, icon: Icon, tint: 
 	}
 	draw_bevel(c, full, b, face, !down)
 	inner := intersect(full, Rect{b.x + 2, b.y + 2, b.w - 4, b.h - 4})
-	draw_icon(c, inner, icon, b.x + 11, b.y + b.h / 2, tint, small = true)
-	text_at(c, inner, b.x + 22, b.y + (b.h - GLYPH_H) / 2 + 1, name, COLORS.text)
+	// A name too long beside its icon takes the icon's room; still too long, it shows whole in a tooltip.
+	text_x := b.x + 22
+	if text_width(name) > b.x + b.w - 3 - text_x {
+		text_x = b.x + 4
+	} else {
+		draw_icon(c, inner, icon, b.x + 11, b.y + b.h / 2, tint, small = true)
+	}
+	text_at(c, inner, text_x, b.y + (b.h - GLYPH_H) / 2 + 1, name, COLORS.text)
+	if text_width(name) > b.x + b.w - 3 - text_x do tooltip(c, vis.x, vis.y, vis.w, vis.h, name)
 	return fired
 }
 
