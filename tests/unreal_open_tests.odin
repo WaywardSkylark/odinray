@@ -35,6 +35,10 @@ unreal_map_opens_through_import :: proc(t: ^testing.T) {
 	testing.expect_value(t, shown(&s), 5)
 	testing.expect(t, s.nodes[0].hidden)
 	testing.expect_value(t, scene.find_node(&s, node).name, "world")
+	// the view starts at the player start's head, (2, 0.5, 1) and 0.6 up, looking the way it faces
+	eye := scene.camera_eye(s.camera)
+	testing.expectf(t, up_near(eye, {2, 1.1, 1}, 1e-3), "the view starts at %v", eye)
+	testing.expect(t, up_near(s.camera.target - eye, {0, 0, 2}, 1e-3))
 	// and it is one undo step back to the starter scene
 	scene.undo(&s, &history)
 	testing.expect_value(t, shown(&s), starter)

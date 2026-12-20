@@ -3,7 +3,7 @@
 // materials down to the texture they show, and find the package a map names in the game folder.
 package unreal
 
-import "core:os"
+import "core:mem/virtual"
 import "core:strings"
 import "src:games/quake"
 
@@ -39,7 +39,7 @@ read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 		if palette == nil do return {}, false
 	}
 	count := r_index(&r)
-	if r.bad || count <= 0 || count > 16 do return {}, false
+	if r.bad || count < 0 || count > 16 do count = 0
 	for i in 0 ..< count {
 		if p.version >= 63 do r_u32(&r)   // where this picture's bytes end
 		size := r_index(&r)
@@ -58,12 +58,20 @@ read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 		}
 		return pic, pic.width > 0 && pic.height > 0
 	}
+	// Fire and other textures the game paints as it runs store no picture, only their palette,
+	// which runs from dark to bright: one of its brighter colours stands in.
+	if palette != nil {
+		rgba := make([]u8, 4, context.temp_allocator)
+		copy(rgba, palette[160 * 4:][:3])
+		rgba[3] = 255
+		return {width = max(prop_int(props, "USize", 1), 1), height = max(prop_int(props, "VSize", 1), 1), w = 1, h = 1, rgba = rgba}, true
+	}
 	return {}, false
 }
 
 // Properties through which a UT2004 material (a shader, a panner, a blend...) names the picture
-// it mostly shows, in the order tried.
-MATERIAL_LINKS :: [6]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination"}
+// it mostly shows, in the order tried; the last is how UT99's wet and icy textures name theirs.
+MATERIAL_LINKS :: [7]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination", "SourceTexture"}
 
 // Finds textures for a map: in the map's own package, or in a package of the game folder. One
 // other package is kept open at a time, so ask for textures package by package.
@@ -85,7 +93,7 @@ texture_finder_destroy :: proc(f: ^Texture_Finder) {
 @(private)
 finder_close :: proc(f: ^Texture_Finder) {
 	destroy_package(&f.open_pkg)
-	delete(f.open_data)
+	virtual.unmap_file(f.open_data)
 	delete(f.open_name)
 	f.open_data, f.open_name, f.open_ok = nil, "", false
 }
@@ -100,7 +108,8 @@ finder_package :: proc(f: ^Texture_Finder, name: string) -> ^Package {
 		f.open_name = strings.clone(lower)
 		path := package_index_find(f.index, lower)
 		if path == "" do return nil
-		data, err := os.read_entire_file(path, context.allocator)
+		// mapped, not read: a texture package is many megabytes and a map uses a few pictures of it
+		data, err := virtual.map_file(path, {.Read})
 		if err != nil do return nil
 		f.open_data = data
 		pkg, ok, message := read_package(data)
@@ -123,12 +132,16 @@ texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (
 			// (copied: opening the other package may close this one, and its names with it)
 			other := strings.clone(ref_package(p, ref), context.temp_allocator)
 			name := strings.clone(im.name, context.temp_allocator)
+			class := strings.clone(im.class_name, context.temp_allocator)
 			q := finder_package(f, other)
 			if q == nil do return {}, false
 			ref = 0
+			// by name and class: a texture and its palette often share a name
 			for &e, i in q.exports {
-				if !strings.equal_fold(e.name, name) || e.class == 0 do continue
-				if ref == 0 || strings.equal_fold(export_class(q, &e), "Texture") do ref = i + 1
+				if e.class != 0 && strings.equal_fold(e.name, name) && strings.equal_fold(export_class(q, &e), class) {
+					ref = i + 1
+					break
+				}
 			}
 			if ref == 0 do return {}, false
 			pkg_name = other
@@ -136,7 +149,12 @@ texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (
 		}
 		e := export_of(p, ref)
 		if e == nil do return {}, false
-		if strings.equal_fold(export_class(p, e), "Texture") do return read_texture(p, e)
+		// Texture, and the moving kinds stored the same way (FireTexture, WaveTexture...), which
+		// show here as the one picture saved with them
+		class := strings.to_lower(export_class(p, e), context.temp_allocator)
+		if strings.has_suffix(class, "texture") {
+			if pic, ok = read_texture(p, e); ok do return
+		}
 		props, _ := export_props(p, e)
 		next := 0
 		for link in MATERIAL_LINKS {

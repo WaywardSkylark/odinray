@@ -793,6 +793,26 @@ clear_starter_scene :: proc(s: ^scene.Scene, history: ^scene.History) -> bool {
 	return true
 }
 
+// Put the camera where a player would stand: at the head of the scene's first player start,
+// looking the way it faces. A level opened from a game is seen from inside this way; the
+// starter camera would sit outside it or in a wall. No player start leaves the camera alone.
+view_from_player_start :: proc(s: ^scene.Scene) {
+	HEAD :: f32(0.6)   // above the start's middle
+	LOOK :: f32(2)     // how far ahead the camera's target sits
+	for &n in s.nodes {
+		if n.hidden do continue
+		if _, is_start := n.kind.(scene.Player_Start); !is_start do continue
+		xf := scene.node_world_xform(s, &n)
+		f := linalg.quaternion_mul_vector3(xf.rotation, scene.Vec3{1, 0, 0})
+		eye := xf.position + scene.Vec3{0, HEAD, 0}
+		s.camera.target = eye + f * LOOK
+		s.camera.yaw = math.atan2(-f.x, -f.z)
+		s.camera.pitch = 0
+		s.camera.distance = LOOK
+		return
+	}
+}
+
 // Bring a model file into the scene as a new node standing on the ground at the camera's target.
 // A .bsp or .map file ending opens a whole level instead; a .map success message is its plain
 // import summary. With a history, adding it is an undo step. Returns the node, or an error message.
@@ -819,6 +839,7 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		} else {
 			node, message = import_level_file(s, history, path, game_dir)
 		}
+		if node != 0 do view_from_player_start(s)
 		if history != nil && cleared {
 			if node != 0 {
 				scene.one_action(history, from)

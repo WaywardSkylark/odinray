@@ -177,12 +177,10 @@ surface_hidden :: proc(flags: u32) -> bool {
 // The compiled level as one model named "world".
 @(private)
 build_world :: proc(b: ^Build, m: ^Model) {
-	// textures first: a face's mapping needs its texture's size
 	surf_tex := make([]int, len(m.surfs), context.temp_allocator)
 	for s, i in m.surfs {
 		surf_tex[i] = -1 if surface_hidden(s.flags) else build_texture(b, b.p, "", s.texture)
 	}
-	build_resolve_textures(b)
 	model := levels.Imported_Model{name = strings.clone("world"), entity_index = -1}
 	pts := make([dynamic][3]f32, 0, 16, context.temp_allocator)
 	uvs := make([dynamic][2]f32, 0, 16, context.temp_allocator)
@@ -212,7 +210,6 @@ build_mover :: proc(b: ^Build, br: Brush) {
 	for po, i in br.polys {
 		texs[i] = -1 if surface_hidden(po.flags) else build_texture(b, b.p, "", po.texture)
 	}
-	build_resolve_textures(b)
 	model := levels.Imported_Model{name = strings.clone(br.name), entity_index = -1}
 	pl := br.placement
 	sc := pl.main_scale * pl.post_scale
@@ -331,10 +328,22 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 		if len(m.nodes) <= len(world.nodes) do continue
 		world, have_world = m, true
 	}
-	if have_world do build_world(&b, &world)
-	for br in read_brushes(&p) {
-		if strings.contains(strings.to_lower(br.class, context.temp_allocator), "mover") do build_mover(&b, br)
+	brushes := read_brushes(&p)
+	is_mover :: proc(br: Brush) -> bool {
+		return strings.contains(strings.to_lower(br.class, context.temp_allocator), "mover")
 	}
+	// Textures first, all in one go: a face's mapping needs its texture's size, and reading them
+	// together opens each of the game's packages once rather than once for every door.
+	if have_world {
+		for sf in world.surfs do if !surface_hidden(sf.flags) do build_texture(&b, &p, "", sf.texture)
+	}
+	for br in brushes {
+		if !is_mover(br) do continue
+		for po in br.polys do if !surface_hidden(po.flags) do build_texture(&b, &p, "", po.texture)
+	}
+	build_resolve_textures(&b)
+	if have_world do build_world(&b, &world)
+	for br in brushes do if is_mover(br) do build_mover(&b, br)
 	meshes_skipped = build_static_meshes(&b)
 	build_resolve_textures(&b)
 
@@ -349,7 +358,11 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 	} else if !have_world {
 		append(&notes, "no walls found")
 	}
-	if b.missing > 0 do append(&notes, fmt.tprintf("%d textures not found (choose the game folder in Level)", b.missing))
+	if b.missing > 0 && len(f.index) == 0 {
+		append(&notes, fmt.tprintf("%d textures not found (choose the game folder in Level)", b.missing))
+	} else if b.missing > 0 {
+		append(&notes, fmt.tprintf("%d textures not found in the game folder", b.missing))
+	}
 	if terrains > 0 do append(&notes, fmt.tprintf("%d terrain left out", terrains))
 	if meshes_skipped > 0 do append(&notes, fmt.tprintf("%d meshes not found", meshes_skipped))
 	if len(notes) > 0 do message = strings.join(notes[:], "; ")
