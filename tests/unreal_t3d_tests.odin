@@ -377,3 +377,46 @@ t3d_export_welds_points_unrealed_would_collapse :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, polys > 100 && close_pairs == 0, "%d polygons, %d with points closer than 0.01 or under three points", polys, close_pairs)
 }
+
+// A tube on a floor and a ball, away from the middle, at both games' scales: no polygon has two
+// points closer than 0.01 or under three points, and no two brushes write one corner a hair apart
+// (UnrealEd's CSG cut slivers there: 'FPoly::Fix: Collapsed a point' in UT2004).
+@(test)
+t3d_export_brushes_share_corners_exactly :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	for &n in s.nodes do n.hidden = true
+	grey := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {8, 1, 8}}), {34.8, 6.4, -19.2}, grey)
+	scene.add_node(&s, "Tube", scene.Shape(scene.Cylinder{radius = 0.7, height = 4}), {34.8, 8.9, -19.2}, grey)
+	scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1.3}), {32.1, 8.2, -17.3}, grey)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		text := unreal.write_t3d(&lvl, game, "odinray_tube")
+		defer delete(text)
+		polys, bad_polys, near := 0, 0, 0
+		all, verts: [dynamic]scene.Vec3
+		defer delete(all)
+		defer delete(verts)
+		rest := text
+		for raw in strings.split_lines_iterator(&rest) {
+			line := strings.trim_space(raw)
+			if strings.has_prefix(line, "Vertex") do append(&verts, t3d_test_vector(line))
+			if line == "End Polygon" {
+				bad := len(verts) < 3
+				for a, i in verts do for b in verts[i + 1:] do if linalg.length(a - b) < 0.01 do bad = true
+				if bad do bad_polys += 1
+				append(&all, ..verts[:])
+				polys += 1
+				clear(&verts)
+			}
+		}
+		for a, i in all do for b in all[i + 1:] {
+			d := linalg.length(a - b)
+			if d > 0 && d < 0.01 do near += 1
+		}
+		testing.expectf(t, polys > 50 && bad_polys == 0, "%v: %d polygons, %d with points closer than 0.01 or under three", game, polys, bad_polys)
+		testing.expectf(t, near == 0, "%v: %d pairs of points between 0 and 0.01 apart", game, near)
+	}
+}
