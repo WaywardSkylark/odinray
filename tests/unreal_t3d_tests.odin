@@ -377,3 +377,134 @@ t3d_export_welds_points_unrealed_would_collapse :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, polys > 100 && close_pairs == 0, "%d polygons, %d with points closer than 0.01 or under three points", polys, close_pairs)
 }
+
+// A floor with a jump pad (landing higher up) and a teleporter (its destination turned).
+@(private = "file")
+t3d_pads_room :: proc() -> scene.Scene {
+	s := t3d_room()
+	h: scene.History
+	defer scene.history_destroy(&h)
+	grey := scene.Material_ID(0)
+	pad := scene.add_link_pair(&s, &h, false, {-2, 0, -2}, {1, 0, 0}, grey)
+	land := scene.find_node(&s, pad).kind.(scene.Jump_Pad).landing
+	scene.find_node(&s, land).xform.position = {3, 2.5, -1}
+	tele := scene.add_link_pair(&s, &h, true, {2, 0, 3}, {0, 0, -1}, grey)
+	dest := scene.find_node(&s, tele).kind.(scene.Teleporter).destination
+	scene.find_node(&s, dest).xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.to_radians_f32(90))
+	return s
+}
+
+@(test)
+t3d_jump_pads_and_teleporters_go_both_ways :: proc(t: ^testing.T) {
+	s := t3d_pads_room()
+	defer scene.destroy(&s)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	testing.expect(t, len(lvl.jumps) == 1 && len(lvl.teleports) == 1, "the scene has a pad and a teleporter")
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		text := unreal.write_t3d(&lvl, game, "odinray_room")
+		defer delete(text)
+		if game == .UT99 {
+			testing.expect(t, strings.contains(text, "Class=Kicker") && strings.contains(text, "KickVelocity=(") && strings.contains(text, "bKillVelocity=True"), "UT99: a Kicker")
+			testing.expect(t, strings.contains(text, "Event=\"odinray_land0\"") && strings.contains(text, "Tag=\"odinray_land0\""), "naming a JumpSpot at its landing")
+		} else {
+			testing.expect(t, strings.contains(text, "Class=UTJumpPad") && strings.contains(text, "JumpTarget=JumpSpot'MyLevel.JumpSpot0'") &&
+				strings.contains(text, "Class=JumpSpot Name=JumpSpot0"), "UT2004: a UTJumpPad aimed at its JumpSpot")
+		}
+		testing.expect(t, strings.count(text, "Class=Teleporter") == 2 && strings.contains(text, "URL=\"odinray_to0\"") && strings.contains(text, "Tag=\"odinray_to0\""), "a teleporter pair")
+
+		imp, summary, ok, message := unreal.read_t3d_level(text, game)
+		defer levels.destroy_imported_level(&imp)
+		defer delete(summary)
+		defer delete(message)
+		testing.expectf(t, ok, "reads: %s", message)
+		testing.expectf(t, !strings.contains(summary, "JumpSpot") && !strings.contains(summary, "Teleporter"), "nothing of them is ignored: %s", summary)
+		if len(imp.jumps) == 1 {
+			testing.expectf(t, linalg.length(imp.jumps[0].position - lvl.jumps[0].position) < 1e-3, "%v pad where it was: %v", game, imp.jumps[0].position)
+			testing.expectf(t, linalg.length(imp.jumps[0].landing - lvl.jumps[0].landing) < 0.02, "%v lands where it did: %v vs %v", game, imp.jumps[0].landing, lvl.jumps[0].landing)
+		} else {
+			testing.expectf(t, false, "%v: one pad, got %d", game, len(imp.jumps))
+		}
+		if len(imp.teleports) == 1 {
+			tp, want := imp.teleports[0], lvl.teleports[0]
+			testing.expect(t, linalg.length(tp.position - want.position) < 1e-3 && linalg.length(tp.destination - want.destination) < 1e-3, "the teleporter and where it sends")
+			testing.expect(t, linalg.dot(tp.forward, want.forward) > 0.999, "facing the same way there")
+		} else {
+			testing.expectf(t, false, "%v: one teleporter, got %d", game, len(imp.teleports))
+		}
+
+		// Into a scene: a pad and a teleporter, each linked to its arrival, that describe the same again.
+		back := scene.default_scene()
+		defer scene.destroy(&back)
+		for &n in back.nodes do n.hidden = true
+		res, aok, amsg := levels.add_imported_level(&back, nil, &imp)
+		defer levels.destroy_import_result(&res)
+		defer delete(amsg)
+		testing.expect(t, aok, "added to a scene")
+		again := levels.describe_scene(&back)
+		defer levels.destroy_level(&again)
+		testing.expect(t, len(again.jumps) == 1 && len(again.teleports) == 1 && again.skipped.unlinked == 0, "the scene's pad and teleporter are linked")
+		if len(again.jumps) == 1 && len(again.teleports) == 1 {
+			testing.expect(t, linalg.length(again.jumps[0].landing - lvl.jumps[0].landing) < 0.02, "and land where they did")
+			testing.expect(t, linalg.dot(again.teleports[0].forward, lvl.teleports[0].forward) > 0.999, "and face where they did")
+		}
+	}
+}
+
+@(test)
+t3d_kick_landing_comes_back_to_its_height :: proc(t: ^testing.T) {
+	// A pad with no landing named: its throw comes back down to the height it left.
+	for game in ([2]quake.Item_Game{.UT99, .UT2004}) {
+		v, _ := quake.jump_arc({100, 100, 50}, {900, 100, 50}, unreal.UNREAL_GRAVITY, unreal.pad_rise(game))
+		got := unreal.kick_landing({100, 100, 50}, v, game)
+		testing.expectf(t, linalg.length(got - scene.Vec3{900, 100, 50}) < 0.5, "%v: a level throw lands where it was aimed: %v", game, got)
+	}
+	up := unreal.kick_landing({10, 20, 30}, {0, 0, 800}, .UT99)
+	testing.expect(t, linalg.length(up - scene.Vec3{10, 20, 30}) < 1e-4, "straight up comes down where it left")
+	// AS-HiSpeed's Kicker, thrown mostly sideways: along its throw, at its own height.
+	got := unreal.kick_landing({0, 0, 0}, {-1024, 0, 256}, .UT99)
+	testing.expectf(t, got.x < -100 && abs(got.y) < 1e-3 && abs(got.z) < 1e-3, "a sideways kick lands along its throw: %v", got)
+}
+
+@(test)
+t3d_reads_ut99_kickers_and_teleporters_written_by_unrealed :: proc(t: ^testing.T) {
+	text := `Begin Map
+Begin Actor Class=Kicker Name=Kicker0
+     KickVelocity=(X=-1024.000000,Z=256.000000)
+     Location=(X=-480.000000,Y=0.000000,Z=96.000000)
+     CollisionRadius=320.000000
+     CollisionHeight=96.000000
+End Actor
+Begin Actor Class=Teleporter Name=Teleporter0
+     URL="RtowerD"
+     Tag="RtowerS"
+     Location=(X=96.000000,Y=-48.000000,Z=39.000000)
+End Actor
+Begin Actor Class=Teleporter Name=Teleporter1
+     URL="RtowerS"
+     Tag="RtowerD"
+     Location=(X=-960.000000,Y=480.000000,Z=-201.000000)
+     Rotation=(Yaw=16384)
+End Actor
+Begin Actor Class=Teleporter Name=Teleporter2
+     URL="DM-Deck16][#Start"
+     Tag="Away"
+End Actor
+End Map
+`
+	imp, summary, ok, message := unreal.read_t3d_level(text, .UT99)
+	defer levels.destroy_imported_level(&imp)
+	defer delete(summary)
+	defer delete(message)
+	testing.expectf(t, ok, "reads: %s", message)
+	testing.expectf(t, len(imp.jumps) == 1, "the kicker: %d", len(imp.jumps))
+	if len(imp.jumps) == 1 {
+		testing.expect(t, linalg.length(imp.jumps[0].position - unreal.from_unreal({-480, 0, 0}, .UT99)) < 1e-4, "standing on the floor under its middle")
+		testing.expect(t, imp.jumps[0].landing.x < imp.jumps[0].position.x, "thrown its way")
+	}
+	testing.expectf(t, len(imp.teleports) == 2, "both ways of the pair, not the one to another level: %d", len(imp.teleports))
+	if len(imp.teleports) == 2 {
+		testing.expect(t, linalg.length(imp.teleports[0].destination - unreal.from_unreal({-960, 480, -201}, .UT99)) < 1e-4, "S goes to D")
+		testing.expect(t, linalg.length(imp.teleports[0].forward - unreal.forward_from_yaw(16384)) < 1e-4, "facing D's way")
+	}
+}

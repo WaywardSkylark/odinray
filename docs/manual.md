@@ -511,7 +511,8 @@ odinray closes.
 - An Unreal `.t3d` map (UT99 or UT2004, from UnrealEd's File > Export): see **Unreal maps**.
 - An Unreal Tournament map (`.unr`) or an Unreal Tournament 2004 map (`.ut2`). Its walls come in
   as one mesh called `world`, each door or lift as a mesh of its own, and its player starts,
-  pickups and lights as with the Quake levels. UT2004's ready-made models (static meshes) come
+  pickups and lights as with the Quake levels. Its jump pads (Kickers, UT2004's jump pads) and
+  teleporter pairs come in as Jump pads and Teleporters with their landings and destinations. UT2004's ready-made models (static meshes) come
   in as one mesh for each kind of model, holding every place it stands. Texture pictures are
   found without any setting when the map is opened from the game's own Maps folder; otherwise
   set the Level drawer's game folder to the game's folder (the one that holds Maps and
@@ -524,7 +525,7 @@ Each import is one undo step.
 - Add a Player start from the Add drawer; without one, the point the camera looks at is used.
   Its Turn is the way the player faces.
 - Jump pads and teleporters are exported for every game, each with the arrival it points at. A
-  level you import does not bring its pads and teleporters back.
+  Quake level you import does not bring its pads and teleporters back (an Unreal map does).
 - Game items become real pickups in every game. The list has every Quake III Arena pickup: the
   four healths (5, 25, 50 and mega), armor shards and both armors, the weapons with the BFG, each
   weapon's ammo, the powerups (quad damage, haste, regeneration, invisibility, battle suit,
@@ -589,8 +590,12 @@ exports and imports. odinray does not build or play them: that happens in Unreal
   (a spot stays a spot). Game items become the game's closest pickup. In UT99, for example, the
   shotgun is the flak cannon, the railgun the shock rifle and the BFG the redeemer. In UT2004 the
   link gun stands for lightning and plasma, and adrenaline for regeneration and invisibility.
-  Haste, the hand teleporter (and flight in UT2004) have none and are left out. Jump pads,
-  teleporters and the sun are left out too; the helper says so.
+  Haste, the hand teleporter (and flight in UT2004) have none and are left out, and so is the
+  sun; the helper says so.
+- A jump pad becomes a Kicker in UT99 and a UTJumpPad aimed at a JumpSpot in UT2004. Either way it throws
+  the player on the same arc the Quake games use, to land at the pad's landing. A teleporter
+  becomes a pair of Teleporters: the one on the pad sends the player to the one at the
+  destination, which faces the way the destination is turned.
 - Sizes: one odinray unit is 48 Unreal units in UT99 and 60 in UT2004, whose maps are 1.25 times
   bigger.
 - Textures are named, not written: `odinray_<name>_m0`, `_m1` and so on in UT99, and
@@ -599,7 +604,9 @@ exports and imports. odinray does not build or play them: that happens in Unreal
 - Import... with a `.t3d` file brings the map in: each brush as a mesh, with its lights, player
   starts and pickups. A `.t3d` has no built level in it, so brushes are not carved into each other:
   a subtract brush shows as a room seen from inside, an add brush as a solid, and where brushes
-  overlap you see both. The builder brush is left out. Textures get flat colours, and anything
+  overlap you see both. Kickers and jump pads come back as Jump pads with their landing (where
+  the pad aims, or where its throw comes down), and Teleporter pairs as Teleporters with their
+  destination; one leading to another level is left out. The builder brush is left out. Textures get flat colours, and anything
   else (path nodes, zones and so on) is named in the helper's bubble.
 
 ## glTF models

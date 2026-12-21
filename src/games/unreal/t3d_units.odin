@@ -40,3 +40,19 @@ forward_from_yaw :: proc(yaw: f32) -> scene.Vec3 {
 	a := yaw / TURN * math.TAU
 	return from_unreal_dir({math.cos(a), math.sin(a), 0})
 }
+
+UNREAL_GRAVITY :: f32(950)   // both games' default fall, in Unreal units per second squared
+
+// How far a jump pad's arc rises above its higher end: Quake's 64 units, in this game's units.
+pad_rise :: proc(game: quake.Item_Game) -> f32 {
+	return quake.JUMP_RISE * unreal_scale(game) / quake.Q1_SCALE
+}
+
+// Where a pad's throw `v` from `from` comes back down to the height it left (Unreal units). A
+// throw alone does not say how high it lands, so this is a guess for a pad with no landing named;
+// the pads odinray writes name theirs (a JumpSpot).
+kick_landing :: proc(from, v: scene.Vec3, game: quake.Item_Game) -> scene.Vec3 {
+	if v.z <= 0 do return from + {v.x, v.y, 0} * 0.5   // thrown flat or down: half a second along
+	t := 2 * v.z / UNREAL_GRAVITY
+	return from + {v.x * t, v.y * t, 0}
+}

@@ -74,13 +74,25 @@ Imported_Terrain :: struct {
 	tile:     f32,
 }
 
+// A jump pad: its floor centre and where it lands the player (standing height).
+Imported_Jump :: struct {
+	position, landing: scene.Vec3,
+}
+
+// A teleporter: its floor centre, where it sends the player and the way they face there.
+Imported_Teleport :: struct {
+	position, destination, forward: scene.Vec3,
+}
+
 Imported_Level :: struct {
-	models:   [dynamic]Imported_Model,
-	textures: [dynamic]Imported_Texture,
-	spawns:   [dynamic]Imported_Spawn,
-	items:    [dynamic]Imported_Item,
-	lights:   [dynamic]Imported_Light,
-	terrains: [dynamic]Imported_Terrain,
+	models:    [dynamic]Imported_Model,
+	textures:  [dynamic]Imported_Texture,
+	spawns:    [dynamic]Imported_Spawn,
+	items:     [dynamic]Imported_Item,
+	lights:    [dynamic]Imported_Light,
+	terrains:  [dynamic]Imported_Terrain,
+	jumps:     [dynamic]Imported_Jump,
+	teleports: [dynamic]Imported_Teleport,
 }
 
 destroy_imported_level :: proc(l: ^Imported_Level) {
@@ -106,6 +118,8 @@ destroy_imported_level :: proc(l: ^Imported_Level) {
 	delete(l.spawns)
 	delete(l.items)
 	delete(l.lights)
+	delete(l.jumps)
+	delete(l.teleports)
 	l^ = {}
 }
 
@@ -297,7 +311,7 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 	}
 	from := history.at if history != nil else 0
 	white := scene.Material_ID(0)
-	if len(meshes) > 0 || len(imp.spawns) > 0 || len(imp.items) > 0 {
+	if len(meshes) > 0 || len(imp.spawns) > 0 || len(imp.items) > 0 || len(imp.jumps) > 0 || len(imp.teleports) > 0 {
 		white = scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 0.7})
 		append(&result.materials, white)
 	}
@@ -362,6 +376,28 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		kind := scene.Node_Kind(scene.Item{kind = it.kind})
 		node := scene.add_node_step(s, history, name, kind, options.at + it.position, white) if history != nil else scene.add_node(s, name, kind, options.at + it.position, white)
 		append(&result.nodes, node)
+	}
+	// Jump pads and teleporters, each with the Arrival it points at (made first, so the pad can
+	// name it). An arrival turned the way the player faces there.
+	add_marker :: proc(s: ^scene.Scene, history: ^scene.History, name: string, kind: scene.Node_Kind, at: scene.Vec3, mat: scene.Material_ID, forward := scene.Vec3{}) -> scene.Node_ID {
+		node := scene.add_node_step(s, history, name, kind, at, mat) if history != nil else scene.add_node(s, name, kind, at, mat)
+		if maths.length(scene.Vec3{forward.x, 0, forward.z}) > 1e-6 {
+			v := scene.node_values(scene.find_node(s, node))
+			v.xform.rotation = linalg.quaternion_from_euler_angle_y_f32(math.atan2(-forward.z, forward.x))
+			if history != nil do scene.set_node(s, history, node, v)
+			else do scene.find_node(s, node).xform = v.xform
+		}
+		return node
+	}
+	for j in imp.jumps {
+		land := add_marker(s, history, "Landing", scene.Arrival{}, options.at + j.landing, white)
+		pad := add_marker(s, history, "Jump pad", scene.Jump_Pad{landing = land}, options.at + j.position, white)
+		append(&result.nodes, pad, land)
+	}
+	for t in imp.teleports {
+		arrive := add_marker(s, history, "Destination", scene.Arrival{}, options.at + t.destination, white, t.forward)
+		tele := add_marker(s, history, "Teleporter", scene.Teleporter{destination = arrive}, options.at + t.position, white)
+		append(&result.nodes, tele, arrive)
 	}
 	for li in imp.lights {
 		// A Lamp as bright as the light, so it exports back to the same light value.

@@ -269,6 +269,34 @@ build_light :: proc(b: ^Build, class: string, props: []Prop) {
 // Read a map package into imported-level data. finder may be nil (no game folder: only textures
 // stored in the map itself are shown). On success message is "" or a plain note of what was
 // left out; on failure a plain error. The message is owned by the caller.
+@(private)
+Pending_Pad :: struct {
+	location, velocity: [3]f32,
+	height:             f32,   // its CollisionHeight: the floor is this far under its middle
+	target:             int,   // JumpTarget, an object reference (0: none)
+	event:              string,   // a Kicker's Event: the Tag of what marks its landing
+}
+
+@(private)
+Pending_Teleporter :: struct {
+	location:    [3]f32,
+	yaw, height: f32,
+	tag, url:    string,
+}
+
+// A Name or String property's text ("" when missing).
+@(private)
+prop_text :: proc(p: ^Package, props: []Prop, name: string) -> string {
+	pr := prop_find(props, name)
+	if pr == nil do return ""
+	r := Reader{data = pr.data}
+	#partial switch pr.type {
+	case .Name:        return pkg_name(p, r_index(&r))
+	case .String, .Str: return r_string(&r)
+	}
+	return ""
+}
+
 read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: levels.Imported_Level, ok: bool, message: string) {
 	p, pok, pmsg := read_package(data)
 	if !pok do return {}, false, pmsg
@@ -286,6 +314,9 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 
 	// the level's own model is the one with compiled faces that no actor uses as its brush
 	brush_models := make(map[int]bool, 64, context.temp_allocator)
+	pads := make([dynamic]Pending_Pad, 0, 8, context.temp_allocator)
+	teleporters := make([dynamic]Pending_Teleporter, 0, 8, context.temp_allocator)
+	spots := make([dynamic]Pending_Teleporter, 0, 8, context.temp_allocator)
 	terrains, meshes_skipped, terrain_holes := 0, 0, 0
 	pending_terrains := make([dynamic]Pending_Terrain, 0, 4, context.temp_allocator)
 	for &e in p.exports {
@@ -311,6 +342,17 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 			} else {
 				terrains += 1   // its heightmap could not be read, or the game draws none of it
 			}
+		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "kicker"),
+		     strings.has_suffix(strings.to_lower(class, context.temp_allocator), "jumppad"):
+			velocity := prop_vec(props, "KickVelocity") if prop_find(props, "KickVelocity") != nil else prop_vec(props, "JumpVelocity")
+			append(&pads, Pending_Pad{location = prop_vec(props, "Location"), velocity = velocity,
+				height = prop_float(props, "CollisionHeight", player_half_height(b.game)), target = prop_object(props, "JumpTarget"),
+				event = prop_text(&p, props, "Event")})
+		case strings.equal_fold(class, "JumpSpot"):   // a Kicker's Event may name one: where it lands
+			append(&spots, Pending_Teleporter{location = prop_vec(props, "Location"), tag = prop_text(&p, props, "Tag")})
+		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "teleporter"):
+			append(&teleporters, Pending_Teleporter{location = prop_vec(props, "Location"), yaw = f32(prop_rot(props, "Rotation")[1]),
+				height = prop_float(props, "CollisionHeight", player_half_height(b.game)), tag = prop_text(&p, props, "Tag"), url = prop_text(&p, props, "URL")})
 		case class_is_light(class):
 			build_light(&b, class, props)
 		case prop_object(props, "StaticMesh") != 0:
@@ -319,6 +361,27 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 			if kind, is_item := item_kind_for_class(pickup_class(&p, class, props), b.game); is_item {
 				append(&out.items, levels.Imported_Item{kind = kind, position = from_unreal(prop_vec(props, "Location"), b.game)})
 			}
+		}
+	}
+
+	// A pad lands at its JumpTarget, or where its throw comes down; a teleporter goes to the one
+	// whose Tag its URL names (one with no URL, or one to another level, is only a way in).
+	for pad in pads {
+		landing := kick_landing(pad.location, pad.velocity, b.game)
+		if pad.event != "" do for sp in spots do if strings.equal_fold(sp.tag, pad.event) do landing = sp.location
+		if pad.target > 0 && pad.target <= len(p.exports) {
+			if target_props, tr := export_props(&p, &p.exports[pad.target - 1]); !tr.bad && prop_find(target_props, "Location") != nil {
+				landing = prop_vec(target_props, "Location")
+			}
+		}
+		append(&out.jumps, levels.Imported_Jump{position = from_unreal(pad.location - {0, 0, pad.height}, b.game), landing = from_unreal(landing, b.game)})
+	}
+	for t in teleporters {
+		if t.url == "" do continue
+		for d in teleporters do if strings.equal_fold(d.tag, t.url) {
+			append(&out.teleports, levels.Imported_Teleport{position = from_unreal(t.location - {0, 0, t.height}, b.game),
+				destination = from_unreal(d.location, b.game), forward = forward_from_yaw(d.yaw)})
+			break
 		}
 	}
 
