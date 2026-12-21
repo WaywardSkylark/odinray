@@ -3,6 +3,7 @@
 // data.
 package tests
 
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -283,4 +284,117 @@ unr_map_lightmaps_hold_each_lamps_shadows :: proc(t: ^testing.T) {
 	testing.expectf(t, listed && lit, "the cube's top sees the lamp: listed %v lit %v", listed, lit)
 	_, listed = unreal.model_lumel(&m, top, U({3.5, 2, 3.5}), faint)
 	testing.expect(t, !listed, "the faint lamp does not reach the cube's top")
+}
+
+// The sun becomes the level's even light, and a spotlight lights only inside its cone.
+@(test)
+unr_map_sun_and_spotlight_cone :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	// Straight down from 2 units up, 20 degrees each way: it lights about 0.7 units round its foot.
+	append(&lvl.lights, levels.Point_Light{position = {4, 3, 4}, color = {1, 1, 1}, brightness = 2, aim = {0, -1, 0}, spot = math.to_radians(f32(20))})
+	ambient :: proc(t: ^testing.T, lvl: ^levels.Level) -> int {
+		data := unreal.write_unr(lvl, "DM-Test")
+		p, ok, message := unreal.read_package(data)
+		defer unreal.destroy_package(&p)
+		defer delete(message)
+		testing.expectf(t, ok, "a UT99 package: %s", message)
+		info := unreal.find_export(&p, "LevelInfo", "LevelInfo0")
+		if info == nil do return -1
+		props, _ := unreal.export_props(&p, info)
+		return unreal.prop_byte(props, "AmbientBrightness")
+	}
+	testing.expect(t, ambient(t, &lvl) == 0, "without a sun the level has no even light")
+	lvl.sun, lvl.have_sun = levels.Sun{dir = {0, 1, 0}, color = {1, 0.9, 0.8}}, true
+	testing.expect(t, ambient(t, &lvl) > 0, "the sun lights the level evenly")
+
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil {
+		testing.expect(t, false, "the compiled level")
+		return
+	}
+	m, _ := unreal.read_model(&p, world)
+	spot := 0
+	for &e, i in p.exports do if unreal.export_class(&p, &e) == "Spotlight" do spot = i + 1
+	floor := -1
+	for s, i in m.surfs do if m.vectors[s.normal].z > 0.99 do floor = i
+	testing.expect(t, spot > 0 && floor >= 0, "the spotlight and the floor")
+	U :: proc(p: scene.Vec3) -> [3]f32 { return unreal.to_unreal(p, .UT99) }
+	lit, listed := unreal.model_lumel(&m, floor, U({4, 1, 4}), spot)
+	testing.expectf(t, listed && lit, "the floor under the spotlight is lit: listed %v lit %v", listed, lit)
+	lit, _ = unreal.model_lumel(&m, floor, U({6, 1, 4}), spot)
+	testing.expect(t, !lit, "the floor 2 units aside, outside its cone, is dark")
+}
+
+// Each material, flat or patterned, is a texture of the map itself, read back as its picture; the
+// faces name their solid's texture, laid on as the T3D export lays it.
+@(test)
+unr_map_textures_of_its_own :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	append(&lvl.materials, levels.Material{color = {0.8, 0.1, 0.1}})
+	append(&lvl.materials, levels.Material{color = {1, 1, 1}, pattern = {kind = .Checker, color_b = {0, 0, 0.5}, scale = 0.5}})
+	unr_box(&lvl, {0, 0, 0}, {4, 1, 4})
+	unr_box(&lvl, {1, 1, 1}, {2, 2, 2})
+	lvl.solids[1].material = 1
+	lvl.solids[0].material = 0
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {4, 2, 4}, true
+	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+
+	red := unreal.find_export(&p, "Texture", "odinray_dm_test_m0")
+	checker := unreal.find_export(&p, "Texture", "odinray_dm_test_m1")
+	testing.expect(t, red != nil && checker != nil && unreal.find_export(&p, "Texture", "odinray_dm_test_world") != nil, "a texture per material and one for the walls, named as in the .t3d")
+	if red == nil || checker == nil do return
+	pic, pok := unreal.read_texture(&p, red)
+	testing.expectf(t, pok && pic.width == 64 && pic.height == 64, "the flat material reads as a 64 x 64 picture: %v %dx%d", pok, pic.width, pic.height)
+	if pok {
+		want := [3]u8{u8(maths.to_srgb8(0.8)), u8(maths.to_srgb8(0.1)), u8(maths.to_srgb8(0.1))}
+		testing.expectf(t, pic.rgba[0] == want[0] && pic.rgba[1] == want[1] && pic.rgba[2] == want[2], "its colour: %v, want %v", pic.rgba[:3], want)
+	}
+	// every stored size, down to 1 x 1, and each ends where it says
+	props, r := unreal.export_props(&p, checker)
+	mips := unreal.r_index(&r)
+	testing.expectf(t, mips == 7, "7 sizes of the 64 x 64 checker, got %d", mips)
+	for _ in 0 ..< mips {
+		end := int(unreal.r_u32(&r))
+		n := unreal.r_index(&r)
+		unreal.r_take(&r, n)
+		testing.expectf(t, end == r.at, "a size ends at %d, says %d", r.at, end)
+		unreal.r_take(&r, 10)
+	}
+	_ = props
+	cpic, cok := unreal.read_texture(&p, checker)
+	colours := map[[3]u8]bool{}
+	defer delete(colours)
+	if cok do for i := 0; i < len(cpic.rgba); i += 4 do colours[{cpic.rgba[i], cpic.rgba[i + 1], cpic.rgba[i + 2]}] = true
+	testing.expectf(t, len(colours) == 2, "the checker keeps its two colours: %d", len(colours))
+
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil do return
+	m, _ := unreal.read_model(&p, world)
+	for s in m.surfs {
+		name := unreal.ref_name(&p, s.texture)
+		up := m.vectors[s.normal].z > 0.99
+		// the cube's top (Unreal z 96) is checker, 64 texels per unit of scale 0.5 times 2: 1.333 texels per Unreal unit
+		at := m.points[s.base]
+		if up && abs(at.z - 96) < 0.5 {
+			testing.expectf(t, name == "odinray_dm_test_m1", "the cube's top names the checker: %s", name)
+			tu := m.vectors[s.texture_u]
+			testing.expectf(t, abs(tu.x - 64.0 / 48) < 1e-3, "at the .t3d's scale: %v", tu)
+		}
+		testing.expectf(t, strings.has_prefix(name, "odinray_dm_test_"), "every face names a texture of the map: %s", name)
+	}
 }

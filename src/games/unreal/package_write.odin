@@ -11,6 +11,7 @@ NAME_FLAGS       :: u32(0x00070010)
 RF_TRANSACTIONAL :: u32(0x00000001)
 RF_PUBLIC        :: u32(0x00000004)
 RF_LOAD_ALL      :: u32(0x00070000)   // for the client, the server and the editor
+RF_STANDALONE    :: u32(0x00080000)   // kept though nothing names it, as the game's own textures
 RF_EDITOR_ONLY   :: u32(0x00340000)   // brushes: not for the client nor the server
 PKG_ALLOW_DOWNLOAD :: u32(0x00000001)
 
@@ -25,6 +26,7 @@ Write_Export :: struct {
 	class, outer, name: int,
 	flags:              u32,
 	data:               [dynamic]u8,
+	fixups:             [dynamic]int,   // places in data of a u32 counted from the data's start, made a file offset
 }
 
 // A package under construction; all of it uses the temp allocator.
@@ -104,7 +106,7 @@ pw_class :: proc(w: ^Package_Writer, pkg, name: string) -> int {
 
 // A new object of this package (reference n+1); its bytes go in pw_data.
 pw_export :: proc(w: ^Package_Writer, class: int, name: string, flags: u32) -> int {
-	append(&w.exports, Write_Export{class = class, name = pw_name(w, name), flags = flags, data = make([dynamic]u8, 0, 64, context.temp_allocator)})
+	append(&w.exports, Write_Export{class = class, name = pw_name(w, name), flags = flags, data = make([dynamic]u8, 0, 64, context.temp_allocator), fixups = make([dynamic]int, 0, 0, context.temp_allocator)})
 	return len(w.exports)
 }
 
@@ -138,6 +140,11 @@ pw_bytes :: proc(w: ^Package_Writer, version: int) -> []u8 {
 	for e, i in w.exports {
 		offsets[i] = len(o)
 		append(&o, ..e.data[:])
+		for at in e.fixups {
+			v := u32(e.data[at]) | u32(e.data[at + 1]) << 8 | u32(e.data[at + 2]) << 16 | u32(e.data[at + 3]) << 24
+			v += u32(offsets[i])
+			for k in 0 ..< 4 do o[offsets[i] + at + k] = u8(v >> uint(8 * k))
+		}
 	}
 	import_offset := len(o)
 	for im in w.imports {

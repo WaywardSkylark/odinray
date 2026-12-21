@@ -17,6 +17,8 @@ Unr_Light :: struct {
 	actor: int,   // object reference of its actor
 	at:    V3,
 	reach: f64,
+	aim:   V3,    // a spotlight's way (unit)
+	cone:  f64,   // the cosine of its cone's half-angle; below -1 for a light all round
 }
 
 // One surface's lumel grid, as the level's LightMap list holds it.
@@ -153,7 +155,9 @@ unr_bake_lighting :: proc(t: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) 
 			lit := false
 			for q, i in lumels {
 				d := q - l.at
-				if dot3(d, d) > l.reach * l.reach || dot3(l.at - q, s.normal) <= 0 || bsp_blocked(t, q, l.at) do continue
+				if dot3(d, d) > l.reach * l.reach || dot3(l.at - q, s.normal) <= 0 do continue
+				if l.cone >= -1 && dot3(norm3(d), l.aim) < l.cone do continue   // outside a spotlight's cone
+				if bsp_blocked(t, q, l.at) do continue
 				x, y := i % m.size.x, i / m.size.x
 				plane[y * row + x / 8] |= 1 << uint(x % 8)
 				lit = true
