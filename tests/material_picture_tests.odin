@@ -134,7 +134,7 @@ picture_goes_into_level_textures :: proc(t: ^testing.T) {
 }
 
 @(test)
-look_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
+textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	sync.mutex_lock(&TEXTURE_TEST_LOCK)
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
@@ -148,27 +148,50 @@ look_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	fb := make([]u32, 1200 * 760)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 1200, h = 760}
-	tab, kind := app.panel_tab, app.paint_kind
-	defer app.panel_tab, app.paint_kind, app.flat = tab, kind, {}
-	app.panel_tab = panellayout.TAB_LOOK
-	look :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, id: scene.Node_ID, p: ui.Pointer) {
+	tab, kind := app.panel_tab, app.texture_kind
+	defer app.panel_tab, app.texture_kind, app.flat = tab, kind, {}
+
+	// Look's picture button takes a beginner to Textures, on Picture.
+	app.panel_tab, app.texture_kind = panellayout.TAB_LOOK, .Tiles
+	look_y := panellayout.CONTENT_Y + ui.COLOR_FIELD_H + 4 + 122 + 5
+	for p in ([2]ui.Pointer{{x = panellayout.CONTENT_X + 20, y = look_y, down = true, pressed = true}, {x = panellayout.CONTENT_X + 20, y = look_y, released = true}}) {
 		c.pointer, c.labels_cut = p, 0
-		app.look_tab(c, s, h, id, scene.find_node(s, id))
+		app.look_tab(&c, &s, &h, id, scene.find_node(&s, id))
+		testing.expectf(t, c.labels_cut == 0, "the Look tab's labels fit: %q is cut", c.label_cut)
 	}
-	look(&c, &s, &h, id, {})
-	testing.expectf(t, c.labels_cut == 0, "the Look tab's labels fit: %q is cut", c.label_cut)
+	testing.expect(t, app.panel_tab == panellayout.TAB_TEXTURES && app.texture_kind == .Picture, "Look's Picture button opens Textures on Picture")
+
+	tex_tab :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, id: scene.Node_ID, p: ui.Pointer) {
+		c.pointer, c.labels_cut = p, 0
+		app.textures_tab(c, s, h, id, scene.find_node(s, id))
+	}
+	tex_tab(&c, &s, &h, id, {})
+	testing.expectf(t, c.labels_cut == 0, "the Textures tab's labels fit: %q is cut", c.label_cut)
 
 	// Draw...: a new 64 by 64 picture in the material's colour, and the editor open on it.
-	y := panellayout.CONTENT_Y + ui.COLOR_FIELD_H + 4 + 122 + 5
+	y := panellayout.PAINT_COLOR_Y + 14 + 5
 	x := panellayout.CONTENT_X + 62 + 2 + 5
 	steps := h.at
-	look(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
-	look(&c, &s, &h, id, {x = x, y = y, released = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
 	p := s.materials[0].pattern
 	testing.expect(t, p.kind == .Picture && h.at == steps + 1, "Draw... puts a picture on, one undo step")
 	tex := texture.texture_lookup(scene.picture_name(p.picture))
 	testing.expect(t, tex != nil && tex.width == 64 && tex.height == 64 && tex.pixels[1] > tex.pixels[0], "64 by 64, in the material's green")
-	testing.expect(t, app.flat.open && app.flat.material == 0 && app.panel_tab == panellayout.TAB_PAINT && app.paint_kind == .Picture, "and the flat editor opens on it, with the brush drawer")
+	testing.expect(t, app.flat.open && app.flat.material == 0 && app.flat_shown(), "and the flat editor opens on it, in Textures")
+
+	// Size, under the buttons, sets how big the picture shows: a drag is one undo step.
+	app.flat = {}
+	steps = h.at
+	sy := y + 22
+	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 60, y = sy, down = true, pressed = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 70, y = sy, down = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 80, y = sy, down = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 80, y = sy, released = true})
+	testing.expectf(t, s.materials[0].pattern.scale != p.scale && h.at == steps + 1, "Size changed %v -> %v in one undo step (%d)", p.scale, s.materials[0].pattern.scale, h.at - steps)
+	scene.undo(&s, &h)
+	testing.expect(t, s.materials[0].pattern.scale == p.scale, "and undo puts it back")
+	app.flat_open_material(&s, 0)
 
 	// The editor draws on the material's picture, one undo step a stroke.
 	app.paint_color, app.paint_softness, app.paint_opacity = {1, 0, 0}, 0, 1
@@ -187,17 +210,17 @@ look_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	testing.expect(t, tex.pixels[0] != 255, "which undo takes away")
 
 	// Draw... again opens the same picture, not a new one.
-	app.panel_tab, app.flat = panellayout.TAB_LOOK, {}
+	app.flat = {}
 	x = panellayout.CONTENT_X + 62 + 2 + 5
 	steps = h.at
-	look(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
-	look(&c, &s, &h, id, {x = x, y = y, released = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
 	testing.expect(t, s.materials[0].pattern.picture == p.picture && h.at == steps && app.flat.open, "Draw... again opens the picture drawn before")
 
 	// None takes the picture off.
-	app.panel_tab = panellayout.TAB_LOOK
+	app.flat = {}
 	x = panellayout.CONTENT_X + 62 + 44 + 4 + 5
-	look(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
-	look(&c, &s, &h, id, {x = x, y = y, released = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
+	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
 	testing.expect(t, s.materials[0].pattern.kind == .None, "None takes it off")
 }

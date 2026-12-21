@@ -219,13 +219,13 @@ flat_editor_fewer_colours_and_labels :: proc(t: ^testing.T) {
 	testing.expectf(t, len(seen) <= 16, "16 colours leaves at most 16, got %d", len(seen))
 	testing.expect(t, h.at == steps + 1, "as one undo step")
 
-	// The Paint card's two buttons fit, on a small window too.
+	// The Textures card's two buttons fit, on a small window too.
 	for size in ([2][2]int{{1024, 600}, {1536, 864}}) {
 		big := make([]u32, size.x * size.y)
 		defer delete(big)
 		c := ui.Context{framebuffer = big, w = size.x, h = size.y}
-		app.paint_kind = .Picture
-		app.paint_tab(&c, &s, &h, node, scene.find_node(&s, node))
+		app.texture_kind = .Picture
+		app.textures_tab(&c, &s, &h, node, scene.find_node(&s, node))
 		app.flat_editor(&c, &s, &h, scene.find_node(&s, node))
 		testing.expectf(t, c.labels_cut == 0, "%v: %q is cut", size, c.label_cut)
 	}

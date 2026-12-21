@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Paint > Tiles: texture a model from one small sheet of tiles. Pick a tile on the sheet, click
+// Textures > Tiles: texture a model from one small sheet of tiles. Pick a tile on the sheet, click
 // faces in the picture to put it on them; Turn and Mirror change the faces just done (and the
 // next ones). The sheet starts as a set of plain tiles, can be a loaded picture, and its pixels
 // can be drawn on in the big tile view with the paint colour.
@@ -17,7 +17,6 @@ import "src:ui"
 Paint_Kind :: enum {
 	Picture,   // a picture on the model, with the soft brush
 	Colours,   // the corner colours (as Prelight fills them), with the same brush
-	Tiles,     // whole tiles of a small sheet on faces, by clicking them
 }
 paint_kind: Paint_Kind
 tile_pick := 0                  // the tile clicked faces get
@@ -83,7 +82,7 @@ tiles_redo_last :: proc(s: ^scene.Scene, history: ^scene.History) {
 	scene.mesh_edit_commit(s, history, tile_last_mesh, before)
 }
 
-// The Tiles view of the Paint tab, below the "Painting on" card.
+// The Tiles view of the Textures tab, below its card.
 tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) {
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W

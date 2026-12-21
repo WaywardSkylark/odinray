@@ -45,8 +45,8 @@ top_stats_w :: proc(w: int) -> int { return max(top_budget_label_x(w) - TOP_STAT
 TOOL_W :: 44
 TOOL_X :: 3
 TOOL_BUTTON_W :: TOOL_W - 8
-TOOL_STEP :: 42
-TOOL_BUTTON_H :: 38
+TOOL_STEP :: 36       // eight tools fit above the tray at MIN_H
+TOOL_BUTTON_H :: 33
 TOOL_Y :: TOP_H + 3
 
 // The drawer: the chosen tool's controls, under a double-size heading.
@@ -215,17 +215,21 @@ TAB_ADD :: 0
 TAB_SHAPE :: 1
 TAB_LOOK :: 2
 TAB_PAINT :: 3
-TAB_RIG :: 4
-TAB_SKY :: 5
-TAB_LEVEL :: 6
-PANEL_TAB_NAMES := [7]string{"Add", "Shape", "Look", "Paint", "Rig", "Sky", "Level"}
-PANEL_TAB_ICONS := [7]ui.Icon{.Add, .Shape, .Look, .Paint, .Rig, .Sky, .Level}
+TAB_TEXTURES :: 4
+TAB_RIG :: 5
+TAB_SKY :: 6
+TAB_LEVEL :: 7
+PANEL_TAB_NAMES := [8]string{"Add", "Shape", "Look", "Paint", "Textures", "Rig", "Sky", "Level"}
+// The names on the tool buttons, which are narrower than the drawer's heading.
+PANEL_TAB_LABELS := [8]string{"Add", "Shape", "Look", "Paint", "Tex", "Rig", "Sky", "Level"}
+PANEL_TAB_ICONS := [8]ui.Icon{.Add, .Shape, .Look, .Paint, .Textures, .Rig, .Sky, .Level}
 // One line under each tool's heading saying what it is for.
-PANEL_TAB_BLURBS := [7]string{
+PANEL_TAB_BLURBS := [8]string{
 	"Pick a stamp below",
 	"Move, size and turn it",
 	"Colour, shine and glass",
 	"Brush colour on models",
+	"Pictures and tiles",
 	"Bones to pose a model",
 	"Sun, sky and render",
 	"Make a game level",

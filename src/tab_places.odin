@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Paint > Picture > Places: where faces sit on the model's picture. A view of the picture with
+// Textures > Picture > Places: where faces sit on the model's picture. A view of the picture with
 // the faces' outlines on it (the faces picked in edit mode, or every face but tiled ones), and
 // Turn, Flip, Bigger and Smaller for them; a drag on the view moves them, in whole grid steps.
 // Each action is one undo step.
