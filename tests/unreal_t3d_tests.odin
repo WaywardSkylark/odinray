@@ -418,6 +418,8 @@ t3d_export_brushes_share_corners_exactly :: proc(t: ^testing.T) {
 		}
 		testing.expectf(t, polys > 50 && bad_polys == 0, "%v: %d polygons, %d with points closer than 0.01 or under three", game, polys, bad_polys)
 		testing.expectf(t, near == 0, "%v: %d pairs of points between 0 and 0.01 apart", game, near)
+	}
+}
 
 // A floor with a jump pad (landing higher up) and a teleporter (its destination turned).
 @(private = "file")
