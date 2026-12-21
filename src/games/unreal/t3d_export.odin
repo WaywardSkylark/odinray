@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Write a levels.Level as a T3D map for UnrealEd (File > Import) in UT99 or UT2004. An Unreal
 // level starts as solid rock: the first brush after the builder brush subtracts a room around
-// the whole level, then every odinray solid is added back as a brush. Lights, player starts and
-// pickups become actors. Textures are named, not written: odinray_<stem>_m<N> for UT99,
+// the whole level, then every odinray solid is added back as a brush. Lights, player starts,
+// pickups, jump pads and teleporters become actors. Textures are named, not written: odinray_<stem>_m<N> for UT99,
 // odinray_<stem>.m<N> (package.texture) for UT2004.
 package unreal
 
@@ -125,6 +125,43 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		strings.write_string(w, "End Actor\n")
 	}
 
+	// Jump pads: UT99 kicks the player with a Kicker's KickVelocity; UT2004's UTJumpPad throws
+	// toward a JumpSpot at the landing (JumpVelocity is what the editor would work out for it).
+	// Both games get a JumpSpot there: bots path through it, and it says where the pad lands.
+	half := player_half_height(game)
+	for j, i in lvl.jumps {
+		from := to_unreal(j.position, game) + {0, 0, half}
+		to := to_unreal(j.landing, game)
+		v, _ := quake.jump_arc(from, to, UNREAL_GRAVITY, pad_rise(game))
+		if game == .UT2004 {
+			fmt.sbprintf(w, "Begin Actor Class=UTJumpPad Name=UTJumpPad%d\n    JumpTarget=JumpSpot'MyLevel.JumpSpot%d'\n", i, i)
+			fmt.sbprintf(w, "    JumpVelocity=(X=%.3f,Y=%.3f,Z=%.3f)\n", v.x, v.y, v.z)
+		} else {
+			// Its Event names the JumpSpot at the landing, so the landing reads back exactly.
+			fmt.sbprintf(w, "Begin Actor Class=Kicker Name=Kicker%d\n    KickVelocity=(X=%.3f,Y=%.3f,Z=%.3f)\n    bKillVelocity=True\n    Event=\"odinray_land%d\"\n", i, v.x, v.y, v.z, i)
+		}
+		// as wide as the other games' 64-unit pad: one odinray unit each way
+		fmt.sbprintf(w, "    CollisionRadius=%.3f\n    CollisionHeight=%.3f\n", unreal_scale(game), half)
+		write_location(w, from)
+		strings.write_string(w, "End Actor\n")
+		fmt.sbprintf(w, "Begin Actor Class=JumpSpot Name=JumpSpot%d\n", i)
+		if game == .UT99 do fmt.sbprintf(w, "    Tag=\"odinray_land%d\"\n", i)
+		write_location(w, to)
+		strings.write_string(w, "End Actor\n")
+	}
+
+	// Teleporters: a pair each. The first sends the player to the one whose Tag its URL names;
+	// that one, turned the way the player should face, sends nowhere.
+	for t, i in lvl.teleports {
+		fmt.sbprintf(w, "Begin Actor Class=Teleporter Name=Teleporter%d\n    Tag=\"odinray_from%d\"\n    URL=\"odinray_to%d\"\n", 2 * i, i, i)
+		fmt.sbprintf(w, "    CollisionRadius=%.3f\n    CollisionHeight=%.3f\n", unreal_scale(game), half)
+		write_location(w, to_unreal(t.position, game) + {0, 0, half})
+		strings.write_string(w, "End Actor\n")
+		fmt.sbprintf(w, "Begin Actor Class=Teleporter Name=Teleporter%d\n    Tag=\"odinray_to%d\"\n", 2 * i + 1, i)
+		write_location(w, to_unreal(t.destination, game))
+		fmt.sbprintf(w, "    Rotation=(Yaw=%d)\nEnd Actor\n", unreal_yaw(t.forward))
+	}
+
 	for it, i in lvl.items {
 		class := item_class(game, it.kind)
 		if class == "" do continue
@@ -143,9 +180,6 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> string {
 	parts.allocator = context.temp_allocator
 	if lvl.skipped_message != "" do append(&parts, lvl.skipped_message)
 	if note := levels.surface_note(lvl, {.Solid}, context.temp_allocator); note != "" do append(&parts, note)
-	if n := len(lvl.jumps) + len(lvl.teleports); n > 0 {
-		append(&parts, fmt.tprintf("%d jump pad%s and teleporter%s left out", n, "" if n == 1 else "s", "" if n == 1 else "s"))
-	}
 	none := 0
 	for it in lvl.items do if item_class(game, it.kind) == "" do none += 1
 	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))

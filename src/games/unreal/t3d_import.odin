@@ -141,6 +141,18 @@ read_t3d_level :: proc(text: string, game: quake.Item_Game) -> (out: levels.Impo
 			})
 		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "light"):
 			append(&out.lights, t3d_light(&a, class, game))
+		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "kicker"),
+		     strings.has_suffix(strings.to_lower(class, context.temp_allocator), "jumppad"):
+			append(&out.jumps, t3d_jump(&a, actors[:], game))
+		case strings.equal_fold(class, "JumpSpot"):   // read with the jump pad that aims at it
+		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "teleporter"):
+			if dest := t3d_find(actors[:], t3d_unquote(a.props["URL"] or_else ""), by_tag = true); dest != nil {
+				append(&out.teleports, levels.Imported_Teleport{
+					position = from_unreal(a.location - {0, 0, t3d_num(&a, "CollisionHeight", player_half_height(game))}, game),
+					destination = from_unreal(dest.location, game),
+					forward = forward_from_yaw(dest.rotation.y),
+				})
+			}   // one with no URL, or one to another level, is only a way in
 		case:
 			if kind, ok := item_kind_for_class(class, game); ok {
 				append(&out.items, levels.Imported_Item{kind = kind, position = from_unreal(a.location, game)})
@@ -149,7 +161,7 @@ read_t3d_level :: proc(text: string, game: quake.Item_Game) -> (out: levels.Impo
 			}
 		}
 	}
-	if len(out.models) == 0 && len(out.spawns) == 0 && len(out.items) == 0 && len(out.lights) == 0 {
+	if len(out.models) == 0 && len(out.spawns) == 0 && len(out.items) == 0 && len(out.lights) == 0 && len(out.jumps) == 0 && len(out.teleports) == 0 {
 		levels.destroy_imported_level(&out)
 		return {}, "", false, fmt.aprintf("the map has no brushes, player starts, pickups or lights")
 	}
@@ -219,6 +231,46 @@ t3d_add_brush :: proc(out: ^levels.Imported_Level, a: ^T3D_Actor, subtract: bool
 	}
 	append(&out.models, m)
 	return true
+}
+
+// A Kicker or a UT2004 jump pad. It lands at its JumpTarget, or at what a Kicker's Event names
+// (odinray's pads name a JumpSpot), else where its throw comes back down.
+@(private)
+t3d_jump :: proc(a: ^T3D_Actor, actors: []T3D_Actor, game: quake.Item_Game) -> levels.Imported_Jump {
+	floor := a.location - {0, 0, t3d_num(a, "CollisionHeight", player_half_height(game))}
+	landing: scene.Vec3
+	target := a.props["JumpTarget"] or_else ""
+	if q := strings.index_byte(target, '\''); q >= 0 do target = strings.trim(target[q:], "'")   // Class'Package.Name'
+	target = target[strings.last_index_byte(target, '.') + 1:]
+	spot := t3d_find(actors, target)
+	if spot == nil do spot = t3d_find(actors, t3d_unquote(a.props["Event"] or_else ""), by_tag = true)   // a Kicker's
+	if spot != nil {
+		landing = spot.location
+	} else {
+		key := "KickVelocity" if "KickVelocity" in a.props else "JumpVelocity"
+		landing = kick_landing(a.location, t3d_struct_vector(a.props[key] or_else "", {"X", "Y", "Z"}, 0), game)
+	}
+	return {position = from_unreal(floor, game), landing = from_unreal(landing, game)}
+}
+
+// The actor of that Name (or with by_tag, that Tag), or nil.
+@(private)
+t3d_find :: proc(actors: []T3D_Actor, name: string, by_tag := false) -> ^T3D_Actor {
+	if name == "" do return nil
+	for &x in actors {
+		key := t3d_unquote(x.props["Tag"] or_else "") if by_tag else x.name
+		if strings.equal_fold(key, name) do return &x
+	}
+	return nil
+}
+
+@(private)
+t3d_unquote :: proc(text: string) -> string { return strings.trim(strings.trim_space(text), "\"") }
+
+@(private)
+t3d_num :: proc(a: ^T3D_Actor, key: string, default: f32) -> f32 {
+	v, ok := strconv.parse_f32(a.props[key] or_else "")
+	return v if ok else default
 }
 
 // The world axes of an Unreal rotation (Pitch, Yaw, Roll), as Unreal's rotation matrix has them.

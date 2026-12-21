@@ -30,15 +30,16 @@ quake_yaw :: proc(forward: scene.Vec3) -> f32 {
 // The throw that carries a player from `from` to `to` (both standing origins, Quake units)
 // under GRAVITY, peaking JUMP_RISE plus a fifth of the distance above the higher end. Returns
 // the launch velocity and the top of the arc.
-jump_arc :: proc(from, to: scene.Vec3) -> (velocity, apex: scene.Vec3) {
+// Other games pass their own gravity and rise, in their own units (Z up).
+jump_arc :: proc(from, to: scene.Vec3, gravity := GRAVITY, rise := JUMP_RISE) -> (velocity, apex: scene.Vec3) {
 	flat := scene.Vec3{to.x - from.x, to.y - from.y, 0}
 	dist := maths.length(flat)
-	top := max(from.z, to.z) + JUMP_RISE + dist * 0.2
-	t_up := math.sqrt(2 * (top - from.z) / GRAVITY)
-	t_down := math.sqrt(2 * (top - to.z) / GRAVITY)
+	top := max(from.z, to.z) + rise + dist * 0.2
+	t_up := math.sqrt(2 * (top - from.z) / gravity)
+	t_down := math.sqrt(2 * (top - to.z) / gravity)
 	dir := flat / dist if dist > 1e-4 else scene.Vec3{}
 	speed := dist / (t_up + t_down)
-	velocity = dir * speed + {0, 0, GRAVITY * t_up}
+	velocity = dir * speed + {0, 0, gravity * t_up}
 	apex = from + dir * speed * t_up
 	apex.z = top
 	return
