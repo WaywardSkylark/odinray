@@ -45,10 +45,12 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 10 | Rigging: bones, weights, posing | Done: bones, automatic weights, weight brush, posing, glTF skins and animations |
 | 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | Done: terrain sculpting and settings; playable level export for all four games, with game items, jump pads, teleporters, curved patches, glass and bot navigation; Quake III lightmaps baked by odinray's own raytracer; the map compilers on Windows; opening compiled .bsp levels (also from inside .pak and .pk3 files) and .map files |
 | 12 | The interface: a late-90s look of its own (goal 5) | Done in 1.0.0: a toy-box layout with picture tools, a stamp tray and a helper; its own pixel font, icons, pointers and sounds; Sky and Mint colour schemes |
+| 13 | Unreal Tournament and UT2004 | Opening both games' maps from their packages (walls, textures, lights, static meshes, UT2004 terrain); `.t3d` maps both ways with pickups, jump pads and teleporters; UT99 maps written as `.unr`, playable without UnrealEd (lighting and textures in them still to come) |
 
 ## Next
 
-- Other games through the same game/core split: the Unreal Tournament series, Half-Life and Source games.
+- Unreal: lit and textured `.unr` maps, then UT2004's `.ut2`.
+- Other games through the same game/core split: Half-Life and Source games.
 
 ## Design notes
 
