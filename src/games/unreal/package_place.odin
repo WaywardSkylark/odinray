@@ -4,6 +4,7 @@ package unreal
 
 import "core:math"
 import "src:games/quake"
+import "src:levels"
 import "src:scene"
 
 // Which of the two games a package is from, for units (t3d_units.odin) and pickup names.
@@ -80,10 +81,14 @@ light_colour :: proc(hue, saturation: int) -> scene.Vec3 {
 	return c
 }
 
-// How bright odinray's lamp is for an Unreal light: Unreal lights reach 25 units for each step
-// of LightRadius and fade to nothing there, as a Quake light of that value does at its reach;
-// 64 is Unreal's everyday brightness.
+// How bright odinray's lamp is for an Unreal light. An Unreal light ends at 25 units for each
+// step of LightRadius; odinray's lamp fades with the square of the distance and never ends, so
+// its strength goes with the square of that reach. 64 is Unreal's everyday brightness. The
+// factor is by eye: a map of several hundred lights (UT2004's DM-Rankin) raytraced washed out
+// at six times this and dark at a third of it.
+UNREAL_LAMP_PER_REACH :: f32(0.018)
 light_brightness :: proc(brightness, radius: int, scale: f32) -> f32 {
-	reach := 25 * f32(radius + 1) / scale * 32   // in Quake units
-	return clamp(reach * f32(brightness) / 64, 0, 10000) / 300
+	reach := 25 * f32(radius + 1) / scale   // in odinray units
+	lamp := UNREAL_LAMP_PER_REACH * reach * reach * f32(brightness) / 64
+	return clamp(lamp, 0, 1000) * levels.LAMP_LIGHT
 }

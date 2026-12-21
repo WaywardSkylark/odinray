@@ -43,6 +43,17 @@ t3d_lamp_reach_lights_a_room :: proc(t: ^testing.T) {
 	testing.expect_value(t, weak, f32(32))   // never so dim the editor shows nothing
 }
 
+// A stock light (radius 64, brightness 64) comes in as a lamp of about 13 in UT2004 and more in
+// UT99, whose units are smaller: the strength a room-lighting lamp has in odinray.
+@(test)
+package_light_is_a_room_lamp :: proc(t: ^testing.T) {
+	lamp04 := unreal.light_brightness(64, 64, 60) / levels.LAMP_LIGHT
+	testing.expectf(t, lamp04 > 10 && lamp04 < 16, "UT2004 stock light is lamp %v", lamp04)
+	testing.expect(t, unreal.light_brightness(64, 64, 48) > unreal.light_brightness(64, 64, 60), "the same light reaches further in odinray units in UT99")
+	testing.expect(t, unreal.light_brightness(128, 64, 60) > unreal.light_brightness(64, 64, 60), "brighter is brighter")
+	testing.expect(t, unreal.light_brightness(64, 16, 60) < unreal.light_brightness(64, 64, 60) / 8, "a short reach is a much weaker lamp")
+}
+
 @(test)
 t3d_units_and_yaw_turn_back :: proc(t: ^testing.T) {
 	p := scene.Vec3{1.5, 2, -3}
