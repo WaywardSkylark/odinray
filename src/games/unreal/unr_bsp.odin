@@ -215,7 +215,8 @@ Bsp_Node_Out :: struct {
 Bsp_Tree :: struct {
 	nodes:  [dynamic]Bsp_Node_Out,
 	leaves: int,   // air leaves, numbered 0 ..< leaves
-	hulls:  [dynamic]i32,
+	hulls:    [dynamic]i32,
+	leaf_box: [][2]V3,   // each air leaf's box (min, max), cut at the world's edge
 }
 
 // The face to split by: few cut faces first, then an even split, scored on a sample of faces.
@@ -315,22 +316,50 @@ bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
 HULL_MAX :: 64                 // the game reads no more planes than this to a hull
 HALF_WORLD :: f64(32768)       // Unreal units: the world's edge, where hulls end
 
-// The collision hull of every node with rock behind it: the game collides with the rock only
-// inside it. Hulls are kept as the game reads them: the nodes whose planes bound the rock (one
-// whose front faces the rock with HULL_FLIP), -1, then the rock's box as six floats (min, max).
+Bsp_Step :: struct {
+	node:  int,
+	front: bool,   // the region lies in front of the node
+}
+
+// The convex region a path down the tree leads to, cut at the world's edge: which steps' planes
+// bound it, and its box. No planes when the region is empty.
+@(private)
+bsp_region :: proc(t: ^Bsp_Tree, steps: []Bsp_Step) -> (bounding: [dynamic]int, lo, hi: V3) {
+	planes := make([dynamic]Bsp_Plane, 0, len(steps) + 6, context.temp_allocator)
+	for s in steps {
+		pl := t.nodes[s.node].plane
+		append(&planes, Bsp_Plane{-pl.n, -pl.d} if s.front else pl)
+	}
+	for k in 0 ..< 6 {
+		nk: V3
+		nk[k / 2] = 1 if k % 2 == 1 else -1
+		append(&planes, Bsp_Plane{nk, HALF_WORLD})
+	}
+	bounding = make([dynamic]int, 0, len(steps), context.temp_allocator)
+	lo, hi = V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}, -V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}
+	for i in 0 ..< len(planes) {
+		face := brush_face(planes[:], i)
+		if face == nil do continue
+		for q in face do lo, hi = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}, {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
+		if i < len(steps) do append(&bounding, i)
+	}
+	return
+}
+
+// The collision hull of every node with rock behind it, and the box of every air leaf. The game
+// collides with the rock only inside its hull. Hulls are kept as the game reads them: the nodes
+// whose planes bound the rock (one whose front faces the rock with HULL_FLIP), -1, then the
+// rock's box as six floats (min, max).
 @(private)
 bsp_hulls :: proc(t: ^Bsp_Tree) {
 	t.hulls = make([dynamic]i32, 0, len(t.nodes) * 8, context.temp_allocator)
+	t.leaf_box = make([][2]V3, t.leaves, context.temp_allocator)
 	if len(t.nodes) == 0 do return
-	Step :: struct {
-		node:  int,
-		front: bool,   // the rock lies in front of the node
-	}
 	Visit :: struct {
 		node, depth: int,
-		via:         Step,
+		via:         Bsp_Step,
 	}
-	path := make([dynamic]Step, 0, 64, context.temp_allocator)
+	path := make([dynamic]Bsp_Step, 0, 64, context.temp_allocator)
 	stack := make([dynamic]Visit, 0, 64, context.temp_allocator)
 	append(&stack, Visit{0, 0, {}})
 	for len(stack) > 0 {
@@ -340,29 +369,21 @@ bsp_hulls :: proc(t: ^Bsp_Tree) {
 		n := &t.nodes[v.node]
 		if n.front >= 0 do append(&stack, Visit{n.front, v.depth + 1, {v.node, true}})
 		if n.back >= 0 do append(&stack, Visit{n.back, v.depth + 1, {v.node, false}})
+		if n.front < 0 && n.leaf[1] >= 0 {
+			steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
+			append(&steps, ..path[:])
+			append(&steps, Bsp_Step{v.node, true})
+			_, lo, hi := bsp_region(t, steps[:])
+			t.leaf_box[n.leaf[1]] = {lo, hi}
+		}
 		if n.back >= 0 do continue
-		steps := make([dynamic]Step, 0, len(path) + 1, context.temp_allocator)
+		steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
 		append(&steps, ..path[:])
-		append(&steps, Step{v.node, false})
-		planes := make([dynamic]Bsp_Plane, 0, len(steps) + 6, context.temp_allocator)
-		for s in steps {
-			pl := t.nodes[s.node].plane
-			append(&planes, Bsp_Plane{-pl.n, -pl.d} if s.front else pl)
-		}
-		for k in 0 ..< 6 {
-			nk: V3
-			nk[k / 2] = 1 if k % 2 == 1 else -1
-			append(&planes, Bsp_Plane{nk, HALF_WORLD})
-		}
-		hull := make([dynamic]i32, 0, len(steps) + 7, context.temp_allocator)
-		lo, hi := V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}, -V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}
-		for i in 0 ..< len(planes) {
-			face := brush_face(planes[:], i)
-			if face == nil do continue
-			for q in face do lo, hi = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}, {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
-			if i < len(steps) do append(&hull, i32(steps[i].node) | (HULL_FLIP if steps[i].front else 0))
-		}
-		if len(hull) == 0 do continue   // no room for rock here
+		append(&steps, Bsp_Step{v.node, false})
+		bounding, lo, hi := bsp_region(t, steps[:])
+		if len(bounding) == 0 do continue   // no room for rock here
+		hull := make([dynamic]i32, 0, len(bounding), context.temp_allocator)
+		for i in bounding do append(&hull, i32(steps[i].node) | (HULL_FLIP if steps[i].front else 0))
 		// shortcut: past HULL_MAX planes the nearest ones are kept and the hull grows; no level has come close.
 		kept := hull[max(0, len(hull) - HULL_MAX):]
 		n.hull = len(t.hulls)

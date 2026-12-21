@@ -2,8 +2,8 @@
 // Write a levels.Level as an Unreal Tournament map (.unr) the game plays as it is, without
 // UnrealEd: the level (MyLevel) with its actors, LevelInfo and a LevelSummary, the compiled level
 // (a BSP built by unr_bsp.odin, two zones: rock and air) and every brush the T3D export would
-// give, so UnrealEd opens the map and can rebuild it. Surfaces are unlit and use the engine's
-// default texture.
+// give, so UnrealEd opens the map and can rebuild it. Surfaces use the engine's default texture
+// and are lit by the level's lamps, with shadows baked here (unr_light.odin).
 package unreal
 
 import "core:fmt"
@@ -18,7 +18,6 @@ import "src:scene"
 
 UNR_MARK :: "odinray_unr"   // a name in maps written here: such a file may be written over
 UNR_VERSION :: 68           // as the game's own Entry.unr
-PF_UNLIT :: u32(0x00400000)
 CSG_ADD :: 1
 CSG_SUBTRACT :: 2
 ROOM_SLAB :: f64(256)       // Unreal units: thickness of the rock around the room, for the CSG
@@ -75,6 +74,7 @@ Unr :: struct {
 	surfs:      [dynamic]Unr_Surf,
 	tree:       Bsp_Tree,
 	actors:     [dynamic]int,
+	lights:     [dynamic]Unr_Light,
 	pool:       Weld_Pool,   // every corner written, so one shared by two brushes is one point
 	class_brush, class_model, class_polys: int,
 }
@@ -87,6 +87,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	pw_name(w, UNR_MARK)
 	u.surfs = make([dynamic]Unr_Surf, 0, 256, context.temp_allocator)
 	u.actors = make([dynamic]int, 0, 64, context.temp_allocator)
+	u.lights = make([dynamic]Unr_Light, 0, len(lvl.lights), context.temp_allocator)
 	class_info := pw_class(w, "Engine", "LevelInfo")
 	class_level := pw_class(w, "Engine", "Level")
 	u.class_brush = pw_class(w, "Engine", "Brush")
@@ -163,6 +164,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		hue, sat := light_hue(l.color)
 		class := "Spotlight" if l.spot > 0 else "Light"
 		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(l.position, game))
+		append(&u.lights, Unr_Light{actor, to_v3(to_unreal(l.position, game)), 25 * (f64(radius) + 1)})
 		put_byte(w, o, "LightBrightness", int(bright))
 		put_byte(w, o, "LightHue", hue)
 		put_byte(w, o, "LightSaturation", sat)
@@ -472,15 +474,16 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_i32(o, n.leaf[0])
 		w_i32(o, n.leaf[1])
 	}
+	lit := unr_bake_lighting(&u.tree, u.surfs[:], u.lights[:])
 	w_index(o, len(u.surfs))
 	for s, i in u.surfs {
 		w_index(o, u.tex)
-		w_u32(o, PF_UNLIT)
+		w_u32(o, 0)      // polygon flags: lit
 		w_index(o, surfs[i].base)
 		w_index(o, surfs[i].normal)
 		w_index(o, surfs[i].tu)
 		w_index(o, surfs[i].tv)
-		w_index(o, -1)   // no lightmap
+		w_index(o, lit.surf_map[i])
 		w_index(o, s.brush_poly)
 		w_u16(o, 0)
 		w_u16(o, 0)
@@ -501,19 +504,31 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_u32(o, 0xffffffff)
 	}
 	w_index(o, world_polys)
-	for _ in 0 ..< 3 do w_index(o, 0)   // lightmaps, their bits, bounds
+	w_index(o, len(lit.maps))
+	for m in lit.maps {
+		w_i32(o, m.offset)
+		w_vec(o, {f32(m.pan.x), f32(m.pan.y), 0})
+		w_index(o, m.size.x)
+		w_index(o, m.size.y)
+		w_f32(o, f32(m.scale.x))
+		w_f32(o, f32(m.scale.y))
+		w_i32(o, m.light_actors)
+	}
+	w_index(o, len(lit.bits))
+	for b in lit.bits do w_u8(o, b)
+	w_index(o, 0)   // bounds
 	w_index(o, len(u.tree.hulls))
 	for h in u.tree.hulls do w_i32(o, int(h))
 	w_index(o, u.tree.leaves)
-	for _ in 0 ..< u.tree.leaves {
+	for li in 0 ..< u.tree.leaves {
 		w_index(o, 1)    // zone
-		w_index(o, 0)    // lights reaching it: the list at 0, empty
+		w_index(o, lit.leaf_lights[li])
 		w_index(o, -1)   // no volumetric lights
 		w_u32(o, 0xffffffff)
 		w_u32(o, 0xffffffff)
 	}
-	w_index(o, 1)   // lights: one list, ended at once
-	w_index(o, 0)
+	w_index(o, len(lit.lights))
+	for a in lit.lights do w_index(o, a)
 	w_i32(o, 0)     // the root is not outside
 	w_i32(o, 0)     // not linked
 }

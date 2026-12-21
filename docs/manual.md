@@ -587,12 +587,16 @@ Each import is one undo step.
 ## Unreal maps
 
 UT99 (Unreal Tournament) and UT2004 levels go both ways as `.t3d` text maps, the kind UnrealEd
-exports and imports. odinray does not build or play them: that happens in UnrealEd.
+exports and imports. For UT99 odinray also writes the map itself (`.unr`), ready to play; a UT2004
+map is still built in UnrealEd. odinray does not play them: that happens in the game.
 
 - **Export level** with UT99 or UT2004 chosen, or `./odinray scene.odinray --level ut99 out.bsp`
   (or `ut2004`), writes `<name>.t3d` beside the scene. In UnrealEd, open it with File > Import,
   then Build All, add path nodes for bots if you like, and save the map. **Play** and **Game!**
   are for the Quake games only.
+- For UT99 the export also writes `<name>.unr`, a map the game plays as it is, without UnrealEd:
+  its walls are lit by the level's lamps, with their shadows worked out by odinray, and use the
+  game's default texture. It has no paths for bots; for those, open it in UnrealEd.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,
   with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
   same solids the Quake games get. The builder brush (UnrealEd's red brush) comes first, as

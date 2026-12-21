@@ -4,6 +4,8 @@
 // result of all brushes cut together (the BSP): the walls exactly as the game draws them.
 package unreal
 
+import "core:math"
+
 // Polygon and surface flags used here.
 PF_INVISIBLE     :: u32(0x00000001)
 PF_MASKED        :: u32(0x00000002)
@@ -76,6 +78,17 @@ Bsp_Surf :: struct {
 	texture_u: int,
 	texture_v: int,
 	pan:       [2]f32,
+	lightmap:  int,   // UT99: in Model.lightmaps, -1 for none
+}
+
+// A surface's lumel grid (UT99): for each light in its list, one bit per lumel, set where that
+// light sees the lumel. Lumel (x, y) lies at texture coordinates pan + (x, y) * scale.
+Lightmap_Index :: struct {
+	offset:       int,      // in Model.light_bits
+	pan:          [2]f32,
+	size:         [2]int,
+	scale:        [2]f32,
+	light_actors: int,      // in Model.light_actors, -1 for none
 }
 
 Model :: struct {
@@ -88,6 +101,9 @@ Model :: struct {
 	sound:   bool,    // every face's numbers lie inside the lists above
 	zones:   int,
 	hulls:   []i32,   // UT99 levels: per hull, nodes (HULL_FLIP for the plane reversed), -1, box
+	lightmaps:    []Lightmap_Index,   // UT99 levels, as are the two below
+	light_bits:   []u8,
+	light_actors: []int,   // lists of light actor references, each ended by 0
 }
 
 HULL_FLIP :: i32(0x40000000)   // in Model.hulls: the node's plane taken the other way round
@@ -118,6 +134,32 @@ model_point :: proc(m: ^Model, at: [3]f32) -> (zone: int, solid: bool) {
 		if (d > 0) != (e & HULL_FLIP != 0) do return zone, false
 	}
 	return zone, false
+}
+
+// Whether a light (an actor reference) lights surface surf at point at, as the map's bits say;
+// listed tells whether the light is in the surface's list at all.
+model_lumel :: proc(m: ^Model, surf: int, at: [3]f32, light: int) -> (lit, listed: bool) {
+	if surf < 0 || surf >= len(m.surfs) do return
+	s := m.surfs[surf]
+	if s.lightmap < 0 || s.lightmap >= len(m.lightmaps) do return
+	l := m.lightmaps[s.lightmap]
+	if l.light_actors < 0 || l.scale.x == 0 || l.scale.y == 0 do return
+	if s.base >= len(m.points) || s.texture_u >= len(m.vectors) || s.texture_v >= len(m.vectors) do return
+	d := at - m.points[s.base]
+	tu, tv := m.vectors[s.texture_u], m.vectors[s.texture_v]
+	x := int(math.round((d.x * tu.x + d.y * tu.y + d.z * tu.z - l.pan.x) / l.scale.x))
+	y := int(math.round((d.x * tv.x + d.y * tv.y + d.z * tv.z - l.pan.y) / l.scale.y))
+	if x < 0 || y < 0 || x >= l.size.x || y >= l.size.y do return
+	row := (l.size.x + 7) / 8
+	for k := 0; l.light_actors + k < len(m.light_actors); k += 1 {
+		a := m.light_actors[l.light_actors + k]
+		if a == 0 do return
+		if a != light do continue
+		i := l.offset + k * row * l.size.y + y * row + x / 8
+		if i >= len(m.light_bits) do return false, true
+		return m.light_bits[i] & (1 << uint(x % 8)) != 0, true
+	}
+	return
 }
 
 // A list's length, refused when the bytes left could not hold that many items of at least
@@ -182,8 +224,9 @@ read_model :: proc(p: ^Package, e: ^Export) -> (m: Model, ok: bool) {
 		s.normal = r_index(&r)
 		s.texture_u = r_index(&r)
 		s.texture_v = r_index(&r)
+		s.lightmap = -1
 		if !is_ue2(p) {
-			r_index(&r)   // lightmap
+			s.lightmap = r_index(&r)
 			r_index(&r)   // brush polygon
 			u := f32(i16(r_u16(&r)))
 			v := f32(i16(r_u16(&r)))
@@ -218,17 +261,29 @@ read_model :: proc(p: ^Package, e: ^Export) -> (m: Model, ok: bool) {
 			r_take(&t, 16)    // connectivity, visibility
 		}
 		r_index(&t)           // Polys
-		for _ in 0 ..< read_count(&t, 26) {   // lightmaps
-			r_take(&t, 16)    // data offset, pan
-			r_index(&t)       // clamps
-			r_index(&t)
-			r_take(&t, 12)    // scales, light actors
+		maps := make([]Lightmap_Index, read_count(&t, 26), context.temp_allocator)
+		for &l in maps {
+			l.offset = r_i32(&t)
+			pan := r_vec(&t)
+			l.pan = pan.xy
+			l.size = {r_index(&t), r_index(&t)}
+			l.scale = {r_f32(&t), r_f32(&t)}
+			l.light_actors = r_i32(&t)
 		}
-		r_take(&t, read_count(&t, 1))         // light bits
+		bits := r_take(&t, read_count(&t, 1))
 		r_take(&t, read_count(&t, 25) * 25)   // bounds
 		hulls := make([]i32, read_count(&t, 4), context.temp_allocator)
 		for &h in hulls do h = i32(r_i32(&t))
-		if !t.bad do m.hulls = hulls
+		leaves := read_count(&t, 11)
+		for _ in 0 ..< leaves {   // zone, lights, volumetric lights, visible zones
+			r_index(&t)
+			r_index(&t)
+			r_index(&t)
+			r_take(&t, 8)
+		}
+		actors := make([]int, read_count(&t, 1), context.temp_allocator)
+		for &a in actors do a = r_index(&t)
+		if !t.bad do m.hulls, m.lightmaps, m.light_bits, m.light_actors = hulls, maps, bits, actors
 	}
 	if r.bad do return m, false
 	m.sound = model_sound(&m)
