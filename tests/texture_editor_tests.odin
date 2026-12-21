@@ -231,3 +231,12 @@ flat_editor_fewer_colours_and_labels :: proc(t: ^testing.T) {
 	}
 	_ = panellayout.CONTENT_X
 }
+
+// Every label in the tool column fits its button in the display font, clear of both edges.
+@(test)
+flat_editor_labels_fit_their_buttons :: proc(t: ^testing.T) {
+	room := app.FLAT_TOOLS_W - 8 - ui.SHADOW - 8   // 3 px clear of the bevel each side
+	for label in ([?]string{"Pencil", "Line", "Fill", "Pick colour", "Repeat", "Outlines", "Fit", "16 colours", "256 colours", "Done"}) {
+		testing.expectf(t, ui.display_width(label) <= room, "%s (%d px) fits %d px", label, ui.display_width(label), room)
+	}
+}
