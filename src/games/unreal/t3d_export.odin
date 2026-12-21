@@ -66,11 +66,12 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 	w := &b
 	strings.write_string(w, "Begin Map\n")
 	brushes := 0
+	pool := make(Weld_Pool, context.temp_allocator)
 
 	// The builder brush comes first: UnrealEd takes it as its red brush, not as level geometry.
 	strings.write_string(w, "Begin Actor Class=Brush Name=Brush\n    " + T3D_MARK + "\n")
 	builder := box_faces({-128, -128, -128}, {128, 128, 128})
-	write_brush(w, "Brush", builder[:], "", 1)
+	write_brush(w, &pool, "Brush", builder[:], "", 1)
 	strings.write_string(w, "End Actor\n")
 
 	// The room carved out of the rock: the level's bounds and some air.
@@ -83,7 +84,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 	brushes += 1
 	fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Subtract\n", brushes)
 	room := box_faces({min(a.x, c.x), min(a.y, c.y), min(a.z, c.z)}, {max(a.x, c.x), max(a.y, c.y), max(a.z, c.z)})
-	write_brush(w, fmt.tprintf("Model%d", brushes), room[:], world, texels_per_unit(1, game))
+	write_brush(w, &pool, fmt.tprintf("Model%d", brushes), room[:], world, texels_per_unit(1, game))
 	strings.write_string(w, "End Actor\n")
 
 	for &solid in lvl.solids {
@@ -95,7 +96,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
 		brushes += 1
 		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
-		write_brush(w, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game))
+		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game))
 		strings.write_string(w, "End Actor\n")
 	}
 
@@ -196,11 +197,13 @@ box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
 // A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
 // so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
 @(private)
-write_brush :: proc(w: ^strings.Builder, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32) {
+write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32) {
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
 	for f in faces {
-		poly := weld_polygon(quake.map_face_polygon(verts[:], f, maths.dot(f.normal, f.point))[:])
+		corners := quake.map_face_polygon(verts[:], f, maths.dot(f.normal, f.point))
+		for &p in corners do p = weld_point(pool, p)
+		poly := weld_polygon(corners[:])
 		if len(poly) < 3 do continue
 		u, v := texture_axes(f.normal)
 		if texture != "" {
@@ -219,6 +222,22 @@ write_brush :: proc(w: ^strings.Builder, model: string, faces: []quake.Map_Sourc
 }
 
 WELD :: f32(0.01)   // Unreal units: closer points are one (UnrealEd collapses them with a warning)
+
+// The points written so far, by WELD-sized cell.
+Weld_Pool :: map[[3]i32][dynamic]scene.Vec3
+
+// A corner two brushes share comes out of each brush's own float maths up to 0.003 apart (seen
+// on the Red Room's round columns); UnrealEd's CSG then cuts slivers between the two. So a point
+// within WELD of one written before is written as that one.
+weld_point :: proc(pool: ^Weld_Pool, p: scene.Vec3) -> scene.Vec3 {
+	cell := [3]i32{i32(math.floor(p.x / WELD)), i32(math.floor(p.y / WELD)), i32(math.floor(p.z / WELD))}
+	for dx in i32(-1) ..= 1 do for dy in i32(-1) ..= 1 do for dz in i32(-1) ..= 1 {
+		for q in pool[cell + {dx, dy, dz}] do if maths.length(q - p) < WELD do return q
+	}
+	if cell not_in pool do pool[cell] = make([dynamic]scene.Vec3, context.temp_allocator)
+	append(&pool[cell], p)
+	return p
+}
 
 // The polygon without points that sit on the one before them (or, for the last, on the first).
 // The plane corners come out of float maths, so one corner can arrive twice a hair apart.
