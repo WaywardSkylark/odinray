@@ -1407,6 +1407,10 @@ main :: proc() {
 		if lmsg != "" {
 			fmt.printf("%s\n", lmsg)
 			delete(lmsg)
+		} else if level_game == "ut99" || level_game == "ut2004" {
+			// an Unreal level is a .t3d (and for UT99 a .unr) beside the name given, not a .bsp
+			stem := strings.trim_suffix(level_out, ".bsp")
+			fmt.printf("wrote %s.t3d%s\n", stem, fmt.tprintf(" and %s.unr", stem) if level_game == "ut99" else "")
 		} else {
 			fmt.printf("wrote %s\n", level_out)
 		}

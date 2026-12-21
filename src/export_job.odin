@@ -5,6 +5,7 @@
 package main
 
 import "core:fmt"
+import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "core:sync"
@@ -110,6 +111,11 @@ export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 		return fmt.bprintf(buf, "Exporting...")
 	case .Done:
 		_ = msg   // the Level tab shows the message on its own line
+		// An Unreal level is a .t3d (and for UT99 a .unr) beside the name asked for, not a .bsp.
+		if stem := strings.trim_suffix(out, ".bsp"); !os.exists(out) && os.exists(fmt.tprintf("%s.t3d", stem)) {
+			if os.exists(fmt.tprintf("%s.unr", stem)) do return fmt.bprintf(buf, "Exported %s.unr, .t3d", filepath.base(stem))
+			return fmt.bprintf(buf, "Exported %s.t3d", filepath.base(stem))
+		}
 		return fmt.bprintf(buf, "Exported %s", filepath.base(out))
 	case .Failed:
 		if msg != "" do return fmt.bprintf(buf, "Export failed: %s", msg)

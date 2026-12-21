@@ -3,6 +3,7 @@
 // cancel with a fake runner, and the seven-tab panel layout. No window, display or game data.
 package tests
 
+import "core:os"
 import "core:strings"
 import "core:testing"
 import app "src:."
@@ -115,6 +116,14 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 	app.export_job_state_finish(&st, true, "")
 	testing.expect(t, st.state == .Done, "successful finish is done")
 	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Exported level.bsp", "done status names the output file")
+	// an Unreal export leaves a .t3d (and for UT99 a .unr) beside that name, and the status names those
+	t3d, unr := test_temp_path(t, "level.t3d"), test_temp_path(t, "level.unr")
+	testing.expect(t, os.write_entire_file(t3d, []u8{1}) == nil, "wrote the .t3d")
+	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Exported level.t3d", "an Unreal export names its .t3d")
+	testing.expect(t, os.write_entire_file(unr, []u8{1}) == nil, "wrote the .unr")
+	testing.expect(t, app.export_job_state_text(&st, buf[:]) == "Exported level.unr, .t3d", "a UT99 export names both")
+	os.remove(t3d)
+	os.remove(unr)
 
 	testing.expect(t, app.export_job_state_start(&st, level), "done job can start again")
 	app.export_job_state_progress(&st, 1, 3, .Qbsp)
