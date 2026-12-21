@@ -333,3 +333,68 @@ unr_map_sun_and_spotlight_cone :: proc(t: ^testing.T) {
 	lit, _ = unreal.model_lumel(&m, floor, U({6, 1, 4}), spot)
 	testing.expect(t, !lit, "the floor 2 units aside, outside its cone, is dark")
 }
+
+// Each material, flat or patterned, is a texture of the map itself, read back as its picture; the
+// faces name their solid's texture, laid on as the T3D export lays it.
+@(test)
+unr_map_textures_of_its_own :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	append(&lvl.materials, levels.Material{color = {0.8, 0.1, 0.1}})
+	append(&lvl.materials, levels.Material{color = {1, 1, 1}, pattern = {kind = .Checker, color_b = {0, 0, 0.5}, scale = 0.5}})
+	unr_box(&lvl, {0, 0, 0}, {4, 1, 4})
+	unr_box(&lvl, {1, 1, 1}, {2, 2, 2})
+	lvl.solids[1].material = 1
+	lvl.solids[0].material = 0
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {4, 2, 4}, true
+	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+
+	red := unreal.find_export(&p, "Texture", "odinray_dm_test_m0")
+	checker := unreal.find_export(&p, "Texture", "odinray_dm_test_m1")
+	testing.expect(t, red != nil && checker != nil && unreal.find_export(&p, "Texture", "odinray_dm_test_world") != nil, "a texture per material and one for the walls, named as in the .t3d")
+	if red == nil || checker == nil do return
+	pic, pok := unreal.read_texture(&p, red)
+	testing.expectf(t, pok && pic.width == 64 && pic.height == 64, "the flat material reads as a 64 x 64 picture: %v %dx%d", pok, pic.width, pic.height)
+	if pok {
+		want := [3]u8{u8(maths.to_srgb8(0.8)), u8(maths.to_srgb8(0.1)), u8(maths.to_srgb8(0.1))}
+		testing.expectf(t, pic.rgba[0] == want[0] && pic.rgba[1] == want[1] && pic.rgba[2] == want[2], "its colour: %v, want %v", pic.rgba[:3], want)
+	}
+	// every stored size, down to 1 x 1, and each ends where it says
+	props, r := unreal.export_props(&p, checker)
+	mips := unreal.r_index(&r)
+	testing.expectf(t, mips == 7, "7 sizes of the 64 x 64 checker, got %d", mips)
+	for _ in 0 ..< mips {
+		end := int(unreal.r_u32(&r))
+		n := unreal.r_index(&r)
+		unreal.r_take(&r, n)
+		testing.expectf(t, end == r.at, "a size ends at %d, says %d", r.at, end)
+		unreal.r_take(&r, 10)
+	}
+	_ = props
+	cpic, cok := unreal.read_texture(&p, checker)
+	colours := map[[3]u8]bool{}
+	defer delete(colours)
+	if cok do for i := 0; i < len(cpic.rgba); i += 4 do colours[{cpic.rgba[i], cpic.rgba[i + 1], cpic.rgba[i + 2]}] = true
+	testing.expectf(t, len(colours) == 2, "the checker keeps its two colours: %d", len(colours))
+
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil do return
+	m, _ := unreal.read_model(&p, world)
+	for s in m.surfs {
+		name := unreal.ref_name(&p, s.texture)
+		up := m.vectors[s.normal].z > 0.99
+		// the cube's top (Unreal z 96) is checker, 64 texels per unit of scale 0.5 times 2: 1.333 texels per Unreal unit
+		at := m.points[s.base]
+		if up && abs(at.z - 96) < 0.5 {
+			testing.expectf(t, name == "odinray_dm_test_m1", "the cube's top names the checker: %s", name)
+			tu := m.vectors[s.texture_u]
+			testing.expectf(t, abs(tu.x - 64.0 / 48) < 1e-3, "at the .t3d's scale: %v", tu)
+		}
+		testing.expectf(t, strings.has_prefix(name, "odinray_dm_test_"), "every face names a texture of the map: %s", name)
+	}
+}

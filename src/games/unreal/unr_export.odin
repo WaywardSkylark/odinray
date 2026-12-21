@@ -2,8 +2,9 @@
 // Write a levels.Level as an Unreal Tournament map (.unr) the game plays as it is, without
 // UnrealEd: the level (MyLevel) with its actors, LevelInfo and a LevelSummary, the compiled level
 // (a BSP built by unr_bsp.odin, two zones: rock and air) and every brush the T3D export would
-// give, so UnrealEd opens the map and can rebuild it. Surfaces use the engine's default texture
-// and are lit by the level's lamps, with shadows baked here (unr_light.odin).
+// give, so UnrealEd opens the map and can rebuild it. Each material's picture is a texture of the
+// map itself (unr_texture.odin), named and laid on the faces as in the T3D export, and surfaces
+// are lit by the level's lamps, with shadows baked here (unr_light.odin).
 package unreal
 
 import "core:fmt"
@@ -56,6 +57,7 @@ Unr_Surf :: struct {
 	base:       V3,
 	normal:     V3,
 	u, v:       V3,    // texels per unit along each axis
+	tex:        int,
 }
 
 // A brush actor of the map and the polygons UnrealEd keeps for it (world space, outward).
@@ -70,7 +72,8 @@ Unr_Brush :: struct {
 Unr :: struct {
 	w:          Package_Writer,
 	info:       int,   // LevelInfo0
-	tex:        int,   // the default texture
+	textures:   []int, // by material
+	world_tex:  int,   // the room's walls and solids without a material
 	surfs:      [dynamic]Unr_Surf,
 	tree:       Bsp_Tree,
 	actors:     [dynamic]int,
@@ -93,7 +96,12 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	u.class_brush = pw_class(w, "Engine", "Brush")
 	u.class_model = pw_class(w, "Engine", "Model")
 	u.class_polys = pw_class(w, "Engine", "Polys")
-	u.tex = pw_import(w, "Engine", "Texture", "DefaultTexture", pw_package(w, "Engine"))
+	tex_base := levels.asset_dir_for_stem(title)
+	sky := lvl.background_color
+	if sky == {} do sky = {0.4, 0.55, 0.85}
+	u.textures = make([]int, len(lvl.materials), context.temp_allocator)
+	u.world_tex = unr_material_texture(w, tex_name(tex_base, -1, game), levels.Material{color = sky})
+	for m, i in lvl.materials do u.textures[i] = unr_material_texture(w, tex_name(tex_base, i, game), m)
 
 	u.info = pw_export(w, class_info, "LevelInfo0", RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
 	summary := pw_export(w, pw_class(w, "Engine", "LevelSummary"), "LevelSummary", RF_LOAD_ALL | RF_PUBLIC)
@@ -104,7 +112,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 
 	// The builder brush, UnrealEd's red brush, is always the level's second actor.
 	builder := box_polys({-128, -128, -128}, {128, 128, 128})
-	append(&u.actors, unr_brush(&u, Unr_Brush{name = "Brush", polys = builder}, 0))
+	append(&u.actors, unr_brush(&u, Unr_Brush{name = "Brush", polys = builder}, 0, 0))
 
 	// The room around the level and the solids, as brushes and as the faces of the CSG.
 	lo, hi := scene.Vec3{-8, 0, -8}, scene.Vec3{8, 8, 8}
@@ -114,11 +122,12 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	room_hi := V3{f64(max(a.x, c.x)), f64(max(a.y, c.y)), f64(max(a.z, c.z))}
 	brushes := make([dynamic]Csg_Brush, 0, len(lvl.solids) + 6, context.temp_allocator)
 	room := box_polys(room_lo, room_hi)
-	room_actor := unr_brush(&u, Unr_Brush{name = "Brush1", oper = CSG_SUBTRACT, polys = room}, texels_per_unit(1, game))
+	room_actor := unr_brush(&u, Unr_Brush{name = "Brush1", oper = CSG_SUBTRACT, polys = room}, texels_per_unit(1, game), u.world_tex)
 	append(&u.actors, room_actor)
 	for k in 0 ..< 6 {
 		slab := room_slab(room_lo, room_hi, k)
-		slab.polys[0].surf = unr_surf(&u, room_actor, k, slab.polys[0], texels_per_unit(1, game))
+		// the room brush's own corner as the texture's origin, as UnrealEd takes it from the brush
+		slab.polys[0].surf = unr_surf(&u, room_actor, k, Csg_Poly{room[k].pts, slab.polys[0].plane, -1}, texels_per_unit(1, game), u.world_tex)
 		append(&brushes, slab)
 	}
 
@@ -133,14 +142,14 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts, pl, -1})
 		}
 		if len(polys) < 4 do continue
-		scale := f32(1)
-		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
+		scale, tex := f32(1), u.world_tex
+		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
 		texels := texels_per_unit(scale, game)
-		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:]}, texels)
+		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:]}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0]}
 		for &p, i in b.polys {
-			p.surf = unr_surf(&u, actor, i, p, texels)
+			p.surf = unr_surf(&u, actor, i, p, texels, tex)
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
 		append(&brushes, b)
@@ -289,6 +298,14 @@ unr_ambient :: proc(lvl: ^levels.Level) -> (bright, hue, sat: int) {
 	return clamp(int(math.round(mx * AMBIENT_MAX)), 1, 255), hue, sat
 }
 
+// A material's picture, or its flat colour, as a texture of the map.
+@(private)
+unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
+	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
+	defer delete(tile)
+	return unr_texture(w, name, levels.MATERIAL_TILE_SIZE, tile)
+}
+
 // A brush face's corners welded to those written before, without repeats (temp allocator).
 @(private)
 unr_weld :: proc(pool: ^Weld_Pool, pts: []V3) -> []V3 {
@@ -341,19 +358,19 @@ room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
 
 // A surface for face i of a brush actor, p being the face as seen from the air.
 @(private)
-unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32) -> int {
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32, tex: int) -> int {
 	n := p.plane.n
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
 	append(&u.surfs, Unr_Surf{
 		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
-		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels),
+		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex,
 	})
 	return len(u.surfs) - 1
 }
 
 // A brush actor, its Model and its Polys; returns the actor.
 @(private)
-unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32) -> int {
+unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	w := &u.w
 	suffix := strings.trim_prefix(b.name, "Brush")
 	actor := pw_export(w, u.class_brush, b.name if b.name != "Brush" else "Brush0", RF_EDITOR_ONLY | RF_TRANSACTIONAL | RF_HAS_STACK)
@@ -407,7 +424,7 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32) -> int {
 		for q in p.pts do w_vec(o, to_f32(q))
 		w_u32(o, 0)        // polygon flags
 		w_index(o, 0)      // actor
-		w_index(o, u.tex if texels > 0 else 0)
+		w_index(o, tex)
 		w_index(o, pw_name(w, "OUTSIDE"))
 		w_index(o, i)      // link
 		w_index(o, -1)     // brush polygon
@@ -500,7 +517,7 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 	lit := unr_bake_lighting(&u.tree, u.surfs[:], u.lights[:])
 	w_index(o, len(u.surfs))
 	for s, i in u.surfs {
-		w_index(o, u.tex)
+		w_index(o, s.tex)
 		w_u32(o, 0)      // polygon flags: lit
 		w_index(o, surfs[i].base)
 		w_index(o, surfs[i].normal)
