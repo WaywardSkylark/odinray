@@ -61,6 +61,11 @@ Bsp_Node :: struct {
 	vert_pool: int,   // first of its entries in Model.verts
 	surf:      int,
 	count:     int,   // how many points; 0 for a node that only splits space
+	plane:     [4]f32,   // a point is in front when dot(xyz, point) - w > 0
+	back:      int,      // the nodes behind and in front, -1 for none
+	front:     int,
+	zone:      [2]int,   // the zone behind and in front
+	collision: int,      // its hull's start in Model.hulls, -1 for none
 }
 
 Bsp_Surf :: struct {
@@ -81,6 +86,38 @@ Model :: struct {
 	surfs:   []Bsp_Surf,
 	verts:   []int,   // each a place in points
 	sound:   bool,    // every face's numbers lie inside the lists above
+	zones:   int,
+	hulls:   []i32,   // UT99 levels: per hull, nodes (HULL_FLIP for the plane reversed), -1, box
+}
+
+HULL_FLIP :: i32(0x40000000)   // in Model.hulls: the node's plane taken the other way round
+
+// What the game finds at a point, by its own walk down the level's tree from node 0 (the
+// engine's PointRegion and point check, UT99): the zone (the game kills a player it finds in
+// zone 0), and whether the point is in rock it collides with. Rock behind a node counts only
+// inside the node's collision hull: without one, the game lets players through.
+model_point :: proc(m: ^Model, at: [3]f32) -> (zone: int, solid: bool) {
+	if len(m.nodes) == 0 do return 0, false
+	i, front := 0, false
+	for _ in 0 ..< len(m.nodes) {
+		n := m.nodes[i]
+		front = n.plane.x * at.x + n.plane.y * at.y + n.plane.z * at.z - n.plane.w > 0
+		next := n.front if front else n.back
+		if next < 0 || next >= len(m.nodes) do break
+		i = next
+	}
+	n := m.nodes[i]
+	zone = n.zone[1 if front else 0]
+	if front || n.collision < 0 || n.collision >= len(m.hulls) do return zone, false
+	for e in m.hulls[n.collision:] {
+		if e == -1 do return zone, true
+		j := int(e & ~HULL_FLIP)
+		if j < 0 || j >= len(m.nodes) do return zone, false
+		pl := m.nodes[j].plane
+		d := pl.x * at.x + pl.y * at.y + pl.z * at.z - pl.w
+		if (d > 0) != (e & HULL_FLIP != 0) do return zone, false
+	}
+	return zone, false
 }
 
 // A list's length, refused when the bytes left could not hold that many items of at least
@@ -113,21 +150,21 @@ read_model :: proc(p: ^Package, e: ^Export) -> (m: Model, ok: bool) {
 	for _ in 0 ..< node_count {
 		if r.bad do break
 		n: Bsp_Node
-		r_take(&r, 16)   // plane
+		for &c in n.plane do c = r_f32(&r)
 		r_take(&r, 8)    // zone mask
 		r_u8(&r)         // flags
 		n.vert_pool = r_index(&r)
 		n.surf = r_index(&r)
-		r_index(&r)      // back, front and same-plane children
-		r_index(&r)
-		r_index(&r)
-		r_index(&r)      // collision bound
+		n.back = r_index(&r)
+		n.front = r_index(&r)
+		r_index(&r)      // the next node on the same plane
+		n.collision = r_index(&r)
 		r_index(&r)      // render bound
 		// UT2004: a bounding sphere. Packages before version 126 are taken to keep two; none
 		// was at hand to check, and all of UT2004's own maps are 126 to 128.
 		if is_ue2(p) do r_take(&r, 16 if p.version >= 126 else 32)
-		r_index(&r)      // zones
-		r_index(&r)
+		n.zone[0] = r_index(&r)
+		n.zone[1] = r_index(&r)
 		n.count = int(r_u8(&r))
 		r_take(&r, 8)    // leaves
 		if is_ue2(p) do r_take(&r, 12)   // UT2004: section, first vertex, lightmap
@@ -170,8 +207,29 @@ read_model :: proc(p: ^Package, e: ^Export) -> (m: Model, ok: bool) {
 	m.verts = verts
 	r_i32(&r)   // shared sides
 	// A brush's model has no zones and its Polys reference comes next; the level's model has
-	// zones, and nothing past them is needed.
-	if r_i32(&r) == 0 do m.polys = r_index(&r)
+	// zones.
+	m.zones = r_i32(&r)
+	if m.zones == 0 do m.polys = r_index(&r)
+	// UT99 levels: on to the collision hulls (layout checked on the game's own maps).
+	// A copy of the reader: the hulls are only for checks, and a level drawn needs none of it.
+	if t := r; m.zones > 0 && !is_ue2(p) {
+		for _ in 0 ..< m.zones {
+			r_index(&t)       // zone actor
+			r_take(&t, 16)    // connectivity, visibility
+		}
+		r_index(&t)           // Polys
+		for _ in 0 ..< read_count(&t, 26) {   // lightmaps
+			r_take(&t, 16)    // data offset, pan
+			r_index(&t)       // clamps
+			r_index(&t)
+			r_take(&t, 12)    // scales, light actors
+		}
+		r_take(&t, read_count(&t, 1))         // light bits
+		r_take(&t, read_count(&t, 25) * 25)   // bounds
+		hulls := make([]i32, read_count(&t, 4), context.temp_allocator)
+		for &h in hulls do h = i32(r_i32(&t))
+		if !t.bad do m.hulls = hulls
+	}
 	if r.bad do return m, false
 	m.sound = model_sound(&m)
 	return m, true

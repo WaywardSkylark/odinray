@@ -182,3 +182,48 @@ unr_export_file_beside_the_t3d_and_never_over_a_stranger :: proc(t: ^testing.T) 
 	after, _ := os.read_entire_file(t3d, context.temp_allocator)
 	testing.expect(t, string(before) == string(after), "and nothing is written when it is refused")
 }
+
+// The game's own walk down the compiled level: every start, light and pickup in the air (zone 1,
+// no rock), and the floor under a start solid rock with a hull, so a player stands on it.
+@(test)
+unr_map_points_as_the_game_finds_them :: proc(t: ^testing.T) {
+	lvl := unr_level()
+	defer levels.destroy_level(&lvl)
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil {
+		testing.expect(t, false, "the compiled level")
+		return
+	}
+	m, mok := unreal.read_model(&p, world)
+	testing.expect(t, mok && len(m.hulls) > 0, "the compiled level has collision hulls")
+
+	starts := 0
+	for &e in p.exports {
+		class := unreal.export_class(&p, &e)
+		switch class {
+		case "PlayerStart", "Light", "MedBox", "ThighPads":
+		case: continue
+		}
+		props, _ := unreal.export_props(&p, &e)
+		at := unreal.prop_vec(props, "Location")
+		zone, solid := unreal.model_point(&m, at)
+		if class == "ThighPads" {   // buried in the cube on purpose
+			testing.expectf(t, zone == 0 && solid, "the pickup in the cube is in rock: zone %d solid %v", zone, solid)
+			continue
+		}
+		testing.expectf(t, zone == 1 && !solid, "%s at %v is in the air: zone %d solid %v", class, at, zone, solid)
+		if class != "PlayerStart" do continue
+		starts += 1
+		// Its feet are half a player's height below; the floor is 1 unit (48 Unreal units) thick.
+		zone, solid = unreal.model_point(&m, at - {0, 0, 39 + 10})
+		testing.expectf(t, zone == 0 && solid, "the floor under the start is rock the player stands on: zone %d solid %v", zone, solid)
+		zone, solid = unreal.model_point(&m, at - {0, 0, 39 - 1})
+		testing.expectf(t, zone == 1 && !solid, "and just above it is air: zone %d solid %v", zone, solid)
+	}
+	testing.expect(t, starts == 1, "the level's player start")
+}

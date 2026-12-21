@@ -209,11 +209,13 @@ Bsp_Node_Out :: struct {
 	coplanar: int,      // the next node on the same plane, -1 for none
 	leaf:     [2]int,   // the air leaf behind and in front when that side has no child; -1 for rock
 	in_chain: bool,     // a coplanar node, reached only through its chain
+	hull:     int,      // with rock behind: its collision hull's start in Bsp_Tree.hulls; else -1
 }
 
 Bsp_Tree :: struct {
 	nodes:  [dynamic]Bsp_Node_Out,
 	leaves: int,   // air leaves, numbered 0 ..< leaves
+	hulls:  [dynamic]i32,
 }
 
 // The face to split by: few cut faces first, then an even split, scored on a sample of faces.
@@ -259,7 +261,7 @@ bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
 		first := -1
 		last := chain_from
 		for piece in node_pieces(p.pts) {
-			append(&t.nodes, Bsp_Node_Out{plane = plane, surf = p.surf, pts = piece, front = -1, back = -1, coplanar = -1, leaf = {-1, -1}, in_chain = last >= 0})
+			append(&t.nodes, Bsp_Node_Out{plane = plane, surf = p.surf, pts = piece, front = -1, back = -1, coplanar = -1, leaf = {-1, -1}, in_chain = last >= 0, hull = -1})
 			i := len(t.nodes) - 1
 			if last >= 0 do t.nodes[last].coplanar = i
 			if first < 0 do first = i
@@ -306,7 +308,68 @@ bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
 		n.leaf[1] = t.leaves
 		t.leaves += 1
 	}
+	bsp_hulls(&t)
 	return t
+}
+
+HULL_MAX :: 64                 // the game reads no more planes than this to a hull
+HALF_WORLD :: f64(32768)       // Unreal units: the world's edge, where hulls end
+
+// The collision hull of every node with rock behind it: the game collides with the rock only
+// inside it. Hulls are kept as the game reads them: the nodes whose planes bound the rock (one
+// whose front faces the rock with HULL_FLIP), -1, then the rock's box as six floats (min, max).
+@(private)
+bsp_hulls :: proc(t: ^Bsp_Tree) {
+	t.hulls = make([dynamic]i32, 0, len(t.nodes) * 8, context.temp_allocator)
+	if len(t.nodes) == 0 do return
+	Step :: struct {
+		node:  int,
+		front: bool,   // the rock lies in front of the node
+	}
+	Visit :: struct {
+		node, depth: int,
+		via:         Step,
+	}
+	path := make([dynamic]Step, 0, 64, context.temp_allocator)
+	stack := make([dynamic]Visit, 0, 64, context.temp_allocator)
+	append(&stack, Visit{0, 0, {}})
+	for len(stack) > 0 {
+		v := pop(&stack)
+		resize(&path, v.depth)
+		if v.depth > 0 do path[v.depth - 1] = v.via
+		n := &t.nodes[v.node]
+		if n.front >= 0 do append(&stack, Visit{n.front, v.depth + 1, {v.node, true}})
+		if n.back >= 0 do append(&stack, Visit{n.back, v.depth + 1, {v.node, false}})
+		if n.back >= 0 do continue
+		steps := make([dynamic]Step, 0, len(path) + 1, context.temp_allocator)
+		append(&steps, ..path[:])
+		append(&steps, Step{v.node, false})
+		planes := make([dynamic]Bsp_Plane, 0, len(steps) + 6, context.temp_allocator)
+		for s in steps {
+			pl := t.nodes[s.node].plane
+			append(&planes, Bsp_Plane{-pl.n, -pl.d} if s.front else pl)
+		}
+		for k in 0 ..< 6 {
+			nk: V3
+			nk[k / 2] = 1 if k % 2 == 1 else -1
+			append(&planes, Bsp_Plane{nk, HALF_WORLD})
+		}
+		hull := make([dynamic]i32, 0, len(steps) + 7, context.temp_allocator)
+		lo, hi := V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}, -V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}
+		for i in 0 ..< len(planes) {
+			face := brush_face(planes[:], i)
+			if face == nil do continue
+			for q in face do lo, hi = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}, {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
+			if i < len(steps) do append(&hull, i32(steps[i].node) | (HULL_FLIP if steps[i].front else 0))
+		}
+		if len(hull) == 0 do continue   // no room for rock here
+		// shortcut: past HULL_MAX planes the nearest ones are kept and the hull grows; no level has come close.
+		kept := hull[max(0, len(hull) - HULL_MAX):]
+		n.hull = len(t.hulls)
+		append(&t.hulls, ..kept)
+		append(&t.hulls, -1)
+		for c in ([6]f64{lo.x, lo.y, lo.z, hi.x, hi.y, hi.z}) do append(&t.hulls, transmute(i32)f32(c))
+	}
 }
 
 // The air leaf a point lies in, or -1 inside rock (and for an empty tree).
