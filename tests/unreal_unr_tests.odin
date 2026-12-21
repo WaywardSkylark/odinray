@@ -24,18 +24,23 @@ unr_box :: proc(lvl: ^levels.Level, lo, hi: scene.Vec3) {
 }
 
 // A 4 x 1 x 4 floor; on it a cube and a box through the cube's side, their tops and two sides on
-// one plane; a player start, a light, a pickup in the air and one buried in the cube.
+// one plane; a stack of two boxes whose corners lie 0.0024 Unreal units apart, so they weld; a
+// player start, a light, a pickup in the air and one buried in the cube, a jump pad and a teleporter.
 @(private = "file")
 unr_level :: proc() -> levels.Level {
 	lvl: levels.Level
 	unr_box(&lvl, {0, 0, 0}, {4, 1, 4})
 	unr_box(&lvl, {1, 1, 1}, {2, 2, 2})
 	unr_box(&lvl, {1.5, 1, 1}, {2.5, 2, 2})
+	unr_box(&lvl, {3.2, 1, 0.2}, {3.7, 1.5, 0.7})
+	unr_box(&lvl, {3.2 + 0.00005, 1.5, 0.2}, {3.7, 2, 0.7})
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {4, 2, 4}, true
 	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
 	append(&lvl.lights, levels.Point_Light{position = {2, 1.8, 3}, color = {1, 1, 1}, brightness = 1})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {3, 1.2, 1}})
 	append(&lvl.items, levels.Level_Item{kind = .Armor, position = {1.2, 1.5, 1.5}})
+	append(&lvl.jumps, levels.Jump{position = {0.5, 1, 3.5}, landing = {0.5, 1, 0.5}})
+	append(&lvl.teleports, levels.Teleport{position = {0.5, 1, 2}, destination = {2.5, 1.5, 3.5}, forward = {0, 0, 1}})
 	return lvl
 }
 
@@ -50,7 +55,8 @@ unr_map_reads_back_as_the_level :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "the map reads: %s", message)
 
 	// Air meets rock over the room's inside (8 x 6 x 8: the level and 2 units round it) and the
-	// solids' faces outside each other: floor 48, less 1.5 under the joined boxes, which show 6.5.
+	// solids' faces outside each other: floor 48, less 1.5 under the joined boxes, which show 6.5,
+	// and the stack shows 2 more (its four sides and top, less the floor under it).
 	area := f32(0)
 	faces := 0
 	for &m in out.models {
@@ -64,7 +70,7 @@ unr_map_reads_back_as_the_level :: proc(t: ^testing.T) {
 			faces += 1
 		}
 	}
-	want := f32(2 * (64 + 48 + 48) + 48 - 1.5 + 6.5)
+	want := f32(2 * (64 + 48 + 48) + 48 - 1.5 + 6.5 + 2)
 	testing.expectf(t, faces > 0 && abs(area - want) < 0.05, "walls of %v square units, want %v (%d faces)", area, want, faces)
 
 	if len(out.spawns) == 1 {
@@ -76,6 +82,29 @@ unr_map_reads_back_as_the_level :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, len(out.lights) == 1, "one light, got %d", len(out.lights))
 	testing.expectf(t, len(out.items) == 2, "two pickups, got %d", len(out.items))
+
+	// The stack's corners: one point each, none a weld's width from another.
+	for &m in out.models {
+		if m.name != "world" do continue
+		for p, i in m.positions do for q in m.positions[i + 1:] {
+			d := maths.length(p - q) * 48
+			testing.expectf(t, d == 0 || d > 0.01, "two points %v apart: %v and %v", d, p, q)
+		}
+	}
+	if len(out.jumps) == 1 {
+		testing.expectf(t, maths.length(out.jumps[0].position - {0.5, 1, 3.5}) < 1e-3, "the pad stands where it was: %v", out.jumps[0].position)
+		testing.expectf(t, maths.length(out.jumps[0].landing - {0.5, 1, 0.5}) < 1e-3, "and lands where it did: %v", out.jumps[0].landing)
+	} else {
+		testing.expectf(t, false, "one jump pad, got %d", len(out.jumps))
+	}
+	if len(out.teleports) == 1 {
+		tp := out.teleports[0]
+		testing.expectf(t, maths.length(tp.position - {0.5, 1, 2}) < 1e-3, "the teleporter stands where it was: %v", tp.position)
+		testing.expectf(t, maths.length(tp.destination - {2.5, 1.5, 3.5}) < 1e-3, "and sends to the same place: %v", tp.destination)
+		testing.expectf(t, maths.length(tp.forward - {0, 0, 1}) < 1e-3, "facing the same way: %v", tp.forward)
+	} else {
+		testing.expectf(t, false, "one teleporter, got %d", len(out.teleports))
+	}
 }
 
 // The zone number a map's actor of this class stands in (from its Region), and its leaf.
@@ -126,8 +155,8 @@ unr_map_puts_air_in_zone_one_and_rock_in_zone_zero :: proc(t: ^testing.T) {
 	}
 	brushes := 0
 	for &e in p.exports do if unreal.export_class(&p, &e) == "Brush" do brushes += 1
-	testing.expectf(t, brushes == 5, "the builder, the room and three solids as brushes for UnrealEd: %d", brushes)
-	testing.expectf(t, len(unreal.read_brushes(&p)) == 5, "and each has its polygons")
+	testing.expectf(t, brushes == 7, "the builder, the room and five solids as brushes for UnrealEd: %d", brushes)
+	testing.expectf(t, len(unreal.read_brushes(&p)) == 7, "and each has its polygons")
 }
 
 @(test)

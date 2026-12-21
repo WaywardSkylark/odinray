@@ -75,13 +75,14 @@ Unr :: struct {
 	surfs:      [dynamic]Unr_Surf,
 	tree:       Bsp_Tree,
 	actors:     [dynamic]int,
+	pool:       Weld_Pool,   // every corner written, so one shared by two brushes is one point
 	class_brush, class_model, class_polys: int,
 }
 
 // The map's bytes (temp allocator); title names it in the game's map list.
 write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	game := quake.Item_Game.UT99
-	u := Unr{w = package_writer()}
+	u := Unr{w = package_writer(), pool = make(Weld_Pool, context.temp_allocator)}
 	w := &u.w
 	pw_name(w, UNR_MARK)
 	u.surfs = make([dynamic]Unr_Surf, 0, 256, context.temp_allocator)
@@ -128,7 +129,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		}
 		polys := make([dynamic]Csg_Poly, 0, len(planes), context.temp_allocator)
 		for pl, i in planes {
-			if pts := brush_face(planes[:], i); pts != nil do append(&polys, Csg_Poly{pts, pl, -1})
+			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts, pl, -1})
 		}
 		if len(polys) < 4 do continue
 		scale := f32(1)
@@ -182,6 +183,36 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		put_end(w, o)
 		append(&u.actors, actor)
 	}
+	// Jump pads and teleporters as the T3D export writes them (see there).
+	half := player_half_height(game)
+	for j, i in lvl.jumps {
+		from := to_unreal(j.position, game) + {0, 0, half}
+		to := to_unreal(j.landing, game)
+		v, _ := quake.jump_arc(from, to, UNREAL_GRAVITY, pad_rise(game))
+		o, actor := unr_actor(&u, "Kicker", fmt.tprintf("Kicker%d", i), from, "Botpack")
+		put_name(w, o, "Event", fmt.tprintf("odinray_land%d", i))
+		put_vector(w, o, "KickVelocity", v)
+		put_bool(w, o, "bKillVelocity", true)
+		put_float(w, o, "CollisionRadius", unreal_scale(game))
+		put_float(w, o, "CollisionHeight", half)
+		put_end(w, o)
+		append(&u.actors, actor)
+		o, actor = unr_actor(&u, "JumpSpot", fmt.tprintf("JumpSpot%d", i), to, "Botpack", fmt.tprintf("odinray_land%d", i))
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+	for t, i in lvl.teleports {
+		o, actor := unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i), to_unreal(t.position, game) + {0, 0, half}, tag = fmt.tprintf("odinray_from%d", i))
+		put_str(w, o, "URL", fmt.tprintf("odinray_to%d", i))
+		put_float(w, o, "CollisionRadius", unreal_scale(game))
+		put_float(w, o, "CollisionHeight", half)
+		put_end(w, o)
+		append(&u.actors, actor)
+		o, actor = unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
+		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
 	for it, i in lvl.items {
 		class := item_class(game, it.kind)
 		if class == "" do continue
@@ -231,6 +262,18 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	for _ in 0 ..< 16 do w_index(o, 0)   // text blocks
 	w_index(o, 0)   // travel info
 	return pw_bytes(w, UNR_VERSION)
+}
+
+// A brush face's corners welded to those written before, without repeats (temp allocator).
+@(private)
+unr_weld :: proc(pool: ^Weld_Pool, pts: []V3) -> []V3 {
+	if pts == nil do return nil
+	f := make([]scene.Vec3, len(pts), context.temp_allocator)
+	for p, i in pts do f[i] = weld_point(pool, to_f32(p))
+	welded := weld_polygon(f)
+	out := make([]V3, len(welded), context.temp_allocator)
+	for p, i in welded do out[i] = to_v3(p)
+	return out
 }
 
 // A box's six faces, outward, each wound anticlockwise about its normal.
@@ -361,14 +404,14 @@ put_scale :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name: string) {
 // An actor at an Unreal point: state frame and the properties all actors have, then the caller's
 // own; the caller ends them with put_end.
 @(private)
-unr_actor :: proc(u: ^Unr, class, name: string, at: scene.Vec3, pkg := "Engine") -> (o: ^[dynamic]u8, actor: int) {
+unr_actor :: proc(u: ^Unr, class, name: string, at: scene.Vec3, pkg := "Engine", tag := "") -> (o: ^[dynamic]u8, actor: int) {
 	w := &u.w
 	class_ref := pw_class(w, pkg, class)
 	actor = pw_export(w, class_ref, name, RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
 	o = pw_data(w, actor)
 	put_state_frame(o, class_ref)
 	put_object(w, o, "Level", u.info)
-	put_name(w, o, "Tag", class)
+	put_name(w, o, "Tag", tag if tag != "" else class)
 	leaf := bsp_leaf_at(&u.tree, to_v3(at))
 	put_region(w, o, "Region", u.info, leaf, 1 if leaf >= 0 else 0)
 	put_vector(w, o, "Location", at)
@@ -399,7 +442,7 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 	pools := make([]int, len(u.tree.nodes), context.temp_allocator)
 	for n, i in u.tree.nodes {
 		pools[i] = len(verts)
-		for p in n.pts do append(&verts, add(&points, &point_at, p))
+		for p in n.pts do append(&verts, add(&points, &point_at, to_v3(weld_point(&u.pool, to_f32(p)))))
 	}
 
 	o := pw_data(w, world)
