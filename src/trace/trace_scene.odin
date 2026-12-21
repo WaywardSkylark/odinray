@@ -296,9 +296,6 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 		}
 	}
 	snap.scene.use_bvh = eff_bvh
-	if eff_bvh {
-		snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
-	}
 	snap.scene.has_sun = false
 	if len(s.lights) > 0 {
 		snap.scene.has_sun = true
@@ -319,6 +316,9 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	apply_patterns(&snap.scene)
 	own_heightfields(&snap.scene, cache)
 	own_meshes(&snap.scene, s, mesh_cache)
+	// After the meshes are attached: a mesh's box comes from its data, and without it every
+	// mesh got an empty box and the tree hid them all.
+	if eff_bvh do snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
 	return snap
 }
 

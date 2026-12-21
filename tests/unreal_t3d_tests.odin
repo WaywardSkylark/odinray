@@ -29,6 +29,20 @@ t3d_room :: proc() -> scene.Scene {
 	return s
 }
 
+// A lamp that lights a room in odinray lights it in the game: seen in UT99, a lamp of 13 at
+// LightRadius 27 and LightBrightness 77 lit the Red Room evenly; radius 8 left it black and
+// radius 48 at 123 washed it out.
+@(test)
+t3d_lamp_reach_lights_a_room :: proc(t: ^testing.T) {
+	bright, radius := unreal.unreal_light(13 * levels.LAMP_LIGHT, .UT99)
+	testing.expect_value(t, radius, f32(27))
+	testing.expect_value(t, bright, f32(77))
+	_, wide := unreal.unreal_light(13 * levels.LAMP_LIGHT, .UT2004)
+	testing.expect(t, wide > radius, "UT2004's bigger units need a longer reach")
+	weak, _ := unreal.unreal_light(0.001, .UT99)
+	testing.expect_value(t, weak, f32(32))   // never so dim the editor shows nothing
+}
+
 @(test)
 t3d_units_and_yaw_turn_back :: proc(t: ^testing.T) {
 	p := scene.Vec3{1.5, 2, -3}

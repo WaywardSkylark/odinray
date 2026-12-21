@@ -24,6 +24,19 @@ player_half_height :: proc(game: quake.Item_Game) -> f32 {
 	return 44 if game == .UT2004 else 39
 }
 
+// An odinray lamp as Unreal's LightBrightness and LightRadius. odinray's lamp fades with the
+// square of the distance and never quite ends; Unreal's ends at 25 * (LightRadius + 1) units. The
+// reach is where the lamp has faded to FAINT of its strength one unit away, so a lamp that lights
+// a room in odinray lights it in the game (a reach from Quake's light value left levels dark).
+UNREAL_LIGHT_FAINT :: f32(0.06)
+unreal_light :: proc(brightness: f32, game: quake.Item_Game) -> (bright, radius: f32) {
+	lamp := brightness / levels.LAMP_LIGHT   // the lamp's own brightness
+	reach := math.sqrt(max(lamp, 0) / UNREAL_LIGHT_FAINT) * unreal_scale(game)
+	radius = clamp(math.round(reach / 25) - 1, 1, 255)
+	bright = clamp(math.round(brightness * 160), 32, 255)   // seen in UT99: 128 reads dim, 256 washes a room out
+	return
+}
+
 // Export a level as <stem>.t3d beside out_path (a .bsp path, as the other games are given).
 // On success message lists what was left out ("" when nothing); either way the caller owns it.
 export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game) -> (ok: bool, message: string) {
@@ -87,10 +100,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 	}
 
 	for l, i in lvl.lights {
-		bright := clamp(math.round(l.brightness * 128), 1, 255)
-		// Quake's light value (300 per brightness) is roughly its reach in Quake units.
-		reach := l.brightness * 300 * unreal_scale(game) / quake.Q1_SCALE
-		radius := clamp(math.round(reach / 25) - 1, 1, 255)   // Unreal's reach is 25 * (LightRadius + 1)
+		bright, radius := unreal_light(l.brightness, game)
 		hue, sat := light_hue(l.color)
 		class := "Spotlight" if l.spot > 0 else "Light"
 		fmt.sbprintf(w, "Begin Actor Class=%s Name=%s%d\n", class, class, i)

@@ -1754,6 +1754,11 @@ mesh_cube_hits_like_a_box :: proc(t: ^testing.T) {
 		return sum / f32(len(out))
 	}
 	testing.expectf(t, abs(render(&box_scene) - render(&mesh_scene)) < 2, "mesh and box render differ")
+
+	// Enough things for the renderer to sort them into a tree: the meshes must still show
+	// (their boxes were once taken before their data was attached, and all of them vanished).
+	for k in 0 ..< 4 do _ = scene.add_node(&mesh_scene, "Far", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, -60 - 4 * f32(k), 0}, mesh_mat)
+	testing.expectf(t, abs(render(&box_scene) - render(&mesh_scene)) < 2, "meshes vanish once there are enough for a tree")
 }
 
 @(test)
