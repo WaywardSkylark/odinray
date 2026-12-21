@@ -55,10 +55,11 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --tab1           with --panel: show the Look tab
   --tab2           with --panel: show the Add tab
   --tab3           with --panel: show the Sky tab
-  --tab4           with --panel: show the Paint tab (--tab8: Textures)
+  --tab4           with --panel: show the Paint tab
   --tab5           with --panel: show the Rig tab
   --tab6           with --panel: show the Level tab
   --tab7           with --panel: show the Shape tab
+  --tab8           with --panel: show the Textures tab
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
