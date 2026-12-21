@@ -59,6 +59,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --tab5           with --panel: show the Rig tab
   --tab6           with --panel: show the Level tab
   --tab7           with --panel: show the Shape tab
+  --tab8           with --panel: show the Textures tab
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
@@ -1141,6 +1142,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		selected = look_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_PAINT:
 		selected = paint_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_TEXTURES:
+		selected = textures_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_RIG:
 		selected = rig_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SKY:
@@ -1280,6 +1283,8 @@ main :: proc() {
 			panel_tab, tab_asked = panellayout.TAB_ADD, true
 		case "--tab4":   // with --panel: show the Paint tab
 			panel_tab, tab_asked = panellayout.TAB_PAINT, true
+		case "--tab8":   // with --panel: show the Textures tab
+			panel_tab, tab_asked = panellayout.TAB_TEXTURES, true
 		case "--tab5":   // with --panel: show the Rig tab
 			panel_tab, tab_asked = panellayout.TAB_RIG, true
 		case "--tab6":   // with --panel: show the Level tab
@@ -2182,7 +2187,7 @@ main :: proc() {
 		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
-		paint_mode := panel_tab == panellayout.TAB_PAINT && !edit.on
+		paint_mode := (panel_tab == panellayout.TAB_PAINT || tiles_mode()) && !edit.on   // a brush, or tiles
 		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
 		sculpt_now := false
 		if panel_tab == panellayout.TAB_SHAPE && !edit.on && sculpt_mode {
@@ -2196,7 +2201,7 @@ main :: proc() {
 			// orbits.  It never selects, grabs or edits a shape.
 			grabbing = false
 			click_part = 0
-			if n := scene.find_node(&s, selected); n != nil && !n.hidden && paint_kind == .Tiles {
+			if n := scene.find_node(&s, selected); n != nil && !n.hidden && tiles_mode() {
 				// Tiles: a press on a face of the model puts the picked tile on it; while laying flat,
 				// it is one of the three points instead.
 				if ref, is_mesh := mesh_ref_of(n); is_mesh && scene.find_mesh(&s, ref.mesh) != nil && tile_lay > 0 {
@@ -2390,7 +2395,7 @@ main :: proc() {
 		}
 		if colour_stroke.on {
 			// The colour brush: dabs along the drag; letting go makes the stroke one undo step.
-			if !input.held || !paint_mode || paint_kind != .Colours {
+			if !input.held || !paint_mode || tiles_mode() || paint_kind != .Colours {
 				colour_stroke_end(&s, &history)
 				changed = true
 			} else if (input.drag_x != 0 || input.drag_y != 0) && !over_panel {
@@ -2405,7 +2410,7 @@ main :: proc() {
 		}
 		if tile_sweeping {
 			// Still held after tiling a face: faces the pointer moves onto get the tile too, in the same step.
-			if !input.held || !paint_mode || paint_kind != .Tiles {
+			if !input.held || !tiles_mode() {
 				tile_sweeping = false
 			} else if (input.drag_x != 0 || input.drag_y != 0) && !over_panel {
 				if n := scene.find_node(&s, selected); n != nil {

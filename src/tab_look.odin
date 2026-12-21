@@ -46,27 +46,10 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 		if m.pattern.color_b == {} do m.pattern.color_b = m.color * 0.3   // a second colour that shows
 		if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22, 0}
 	}
-	// A picture on the material, in place of a pattern: from a file, or drawn here.
-	pic_w, draw_w := 62, 44   // room for each label; None takes the rest
-	draw_new := false
-	if ui.button(c, 320, X, y + 122, pic_w, 18, "Picture...") do request_file_dialog(.Material_Picture, "")
-	ui.tooltip(c, X, y + 122, pic_w, 18, "Put a picture from a file on it; Size sets how big it shows")
-	if ui.button(c, 321, X + pic_w + 2, y + 122, draw_w, 18, "Draw...") {
-		// A picture drawn here already is opened again; anything else gets a new one.
-		if m.pattern.kind != .Picture || !texture.texture_is_painted(scene.picture_name(m.pattern.picture)) {
-			m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = look_new_picture(m.color)}
-		}
-		draw_new = true
-	}
-	ui.tooltip(c, X + pic_w + 2, y + 122, draw_w, 18, "Draw its picture: a new one, 64 by 64 pixels, or the one drawn here before")
-	none_x := X + pic_w + draw_w + 4
-	if ui.button(c, 322, none_x, y + 122, X + W - ui.SHADOW - none_x, 18, "None", nil, m.pattern.kind == .Picture) do m.pattern.kind = .None
-	ui.tooltip(c, none_x, y + 122, X + W - ui.SHADOW - none_x, 18, "Take the picture off")
-	scene.set_material(s, history, n.material, m, dragging = (c.pointer.down && !c.pointer.pressed || ui.color_picking(c)) && !draw_new)   // one drag or picker, one undo step
-	if draw_new && flat_open_material(s, int(n.material)) {
-		show_tool(panellayout.TAB_PAINT)   // the editor uses the Paint drawer's colour and brush
-		paint_kind = .Picture
-	}
+	// Pictures on the material are in Textures; this takes a beginner there.
+	if ui.button(c, 327, X, y + 122, W, 18, "Picture: in Textures...") do textures_show(.Picture)
+	ui.tooltip(c, X, y + 122, W, 18, "Put a picture from a file on it, or draw one, in the Textures tool")
+	scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed || ui.color_picking(c))   // one drag or picker, one undo step
 	shared := 0
 	for other in s.nodes do if other.material == n.material && !other.hidden do shared += 1
 	if shared > 1 && ui.button(c, 86, X, y + 142, W, 18, "Own copy") {

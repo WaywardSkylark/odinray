@@ -46,13 +46,12 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
 	target := paint_target_of(s, n)
 	// What a drag paints: a picture, the corner colours, or whole tiles. The chosen one is orange.
-	kinds := [Paint_Kind]string{.Picture = "Picture", .Colours = "Colours", .Tiles = "Tiles"}
+	kinds := [Paint_Kind]string{.Picture = "Picture", .Colours = "Colours"}
 	kind_tips := [Paint_Kind]string{
 		.Picture = "Paint a picture on the model with a soft brush",
 		.Colours = "Paint the model's colours at its corners: they blend across each face, like Prelight's light",
-		.Tiles   = "Put tiles from one small picture on faces, by clicking them",
 	}
-	kind_w := [Paint_Kind]int{.Picture = 46, .Colours = 46, .Tiles = card.w - 6 - ui.SHADOW - 92}
+	kind_w := [Paint_Kind]int{.Picture = 46, .Colours = card.w - 6 - ui.SHADOW - 46}
 	kx := card.x + 3
 	for kind in Paint_Kind {
 		r := ui.Rect{kx, card.y + 2, kind_w[kind], 13}
@@ -72,51 +71,33 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		switch target {
 		case .Paintable:
 			if paint_kind == .Picture {
-				// Where the faces sit on the picture: the editor opens in place of the brush.
-				places := ui.Rect{fix.x, fix.y, (fix.w - 2) / 2, fix.h}
-				if ui.block_button(c, 297, places, "Places..." if !places_open else "Places: done", ui.COLORS.accent if places_open else ui.COLORS.button) {
-					places_open = !places_open
-					if places_open {
-						flat.open = false
-						if ref, is_mesh := mesh_ref_of(n); is_mesh do places_prepare(s, history, ref.mesh)
-					}
-				}
-				ui.tooltip(c, places.x, places.y, places.w, places.h, "Move, turn, scale or flip where the faces sit on the picture")
-				// The picture laid flat over the view, to draw on pixel by pixel.
-				flat_r := ui.Rect{places.x + places.w + 2, fix.y, fix.w - places.w - 2, fix.h}
-				if ui.block_button(c, 310, flat_r, "Edit flat...", ui.COLORS.accent if flat.open else ui.COLORS.button) {
-					if flat.open do flat_close(s, history)
-					else do flat_open(s, history, n)
-				}
-				ui.tooltip(c, flat_r.x, flat_r.y, flat_r.w, flat_r.h, "Show the picture flat and big, to draw on it with Pencil, Line and Fill")
+				// Places and Edit flat live in Textures now; this takes a painter there.
+				if ui.block_button(c, 323, fix, "Edit flat, Places...") do textures_show(.Picture)
+				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Edit flat and Places are in the Textures tool")
 			} else {
 				prelight_row(c, s, history, n, fix)
 			}
 		case .Convertible:
-			if ui.block_button(c, 124, fix, "Make it paintable", ui.COLORS.hover) {
-				if make_editable(s, history, n.id) {
-					edit_message = fmt.bprintf(edit_message_buf[:], "%s is a model now: drag on it to paint", n.name)
-				}
-			}
-			ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Turn this shape into a model of the same form, which takes paint (one undo step)")
+			make_paintable_button(c, s, history, n, fix)
 		case .Unpaintable:
 			ui.text_at(c, card, fix.x + 1, fix.y + 5, "This can't take paint", ui.COLORS.dim)
 		case .None:
 		}
 	}
 
-	if paint_kind == .Picture && places_open && target == .Paintable {
-		places_panel(c, s, history, n)
-		return selected
-	}
 	if paint_kind == .Colours {
 		colours_panel(c)
 		return selected
 	}
-	if paint_kind == .Tiles {
-		tiles_panel(c, s, history, n if target == .Paintable else nil)
-		return selected
-	}
+	brush_rows(c)
+	return selected
+}
+
+// Colour, Brush size, Soft and Opacity, under the card: the brush that paints the model, and
+// that Edit flat draws with.
+brush_rows :: proc(c: ^ui.Context) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
 	paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
 
 	// Brush size: four dots, the chosen one pushed in.
@@ -135,8 +116,6 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	paint_opacity = ui.slider(c, 122, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H,
 		"Opacity", paint_opacity, 0.05, 1)
 	ui.tooltip(c, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H, "How much each stroke covers what is under it")
-
-	return selected
 }
 
 // Prelight and Clear, on the card's bottom row: the scene's light baked into the model's corner

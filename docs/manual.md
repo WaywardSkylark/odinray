@@ -19,8 +19,8 @@ starts again whenever you move the camera.
   and **Keys** (the same as F1). In the middle it counts the scene's **Triangles** and the
   selected thing's; type a number in **Budget** and the count turns red when the scene goes over
   it (blank or `off` turns the budget off; it is saved with the scene).
-- **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Rig, Sky
-  and Level. While you edit a shape's points the other tools are greyed out.
+- **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Textures
+  (its button reads **Tex**), Rig, Sky and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
   controls. Shape and Look ask you to click a thing first when nothing is selected. Click the
   tool that is already on to fold the drawer away for a bigger picture; click any tool to open
@@ -304,12 +304,8 @@ The Look drawer sets the selected thing's material.
   see-through like glass, and **Glow** makes it give off light.
 - The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
   it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
-- A picture can take the pattern's place. **Picture...** puts a picture from a file on it;
-  **Draw...** makes a new 64 by 64 picture in the material's colour and opens it flat on the
-  Paint tool to draw on (see **Edit flat** under Paint), and opens it again later; **None** takes the picture off. The
-  picture is laid across each face the way it looks (floors from above, walls upright), one copy
-  every two units at **Size** 1. It shows in the view and in **Render!**, a drawn picture is saved
-  as a PNG beside the scene, and level exports use it for the material's game texture.
+- A picture can take the pattern's place: **Picture: in Textures...** opens the Textures tool,
+  where it is put on (see **Textures**).
 - Things that share a material change together. **Own copy** (shown when they share one) gives
   the selected thing its own copy, so changes stop affecting the others.
 
@@ -327,8 +323,8 @@ The Look drawer sets the selected thing's material.
 - A model with no picture gets a white one. Saving the scene writes painted pictures as PNG files
   beside it and never changes the original picture file.
 
-The card's top line chooses what a drag paints: **Picture** (the brush above), **Colours** or
-**Tiles**.
+The card's top line chooses what a drag paints: **Picture** (the brush above) or **Colours**.
+On Picture, **Edit flat, Places...** opens the Textures tool, where those are.
 
 - **Colours** paints a colour at each corner of the model's faces; the colours blend across each
   face. The drawer has the colour, the brush size and **Strength**. **Prelight** on the card
@@ -337,25 +333,40 @@ The card's top line chooses what a drag paints: **Picture** (the brush above), *
   **Shadows** and **Grey** choose whether Prelight casts shadows and whether it keeps the light's
   colour. To prelight only some faces, pick them in edit mode, leave it, and the button reads
   **Prelight picked**. glTF files keep the colours; OBJ, Quake models and levels do not.
-- **Tiles** textures a model from one small sheet of square tiles. Click a tile on the sheet,
-  then click faces of the model (or drag across several): each face shows the whole tile.
-  **Turn** and **Mirror** change the faces just done and the next ones; **Size** sets the tile to
-  8, 16 or 32 pixels. Drag on the big tile to draw its pixels in the paint colour. **Lay flat**
-  spreads one tile over a stretch of faces: click where its top left, top right and bottom left
-  corners go. **Load tile picture...** uses your own picture (8 to 256 pixels a side) as the
-  sheet, and **16 colours** / **256 colours** bring the sheet down to that many.
-- **Places...** (on Picture) shows the model's picture with the outlines of its faces on it:
+
+## Textures
+
+The Textures tool holds the pictures on things. Its card names the selected thing; its top line
+chooses **Picture** or **Tiles**. A sphere, box, tube, ring or cone needs **Make it paintable**
+before Places, Edit flat or Tiles (a picture on its material needs nothing).
+
+- **Picture...** puts a picture from a file on the thing's material, in place of its pattern;
+  **Draw...** makes a new 64 by 64 picture in the material's colour and opens it in **Edit flat**,
+  and opens it again later; **None** takes the picture off. **Size** sets how big it shows: the
+  picture is laid across each face the way it looks (floors from above, walls upright), one copy
+  every two units at Size 1, and repeats across bigger faces. Things that share a material change
+  together (**Own copy** in Look gives one its own). The picture shows in the view and in
+  **Render!**, a drawn picture is saved as a PNG beside the scene, and level exports use it for
+  the material's game texture. Each change or Size drag is one undo step.
+- **Places...** (on a model) shows the model's picture with the outlines of its faces on it:
   the faces picked in edit mode, or all of them. Drag to move them, in steps of the **Grid**;
   **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.
-- **Edit flat...** (on Picture) lays the model's picture flat in a big box over the view, to
+- **Edit flat...** (on a model) lays the model's picture flat in a big box over the view, to
   draw on it pixel by pixel. Turn the wheel to zoom and drag with the middle button to move it;
   **Fit** shows all of it again. **Pencil** draws with the brush, **Line** draws a straight line
   from where you press to where you let go, **Fill** fills an area of one colour, and **Pick
-  colour** takes a pixel's colour for the paint. They use the drawer's colour, brush size,
-  **Soft** and **Opacity**. Every stroke shows on the model at once and is one undo step.
+  colour** takes a pixel's colour for the paint. They use the colour, brush size, **Soft** and **Opacity**
+  that the drawer shows while it is open (the same as Paint's), and the tray's colours. Every stroke shows on the model at once and is one undo step.
   **Repeat** shows the picture 3 by 3, to check that its edges meet without a seam;
   **Outlines** shows where the faces sit; **16 colours** and **256 colours** bring the picture
   down to that many. **Done** closes it.
+- **Tiles** textures a model from one small sheet of square tiles. Click a tile on the sheet,
+  then click faces of the model (or drag across several): each face shows the whole tile.
+  **Turn** and **Mirror** change the faces just done and the next ones; **Size** sets the tile to
+  8, 16 or 32 pixels. Drag on the big tile to draw its pixels in the paint colour (the tray's colours pick it). **Lay flat**
+  spreads one tile over a stretch of faces: click where its top left, top right and bottom left
+  corners go. **Load tile picture...** uses your own picture (8 to 256 pixels a side) as the
+  sheet, and **16 colours** / **256 colours** bring the sheet down to that many.
 
 ## Rig
 

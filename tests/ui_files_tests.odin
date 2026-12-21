@@ -153,17 +153,18 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 
 @(test)
 panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
-	want := [7]string{"Add", "Shape", "Look", "Paint", "Rig", "Sky", "Level"}
-	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tools are Add, Shape, Look, Paint, Rig, Sky, Level")
+	want := [8]string{"Add", "Shape", "Look", "Paint", "Textures", "Rig", "Sky", "Level"}
+	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tools are Add, Shape, Look, Paint, Textures, Rig, Sky, Level")
 	testing.expect(t, panellayout.TAB_ADD == 0 && panellayout.TAB_SHAPE == 1 && panellayout.TAB_LOOK == 2 &&
-		panellayout.TAB_PAINT == 3 && panellayout.TAB_RIG == 4 && panellayout.TAB_SKY == 5 &&
-		panellayout.TAB_LEVEL == 6, "tool indices match the column order")
+		panellayout.TAB_PAINT == 3 && panellayout.TAB_TEXTURES == 4 && panellayout.TAB_RIG == 5 && panellayout.TAB_SKY == 6 &&
+		panellayout.TAB_LEVEL == 7, "tool indices match the column order")
 	tray := panellayout.tray_y(panellayout.MIN_H)
 	for name, i in want {
 		r := panellayout.tool_rect(i)
 		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.TOOL_W, "tool %s fits the column width", name)
 		testing.expectf(t, r.y >= panellayout.TOP_H && r.y + r.h + ui.SHADOW <= tray, "tool %s sits between the title bar and the tray", name)
-		testing.expectf(t, r.w - 4 >= ui.text_width(name), "tool %s label (%d px) fits %d px", name, ui.text_width(name), r.w - 4)
+		label := panellayout.PANEL_TAB_LABELS[i]
+		testing.expectf(t, r.w - 4 >= ui.text_width(label), "tool %s label (%d px) fits %d px", label, ui.text_width(label), r.w - 4)
 		if i > 0 {
 			prev := panellayout.tool_rect(i - 1)
 			testing.expectf(t, prev.y + prev.h + ui.SHADOW <= r.y, "tool %s clears the one above it", name)

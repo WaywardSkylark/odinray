@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Paint > Picture > Edit flat: the model's picture laid flat in a box over the view, to draw on
+// Textures > Picture > Edit flat: the model's picture laid flat in a box over the view, to draw on
 // pixel by pixel. The wheel zooms, a middle-drag moves it; Pencil, Line, Fill and Pick colour use
 // the drawer's colour, brush size, Soft and Opacity. Each stroke is one undo step and shows on
 // the model at once. Repeat shows the picture 3 by 3, to check that its edges meet.
@@ -40,9 +40,9 @@ FLAT_ROW :: 19
 FLAT_ROWS :: 10
 FLAT_ID :: 300       // 300 to 309
 
-// Whether the editor shows: it is open, and Paint > Picture is the tool (not edit mode).
+// Whether the editor shows: it is open, and Textures > Picture is the tool (not edit mode).
 flat_shown :: proc() -> bool {
-	return flat.open && !edit.on && panel_tab == panellayout.TAB_PAINT && paint_kind == .Picture
+	return flat.open && !edit.on && panel_tab == panellayout.TAB_TEXTURES && texture_kind == .Picture
 }
 
 // Where the box sits: over the view, at its top left, as big as the view allows.

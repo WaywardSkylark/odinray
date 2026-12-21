@@ -52,7 +52,7 @@ want_game_press: bool      // the title bar's Game! (Cancel, Back) button, acted
 CEL_BAND_NAMES :: [scene.CEL_BANDS_MAX - scene.CEL_BANDS_MIN + 1]string{"2 bands", "3 bands", "4 bands", "5 bands"}
 
 // Widget ids for the frame, clear of the tools' own (which stay below 300).
-ID_TOOL :: 600       // 600..606
+ID_TOOL :: 600       // 600..607
 ID_UNDO :: 610
 ID_REDO :: 611
 ID_RENDER :: 612
@@ -338,7 +338,7 @@ draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
 		r := panellayout.tool_rect(i)
 		if r.y + r.h > bottom do break
 		chosen := panellayout.TAB_SHAPE == i if editing else panel_tab == i
-		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], name, chosen, enabled = !editing || chosen) {
+		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], panellayout.PANEL_TAB_LABELS[i], chosen, enabled = !editing || chosen) {
 			// The tool already on, clicked again, folds the drawer away; any tool opens it.
 			if chosen && drawer_open do set_folds(drawer = false, tray = tray_open, shelf = shelf_open)
 			else do show_tool(panellayout.TAB_SHAPE if editing else i)
@@ -568,7 +568,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					used = i + 1
 				}
 			}
-		case panellayout.TAB_PAINT:
+		case panellayout.TAB_PAINT, panellayout.TAB_TEXTURES:   // Edit flat and the tile sheet draw in the paint colour too
 			for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
 				sx := 6 + i * panellayout.PAINT_SWATCH_STEP
 				if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
@@ -634,17 +634,22 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
 	case panellayout.TAB_PAINT:
 		if paint_kind == .Colours && paint_target_of(s, n) == .Paintable do return "Drag on the model to colour its corners; the colours blend across each face. Ctrl+Z undoes a stroke."
-		if paint_kind == .Tiles && tile_lay > 0 {
-			corner := [4]string{"", "top left", "top right", "bottom left"}
-			return fmt.tprintf("Lay flat: click on the model where the tile's %s corner goes. Esc stops.", corner[clamp(tile_lay, 1, 3)])
-		}
-		if paint_kind == .Tiles && paint_target_of(s, n) == .Paintable do return "Click a tile on the sheet, then click faces of the model. Drag across faces to tile a row."
 		switch paint_target_of(s, n) {
 		case .None:        return "Click a thing in the picture to paint it."
 		case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."
 		case .Convertible: return "Press Make it paintable, then drag on it to paint."
 		case .Unpaintable: return "That can't take paint. Click a model or a plain shape."
 		}
+	case panellayout.TAB_TEXTURES:
+		if texture_kind == .Tiles && tile_lay > 0 {
+			corner := [4]string{"", "top left", "top right", "bottom left"}
+			return fmt.tprintf("Lay flat: click on the model where the tile's %s corner goes. Esc stops.", corner[clamp(tile_lay, 1, 3)])
+		}
+		target := paint_target_of(s, n)
+		if texture_kind == .Tiles && target == .Paintable do return "Click a tile on the sheet, then click faces of the model. Drag across faces to tile a row."
+		if target == .None do return "Click a thing to put a picture or tiles on it."
+		if texture_kind == .Tiles && target == .Convertible do return "Press Make it paintable, then click its faces to tile them."
+		return "Put a picture on it from a file, or Draw one. Size sets how big it shows."
 	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
 	case panellayout.TAB_SKY:   return "Pick how good and how big, then press Render! Bigger takes longer."
 	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."
