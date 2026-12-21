@@ -35,7 +35,7 @@ export_folders_default_set_clear_and_missing :: proc(t: ^testing.T) {
 
 	// Set: the odinray folder holds Games/<game>/Maps, Games/<game>/Models and Models, made on use.
 	testing.expect(t, os.make_directory_all(root) == nil, "the test folder")
-	pictures := strings.concatenate({root, "/shots"}, context.temp_allocator)
+	pictures, _ := filepath.join({root, "shots"}, context.temp_allocator)
 	testing.expect(t, os.make_directory_all(pictures) == nil, "the pictures folder")
 	testing.expect(t, app.set_export_folder(.Odinray, root), "remembered in the settings file")
 	testing.expect(t, app.set_export_folder(.Pictures, pictures), "both remembered")
@@ -43,7 +43,8 @@ export_folders_default_set_clear_and_missing :: proc(t: ^testing.T) {
 	want_maps, _ := filepath.join({root, "Games", "Unreal Tournament", "Maps"}, context.temp_allocator)
 	testing.expectf(t, maps == want_maps && os.is_dir(maps), "levels: %s", maps)
 	player, _, _ := app.export_dir(.Player, app.player_game(app.GAME_OA))
-	testing.expectf(t, strings.has_suffix(player, "OpenArena/Models") && os.is_dir(player), "player models: %s", player)
+	want_player, _ := filepath.join({root, "Games", "OpenArena", "Models"}, context.temp_allocator)   // the system's own separators
+	testing.expectf(t, player == want_player && os.is_dir(player), "player models: %s", player)
 	model, _, _ := app.export_dir(.Model)
 	want_model, _ := filepath.join({root, "Models"}, context.temp_allocator)
 	testing.expectf(t, model == want_model, "models: %s", model)
@@ -71,7 +72,7 @@ export_folders_default_set_clear_and_missing :: proc(t: ^testing.T) {
 	testing.expectf(t, next_ok && filepath.base(next) == "odinray-002.png", "the next free number: %s", next)
 
 	// Missing: a plain message, and nothing made anywhere else.
-	gone := strings.concatenate({root, "/gone"}, context.temp_allocator)
+	gone, _ := filepath.join({root, "gone"}, context.temp_allocator)
 	app.set_export_folder(.Odinray, gone)
 	_, missing_ok, why := app.export_dir(.Level, "Quake")
 	testing.expect(t, !missing_ok && strings.contains(why, "missing") && strings.contains(why, gone), "a missing folder is said plainly")
@@ -112,7 +113,8 @@ export_folder_keeps_the_replace_rule :: proc(t: ^testing.T) {
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
 	out, ok, why := app.level_output_path(&s)
-	testing.expectf(t, ok && strings.contains(out, "Games/Unreal Tournament/Maps"), "the level goes in the game's Maps: %s %s", out, why)
+	want_maps, _ := filepath.join({root, "Games", "Unreal Tournament", "Maps"}, context.temp_allocator)
+	testing.expectf(t, ok && filepath.dir(out) == want_maps, "the level goes in the game's Maps: %s %s", out, why)
 	done, message := app.export_level_description(&lvl, "ut99", out, "")
 	delete(message)
 	t3d := strings.concatenate({out[:len(out) - len(".bsp")], ".t3d"}, context.temp_allocator)
