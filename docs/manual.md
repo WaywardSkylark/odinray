@@ -605,8 +605,10 @@ map is still built in UnrealEd. odinray does not play them: that happens in the 
   (a spot stays a spot). Game items become the game's closest pickup. In UT99, for example, the
   shotgun is the flak cannon, the railgun the shock rifle and the BFG the redeemer. In UT2004 the
   link gun stands for lightning and plasma, and adrenaline for regeneration and invisibility.
-  Haste, the hand teleporter (and flight in UT2004) have none and are left out, and so is the
-  sun; the helper says so.
+  Haste, the hand teleporter (and flight in UT2004) have none and are left out; the helper says
+  so. The sun has no Unreal light: in the UT99 `.unr` it becomes an even light over the whole map
+  (with some of the sky's colour), so a sunlit scene is not black, but it casts no shadows. The
+  `.t3d` leaves the sun out.
 - A jump pad becomes a Kicker in UT99 and a UTJumpPad aimed at a JumpSpot in UT2004. Either way it throws
   the player on the same arc the Quake games use, to land at the pad's landing. A teleporter
   becomes a pair of Teleporters: the one on the pad sends the player to the one at the

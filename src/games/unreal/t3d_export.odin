@@ -192,7 +192,8 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> string {
 	none := 0
 	for it in lvl.items do if item_class(game, it.kind) == "" do none += 1
 	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))
-	if lvl.have_sun do append(&parts, "the sun is left out: add lights in UnrealEd")
+	if lvl.have_sun && game == .UT99 do append(&parts, "the sun becomes the .unr's even light, without its shadows; the .t3d leaves it out")
+	else if lvl.have_sun do append(&parts, "the sun is left out: add lights in UnrealEd")
 	if len(parts) == 0 do return ""
 	return strings.join(parts[:], "; ")
 }

@@ -3,6 +3,7 @@
 // data.
 package tests
 
+import "core:math"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -283,4 +284,52 @@ unr_map_lightmaps_hold_each_lamps_shadows :: proc(t: ^testing.T) {
 	testing.expectf(t, listed && lit, "the cube's top sees the lamp: listed %v lit %v", listed, lit)
 	_, listed = unreal.model_lumel(&m, top, U({3.5, 2, 3.5}), faint)
 	testing.expect(t, !listed, "the faint lamp does not reach the cube's top")
+}
+
+// The sun becomes the level's even light, and a spotlight lights only inside its cone.
+@(test)
+unr_map_sun_and_spotlight_cone :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	// Straight down from 2 units up, 20 degrees each way: it lights about 0.7 units round its foot.
+	append(&lvl.lights, levels.Point_Light{position = {4, 3, 4}, color = {1, 1, 1}, brightness = 2, aim = {0, -1, 0}, spot = math.to_radians(f32(20))})
+	ambient :: proc(t: ^testing.T, lvl: ^levels.Level) -> int {
+		data := unreal.write_unr(lvl, "DM-Test")
+		p, ok, message := unreal.read_package(data)
+		defer unreal.destroy_package(&p)
+		defer delete(message)
+		testing.expectf(t, ok, "a UT99 package: %s", message)
+		info := unreal.find_export(&p, "LevelInfo", "LevelInfo0")
+		if info == nil do return -1
+		props, _ := unreal.export_props(&p, info)
+		return unreal.prop_byte(props, "AmbientBrightness")
+	}
+	testing.expect(t, ambient(t, &lvl) == 0, "without a sun the level has no even light")
+	lvl.sun, lvl.have_sun = levels.Sun{dir = {0, 1, 0}, color = {1, 0.9, 0.8}}, true
+	testing.expect(t, ambient(t, &lvl) > 0, "the sun lights the level evenly")
+
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil {
+		testing.expect(t, false, "the compiled level")
+		return
+	}
+	m, _ := unreal.read_model(&p, world)
+	spot := 0
+	for &e, i in p.exports do if unreal.export_class(&p, &e) == "Spotlight" do spot = i + 1
+	floor := -1
+	for s, i in m.surfs do if m.vectors[s.normal].z > 0.99 do floor = i
+	testing.expect(t, spot > 0 && floor >= 0, "the spotlight and the floor")
+	U :: proc(p: scene.Vec3) -> [3]f32 { return unreal.to_unreal(p, .UT99) }
+	lit, listed := unreal.model_lumel(&m, floor, U({4, 1, 4}), spot)
+	testing.expectf(t, listed && lit, "the floor under the spotlight is lit: listed %v lit %v", listed, lit)
+	lit, _ = unreal.model_lumel(&m, floor, U({6, 1, 4}), spot)
+	testing.expect(t, !lit, "the floor 2 units aside, outside its cone, is dark")
 }

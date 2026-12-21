@@ -164,7 +164,9 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		hue, sat := light_hue(l.color)
 		class := "Spotlight" if l.spot > 0 else "Light"
 		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(l.position, game))
-		append(&u.lights, Unr_Light{actor, to_v3(to_unreal(l.position, game)), 25 * (f64(radius) + 1)})
+		ul := Unr_Light{actor = actor, at = to_v3(to_unreal(l.position, game)), reach = 25 * (f64(radius) + 1), cone = -2}
+		if l.spot > 0 do ul.aim, ul.cone = norm3(to_v3(to_unreal_dir(l.aim))), math.cos(f64(l.spot))
+		append(&u.lights, ul)
 		put_byte(w, o, "LightBrightness", int(bright))
 		put_byte(w, o, "LightHue", hue)
 		put_byte(w, o, "LightSaturation", sat)
@@ -231,6 +233,12 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	put_object(w, o, "Level", u.info)
 	put_name(w, o, "Tag", "LevelInfo")
 	put_region(w, o, "Region", u.info, -1, 0)
+	// The level's zone: the sun and sky as an even light everywhere, so a sunlit scene is not black.
+	if bright, hue, sat := unr_ambient(lvl); bright > 0 {
+		put_byte(w, o, "AmbientBrightness", bright)
+		put_byte(w, o, "AmbientHue", hue)
+		put_byte(w, o, "AmbientSaturation", sat)
+	}
 	put_end(w, o)
 
 	o = pw_data(w, summary)
@@ -264,6 +272,21 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	for _ in 0 ..< 16 do w_index(o, 0)   // text blocks
 	w_index(o, 0)   // travel info
 	return pw_bytes(w, UNR_VERSION)
+}
+
+SUN_AMBIENT :: f32(0.35)   // the share of the sun's light that becomes the map's even light
+SKY_AMBIENT :: f32(0.5)    // and of the sky's colour
+AMBIENT_MAX :: 64          // AmbientBrightness at full sun: the game's own maps keep near or under this
+
+// The zone's ambient light for a scene lit by the sun: the sun's colour with some sky; none
+// without a sun (lamps alone light their own rooms).
+unr_ambient :: proc(lvl: ^levels.Level) -> (bright, hue, sat: int) {
+	if !lvl.have_sun do return 0, 0, 0
+	c := lvl.sun.color * SUN_AMBIENT + (lvl.background_color + lvl.background_horizon) * (SKY_AMBIENT / 2)
+	mx := max(c.x, c.y, c.z)
+	if mx <= 0 do return 0, 0, 0
+	hue, sat = light_hue(c / mx)
+	return clamp(int(math.round(mx * AMBIENT_MAX)), 1, 255), hue, sat
 }
 
 // A brush face's corners welded to those written before, without repeats (temp allocator).
