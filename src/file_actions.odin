@@ -204,7 +204,7 @@ GAME_Q1 :: 0
 GAME_Q2 :: 1
 GAME_Q3 :: 2
 GAME_OA :: 3
-GAME_UT99 :: 4     // Unreal Tournament and UT2004: a .t3d map to import in UnrealEd, nothing compiled
+GAME_UT99 :: 4     // Unreal Tournament and UT2004: a .t3d map to import in UnrealEd; UT99 also a .unr to play
 GAME_UT2004 :: 5
 GAME_NAMES := [6]string{"Quake", "Quake II", "Quake III Arena", "OpenArena", "UT99", "UT2004"}   // UT99: Unreal Tournament
 

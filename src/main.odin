@@ -63,7 +63,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
-  --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd) and exit
+  --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), for ut99 also OUT.unr (ready to play), and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
