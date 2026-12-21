@@ -227,3 +227,60 @@ unr_map_points_as_the_game_finds_them :: proc(t: ^testing.T) {
 	}
 	testing.expect(t, starts == 1, "the level's player start")
 }
+
+// A floor with a cube on it, a lamp a little above the cube to one side and a faint one in a far corner: the
+// floor past the cube lies in the cube's shadow, the floor before it is lit, and the faint lamp
+// does not reach the cube's top. Read back from the written map's lightmaps.
+@(test)
+unr_map_lightmaps_hold_each_lamps_shadows :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
+	unr_box(&lvl, {3, 1, 3}, {4, 2, 4})
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 2, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.lights, levels.Point_Light{position = {1, 2.5, 3.5}, color = {1, 1, 1}, brightness = 2})
+	append(&lvl.lights, levels.Point_Light{position = {7.5, 1.2, 0.5}, color = {1, 1, 1}, brightness = 0.001})
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil {
+		testing.expect(t, false, "the compiled level")
+		return
+	}
+	m, mok := unreal.read_model(&p, world)
+	testing.expect(t, mok && len(m.lightmaps) > 0 && len(m.light_bits) > 0, "the level has lightmaps")
+	lamp, faint := 0, 0
+	for &e, i in p.exports {
+		if e.name == "Light0" do lamp = i + 1
+		if e.name == "Light1" do faint = i + 1
+	}
+	testing.expect(t, lamp > 0 && faint > 0, "both lamps are actors")
+
+	// The surface facing up whose plane holds the point (Unreal units).
+	surface_at :: proc(m: ^unreal.Model, at: [3]f32) -> int {
+		for s, i in m.surfs {
+			n := m.vectors[s.normal]
+			b := m.points[s.base]
+			if n.z > 0.99 && abs(at.z - b.z) < 0.5 do return i
+		}
+		return -1
+	}
+	U :: proc(p: scene.Vec3) -> [3]f32 { return unreal.to_unreal(p, .UT99) }
+	floor := surface_at(&m, U({6, 1, 3.5}))
+	top := surface_at(&m, U({3.5, 2, 3.5}))
+	testing.expect(t, floor >= 0 && top >= 0 && floor != top, "the floor and the cube's top are surfaces")
+	for s in m.surfs do testing.expect(t, s.flags & 0x00400000 == 0, "no surface is unlit")
+
+	lit, listed := unreal.model_lumel(&m, floor, U({1.8, 1, 5}), lamp)
+	testing.expectf(t, listed && lit, "the floor before the cube is lit: listed %v lit %v", listed, lit)
+	lit, listed = unreal.model_lumel(&m, floor, U({6, 1, 3.5}), lamp)
+	testing.expectf(t, listed && !lit, "the floor behind the cube is in its shadow: listed %v lit %v", listed, lit)
+	lit, listed = unreal.model_lumel(&m, top, U({3.5, 2, 3.5}), lamp)
+	testing.expectf(t, listed && lit, "the cube's top sees the lamp: listed %v lit %v", listed, lit)
+	_, listed = unreal.model_lumel(&m, top, U({3.5, 2, 3.5}), faint)
+	testing.expect(t, !listed, "the faint lamp does not reach the cube's top")
+}
