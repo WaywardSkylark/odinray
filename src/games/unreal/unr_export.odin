@@ -464,7 +464,7 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_index(o, n.back)
 		w_index(o, n.front)
 		w_index(o, n.coplanar)
-		w_index(o, -1)   // collision bound
+		w_index(o, n.hull)   // collision hull
 		w_index(o, -1)   // render bound
 		w_u8(o, 0)       // zone behind: rock
 		w_u8(o, 1)       // zone in front: air
@@ -501,7 +501,9 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_u32(o, 0xffffffff)
 	}
 	w_index(o, world_polys)
-	for _ in 0 ..< 4 do w_index(o, 0)   // lightmaps, their bits, bounds, hulls
+	for _ in 0 ..< 3 do w_index(o, 0)   // lightmaps, their bits, bounds
+	w_index(o, len(u.tree.hulls))
+	for h in u.tree.hulls do w_i32(o, int(h))
 	w_index(o, u.tree.leaves)
 	for _ in 0 ..< u.tree.leaves {
 		w_index(o, 1)    // zone
