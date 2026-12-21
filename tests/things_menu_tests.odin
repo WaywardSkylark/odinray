@@ -157,6 +157,14 @@ cut_removes_and_paste_brings_back :: proc(t: ^testing.T) {
 	testing.expect_value(t, shown_count(&s), 2)
 	testing.expect(t, sel != 0 && sel != a && sel != b, "the paste is selected")
 	testing.expect_value(t, len(app.selected_also), 1)   // with the other pasted thing
+	testing.expect(t, near(scene.find_node(&s, sel).xform.position, {0, 0, 0}), "a cut's paste goes back where it was")
+
+	// A copy's paste sits aside, and the next one further, so neither hides the original.
+	app.thing_do(&c, &s, &h, .Copy, sel)
+	one := app.thing_do(&c, &s, &h, .Paste, 0)
+	two := app.thing_do(&c, &s, &h, .Paste, 0)
+	testing.expect(t, near(scene.find_node(&s, one).xform.position, scene.DUPLICATE_OFFSET), "a copy's paste sits aside")
+	testing.expect(t, near(scene.find_node(&s, two).xform.position, 2 * scene.DUPLICATE_OFFSET), "the next paste further")
 }
 
 @(private = "file")

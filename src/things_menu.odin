@@ -24,6 +24,7 @@ THING_MENU_KEYS := [Thing_Action]string{
 thing_menu_x, thing_menu_y: int
 thing_menu_on: scene.Node_ID   // the chip right-clicked; 0 for empty shelf space
 thing_clip: scene.Scene        // what Cut and Copy took; Paste puts a fresh copy of it in
+thing_clip_copied: bool        // Copy took it (the original is still there), not Cut
 shelf_rename: scene.Node_ID    // the thing whose chip is a name field, or 0
 shelf_rename_buf: [64]u8
 shelf_rename_len: int
@@ -101,12 +102,16 @@ thing_do :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, a: Thing_Ac
 	case .Copy:
 		scene.destroy(&thing_clip)
 		thing_clip = scene.copy_nodes(s, things)
+		thing_clip_copied = true
 	case .Cut:
 		scene.destroy(&thing_clip)
 		thing_clip = scene.copy_nodes(s, things)
+		thing_clip_copied = false
 		if scene.remove_nodes(s, h, things) do sound.play(.Delete)
 		return select_things(nil)
 	case .Paste:
+		// A copy's paste sits a little off, each one further, so it shows; a cut's goes back where it was.
+		if thing_clip_copied do for &n in thing_clip.nodes do if n.parent == 0 do n.xform.position += scene.DUPLICATE_OFFSET
 		parent := on if is_group(scene.find_node(s, on)) else 0
 		return select_things(scene.paste_nodes(s, h, &thing_clip, parent))
 	case .Duplicate:
