@@ -121,7 +121,7 @@ export_folders_box :: proc(c: ^ui.Context) {
 	r := export_box_rect(c.w, c.h)
 	clip := ui.viewport(c)
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	ui.draw_bevel(c, clip, r, ui.COLORS.bevel_dark, true)
+	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)   // the drawers' colour, so the dark text reads
 	ui.text_at(c, clip, r.x + 6, r.y + 5, "EXPORT FOLDERS", ui.COLORS.text)
 	close_x := r.x + r.w - 44
 	if ui.button(c, EXPORT_BOX_ID + 4, close_x, r.y + 3, 40, 14, "Close") do export_folders_open = false
