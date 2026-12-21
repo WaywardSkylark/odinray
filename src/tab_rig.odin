@@ -294,7 +294,8 @@ rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Histor
 		rig_player_status = rig_export_player(s, n, m^)
 	}
 	ui.tooltip(c, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_SLIDER_H,
-		"Write NAME.pk3 for Quake III or OpenArena beside the scene file")
+		"Write NAME.pk3 for Quake III or OpenArena (beside the scene file unless an odinray folder is set)")
+	export_folder_line(c, .Player, X, panellayout.EXPORT_FOLDER_Y, W, player_game(s.level.game))
 }
 
 rig_player_on: bool
@@ -306,7 +307,8 @@ rig_player_status_buf: [200]u8
 // press, like Save OBJ. Returns the status line.
 rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> string {
 	name := quake3.player_clean_name(n.name, "player")
-	path, _ := filepath.join({filepath.dir(level_output_path()), fmt.tprintf("%s.pk3", name)}, context.temp_allocator)
+	path, path_ok, path_why := export_path(.Player, fmt.tprintf("%s.pk3", name), player_game(s.level.game))
+	if !path_ok do return fmt.bprintf(rig_player_status_buf[:], "%s", path_why)
 	if os.exists(path) && path != export_armed {
 		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
 		return fmt.bprintf(rig_player_status_buf[:], "%s.pk3 is there: press again to replace it", name)

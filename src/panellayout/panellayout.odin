@@ -83,6 +83,11 @@ LOOK_H :: 12
 SHAPE_LAST_ROW_END :: CONTENT_Y + 196
 PANEL_BOTTOM :: CONTENT_Y + 209
 
+// The "To:" line naming where an export writes (Level, Rig's player, the edit panel's Save OBJ):
+// under PANEL_BOTTOM like the round shapes' row, and still above the tray in a 360 px window.
+EXPORT_FOLDER_Y :: PANEL_BOTTOM + 2
+EXPORT_FOLDER_H :: 14
+
 // Round shapes (Sphere, Cylinder, Cone, Torus): the Sides and About target fields share one row
 // below Look at it. They do not fit inside the old PANEL_BOTTOM (267) without shrinking the
 // standard transform rows, so they sit below Look at it and still above the tray in a 360 px window.
@@ -345,6 +350,7 @@ RIG_MOVE_Y :: CONTENT_Y + 116
 RIG_PARTS_Y :: CONTENT_Y + 136
 RIG_LINE_H :: 10
 RIG_EXPORT_Y :: CONTENT_Y + 168
+
 
 
 // The rectangle of tool button `index` in the tool column.

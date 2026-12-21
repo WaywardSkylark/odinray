@@ -22,6 +22,7 @@ Dialog_Request :: enum {
 	Engine_Path,
 	Tile_Sheet,
 	Material_Picture,
+	Export_Folder,   // for export_folder_asking
 }
 
 // What to do after a save succeeds, when the save started from an unsaved-changes prompt.
@@ -38,6 +39,7 @@ File_Outcome_Kind :: enum {
 	Set_Engine_Path,
 	Set_Tile_Sheet,
 	Set_Material_Picture,
+	Set_Export_Folder,
 	Toggle_Sounds,
 	Next_Palette,   // File > Colours: the next panel palette
 	Path_Too_Long,  // the picked path does not fit: refused, never cut short
@@ -175,6 +177,8 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Set_Tile_Sheet, path = path}
 	case .Material_Picture:
 		return File_Outcome{kind = .Set_Material_Picture, path = path}
+	case .Export_Folder:
+		return File_Outcome{kind = .Set_Export_Folder, path = path}
 	}
 	return File_Outcome{kind = .Cancelled}
 }
