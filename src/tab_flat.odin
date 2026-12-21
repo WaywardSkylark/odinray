@@ -35,7 +35,7 @@ Flat :: struct {
 }
 flat: Flat
 
-FLAT_TOOLS_W :: 76   // the tool column at the box's left
+FLAT_TOOLS_W :: 88   // the tool column at the box's left: its longest label, 256 colours, fits in the display font
 FLAT_ROW :: 19
 FLAT_ROWS :: 10
 FLAT_ID :: 300       // 300 to 309
