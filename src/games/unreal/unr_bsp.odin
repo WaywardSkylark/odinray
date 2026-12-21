@@ -1,0 +1,324 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The compiled level of an Unreal map, built here rather than in UnrealEd. First the faces
+// between rock and air: every solid's faces outside the other solids, and the inner walls of the
+// room the level sits in. Then a BSP tree of those faces, one face per node as UnrealEd builds
+// it: rock lies behind every face and air in front, so a point falls to a leaf that is air (in
+// front of its last face) or rock (behind it).
+package unreal
+
+import "core:math"
+
+V3 :: [3]f64
+
+@(private)
+dot3 :: proc(a, b: V3) -> f64 { return a.x * b.x + a.y * b.y + a.z * b.z }
+
+@(private)
+cross3 :: proc(a, b: V3) -> V3 { return {a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x} }
+
+@(private)
+norm3 :: proc(a: V3) -> V3 {
+	l := math.sqrt(dot3(a, a))
+	return a / l if l > 0 else a
+}
+
+// The points p with dot(n, p) = d.
+Bsp_Plane :: struct {
+	n: V3,
+	d: f64,
+}
+
+ON_EPS :: f64(0.01)       // Unreal units: a point this near a plane lies on it
+MIN_AREA :: f64(0.25)     // square Unreal units: smaller pieces of faces are slivers, dropped
+NODE_MAX_VERTS :: 14      // UT99's own maps keep at most 15 points to a node
+
+// A convex polygon on a plane, wound anticlockwise about the plane's normal, from a surface.
+Csg_Poly :: struct {
+	pts:   []V3,
+	plane: Bsp_Plane,
+	surf:  int,
+}
+
+// A convex solid by its outward planes, and the polygons of those faces that can face air.
+Csg_Brush :: struct {
+	planes: []Bsp_Plane,
+	polys:  []Csg_Poly,
+	lo, hi: V3,
+}
+
+@(private)
+Side :: enum { On, Front, Back, Split }
+
+@(private)
+poly_side :: proc(pts: []V3, pl: Bsp_Plane) -> Side {
+	nf, nb := 0, 0
+	for p in pts {
+		d := dot3(pl.n, p) - pl.d
+		if d > ON_EPS do nf += 1
+		else if d < -ON_EPS do nb += 1
+	}
+	switch {
+	case nf == 0 && nb == 0: return .On
+	case nb == 0:            return .Front
+	case nf == 0:            return .Back
+	}
+	return .Split
+}
+
+// A convex polygon cut by a plane, both pieces keeping its winding (temp allocator).
+@(private)
+split_poly :: proc(pts: []V3, pl: Bsp_Plane) -> (side: Side, front, back: []V3) {
+	side = poly_side(pts, pl)
+	switch side {
+	case .On:    return
+	case .Front: return side, pts, nil
+	case .Back:  return side, nil, pts
+	case .Split:
+	}
+	f := make([dynamic]V3, 0, len(pts) + 2, context.temp_allocator)
+	b := make([dynamic]V3, 0, len(pts) + 2, context.temp_allocator)
+	for p, i in pts {
+		q := pts[(i + 1) % len(pts)]
+		dp := dot3(pl.n, p) - pl.d
+		dq := dot3(pl.n, q) - pl.d
+		if dp >= -ON_EPS do append(&f, p)
+		if dp <= ON_EPS do append(&b, p)
+		if (dp > ON_EPS && dq < -ON_EPS) || (dp < -ON_EPS && dq > ON_EPS) {
+			m := p + (q - p) * (dp / (dp - dq))
+			append(&f, m)
+			append(&b, m)
+		}
+	}
+	return .Split, f[:], b[:]
+}
+
+@(private)
+poly_area :: proc(pts: []V3) -> f64 {
+	c: V3
+	for i in 1 ..< len(pts) - 1 do c += cross3(pts[i] - pts[0], pts[i + 1] - pts[0])
+	return math.sqrt(dot3(c, c)) / 2
+}
+
+// The polygon of a convex solid's face i: a huge square on its plane cut by the other planes.
+// nil when the plane bounds nothing.
+brush_face :: proc(planes: []Bsp_Plane, i: int) -> []V3 {
+	n := planes[i].n
+	up: V3 = {0, 0, 1} if abs(n.z) < 0.9 else {1, 0, 0}
+	u := norm3(cross3(up, n))
+	v := cross3(n, u)
+	c := n * planes[i].d
+	BIG :: f64(1 << 20)
+	pts := make([]V3, 4, context.temp_allocator)
+	pts[0], pts[1], pts[2], pts[3] = c - (u + v) * BIG, c + (u - v) * BIG, c + (u + v) * BIG, c + (v - u) * BIG
+	for pl, j in planes {
+		if j == i do continue
+		side, _, back := split_poly(pts, pl)
+		switch side {
+		case .Front, .On: return nil
+		case .Split:      pts = back
+		case .Back:
+		}
+	}
+	if len(pts) < 3 || poly_area(pts) < MIN_AREA do return nil
+	return pts
+}
+
+@(private)
+boxes_touch :: proc(a, b: ^Csg_Brush) -> bool {
+	for k in 0 ..< 3 {
+		if a.lo[k] > b.hi[k] + ON_EPS || b.lo[k] > a.hi[k] + ON_EPS do return false
+	}
+	return true
+}
+
+// The parts of a polygon (on plane own) outside solid b, added to out. A part on one of b's
+// planes facing the same way is inside when b is the later solid, so two solids' faces on one
+// plane count once; facing the other way the two solids touch there and it is inside.
+// A polygon b leaves whole is not cut up: the pieces are kept only when some part lies inside.
+@(private)
+clip_outside :: proc(pts: []V3, own: Bsp_Plane, b: ^Csg_Brush, later: bool, out: ^[dynamic][]V3) {
+	first := len(out)
+	cur := pts
+	for pl in b.planes {
+		side, front, back := split_poly(cur, pl)
+		switch side {
+		case .Front:
+			resize(out, first)
+			append(out, pts)
+			return
+		case .Split:
+			append(out, front)
+			cur = back
+		case .On:
+			if dot3(own.n, pl.n) > 0 && !later {
+				resize(out, first)
+				append(out, pts)
+				return
+			}
+		case .Back:
+		}
+	}
+	// what is left lies inside b
+}
+
+// The faces of a set of convex solids that face air: each solid's polygons outside all the
+// others (temp allocator).
+csg_faces :: proc(brushes: []Csg_Brush) -> [dynamic]Csg_Poly {
+	out := make([dynamic]Csg_Poly, 0, 256, context.temp_allocator)
+	for &a, ai in brushes {
+		for poly in a.polys {
+			frags := make([dynamic][]V3, 0, 4, context.temp_allocator)
+			append(&frags, poly.pts)
+			for &b, bi in brushes {
+				if bi == ai || !boxes_touch(&a, &b) do continue
+				next := make([dynamic][]V3, 0, len(frags), context.temp_allocator)
+				for f in frags do clip_outside(f, poly.plane, &b, bi > ai, &next)
+				frags = next
+				if len(frags) == 0 do break
+			}
+			for f in frags do if poly_area(f) >= MIN_AREA do append(&out, Csg_Poly{f, poly.plane, poly.surf})
+		}
+	}
+	return out
+}
+
+// A polygon with more points than a node takes, as a row of convex pieces sharing its first point.
+@(private)
+node_pieces :: proc(pts: []V3) -> [][]V3 {
+	out := make([dynamic][]V3, 0, 1, context.temp_allocator)
+	if len(pts) <= NODE_MAX_VERTS {
+		append(&out, pts)
+		return out[:]
+	}
+	for start := 1; start < len(pts) - 1; start += NODE_MAX_VERTS - 2 {
+		end := min(start + NODE_MAX_VERTS - 2, len(pts) - 1)
+		piece := make([dynamic]V3, 0, NODE_MAX_VERTS, context.temp_allocator)
+		append(&piece, pts[0])
+		append(&piece, ..pts[start:end + 1])
+		append(&out, piece[:])
+	}
+	return out[:]
+}
+
+Bsp_Node_Out :: struct {
+	plane:    Bsp_Plane,
+	surf:     int,
+	pts:      []V3,
+	front:    int,      // child nodes, -1 for none
+	back:     int,
+	coplanar: int,      // the next node on the same plane, -1 for none
+	leaf:     [2]int,   // the air leaf behind and in front when that side has no child; -1 for rock
+	in_chain: bool,     // a coplanar node, reached only through its chain
+}
+
+Bsp_Tree :: struct {
+	nodes:  [dynamic]Bsp_Node_Out,
+	leaves: int,   // air leaves, numbered 0 ..< leaves
+}
+
+// The face to split by: few cut faces first, then an even split, scored on a sample of faces.
+@(private)
+choose_splitter :: proc(polys: []Csg_Poly) -> int {
+	if len(polys) <= 2 do return 0
+	CANDIDATES :: 96
+	SAMPLE :: 2000
+	step := max(1, len(polys) / CANDIDATES)
+	sample := max(1, len(polys) / SAMPLE)
+	best, best_score := 0, max(int)
+	for c := 0; c < len(polys); c += step {
+		pl := polys[c].plane
+		front, back, splits := 0, 0, 0
+		for j := 0; j < len(polys); j += sample {
+			switch poly_side(polys[j].pts, pl) {
+			case .Front: front += 1
+			case .Back:  back += 1
+			case .Split: splits += 1
+			case .On:
+			}
+		}
+		score := splits * 32 + abs(front - back)
+		n := pl.n
+		if abs(n.x) < 0.999 && abs(n.y) < 0.999 && abs(n.z) < 0.999 do score += 2   // walls along the axes first
+		if score < best_score do best, best_score = c, score
+	}
+	return best
+}
+
+// The BSP tree of the faces (temp allocator). Node 0 is the root.
+bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
+	t := Bsp_Tree{nodes = make([dynamic]Bsp_Node_Out, 0, len(polys) * 2, context.temp_allocator)}
+	if len(polys) == 0 do return t
+	Work :: struct {
+		polys:  []Csg_Poly,
+		parent: int,
+		front:  bool,
+	}
+	stack := make([dynamic]Work, 0, 64, context.temp_allocator)
+	append(&stack, Work{polys, -1, false})
+	add_node :: proc(t: ^Bsp_Tree, plane: Bsp_Plane, p: Csg_Poly, chain_from: int) -> int {
+		first := -1
+		last := chain_from
+		for piece in node_pieces(p.pts) {
+			append(&t.nodes, Bsp_Node_Out{plane = plane, surf = p.surf, pts = piece, front = -1, back = -1, coplanar = -1, leaf = {-1, -1}, in_chain = last >= 0})
+			i := len(t.nodes) - 1
+			if last >= 0 do t.nodes[last].coplanar = i
+			if first < 0 do first = i
+			last = i
+		}
+		return first
+	}
+	for len(stack) > 0 {
+		work := pop(&stack)
+		k := choose_splitter(work.polys)
+		sp := work.polys[k]
+		node := add_node(&t, sp.plane, sp, -1)
+		if work.parent >= 0 && work.front {
+			t.nodes[work.parent].front = node
+		} else if work.parent >= 0 {
+			t.nodes[work.parent].back = node
+		}
+		last := len(t.nodes) - 1
+		front := make([dynamic]Csg_Poly, 0, len(work.polys) / 2 + 1, context.temp_allocator)
+		back := make([dynamic]Csg_Poly, 0, len(work.polys) / 2 + 1, context.temp_allocator)
+		for p, i in work.polys {
+			if i == k do continue
+			side, f, b := split_poly(p.pts, sp.plane)
+			switch side {
+			case .On:
+				if dot3(p.plane.n, sp.plane.n) > 0 {
+					add_node(&t, sp.plane, p, last)
+					last = len(t.nodes) - 1
+				} else {
+					append(&back, p)
+				}
+			case .Front: append(&front, p)
+			case .Back:  append(&back, p)
+			case .Split:
+				if poly_area(f) >= MIN_AREA do append(&front, Csg_Poly{f, p.plane, p.surf})
+				if poly_area(b) >= MIN_AREA do append(&back, Csg_Poly{b, p.plane, p.surf})
+			}
+		}
+		if len(front) > 0 do append(&stack, Work{front[:], node, true})
+		if len(back) > 0 do append(&stack, Work{back[:], node, false})
+	}
+	for &n in t.nodes {
+		if n.in_chain || n.front >= 0 do continue
+		n.leaf[1] = t.leaves
+		t.leaves += 1
+	}
+	return t
+}
+
+// The air leaf a point lies in, or -1 inside rock (and for an empty tree).
+bsp_leaf_at :: proc(t: ^Bsp_Tree, p: V3) -> int {
+	if len(t.nodes) == 0 do return -1
+	i := 0
+	for _ in 0 ..< len(t.nodes) {
+		n := &t.nodes[i]
+		front := dot3(n.plane.n, p) - n.plane.d >= 0
+		next := n.front if front else n.back
+		if next < 0 do return n.leaf[1] if front else -1
+		i = next
+	}
+	return -1
+}

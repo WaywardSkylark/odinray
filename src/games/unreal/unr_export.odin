@@ -1,0 +1,517 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Write a levels.Level as an Unreal Tournament map (.unr) the game plays as it is, without
+// UnrealEd: the level (MyLevel) with its actors, LevelInfo and a LevelSummary, the compiled level
+// (a BSP built by unr_bsp.odin, two zones: rock and air) and every brush the T3D export would
+// give, so UnrealEd opens the map and can rebuild it. Surfaces are unlit and use the engine's
+// default texture.
+package unreal
+
+import "core:fmt"
+import "core:math"
+import "core:os"
+import "core:path/filepath"
+import "core:strings"
+import "src:games/quake"
+import "src:levels"
+import "src:maths"
+import "src:scene"
+
+UNR_MARK :: "odinray_unr"   // a name in maps written here: such a file may be written over
+UNR_VERSION :: 68           // as the game's own Entry.unr
+PF_UNLIT :: u32(0x00400000)
+CSG_ADD :: 1
+CSG_SUBTRACT :: 2
+ROOM_SLAB :: f64(256)       // Unreal units: thickness of the rock around the room, for the CSG
+
+@(private)
+unr_path :: proc(out_dir, stem: string) -> string {
+	path, _ := filepath.join({out_dir, strings.concatenate({stem, ".unr"}, context.temp_allocator)}, context.temp_allocator)
+	return path
+}
+
+// Whether a .unr file was written here (and may be written over).
+@(private)
+unr_written_here :: proc(path: string) -> bool {
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != nil do return false
+	defer delete(data)
+	p, ok, msg := read_package(data)
+	delete(msg)
+	if !ok do return false
+	defer destroy_package(&p)
+	for n in p.names do if n == UNR_MARK do return true
+	return false
+}
+
+@(private)
+to_v3 :: proc(v: scene.Vec3) -> V3 { return {f64(v.x), f64(v.y), f64(v.z)} }
+
+@(private)
+to_f32 :: proc(v: V3) -> [3]f32 { return {f32(v.x), f32(v.y), f32(v.z)} }
+
+// One surface of the compiled level: a face of a brush.
+@(private)
+Unr_Surf :: struct {
+	actor:      int,   // the brush actor
+	brush_poly: int,   // its place in the brush's Polys
+	base:       V3,
+	normal:     V3,
+	u, v:       V3,    // texels per unit along each axis
+}
+
+// A brush actor of the map and the polygons UnrealEd keeps for it (world space, outward).
+@(private)
+Unr_Brush :: struct {
+	name:  string,
+	oper:  int,
+	polys: []Csg_Poly,
+}
+
+@(private)
+Unr :: struct {
+	w:          Package_Writer,
+	info:       int,   // LevelInfo0
+	tex:        int,   // the default texture
+	surfs:      [dynamic]Unr_Surf,
+	tree:       Bsp_Tree,
+	actors:     [dynamic]int,
+	pool:       Weld_Pool,   // every corner written, so one shared by two brushes is one point
+	class_brush, class_model, class_polys: int,
+}
+
+// The map's bytes (temp allocator); title names it in the game's map list.
+write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
+	game := quake.Item_Game.UT99
+	u := Unr{w = package_writer(), pool = make(Weld_Pool, context.temp_allocator)}
+	w := &u.w
+	pw_name(w, UNR_MARK)
+	u.surfs = make([dynamic]Unr_Surf, 0, 256, context.temp_allocator)
+	u.actors = make([dynamic]int, 0, 64, context.temp_allocator)
+	class_info := pw_class(w, "Engine", "LevelInfo")
+	class_level := pw_class(w, "Engine", "Level")
+	u.class_brush = pw_class(w, "Engine", "Brush")
+	u.class_model = pw_class(w, "Engine", "Model")
+	u.class_polys = pw_class(w, "Engine", "Polys")
+	u.tex = pw_import(w, "Engine", "Texture", "DefaultTexture", pw_package(w, "Engine"))
+
+	u.info = pw_export(w, class_info, "LevelInfo0", RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
+	summary := pw_export(w, pw_class(w, "Engine", "LevelSummary"), "LevelSummary", RF_LOAD_ALL | RF_PUBLIC)
+	level := pw_export(w, class_level, "MyLevel", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	world := pw_export(w, u.class_model, "Model0", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	world_polys := pw_export(w, u.class_polys, "Polys0", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	append(&u.actors, u.info)
+
+	// The builder brush, UnrealEd's red brush, is always the level's second actor.
+	builder := box_polys({-128, -128, -128}, {128, 128, 128})
+	append(&u.actors, unr_brush(&u, Unr_Brush{name = "Brush", polys = builder}, 0))
+
+	// The room around the level and the solids, as brushes and as the faces of the CSG.
+	lo, hi := scene.Vec3{-8, 0, -8}, scene.Vec3{8, 8, 8}
+	if lvl.have_bounds do lo, hi = lvl.lo, lvl.hi
+	a, c := to_unreal(lo - WORLD_MARGIN, game), to_unreal(hi + WORLD_MARGIN, game)
+	room_lo := V3{f64(min(a.x, c.x)), f64(min(a.y, c.y)), f64(min(a.z, c.z))}
+	room_hi := V3{f64(max(a.x, c.x)), f64(max(a.y, c.y)), f64(max(a.z, c.z))}
+	brushes := make([dynamic]Csg_Brush, 0, len(lvl.solids) + 6, context.temp_allocator)
+	room := box_polys(room_lo, room_hi)
+	room_actor := unr_brush(&u, Unr_Brush{name = "Brush1", oper = CSG_SUBTRACT, polys = room}, texels_per_unit(1, game))
+	append(&u.actors, room_actor)
+	for k in 0 ..< 6 {
+		slab := room_slab(room_lo, room_hi, k)
+		slab.polys[0].surf = unr_surf(&u, room_actor, k, slab.polys[0], texels_per_unit(1, game))
+		append(&brushes, slab)
+	}
+
+	for &solid, si in lvl.solids {
+		planes := make([dynamic]Bsp_Plane, 0, solid.face_count, context.temp_allocator)
+		for f in solid.faces[:solid.face_count] {
+			n := to_v3(maths.normalize(to_unreal_dir(f.normal)))
+			append(&planes, Bsp_Plane{n, dot3(n, to_v3(to_unreal(f.point, game)))})
+		}
+		polys := make([dynamic]Csg_Poly, 0, len(planes), context.temp_allocator)
+		for pl, i in planes {
+			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts, pl, -1})
+		}
+		if len(polys) < 4 do continue
+		scale := f32(1)
+		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
+		texels := texels_per_unit(scale, game)
+		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:]}, texels)
+		append(&u.actors, actor)
+		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0]}
+		for &p, i in b.polys {
+			p.surf = unr_surf(&u, actor, i, p, texels)
+			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
+		}
+		append(&brushes, b)
+	}
+	faces := csg_faces(brushes[:])
+	// The slabs' walls reach past the room's corners into the next slab; what is left outside the
+	// room is rock on both sides.
+	kept := make([dynamic]Csg_Poly, 0, len(faces), context.temp_allocator)
+	for f in faces {
+		mid: V3
+		for p in f.pts do mid += p
+		mid /= f64(len(f.pts))
+		outside := false
+		for k in 0 ..< 3 do if mid[k] < room_lo[k] - ON_EPS || mid[k] > room_hi[k] + ON_EPS do outside = true
+		if !outside do append(&kept, f)
+	}
+	u.tree = bsp_build(kept[:])
+
+	for l, i in lvl.lights {
+		bright, radius := unreal_light(l.brightness, game)
+		hue, sat := light_hue(l.color)
+		class := "Spotlight" if l.spot > 0 else "Light"
+		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(l.position, game))
+		put_byte(w, o, "LightBrightness", int(bright))
+		put_byte(w, o, "LightHue", hue)
+		put_byte(w, o, "LightSaturation", sat)
+		put_byte(w, o, "LightRadius", int(radius))
+		if l.spot > 0 {
+			d := to_unreal_dir(l.aim)
+			yaw := math.atan2(d.y, d.x) / math.TAU * TURN
+			pitch := math.atan2(d.z, math.sqrt(d.x * d.x + d.y * d.y)) / math.TAU * TURN
+			put_byte(w, o, "LightCone", int(clamp(math.round(256 * (1 - math.cos(l.spot))), 1, 255)))
+			put_rotator(w, o, "Rotation", int(math.round(pitch)), int(math.round(yaw)), 0)
+		}
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+	for sp, i in lvl.spawns {
+		o, actor := unr_actor(&u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + {0, 0, player_half_height(game)})
+		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(sp.forward)), 0)
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+	// Jump pads and teleporters as the T3D export writes them (see there).
+	half := player_half_height(game)
+	for j, i in lvl.jumps {
+		from := to_unreal(j.position, game) + {0, 0, half}
+		to := to_unreal(j.landing, game)
+		v, _ := quake.jump_arc(from, to, UNREAL_GRAVITY, pad_rise(game))
+		o, actor := unr_actor(&u, "Kicker", fmt.tprintf("Kicker%d", i), from, "Botpack")
+		put_name(w, o, "Event", fmt.tprintf("odinray_land%d", i))
+		put_vector(w, o, "KickVelocity", v)
+		put_bool(w, o, "bKillVelocity", true)
+		put_float(w, o, "CollisionRadius", unreal_scale(game))
+		put_float(w, o, "CollisionHeight", half)
+		put_end(w, o)
+		append(&u.actors, actor)
+		o, actor = unr_actor(&u, "JumpSpot", fmt.tprintf("JumpSpot%d", i), to, "Botpack", fmt.tprintf("odinray_land%d", i))
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+	for t, i in lvl.teleports {
+		o, actor := unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i), to_unreal(t.position, game) + {0, 0, half}, tag = fmt.tprintf("odinray_from%d", i))
+		put_str(w, o, "URL", fmt.tprintf("odinray_to%d", i))
+		put_float(w, o, "CollisionRadius", unreal_scale(game))
+		put_float(w, o, "CollisionHeight", half)
+		put_end(w, o)
+		append(&u.actors, actor)
+		o, actor = unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
+		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+	for it, i in lvl.items {
+		class := item_class(game, it.kind)
+		if class == "" do continue
+		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(it.position, game), "Botpack")
+		put_end(w, o)
+		append(&u.actors, actor)
+	}
+
+	o := pw_data(w, u.info)
+	put_state_frame(o, class_info)
+	put_object(w, o, "Summary", summary)
+	put_str(w, o, "Title", title)
+	put_str(w, o, "Author", "odinray")
+	put_object(w, o, "Level", u.info)
+	put_name(w, o, "Tag", "LevelInfo")
+	put_region(w, o, "Region", u.info, -1, 0)
+	put_end(w, o)
+
+	o = pw_data(w, summary)
+	put_str(w, o, "Title", title)
+	put_str(w, o, "Author", "odinray")
+	put_end(w, o)
+
+	o = pw_data(w, world_polys)
+	put_end(w, o)
+	w_i32(o, 0)
+	w_i32(o, 0)
+
+	write_world_model(&u, world, world_polys)
+
+	o = pw_data(w, level)
+	put_end(w, o)
+	w_i32(o, len(u.actors))
+	w_i32(o, len(u.actors))
+	for a in u.actors do w_index(o, a)
+	w_string(o, "unreal")   // URL: protocol, host, map, portal, options, port, valid
+	w_string(o, "")
+	w_string(o, strings.concatenate({title, ".unr"}, context.temp_allocator))
+	w_string(o, "")
+	w_index(o, 0)
+	w_i32(o, 7777)
+	w_i32(o, 1)
+	w_index(o, world)
+	w_index(o, 0)   // no paths for bots
+	w_f32(o, 0)     // approximate time
+	w_index(o, 0)   // first deleted actor
+	for _ in 0 ..< 16 do w_index(o, 0)   // text blocks
+	w_index(o, 0)   // travel info
+	return pw_bytes(w, UNR_VERSION)
+}
+
+// A brush face's corners welded to those written before, without repeats (temp allocator).
+@(private)
+unr_weld :: proc(pool: ^Weld_Pool, pts: []V3) -> []V3 {
+	if pts == nil do return nil
+	f := make([]scene.Vec3, len(pts), context.temp_allocator)
+	for p, i in pts do f[i] = weld_point(pool, to_f32(p))
+	welded := weld_polygon(f)
+	out := make([]V3, len(welded), context.temp_allocator)
+	for p, i in welded do out[i] = to_v3(p)
+	return out
+}
+
+// A box's six faces, outward, each wound anticlockwise about its normal.
+@(private)
+box_polys :: proc(lo, hi: V3) -> []Csg_Poly {
+	planes := []Bsp_Plane{
+		{{-1, 0, 0}, -lo.x}, {{1, 0, 0}, hi.x},
+		{{0, -1, 0}, -lo.y}, {{0, 1, 0}, hi.y},
+		{{0, 0, -1}, -lo.z}, {{0, 0, 1}, hi.z},
+	}
+	out := make([]Csg_Poly, 6, context.temp_allocator)
+	for pl, i in planes do out[i] = Csg_Poly{brush_face(planes, i), pl, -1}
+	return out
+}
+
+// The rock past wall k of the room (the order of box_polys), as a solid whose one face that can
+// face air is the room's wall k, seen from inside.
+@(private)
+room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
+	axis, upper := k / 2, k % 2 == 1
+	slo, shi := lo - ROOM_SLAB, hi + ROOM_SLAB
+	if upper {
+		slo[axis] = hi[axis]
+	} else {
+		shi[axis] = lo[axis]
+	}
+	b := Csg_Brush{lo = slo, hi = shi}
+	b.planes = make([]Bsp_Plane, 6, context.temp_allocator)
+	for i in 0 ..< 6 {
+		n: V3
+		n[i / 2] = 1 if i % 2 == 1 else -1
+		b.planes[i] = Bsp_Plane{n, shi[i / 2] if i % 2 == 1 else -slo[i / 2]}
+	}
+	inner := k + 1 if !upper else k - 1   // the slab's face toward the room
+	pts := brush_face(b.planes, inner)
+	b.polys = make([]Csg_Poly, 1, context.temp_allocator)
+	b.polys[0] = Csg_Poly{pts, b.planes[inner], -1}
+	return b
+}
+
+// A surface for face i of a brush actor, p being the face as seen from the air.
+@(private)
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32) -> int {
+	n := p.plane.n
+	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
+	append(&u.surfs, Unr_Surf{
+		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
+		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels),
+	})
+	return len(u.surfs) - 1
+}
+
+// A brush actor, its Model and its Polys; returns the actor.
+@(private)
+unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32) -> int {
+	w := &u.w
+	suffix := strings.trim_prefix(b.name, "Brush")
+	actor := pw_export(w, u.class_brush, b.name if b.name != "Brush" else "Brush0", RF_EDITOR_ONLY | RF_TRANSACTIONAL | RF_HAS_STACK)
+	model := pw_export(w, u.class_model, b.name if b.name == "Brush" else fmt.tprintf("Model%s", suffix), RF_EDITOR_ONLY | RF_TRANSACTIONAL)
+	polys := pw_export(w, u.class_polys, fmt.tprintf("Polys%s", suffix if suffix != "" else "Builder"), RF_EDITOR_ONLY | RF_TRANSACTIONAL)
+
+	o := pw_data(w, actor)
+	put_state_frame(o, u.class_brush)
+	if b.oper != 0 do put_byte(w, o, "CsgOper", b.oper)
+	put_scale(w, o, "MainScale")
+	put_scale(w, o, "PostScale")
+	put_object(w, o, "Level", u.info)
+	put_name(w, o, "Tag", "Brush")
+	put_region(w, o, "Region", u.info, -1, 0)
+	put_object(w, o, "Brush", model)
+	put_end(w, o)
+
+	lo, hi := b.polys[0].pts[0], b.polys[0].pts[0]
+	for p in b.polys {
+		for q in p.pts {
+			lo = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}
+			hi = {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
+		}
+	}
+	o = pw_data(w, model)
+	put_end(w, o)
+	w_vec(o, to_f32(lo))
+	w_vec(o, to_f32(hi))
+	w_u8(o, 1)
+	w_vec(o, to_f32((lo + hi) / 2))
+	w_f32(o, f32(math.sqrt(dot3(hi - lo, hi - lo)) / 2))
+	for _ in 0 ..< 5 do w_index(o, 0)   // vectors, points, nodes, surfaces, vertices
+	w_i32(o, 0)        // shared sides
+	w_i32(o, 0)        // zones
+	w_index(o, polys)
+	for _ in 0 ..< 6 do w_index(o, 0)   // lightmaps, their bits, bounds, hulls, leaves, lights
+	w_i32(o, 1)        // the root is outside
+	w_i32(o, 0)        // not linked
+
+	o = pw_data(w, polys)
+	put_end(w, o)
+	w_i32(o, len(b.polys))
+	w_i32(o, len(b.polys))
+	for p, i in b.polys {
+		tu, tv := texture_axes(scene.Vec3{f32(p.plane.n.x), f32(p.plane.n.y), f32(p.plane.n.z)})
+		w_index(o, len(p.pts))
+		w_vec(o, to_f32(p.pts[0]))
+		w_vec(o, to_f32(p.plane.n))
+		w_vec(o, tu * texels)
+		w_vec(o, tv * texels)
+		for q in p.pts do w_vec(o, to_f32(q))
+		w_u32(o, 0)        // polygon flags
+		w_index(o, 0)      // actor
+		w_index(o, u.tex if texels > 0 else 0)
+		w_index(o, pw_name(w, "OUTSIDE"))
+		w_index(o, i)      // link
+		w_index(o, -1)     // brush polygon
+		w_u16(o, 0)
+		w_u16(o, 0)
+	}
+	return actor
+}
+
+// A Scale of one with UnrealEd's shear axis, as every brush of the game's maps has.
+@(private)
+put_scale :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name: string) {
+	prop_head(w, o, name, .Struct, 17, "Scale")
+	w_vec(o, {1, 1, 1})
+	w_f32(o, 0)
+	w_u8(o, 5)   // SHEER_ZX
+}
+
+// An actor at an Unreal point: state frame and the properties all actors have, then the caller's
+// own; the caller ends them with put_end.
+@(private)
+unr_actor :: proc(u: ^Unr, class, name: string, at: scene.Vec3, pkg := "Engine", tag := "") -> (o: ^[dynamic]u8, actor: int) {
+	w := &u.w
+	class_ref := pw_class(w, pkg, class)
+	actor = pw_export(w, class_ref, name, RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
+	o = pw_data(w, actor)
+	put_state_frame(o, class_ref)
+	put_object(w, o, "Level", u.info)
+	put_name(w, o, "Tag", tag if tag != "" else class)
+	leaf := bsp_leaf_at(&u.tree, to_v3(at))
+	put_region(w, o, "Region", u.info, leaf, 1 if leaf >= 0 else 0)
+	put_vector(w, o, "Location", at)
+	return
+}
+
+// The compiled level: points, vectors, nodes, surfaces and the two zones, rock (0) and air (1).
+@(private)
+write_world_model :: proc(u: ^Unr, world, world_polys: int) {
+	w := &u.w
+	points := make([dynamic][3]f32, 0, 1024, context.temp_allocator)
+	point_at := make(map[[3]f32]int, 1024, context.temp_allocator)
+	vectors := make([dynamic][3]f32, 0, 256, context.temp_allocator)
+	vector_at := make(map[[3]f32]int, 256, context.temp_allocator)
+	add :: proc(list: ^[dynamic][3]f32, at: ^map[[3]f32]int, v: V3) -> int {
+		key := to_f32(v)
+		if i, ok := at[key]; ok do return i
+		at[key] = len(list)
+		append(list, key)
+		return len(list) - 1
+	}
+	Surf_Out :: struct { base, normal, tu, tv: int }
+	surfs := make([]Surf_Out, len(u.surfs), context.temp_allocator)
+	for s, i in u.surfs {
+		surfs[i] = {add(&points, &point_at, s.base), add(&vectors, &vector_at, s.normal), add(&vectors, &vector_at, s.u), add(&vectors, &vector_at, s.v)}
+	}
+	verts := make([dynamic]int, 0, len(u.tree.nodes) * 5, context.temp_allocator)
+	pools := make([]int, len(u.tree.nodes), context.temp_allocator)
+	for n, i in u.tree.nodes {
+		pools[i] = len(verts)
+		for p in n.pts do append(&verts, add(&points, &point_at, to_v3(weld_point(&u.pool, to_f32(p)))))
+	}
+
+	o := pw_data(w, world)
+	put_end(w, o)
+	for _ in 0 ..< 25 + 16 do w_u8(o, 0)   // bounding box (not valid) and sphere, as the game's maps have
+	w_index(o, len(vectors))
+	for v in vectors do w_vec(o, v)
+	w_index(o, len(points))
+	for p in points do w_vec(o, p)
+	w_index(o, len(u.tree.nodes))
+	for n, i in u.tree.nodes {
+		w_vec(o, to_f32(n.plane.n))
+		w_f32(o, f32(n.plane.d))
+		w_u32(o, 2)   // zone mask: air
+		w_u32(o, 0)
+		w_u8(o, 0)    // node flags
+		w_index(o, pools[i])
+		w_index(o, n.surf)
+		w_index(o, n.back)
+		w_index(o, n.front)
+		w_index(o, n.coplanar)
+		w_index(o, -1)   // collision bound
+		w_index(o, -1)   // render bound
+		w_u8(o, 0)       // zone behind: rock
+		w_u8(o, 1)       // zone in front: air
+		w_u8(o, u8(len(n.pts)))
+		w_i32(o, n.leaf[0])
+		w_i32(o, n.leaf[1])
+	}
+	w_index(o, len(u.surfs))
+	for s, i in u.surfs {
+		w_index(o, u.tex)
+		w_u32(o, PF_UNLIT)
+		w_index(o, surfs[i].base)
+		w_index(o, surfs[i].normal)
+		w_index(o, surfs[i].tu)
+		w_index(o, surfs[i].tv)
+		w_index(o, -1)   // no lightmap
+		w_index(o, s.brush_poly)
+		w_u16(o, 0)
+		w_u16(o, 0)
+		w_index(o, s.actor)
+	}
+	w_index(o, len(verts))
+	for v in verts {
+		w_index(o, v)
+		w_index(o, -1)   // side
+	}
+	w_i32(o, 0)   // shared sides
+	w_i32(o, 2)   // zones: actor (none: the LevelInfo), connectivity, visibility
+	for z in 0 ..< 2 {
+		w_index(o, 0)
+		w_u32(o, u32(1) << uint(z))
+		w_u32(o, 0)
+		w_u32(o, 0xffffffff)
+		w_u32(o, 0xffffffff)
+	}
+	w_index(o, world_polys)
+	for _ in 0 ..< 4 do w_index(o, 0)   // lightmaps, their bits, bounds, hulls
+	w_index(o, u.tree.leaves)
+	for _ in 0 ..< u.tree.leaves {
+		w_index(o, 1)    // zone
+		w_index(o, 0)    // lights reaching it: the list at 0, empty
+		w_index(o, -1)   // no volumetric lights
+		w_u32(o, 0xffffffff)
+		w_u32(o, 0xffffffff)
+	}
+	w_index(o, 1)   // lights: one list, ended at once
+	w_index(o, 0)
+	w_i32(o, 0)     // the root is not outside
+	w_i32(o, 0)     // not linked
+}
