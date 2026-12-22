@@ -4,6 +4,7 @@ package raster
 import "core:math"
 import "core:math/linalg"
 import "core:simd"
+import "core:time"
 import "src:maths"
 import "src:scene"
 import "src:texture"
@@ -156,9 +157,9 @@ shape_triangles :: proc(s: ^scene.Scene, n: ^scene.Node) -> int {
 }
 
 ensure_triangles :: proc(t: ^Target, needed: int) {
-	if len(t.tris) >= needed do return
+	if len(t.tris) > needed do return   // one spare: changed_things_update writes past a part to see it grow
 	delete(t.tris)
-	capacity := max(needed, 1024)
+	capacity := max(needed + 1, 1024)
 	t.tris = make([]World_Tri, capacity)
 }
 
@@ -520,6 +521,8 @@ cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whol
 		g = old   // painted since, or needed whole now: refill the copy in place
 		break
 	}
+	started := time.tick_now()
+	defer t.texture_ns += i64(time.tick_since(started))
 	if g == nil {
 		g = new(Mesh_Group_Tex)
 		append(&t.tex_groups, g)
@@ -538,21 +541,36 @@ cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whol
 	}
 	for each in t.tex_groups {
 		w, h := view_copy_size(each.tex.width, each.tex.height, t.tex_side, each.whole)
-		if each == g || each.w != w || each.h != h do group_tex_fill(each, w, h)
+		if each == g || each.w != w || each.h != h do each.w, each.h, each.stale = w, h, true
 	}
+	g.version = tex.version
 	return g
 }
 
-// Fill a copy at w x h, each pixel the mean of those of the picture it covers.
+// Fill the copies whose size or picture changed, once their sizes are settled.
+fill_group_textures :: proc(t: ^Target) {
+	started := time.tick_now()
+	defer t.texture_ns += i64(time.tick_since(started))
+	stale := make([dynamic]^Mesh_Group_Tex, context.temp_allocator)
+	for g in t.tex_groups do if g.stale do append(&stale, g)
+	if len(stale) == 0 do return
+	for g in stale {   // here, not in the workers: their allocator is another one
+		g.pw, g.ph = g.w + 2, g.h + 2
+		delete(g.linear)
+		g.linear = make([]simd.f32x4, g.pw * g.ph)
+	}
+	parallel(len(stale), raw_data(stale), proc(data: rawptr, i: int) {
+		g := (cast([^]^Mesh_Group_Tex)data)[i]
+		group_tex_fill(g, g.w, g.h)
+		g.stale = false
+	})
+}
+
+// Fill a copy at w x h (linear has the room), each pixel the mean of those of the picture it covers.
 @(private)
 group_tex_fill :: proc(g: ^Mesh_Group_Tex, w, h: int) {
 	tex := g.tex
-	delete(g.linear)
-	g.version = tex.version
-	g.w, g.h = w, h
-	g.pw, g.ph = w + 2, h + 2
 	g.fw, g.fh = f32(w), f32(h)
-	g.linear = make([]simd.f32x4, max(g.pw * g.ph, 0))
 	pix := tex.pixels
 	for y in 0 ..< h {
 		y0, y1 := y * tex.height / h, (y + 1) * tex.height / h
@@ -638,79 +656,17 @@ hxf :: proc(h: u64, x: scene.Transform) -> u64 {
 }
 
 scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
+	h := shared_signature(s)
+	for &n in s.nodes do h = node_signature(h, s, &n, static_terrain)
+	return h
+}
+
+// What every thing's colours depend on.
+@(private)
+shared_signature :: proc(s: ^scene.Scene) -> u64 {
 	h: u64 = 1469598103934665603
 	h = hu32(h, u32(s.render_mode))
 	h = hu32(h, u32(scene.cel_bands(s.sky)))   // the cartoon look changes every shaded corner
-	for n in s.nodes {
-		h = hu32(h, u32(n.id))
-		h = hu32(h, u32(n.parent))
-		h = hu32(h, u32(n.hidden))
-		h = hu32(h, u32(n.reference))
-		h = hu32(h, u32(scene.shape_detail_segments(n.detail)))
-		h = hu32(h, u32(n.material))
-		h = hstr(h, n.tag)
-		h = hxf(h, n.xform)
-		if shape, ok := n.kind.(scene.Shape); ok {
-			switch sh in shape {
-			case scene.Sphere: h = hu32(h, 1)
-			case scene.Box: h = hu32(h, 2)
-			case scene.Cylinder: h = hu32(h, 3)
-			case scene.Torus: h = hu32(h, 4)
-			case scene.Cone: h = hu32(h, 8)
-			case scene.Plane: h = hu32(h, 5)
-			case scene.Heightfield: h = hu32(h, 6)
-			case scene.Mesh_Ref: h = hu32(h, 7)
-			}
-			switch sh in shape {
-			case scene.Sphere: h = hf32(h, sh.radius)
-			case scene.Box: h = hvec(h, sh.size)
-			case scene.Cylinder: h = hf32(h, sh.radius); h = hf32(h, sh.height)
-			case scene.Torus: h = hf32(h, sh.major); h = hf32(h, sh.minor)
-			case scene.Cone: h = hf32(h, sh.radius); h = hf32(h, sh.height)
-			case scene.Plane:
-			case scene.Heightfield:
-				h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
-				h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
-				if !static_terrain {
-					if sh.version > 0 {
-						h = hu32(h, u32(sh.version))
-						h = hu32(h, u32(sh.version >> 32))
-					} else {
-						for sample in sh.samples do h = hf32(h, sample)
-					}
-				}
-			case scene.Mesh_Ref:
-				h = hu32(h, u32(sh.mesh))
-				if m := scene.find_mesh(s, sh.mesh); m != nil {
-					h = hu32(h, u32(m.version))
-					h = hu32(h, u32(m.shown))
-					for tag in m.tags {
-						h = hstr(h, tag.name)
-						h = hu32(h, u32(len(tag.frames)))
-						for frame in tag.frames {
-							h = hvec(h, frame.origin)
-							for axis in frame.axis do h = hvec(h, axis)
-						}
-					}
-				}
-			}
-		}
-		if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
-		if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
-		if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
-		if _, is_pad := n.kind.(scene.Jump_Pad); is_pad do h = hu32(h, 23)
-		if _, is_tele := n.kind.(scene.Teleporter); is_tele do h = hu32(h, 24)
-		if _, is_arrival := n.kind.(scene.Arrival); is_arrival do h = hu32(h, 25)
-		if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {   // lamps light the vertex colours
-			h = hu32(h, 26)
-			h = hvec(h, lamp.color); h = hf32(h, lamp.brightness); h = hf32(h, lamp.radius); h = hf32(h, lamp.spot)
-		}
-		h = hu32(h, u32(scene.link_target(n)))
-		if item, is_item := n.kind.(scene.Item); is_item {
-			h = hu32(h, 22)
-			h = hu32(h, u32(item.kind))
-		}
-	}
 	for m in s.materials {
 		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
 		h = hf32(h, m.ior); h = hf32(h, m.transmission); h = hvec(h, m.emission)
@@ -720,6 +676,80 @@ scene_signature_impl :: proc(s: ^scene.Scene, static_terrain: bool) -> u64 {
 	}
 	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
 	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)
+	return h
+}
+
+@(private)
+node_signature :: proc(h: u64, s: ^scene.Scene, n: ^scene.Node, static_terrain: bool) -> u64 {
+	h := h
+	h = hu32(h, u32(n.id))
+	h = hu32(h, u32(n.parent))
+	h = hu32(h, u32(n.hidden))
+	h = hu32(h, u32(n.reference))
+	h = hu32(h, u32(scene.shape_detail_segments(n.detail)))
+	h = hu32(h, u32(n.material))
+	h = hstr(h, n.tag)
+	h = hxf(h, n.xform)
+	if shape, ok := n.kind.(scene.Shape); ok {
+		switch sh in shape {
+		case scene.Sphere: h = hu32(h, 1)
+		case scene.Box: h = hu32(h, 2)
+		case scene.Cylinder: h = hu32(h, 3)
+		case scene.Torus: h = hu32(h, 4)
+		case scene.Cone: h = hu32(h, 8)
+		case scene.Plane: h = hu32(h, 5)
+		case scene.Heightfield: h = hu32(h, 6)
+		case scene.Mesh_Ref: h = hu32(h, 7)
+		}
+		switch sh in shape {
+		case scene.Sphere: h = hf32(h, sh.radius)
+		case scene.Box: h = hvec(h, sh.size)
+		case scene.Cylinder: h = hf32(h, sh.radius); h = hf32(h, sh.height)
+		case scene.Torus: h = hf32(h, sh.major); h = hf32(h, sh.minor)
+		case scene.Cone: h = hf32(h, sh.radius); h = hf32(h, sh.height)
+		case scene.Plane:
+		case scene.Heightfield:
+			h = hu32(h, u32(sh.res[0])); h = hu32(h, u32(sh.res[1])); h = hvec(h, sh.size)
+			h = hu32(h, u32(sh.seed)); h = hf32(h, sh.roughness)
+			if !static_terrain {
+				if sh.version > 0 {
+					h = hu32(h, u32(sh.version))
+					h = hu32(h, u32(sh.version >> 32))
+				} else {
+					for sample in sh.samples do h = hf32(h, sample)
+				}
+			}
+		case scene.Mesh_Ref:
+			h = hu32(h, u32(sh.mesh))
+			if m := scene.find_mesh(s, sh.mesh); m != nil {
+				h = hu32(h, u32(m.version))
+				h = hu32(h, u32(m.shown))
+				for tag in m.tags {
+					h = hstr(h, tag.name)
+					h = hu32(h, u32(len(tag.frames)))
+					for frame in tag.frames {
+						h = hvec(h, frame.origin)
+						for axis in frame.axis do h = hvec(h, axis)
+					}
+				}
+			}
+		}
+	}
+	if op, is_op := n.kind.(scene.CSG_Op); is_op do h = hu32(h, u32(op) + 10)
+	if _, is_group := n.kind.(scene.Group); is_group do h = hu32(h, 20)
+	if _, is_player := n.kind.(scene.Player_Start); is_player do h = hu32(h, 21)
+	if _, is_pad := n.kind.(scene.Jump_Pad); is_pad do h = hu32(h, 23)
+	if _, is_tele := n.kind.(scene.Teleporter); is_tele do h = hu32(h, 24)
+	if _, is_arrival := n.kind.(scene.Arrival); is_arrival do h = hu32(h, 25)
+	if lamp, is_lamp := n.kind.(scene.Lamp); is_lamp {   // lamps light the vertex colours
+		h = hu32(h, 26)
+		h = hvec(h, lamp.color); h = hf32(h, lamp.brightness); h = hf32(h, lamp.radius); h = hf32(h, lamp.spot)
+	}
+	h = hu32(h, u32(scene.link_target(n^)))
+	if item, is_item := n.kind.(scene.Item); is_item {
+		h = hu32(h, 22)
+		h = hu32(h, u32(item.kind))
+	}
 	return h
 }
 
@@ -874,11 +904,15 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, l
 		}
 	}
 	count := 0
+	clear(&t.things)
+	sigs := thing_signatures(s)
+	t.things_shared = things_shared_signature(s, lights)
 	for ni in 0 ..< len(s.nodes) {
 		n := &s.nodes[ni]
 		if n.parent != 0 do continue
 		start := count
 		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris, &count, lights)
+		append(&t.things, Thing_Cache{n.id, sigs[ni], start, count - start})
 		hf, is_hf := scene.as_heightfield(n^)
 		if !is_hf do continue
 		entry := Hf_Cache{node = n.id, version = hf.version}
@@ -908,6 +942,70 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, l
 	t.cache_count = count
 	t.cache_ready = !scene_has_metal(s)
 	return count
+}
+
+// Each top-level node's signature with everything under it, by its place in s.nodes; in the
+// temporary memory.
+@(private)
+thing_signatures :: proc(s: ^scene.Scene) -> []u64 {
+	sigs := make([]u64, len(s.nodes), context.temp_allocator)
+	at := make(map[scene.Node_ID]int, context.temp_allocator)
+	for n, i in s.nodes do at[n.id] = i
+	for &n, i in s.nodes {
+		top := i
+		for _ in 0 ..< len(s.nodes) {
+			up, ok := at[s.nodes[top].parent]
+			if s.nodes[top].parent == 0 || !ok do break
+			top = up
+		}
+		sigs[top] = node_signature(sigs[top], s, &n, false)
+	}
+	return sigs
+}
+
+@(private)
+things_shared_signature :: proc(s: ^scene.Scene, lights: Point_Lights) -> u64 {
+	h := shared_signature(s)
+	h = hu32(h, u32(lights.count)); h = hu32(h, u32(lights.glows))
+	for i in 0 ..< lights.count {
+		l := lights.items[i]
+		h = hvec(h, l.pos); h = hvec(h, l.color); h = hvec(h, l.aim); h = hu32(h, u32(l.is_lamp))
+		h = hf32(h, l.lamp.radius); h = hf32(h, l.lamp.spot)
+	}
+	return h
+}
+
+// Make the triangles of only the top-level things that changed, in place. False when that can't
+// be done (what all share changed, a thing came or went, or has another number of triangles, or
+// is terrain, which has its own way): the whole cache must be made again.
+@(private)
+changed_things_update :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, lights: Point_Lights) -> bool {
+	if !t.cache_ready || scene_has_metal(s) || t.things_shared != things_shared_signature(s, lights) do return false
+	sigs := thing_signatures(s)
+	k := 0
+	for n, i in s.nodes {
+		if n.parent != 0 do continue
+		if k >= len(t.things) || t.things[k].node != n.id do return false
+		if _, is_hf := scene.as_heightfield(n); is_hf && t.things[k].sig != sigs[i] do return false
+		k += 1
+	}
+	if k != len(t.things) do return false
+	k = 0
+	for ni in 0 ..< len(s.nodes) {
+		if s.nodes[ni].parent != 0 do continue
+		th := &t.things[k]
+		k += 1
+		if th.sig == sigs[ni] do continue
+		count := 0
+		end := th.start + th.count
+		spare := t.tris[end]   // one place more, to see it needs more than it had
+		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris[th.start:end + 1], &count, lights)
+		t.tris[end] = spare
+		if count != th.count do return false
+		th.sig = sigs[ni]
+	}
+	t.cache_sig, t.cache_static_sig = sig, static_sig
+	return true
 }
 
 // Try to refresh only the dirty terrain cells in the cached triangle buffer.  Returns false when

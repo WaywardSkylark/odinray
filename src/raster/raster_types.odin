@@ -26,6 +26,9 @@ Hf_Cache :: struct {
 	cells:      []Hf_Cell,
 }
 
+// A top-level thing's part of the cached triangles, and the signature of all that made it.
+Thing_Cache :: struct { node: scene.Node_ID, sig: u64, start, count: int }
+
 // A glowing shape's light, or with is_lamp a Lamp's: lamp holds its size and spot, aim its way.
 Point_Light :: struct { pos, color: maths.Vec3, is_lamp: bool, lamp: scene.Lamp, aim: maths.Vec3 }
 Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int }   // glows: how many are glowing shapes
@@ -45,8 +48,14 @@ Target :: struct {
 	sel_box: [4]int,  // the selection's x0, y0, x1, y1 on screen, from the last draw
 	sel_visible: bool,
 	tris: []World_Tri,
+	spans: []Span,            // where each triangle is on screen, for this draw
+	things: [dynamic]Thing_Cache,   // the part of tris each top-level thing and what's under it has
+	things_shared: u64,
 	triangles_submitted: int,
 	triangles_drawn: int,
+	points_drawn: int,
+	texture_ns: i64,     // spent copying pictures in this draw
+	profile: Profile,    // of the last draw
 	csg_of: []Csg_Ancestor,
 	cache_sig: u64,
 	cache_static_sig: u64,
@@ -71,6 +80,7 @@ Mesh_Group_Tex :: struct {
 	pw, ph:  int,            // padded with a wrapped one-texel border for branch-free bilinear
 	fw, fh:  f32,
 	linear:  []simd.f32x4,   // RGB in linear light (fourth lane unused); alpha is not part of the face colour
+	stale:   bool,           // its size is settled but linear not filled yet
 	whole:   bool,           // never made smaller: painted on, a tile sheet or a lightmap
 	sharp:   bool,           // a tile sheet: each texel drawn as a hard square, not blended with its neighbours
 }
@@ -83,8 +93,13 @@ Mesh_Textures :: struct {
 	bright:  []^Mesh_Group_Tex,   // per group: its fullbright texels (Mesh.group_fullbright), nil entries for none
 }
 
+// What one draw took, in milliseconds, and how much it drew. There are no draw calls or shaders to
+// count: the viewport fills its triangles itself.
 Profile :: struct {
-	sky, tessellate, fill, haze, outline: f64,
+	sky, prepare, textures, fill, cuts, haze, marks: f64,   // prepare: world triangles; textures: their pictures' copies; cuts: shapes cut by others; marks: outlines and markers
+	total: f64,
+	triangles, triangles_drawn, points_drawn: int,
+	texture_bytes: int,   // the view's own copies of the pictures
 }
 
 target_make :: proc(w, h: int) -> Target {
@@ -109,6 +124,8 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.behind)
 	delete(t.behind_depth)
 	delete(t.tris)
+	delete(t.spans)
+	delete(t.things)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
 	for set in t.tex_cache { delete(set.groups); delete(set.bright) }

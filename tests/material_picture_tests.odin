@@ -295,6 +295,7 @@ the_view_keeps_smaller_copies_when_pictures_are_many :: proc(t: ^testing.T) {
 			testing.expect_value(t, g.w, 1024)
 		}
 	}
+	raster.fill_group_textures(&target)
 	testing.expect_value(t, first.w, 512)
 	testing.expect_value(t, len(first.linear), 514 * 514)
 	total := 0

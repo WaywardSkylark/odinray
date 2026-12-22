@@ -17,7 +17,7 @@ Export_Folder :: enum { Pictures, Odinray }   // the order of sound.EXPORT_FOLDE
 EXPORT_FOLDER_NAMES := [Export_Folder]string{.Pictures = "Pictures", .Odinray = "odinray folder"}
 EXPORT_LINE_ID :: 311   // 311 ..< 315: the folder line under each kind's export button
 EXPORT_BOX_ID :: 315    // 315 ..< 320: the Settings box's Choose/Clear pairs and Close
-SETTINGS_ID :: 736      // 736 ..< 739: Sounds, Colours and Autosave
+SETTINGS_ID :: 736      // 736 ..< 740: Sounds, Colours, Autosave and Speed
 EXPORT_BOX_W :: 300
 EXPORT_BOX_H :: 130
 SETTINGS_ROW_H :: 44     // the Sounds and Colours row and the Autosave one, above the folders
@@ -149,9 +149,12 @@ export_folders_box :: proc(c: ^ui.Context) {
 	ui.tooltip(c, r.x + 6, r.y + 22, half, 16, "Turn the editor's sounds on or off")
 	if ui.button(c, SETTINGS_ID + 1, r.x + 6 + half + 4, r.y + 22, half, 16, labels[7]) do want_file_action = .Colours
 	ui.tooltip(c, r.x + 6 + half + 4, r.y + 22, half, 16, "Change the panels' colours: Sky or Mint")
+	wide := (r.w - 12) * 2 / 3
 	autosave_label := "Autosave: off" if autosave_minutes == 0 else fmt.tprintf("Autosave: every %d min", autosave_minutes)
-	if ui.button(c, SETTINGS_ID + 2, r.x + 6, r.y + 42, r.w - 12, 16, autosave_label) do next_autosave_minutes()
-	ui.tooltip(c, r.x + 6, r.y + 42, r.w - 12, 16, "Keep a copy of unsaved work, to bring back after a crash: every 1, 5 or 10 minutes, or off")
+	if ui.button(c, SETTINGS_ID + 2, r.x + 6, r.y + 42, wide, 16, autosave_label) do next_autosave_minutes()
+	if ui.button(c, SETTINGS_ID + 3, r.x + 6 + wide + 4, r.y + 42, r.w - 16 - wide, 16, "Speed: on" if show_speed else "Speed: off") do set_show_speed(!show_speed)
+	ui.tooltip(c, r.x + 6 + wide + 4, r.y + 42, r.w - 16 - wide, 16, "Show how long the picture takes to draw, and what it draws (F3)")
+	ui.tooltip(c, r.x + 6, r.y + 42, wide, 16, "Keep a copy of unsaved work, to bring back after a crash: every 1, 5 or 10 minutes, or off")
 	for f in Export_Folder {
 		y := r.y + 22 + SETTINGS_ROW_H + int(f) * 30
 		ui.label(c, r.x + 6, y, EXPORT_FOLDER_NAMES[f])

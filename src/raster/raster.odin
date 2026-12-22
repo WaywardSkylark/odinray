@@ -9,17 +9,110 @@ import "src:maths"
 import "src:scene"
 import "src:texture"
 
-// Draw the scene as its camera sees it.  An optional profile records the phases; the cache keeps
-// world triangles across camera-only moves (vertex colours here do not depend on the eye).
+// Draw the scene as its camera sees it. The cache keeps world triangles across camera-only moves
+// (vertex colours here do not depend on the eye). t.profile holds what this draw took.
 // `hover` gets a thin ring: the thing a click would pick.
 draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: scene.Node_ID = 0) {
-	draw_impl(t, s, selected, nil, hover)
+	profile := &t.profile
+	profile^ = {}
+	t0 := time.tick_now()
+	t.texture_ns = 0
+	t.point_lights = collect_point_lights(s)
+	sky_table_build(t, s)
+	tex_generation := texture.texture_cache_generation()
+	if t.tex_generation != tex_generation {
+		// The texture package may have freed every Texture; drop cached pointers/copies and
+		// rebuild triangles next so they cannot refer to old Mesh_Group_Tex values.
+		t.tex_generation = tex_generation
+		t.cache_ready = false
+		t.cache_partial_ok = false
+		hf_cache_clear(t)
+		for set in t.tex_cache { delete(set.groups); delete(set.bright) }
+		clear(&t.tex_cache)
+		for g in t.tex_groups {
+			delete(g.linear)
+			free(g)
+		}
+		clear(&t.tex_groups)
+		t.tex_side = 0
+	}
+	aspect := f32(t.w) / f32(t.h)
+	vp := viewport_matrix(s, aspect)
+	view := scene.camera_view(s.camera)
+	key := camera_key(t, s)
+	if !t.sky_valid || key != t.sky_key {
+		cf := camera_frame(s.camera, aspect)
+		parallel_sky(t, s, cf)
+		draw_sun(t, s, cf)
+		copy(t.sky, t.color)
+		t.sky_key = key
+		t.sky_valid = true
+	} else {
+		copy(t.color, t.sky)
+	}
+	profile.sky = lap(&t0)
+	for &d in t.depth do d = 1 / scene.FAR
+	for &id in t.ids do id = 0
+	build_csg_cache(t, s)
+	sig := scene_signature(s)
+	metal := scene_has_metal(s)
+	dirty_terrain := scene_has_dirty_terrain(s)
+	reuse := t.cache_ready && t.cache_sig == sig && !dirty_terrain && !metal
+	count := 0
+	if reuse {
+		count = t.cache_count
+	} else {
+		partial_done := false
+		static_sig := scene_static_signature(s)
+		if t.cache_ready && !metal && t.cache_partial_ok && t.cache_static_sig == static_sig {
+			if partial_heightfield_update(t, s, t.point_lights) {
+				count = t.cache_count
+				t.cache_sig = sig
+				partial_done = true
+			}
+		}
+		if !partial_done && !dirty_terrain do partial_done = changed_things_update(t, s, sig, static_sig, t.point_lights)
+		if !partial_done {
+			count = rebuild_scene_cache(t, s, sig, static_sig, t.point_lights)
+		} else {
+			count = t.cache_count
+		}
+	}
+	fill_group_textures(t)
+	t.triangles_submitted = count
+	profile.prepare = lap(&t0)
+	fill_triangles(t, s, vp, view, count)
+	profile.fill = lap(&t0)
+	draw_csg_ops(t, s, vp, view, t.point_lights)
+	profile.cuts = lap(&t0)
+	parallel_haze(t, s.sky.haze, s.sky.horizon)
+	profile.haze = lap(&t0)
+	if s.sky.exposure != 0 do apply_exposure(t, s.sky.exposure)
+	if s.sky.outline do scene.draw_outline(t.color, t.w, t.h, t.ids, t.w, t.h)
+	t.sel_visible = false
+	if hover != 0 && hover != selected do hover_ring(t, hover, s)
+	if selected != 0 do outline(t, selected, s)
+	// Game light is a look at the game, not the working view: no editing markers
+	if s.render_mode != .Game_Light {
+		draw_player_starts(t, s, selected)
+		draw_game_items(t, s, selected)
+		draw_level_links(t, s, selected)
+		draw_lamps(t, s, selected)
+	}
+	profile.marks = lap(&t0)
+	profile.textures = f64(t.texture_ns) / 1e6
+	profile.prepare -= profile.textures
+	profile.total = profile.sky + profile.prepare + profile.textures + profile.fill + profile.cuts + profile.haze + profile.marks
+	profile.triangles, profile.triangles_drawn, profile.points_drawn = count, t.triangles_drawn, t.points_drawn
+	for g in t.tex_groups do profile.texture_bytes += len(g.linear) * size_of(g.linear[0])
 }
 
-draw_profile :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0) -> Profile {
-	p: Profile
-	draw_impl(t, s, selected, &p)
-	return p
+// The time since t0 in milliseconds, and start again from now.
+@(private)
+lap :: proc(t0: ^time.Tick) -> f64 {
+	now := time.tick_now()
+	defer t0^ = now
+	return time.duration_milliseconds(time.tick_diff(t0^, now))
 }
 
 @(private)
@@ -305,121 +398,5 @@ apply_exposure :: proc(t: ^Target, stops: f32) {
 			SRGB_INV[int(p & 0xff)],
 		}
 		t.color[i] = pack_rgb_fast(scene.exposure_color(c, stops))
-	}
-}
-
-draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile: ^Profile, hover: scene.Node_ID = 0) {
-	t0: time.Tick
-	if profile != nil do t0 = time.tick_now()
-	t.point_lights = collect_point_lights(s)
-	sky_table_build(t, s)
-	tex_generation := texture.texture_cache_generation()
-	if t.tex_generation != tex_generation {
-		// The texture package may have freed every Texture; drop cached pointers/copies and
-		// rebuild triangles next so they cannot refer to old Mesh_Group_Tex values.
-		t.tex_generation = tex_generation
-		t.cache_ready = false
-		t.cache_partial_ok = false
-		hf_cache_clear(t)
-		for set in t.tex_cache { delete(set.groups); delete(set.bright) }
-		clear(&t.tex_cache)
-		for g in t.tex_groups {
-			delete(g.linear)
-			free(g)
-		}
-		clear(&t.tex_groups)
-		t.tex_side = 0
-	}
-	aspect := f32(t.w) / f32(t.h)
-	vp := viewport_matrix(s, aspect)
-	view := scene.camera_view(s.camera)
-	key := camera_key(t, s)
-	if !t.sky_valid || key != t.sky_key {
-		cf := camera_frame(s.camera, aspect)
-		parallel_sky(t, s, cf)
-		draw_sun(t, s, cf)
-		copy(t.sky, t.color)
-		t.sky_key = key
-		t.sky_valid = true
-	} else {
-		copy(t.color, t.sky)
-	}
-	if profile != nil {
-		now := time.tick_now()
-		profile.sky = time.duration_milliseconds(time.tick_diff(t0, now))
-		t0 = now
-	}
-	for &d in t.depth do d = 1 / scene.FAR
-	for &id in t.ids do id = 0
-	build_csg_cache(t, s)
-	sig := scene_signature(s)
-	metal := scene_has_metal(s)
-	dirty_terrain := scene_has_dirty_terrain(s)
-	reuse := t.cache_ready && t.cache_sig == sig && !dirty_terrain && !metal
-	count := 0
-	if reuse {
-		count = t.cache_count
-	} else {
-		partial_done := false
-		static_sig := scene_static_signature(s)
-		if t.cache_ready && !metal && t.cache_partial_ok && t.cache_static_sig == static_sig {
-			if partial_heightfield_update(t, s, t.point_lights) {
-				count = t.cache_count
-				t.cache_sig = sig
-				partial_done = true
-			}
-		}
-		if !partial_done {
-			count = rebuild_scene_cache(t, s, sig, static_sig, t.point_lights)
-		}
-	}
-	t.triangles_submitted = count
-	if profile != nil {
-		now := time.tick_now()
-		profile.tessellate = time.duration_milliseconds(time.tick_diff(t0, now))
-		t0 = now
-	}
-	t.triangles_drawn = 0
-	for i in 0 ..< count {
-		if !t.tris[i].ghost && !t.tris[i].transmissive && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
-	}
-	for i in 0 ..< count {
-		if !t.tris[i].transmissive || t.tris[i].ghost do continue
-		copy(t.behind, t.color)
-		copy(t.behind_depth, t.depth)
-		break
-	}
-	for i in 0 ..< count {
-		if t.tris[i].transmissive && !t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
-	}
-	for i in 0 ..< count {
-		if t.tris[i].ghost && !csg_skips_fill(t, t.tris[i].node) do draw_triangle(t, vp, t.tris[i], s, view, t.point_lights)
-	}
-	draw_csg_ops(t, s, vp, view, t.point_lights)
-	if profile != nil {
-		now := time.tick_now()
-		profile.fill = time.duration_milliseconds(time.tick_diff(t0, now))
-		t0 = now
-	}
-	parallel_haze(t, s.sky.haze, s.sky.horizon)
-	if profile != nil {
-		now := time.tick_now()
-		profile.haze = time.duration_milliseconds(time.tick_diff(t0, now))
-		t0 = now
-	}
-	if s.sky.exposure != 0 do apply_exposure(t, s.sky.exposure)
-	if s.sky.outline do scene.draw_outline(t.color, t.w, t.h, t.ids, t.w, t.h)
-	t.sel_visible = false
-	if hover != 0 && hover != selected do hover_ring(t, hover, s)
-	if selected != 0 do outline(t, selected, s)
-	// Game light is a look at the game, not the working view: no editing markers
-	if s.render_mode != .Game_Light {
-		draw_player_starts(t, s, selected)
-		draw_game_items(t, s, selected)
-		draw_level_links(t, s, selected)
-		draw_lamps(t, s, selected)
-	}
-	if profile != nil {
-		profile.outline = time.duration_milliseconds(time.tick_diff(t0, time.tick_now()))
 	}
 }
