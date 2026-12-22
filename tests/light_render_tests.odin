@@ -166,6 +166,14 @@ file_menu_export_and_settings :: proc(t: ^testing.T) {
 	row :: proc(i: int) -> int { return panellayout.TOP_H + i * ui.ROW_H + ui.ROW_H / 2 }
 	press_release(&c, fx, row(int(app.File_Row.Export)), draw)
 	testing.expect(t, c.open_id == app.ID_EXPORT_MENU, "Export opens the Export menu")
+	ex, ey := app.export_menu_x, app.export_menu_y
+	testing.expectf(t, ey == row(int(app.File_Row.Export)) - ui.ROW_H / 2 && ex > fx + 60,
+		"it opens beside the Export row, right of the File list, at %d,%d", ex, ey)
+	press_release(&c, fx, panellayout.TOP_BUTTON_Y + 5, draw)   // shut it (File toggles), then Export again further right
+	press_release(&c, fx, panellayout.TOP_BUTTON_Y + 5, draw)
+	press_release(&c, fx + 50, row(int(app.File_Row.Export)), draw)
+	testing.expectf(t, c.open_id == app.ID_EXPORT_MENU && app.export_menu_x == ex && app.export_menu_y == ey,
+		"wherever the row is clicked, the Export menu opens in the same place, %d,%d", app.export_menu_x, app.export_menu_y)
 	app.want_save_picture = false
 	press_release(&c, app.export_menu_x + 10, app.export_menu_y + int(app.Export_Row.Picture) * ui.ROW_H + ui.ROW_H / 2, draw)
 	testing.expect(t, app.want_save_picture && c.open_id == 0, "Picture asks for a picture and closes the menu")

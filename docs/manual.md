@@ -108,7 +108,7 @@ Closing the window or pressing Ctrl+Q with unsaved changes asks first: **Save**,
 windows. Save writes to the file you opened, or asks for a name the first time. New and Open ask
 first when there are unsaved changes. Esc or a click outside closes the menu.
 
-**Export** opens a second menu where you clicked it:
+**Export** opens a second menu beside it:
 
 | Row | Writes |
 |-----|--------|

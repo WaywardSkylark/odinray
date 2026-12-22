@@ -79,7 +79,11 @@ file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
 		case .Save_As:  want_file_action = .Save_As
 		case .Import:   want_file_action = .Import
 		case .Export:
-			export_menu_x, export_menu_y = c.pointer.x, c.pointer.y   // where Export was clicked
+			// Beside the File list's Export row; the kit shows one list at a time, so this one replaces it.
+			o := ui.Overlay{rect = {r.x, panellayout.TOP_H, 0, 0}, clip = ui.viewport(c), count = len(names)}
+			for i in 0 ..< len(names) do o.names[i], o.hints[i] = names[i], keys[i]
+			list := ui.dropdown_list_rect(c, o)
+			export_menu_x, export_menu_y = list.x + list.w, list.y + int(File_Row.Export) * ui.ROW_H
 			ui.menu_open(c, ID_EXPORT_MENU)
 		case .Settings: export_folders_open = true
 		}
