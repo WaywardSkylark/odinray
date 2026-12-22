@@ -104,7 +104,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 	profile.prepare -= profile.textures
 	profile.total = profile.sky + profile.prepare + profile.textures + profile.fill + profile.cuts + profile.haze + profile.marks
 	profile.triangles, profile.triangles_drawn, profile.points_drawn = count, t.triangles_drawn, t.points_drawn
-	for g in t.tex_groups do profile.texture_bytes += len(g.linear) * size_of(g.linear[0])
+	profile.texture_bytes += view_copy_bytes(t)
 }
 
 // The time since t0 in milliseconds, and start again from now.

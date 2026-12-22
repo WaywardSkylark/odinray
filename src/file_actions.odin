@@ -22,6 +22,7 @@ Dialog_Request :: enum {
 	Engine_Path,
 	Tile_Sheet,
 	Material_Picture,
+	Find_Picture,    // where the picture picked in the Pictures box is now
 	Export_Folder,   // for export_folder_asking
 }
 
@@ -39,6 +40,7 @@ File_Outcome_Kind :: enum {
 	Set_Engine_Path,
 	Set_Tile_Sheet,
 	Set_Material_Picture,
+	Set_Found_Picture,
 	Set_Export_Folder,
 	Toggle_Sounds,
 	Next_Palette,   // File > Colours: the next panel palette
@@ -177,6 +179,8 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Set_Tile_Sheet, path = path}
 	case .Material_Picture:
 		return File_Outcome{kind = .Set_Material_Picture, path = path}
+	case .Find_Picture:
+		return File_Outcome{kind = .Set_Found_Picture, path = path}
 	case .Export_Folder:
 		return File_Outcome{kind = .Set_Export_Folder, path = path}
 	}

@@ -549,6 +549,12 @@ cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whol
 	return g
 }
 
+// What the view's copies take, in bytes: of one picture, or of all (nil).
+view_copy_bytes :: proc(t: ^Target, tex: ^texture.Texture = nil) -> (bytes: int) {
+	for g in t.tex_groups do if tex == nil || g.tex == tex do bytes += len(g.linear) * size_of(simd.f32x4)
+	return
+}
+
 // Fill the copies whose size or picture changed, once their sizes are settled.
 fill_group_textures :: proc(t: ^Target) {
 	started := time.tick_now()

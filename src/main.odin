@@ -539,6 +539,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Choose engine executable")
 	case .Tile_Sheet:
 		started = platform.request_open_file("Choose a tile picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
+	case .Find_Picture:
+		started = platform.request_open_file("Where is this picture now?", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	case .Material_Picture:
 		started = platform.request_open_file("Choose a picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	}
@@ -620,6 +622,8 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	level_play_status = ""
 	game_scene_number += 1
 	unsaved.mark_clean(s, history, mark)
+	pictures_close()
+	pictures_check_opened(s)
 	return true, lmsg
 }
 
@@ -1171,6 +1175,7 @@ open_box_rect :: proc(w, h: int) -> ui.Rect {
 	if show_help do return keys_box_rect(w, h)
 	if export_folders_open do return export_box_rect(w, h)
 	if check_box.open do return check_box_rect(w, h)
+	if pictures_box.open do return pictures_box_rect(w, h)
 	if flat_shown() do return flat_box(w, h)
 	return {}
 }
@@ -1244,8 +1249,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
-	c.in_box = !show_help && !export_folders_open && !check_box.open
+	c.in_box = !show_help && !export_folders_open && !check_box.open && !pictures_box.open
 	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	c.in_box = !show_help && !export_folders_open && !check_box.open
+	if pictures_box.open do draw_pictures_box(c, s, history)
 	c.in_box = !show_help && !export_folders_open
 	if check_box.open do selected = draw_check_box(c, s, history, selected)
 	c.in_box = !show_help
@@ -1574,6 +1581,9 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer platform.close(&win)
+	pictures_view = &view
+	defer pictures_view = nil
+	pictures_check_opened(&s)
 
 	// The sounds setting and the audio device belong to the real window only, never to --shot
 	// or the command-line paths above. A missing device fails quietly.
@@ -1826,6 +1836,7 @@ main :: proc() {
 			// Esc: leave editing, else close an open box, else let go of the selection
 			switch {
 			case check_box.open && !show_help && !export_folders_open: check_box = {}
+			case pictures_box.open && !show_help && !export_folders_open: pictures_close()
 			case edit.on:      edit_leave()
 			case show_help:    show_help = false   // the topmost box first
 			case export_folders_open: export_folders_open = false
@@ -2028,6 +2039,15 @@ main :: proc() {
 					} else {
 						edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
 					}
+				}
+				changed = true
+				redraw_next = true
+			case .Set_Found_Picture:
+				if found, message := pictures_find(&s, &history, pictures_box.pick, outcome.path); found > 0 {
+					edit_message = fmt.bprintf(edit_message_buf[:], "%d picture%s found (Ctrl+Z puts it back)", found, "" if found == 1 else "s")
+					pictures_pick(outcome.path)
+				} else {
+					edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
 				}
 				changed = true
 				redraw_next = true
@@ -2347,6 +2367,7 @@ main :: proc() {
 		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
 		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		if check_box.open && ui.inside(check_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
+		if pictures_box.open && ui.inside(pictures_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := paint_mode_on() || tiles_mode()   // a brush, or tiles

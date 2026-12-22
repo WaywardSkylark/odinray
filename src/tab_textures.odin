@@ -98,6 +98,12 @@ textures_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		return selected
 	}
 	if n != nil && !n.hidden && int(n.material) < len(s.materials) do material_picture_rows(c, s, history, n)
+	all := ui.Rect{X, panellayout.PANEL_BOTTOM - 20, W - ui.SHADOW, 18}
+	if ui.button(c, 783, all.x, all.y, all.w, all.h, "All pictures...") {
+		if pictures_box.open do pictures_close()
+		else do pictures_box.open = true
+	}
+	ui.tooltip(c, all.x, all.y, all.w, all.h, "Every picture in the scene: what each takes in memory, and any that can't be found")
 	return selected
 }
 
