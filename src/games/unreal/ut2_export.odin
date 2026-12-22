@@ -48,22 +48,28 @@ write_ut2 :: proc(lvl: ^levels.Level, title: string, baker := levels.Lightmap_Ba
 	put_end(w, o)
 
 	ut2_lights(&u, lvl)
-	points := ut2_points(&u, lvl)
+	ut2_points(&u, lvl)
 	for it, i in lvl.items {
 		class := item_class(game, it.kind)
-		if class == "" do continue
+		if class == "" {
+			append(&u.items, 0)
+			continue
+		}
 		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(it.position, game), ut2_item_package(class))
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.items, actor)
 	}
 
+	first_point := ut2_paths(&u, nav_build(lvl, u.brushes, game))
 	o = pw_data(w, u.info)
 	put_state_frame(o, class_info)
 	put_str(w, o, "Title", title)
 	put_str(w, o, "Author", "odinray")
 	put_object(w, o, "Summary", summary)
 	put_bool(w, o, "bPathsRebuilt", true)   // else the game says so on the screen
-	put_object(w, o, "NavigationPointList", ut2_nav(&u, points))
+	put_object(w, o, "NavigationPointList", first_point)
+	put_bool(w, o, "bHasPathNodes", true)
 	put_object(w, o, "Level", u.info)
 	put_region(w, o, "Region", u.info, -1, 0)
 	put_name(w, o, "Tag", "LevelInfo")
@@ -159,55 +165,46 @@ ut2_lights :: proc(u: ^Unr, lvl: ^levels.Level) {
 	append(&u.actors, actor)
 }
 
-// Player starts, jump pads and teleporters, as the T3D export writes them (see there); returns
-// them, not yet ended (their data waits for ut2_nav).
+// Player starts, jump pads and teleporters, as the T3D export writes them (see there).
 @(private)
-ut2_points :: proc(u: ^Unr, lvl: ^levels.Level) -> []int {
+ut2_points :: proc(u: ^Unr, lvl: ^levels.Level) {
 	w := &u.w
 	game := u.game
 	half := player_half_height(game)
-	points := make([dynamic]int, 0, 16, context.temp_allocator)
+	add :: proc(u: ^Unr, list: ^[dynamic]int, o: ^[dynamic]u8, actor: int) {
+		put_end(&u.w, o)
+		append(&u.actors, actor)
+		append(list, actor)
+	}
 	for sp, i in lvl.spawns {
 		o, actor := unr_actor(u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + {0, 0, half})
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(sp.forward)), 0)
-		append(&points, actor)
+		add(u, &u.starts, o, actor)
 	}
 	for j, i in lvl.jumps {
 		from := to_unreal(j.position, game) + {0, 0, half}
 		to := to_unreal(j.landing, game)
 		v, _ := quake.jump_arc(from, to, UNREAL_GRAVITY, pad_rise(game))
-		_, spot := unr_actor(u, "JumpSpot", fmt.tprintf("JumpSpot%d", i), to, "UnrealGame")
-		o, actor := unr_actor(u, "UTJumppad", fmt.tprintf("UTJumppad%d", i), from, "UnrealGame")
+		o, spot := unr_actor(u, "JumpSpot", fmt.tprintf("JumpSpot%d", i), to, "UnrealGame")
+		add(u, &u.landings, o, spot)
+		actor: int
+		o, actor = unr_actor(u, "UTJumppad", fmt.tprintf("UTJumppad%d", i), from, "UnrealGame")
 		put_vector(w, o, "JumpVelocity", v)
 		put_object(w, o, "JumpTarget", spot)
 		put_float(w, o, "CollisionRadius", unreal_scale(game))
 		put_float(w, o, "CollisionHeight", half)
-		append(&points, actor, spot)
+		add(u, &u.pads, o, actor)
 	}
 	for t, i in lvl.teleports {
 		o, actor := unr_actor(u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i), to_unreal(t.position, game) + {0, 0, half}, tag = fmt.tprintf("odinray_from%d", i))
 		put_str(w, o, "URL", fmt.tprintf("odinray_to%d", i))
 		put_float(w, o, "CollisionRadius", unreal_scale(game))
 		put_float(w, o, "CollisionHeight", half)
-		append(&points, actor)
+		add(u, &u.tele_in, o, actor)
 		o, actor = unr_actor(u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
-		append(&points, actor)
+		add(u, &u.tele_out, o, actor)
 	}
-	append(&u.actors, ..points[:])
-	return points[:]
-}
-
-// The game finds player starts and teleporters by a chain through every navigation point: link
-// them, end their properties, and return the first (0 for none).
-@(private)
-ut2_nav :: proc(u: ^Unr, points: []int) -> int {
-	for p, i in points {
-		o := pw_data(&u.w, p)
-		if i + 1 < len(points) do put_object(&u.w, o, "nextNavigationPoint", points[i + 1])
-		put_end(&u.w, o)
-	}
-	return points[0] if len(points) > 0 else 0
 }
 
 // The compiled level in UT2004's layout: the tree, its surfaces, the sections the game draws and

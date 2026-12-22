@@ -118,6 +118,13 @@ pw_data :: proc(w: ^Package_Writer, ref: int) -> ^[dynamic]u8 {
 	return &w.exports[ref - 1].data
 }
 
+// An object ended with put_end, open again for more properties and another put_end.
+actor_reopen :: proc(w: ^Package_Writer, ref: int) -> ^[dynamic]u8 {
+	o := pw_data(w, ref)
+	pop(o)   // "None", name 0
+	return o
+}
+
 // FNV-1a over the bytes, from a given start: the package's GUID must differ between maps, as
 // the game caches downloaded packages by it.
 @(private)

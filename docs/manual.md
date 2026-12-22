@@ -730,16 +730,17 @@ UT2004. odinray does not play them: that happens in the game.
   file. The textures have the names, size and placing the `.t3d` gives its walls. Glass is seen
   through and lets lamp light pass, but is solid to players and shots. Metal without a pattern
   shines: UT99 can't make walls reflect cheaply, so its texture is a painted reflection, which
-  stays put as you walk past. It has no
-  paths for bots; for those, open it in UnrealEd.
+  stays put as you walk past.
 - For UT2004 the export also writes `<name>.ut2`, to put in the game's `Maps` folder. Its walls
   carry light baked by odinray's own raytracer: lamps, sun, sky, glowing materials and one bounce,
   with their shadows. That takes a while for a big level; the Level tab shows how far it is. The
   lamps and the sun are also lights of the map, for players and pickups. The
   room round the level shows the sky's colour, unlit. Glass is seen through and solid, lit like
-  the walls. Its textures are kept
-  inside the map as in the `.unr`, and it has no paths for bots either. Name it `DM-` and
+  the walls. Its textures are kept inside the map as in the `.unr`. Name it `DM-` and
   something for the game to list it under deathmatch.
+- Both maps have paths for bots: they reach every floor and pickup a player can walk, jump or drop
+  to from a player start and come back from, and take jump pads and teleporters. A drop of more
+  than 6.25 odinray units, or a leap over a gap, is left out.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,
   with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
   same solids the Quake games get. The builder brush (UnrealEd's red brush) comes first, as
