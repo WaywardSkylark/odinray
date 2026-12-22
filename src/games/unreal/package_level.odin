@@ -260,9 +260,9 @@ build_light :: proc(b: ^Build, class: string, props: []Prop) {
 		color = light_colour(prop_byte(props, "LightHue", 0), prop_byte(props, "LightSaturation", 255)),
 		brightness = light_brightness(prop_byte(props, "LightBrightness", int(prop_float(props, "LightBrightness", 64))), prop_byte(props, "LightRadius", int(prop_float(props, "LightRadius", 64))), b.scale),
 	}
-	if strings.equal_fold(class, "Spotlight") {
+	if strings.equal_fold(class, "Spotlight") || prop_byte(props, "LightEffect", 0) == UT2_LIGHT_SPOT {
 		light.aim = from_unreal_dir(rotate({1, 0, 0}, prop_rot(props, "Rotation")))
-		light.spot = f32(prop_byte(props, "LightCone", 128)) / 255 * (math.PI / 2)
+		light.spot = math.acos(1 - f32(prop_byte(props, "LightCone", 128)) / 256)   // as the writers say it
 	}
 	append(&b.out.lights, light)
 }
@@ -332,7 +332,7 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 		switch {
 		case strings.equal_fold(class, "PlayerStart"):
 			append(&out.spawns, levels.Imported_Spawn{
-				position = from_unreal(prop_vec(props, "Location"), b.game),
+				position = from_unreal(scene.Vec3(prop_vec(props, "Location")) - start_lift(b.game), b.game),
 				forward = forward_from_yaw(f32(prop_rot(props, "Rotation")[1])),
 			})
 		case strings.equal_fold(class, "TerrainInfo"):

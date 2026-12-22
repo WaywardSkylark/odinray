@@ -511,7 +511,8 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	}
 	if len(pending.indices) % 3 != 0 do return false, "triangle indices are not a multiple of 3"
 	for v in pending.indices do if int(v) >= count do return false, "a triangle index names a point that is not there"
-	// NORMAL: per-face smooth/flat follows whether the corner normals agree with the face.
+	// NORMAL: a triangle is flat when its corners share one normal. (It need not be the triangle's
+	// own: half of a bent four-sided face has the whole face's.)
 	if nv, has_n := attrs["NORMAL"]; has_n {
 		nidx, nok := gltf_int(nv)
 		if !nok do return false, "NORMAL accessor index is not a number"
@@ -527,12 +528,13 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 			fl := gltf_len(fn)
 			smooth := true
 			if fl > 1e-12 {
-				un := scene.Vec3{fn.x / fl, fn.y / fl, fn.z / fl}
+				first: scene.Vec3
 				flat := true
-				for vi in ([3]u32{i0, i1, i2}) {
+				for vi, k in ([3]u32{i0, i1, i2}) {
 					n := scene.Vec3{normals[int(vi) * 3], normals[int(vi) * 3 + 1], normals[int(vi) * 3 + 2]}
 					nl := gltf_len(n)
-					if nl < 1e-9 || gltf_dot(scene.Vec3{n.x / nl, n.y / nl, n.z / nl}, un) < 0.9995 {
+					if nl >= 1e-9 && k == 0 do first = n / nl
+					if nl < 1e-9 || gltf_dot(n / nl, first) < 0.9995 {
 						flat = false
 						break
 					}
@@ -1104,6 +1106,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 				if img, imok, _ := gltf_image_source(&ctx, idx); imok do m.lightmap = strings.clone(img)
 			}
 		}
+		if own, has := gltf_field_obj(extras, "odinray_model"); has do gltf_read_odinray_model(&m, own)
 	}
 	m.version += 1
 	return m, true, ""

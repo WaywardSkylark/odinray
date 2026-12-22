@@ -780,6 +780,46 @@ UT2004. odinray does not play them: that happens in the game.
 - A model you imported and then changed (OBJ, glTF, MD2, MD3 or MDL) is also saved as
   `<scene>-meshN.glb` beside the scene. The file you imported is never written over.
 
+## What each format keeps
+
+A model written to a file and opened again, checked by `tests/round_trip_tests.odin`. "Kept" means it
+comes back as it was.
+
+| | OBJ | glTF | MD2 | MD3 | MDL |
+|---|---|---|---|---|---|
+| Points | kept | kept | on a grid of 255 steps across the model | to 1/64 of a unit | on a grid of 255 steps across the model |
+| Faces of four or more corners | kept | cut into triangles | cut into triangles | cut into triangles | cut into triangles |
+| Places on the picture | kept | kept | to 1/64 of the picture | kept | to 1/64 of the picture |
+| Groups and their names | kept | kept | one group | kept (63 letters) | one group |
+| Pictures | named in the `.mtl` | inside the file | the first group's name only | one name a group (63 letters) | none |
+| Smooth and flat faces | kept | kept | all smooth | all smooth | all smooth |
+| Animation frames and names | the first frame, no name | kept | kept (names of 15 letters) | kept (names of 15 letters) | kept (names of 15 letters) |
+| Frames that play by themselves (a torch) | lost | kept | lost | lost | kept |
+| Attachment points | lost | kept | lost | kept | lost |
+| Bones and keys | lost | kept | turned into frames | turned into frames | turned into frames |
+| Prelight's colours | lost | kept | lost | lost | lost |
+| Cut-outs and glowing groups | lost | kept | lost | lost | lost |
+
+- glTF is what a changed model is saved as with its scene. Attachment points, playing frames, glowing
+  groups and inside-out cut-outs are odinray's own notes in the file, which other programs skip.
+- A model file holds the model alone: where it stands in the scene, its turn and its size stay in the
+  scene.
+- MD2 and MDL have no normals for the game's lighting: odinray writes the same one for every point.
+
+A level written as a map and imported again:
+
+| | Quake and Quake II `.map` | Quake III `.map` | `.t3d` | `.unr` and `.ut2` |
+|---|---|---|---|---|
+| Boxes, and which material is where | kept | kept | kept | kept |
+| Round shapes | many-sided | not read back | many-sided | many-sided |
+| Player starts and pickups | kept | kept | kept | kept |
+| Lamps | place, colour, strength | place, colour, strength | place and colour | place, about the colour |
+| Spots | shine all round | kept | kept | kept |
+| Jump pads and teleporters | not read back | not read back | kept | kept |
+| The sun, how shiny materials are, and models | lost | lost | lost | lost |
+
+A pickup a game doesn't have comes back as the one it was swapped for.
+
 ## From the command line
 
 - `./odinray myscene.odinray` opens a scene file.

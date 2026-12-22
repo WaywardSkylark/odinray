@@ -36,7 +36,7 @@ unr_level :: proc() -> levels.Level {
 	unr_box(&lvl, {3.2, 1, 0.2}, {3.7, 1.5, 0.7})
 	unr_box(&lvl, {3.2 + 0.00005, 1.5, 0.2}, {3.7, 2, 0.7})
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {4, 2, 4}, true
-	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {3, 1.75, 3}, forward = {1, 0, 0}})
 	append(&lvl.lights, levels.Point_Light{position = {2, 1.8, 3}, color = {1, 1, 1}, brightness = 1})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {3, 1.2, 1}})
 	append(&lvl.items, levels.Level_Item{kind = .Armor, position = {1.2, 1.5, 1.5}})
@@ -76,7 +76,7 @@ unr_map_reads_back_as_the_level :: proc(t: ^testing.T) {
 
 	if len(out.spawns) == 1 {
 		sp := out.spawns[0]
-		testing.expectf(t, maths.length(sp.position - {3, 1 + 39.0 / 48, 3}) < 1e-3, "the start stands on the floor: %v", sp.position)
+		testing.expectf(t, maths.length(sp.position - {3, 1.75, 3}) < 1e-3, "the start stands on the floor: %v", sp.position)
 		testing.expectf(t, maths.length(sp.forward - {1, 0, 0}) < 1e-3, "and faces the same way: %v", sp.forward)
 	} else {
 		testing.expectf(t, false, "one player start, got %d", len(out.spawns))
@@ -176,7 +176,7 @@ unr_export_file_beside_the_t3d_and_never_over_a_stranger :: proc(t: ^testing.T) 
 
 	before, _ := os.read_entire_file(t3d, context.temp_allocator)
 	_ = os.write_entire_file(unr, transmute([]u8)string("someone's map"))
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 3}, forward = {0, 0, 1}})   // a .t3d written now would differ
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 3}, forward = {0, 0, 1}})   // a .t3d written now would differ
 	ok3, message3 := unreal.export_level(&lvl, unr, .UT99)
 	defer delete(message3)
 	testing.expect(t, !ok3 && strings.contains(message3, ".unr was not written by odinray"), "a .unr made elsewhere is left alone")
@@ -239,7 +239,7 @@ unr_map_lightmaps_hold_each_lamps_shadows :: proc(t: ^testing.T) {
 	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
 	unr_box(&lvl, {3, 1, 3}, {4, 2, 4})
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 2, 8}, true
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}})
 	append(&lvl.lights, levels.Point_Light{position = {1, 2.5, 3.5}, color = {1, 1, 1}, brightness = 2})
 	append(&lvl.lights, levels.Point_Light{position = {7.5, 1.2, 0.5}, color = {1, 1, 1}, brightness = 0.001})
 	data := unreal.write_unr(&lvl, "DM-Test")
@@ -293,7 +293,7 @@ unr_map_sun_and_spotlight_cone :: proc(t: ^testing.T) {
 	defer levels.destroy_level(&lvl)
 	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}})
 	// Straight down from 2 units up, 20 degrees each way: it lights about 0.7 units round its foot.
 	append(&lvl.lights, levels.Point_Light{position = {4, 3, 4}, color = {1, 1, 1}, brightness = 2, aim = {0, -1, 0}, spot = math.to_radians(f32(20))})
 	ambient :: proc(t: ^testing.T, lvl: ^levels.Level) -> int {
@@ -347,7 +347,7 @@ unr_map_textures_of_its_own :: proc(t: ^testing.T) {
 	lvl.solids[1].material = 1
 	lvl.solids[0].material = 0
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {4, 2, 4}, true
-	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {3, 1.75, 3}, forward = {1, 0, 0}})
 	data := unreal.write_unr(&lvl, "DM-Test")
 	p, ok, message := unreal.read_package(data)
 	defer unreal.destroy_package(&p)
@@ -416,7 +416,7 @@ unr_map_glass_is_clear_and_solid :: proc(t: ^testing.T) {
 	lvl.solids[3].material = 0
 	lvl.solids[4].material = 1
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}})
 	append(&lvl.lights, levels.Point_Light{position = {4, 2, 2.5}, color = {1, 1, 1}, brightness = 2})
 	data := unreal.write_unr(&lvl, "DM-Test")
 	p, ok, message := unreal.read_package(data)

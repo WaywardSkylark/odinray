@@ -24,6 +24,12 @@ player_half_height :: proc(game: quake.Item_Game) -> f32 {
 	return 44 if game == .UT2004 else 39
 }
 
+// How far a PlayerStart's middle is above a player start's, which stands 0.75 over its floor (as in
+// Quake): the taller player's feet stay one Unreal unit clear of that floor.
+start_lift :: proc(game: quake.Item_Game) -> scene.Vec3 {
+	return {0, 0, player_half_height(game) - scene.ROOM_PLAYER_HEIGHT * unreal_scale(game) + 1}
+}
+
 // An odinray lamp as Unreal's LightBrightness and LightRadius. odinray's lamp fades with the
 // square of the distance and never quite ends; Unreal's ends at 25 * (LightRadius + 1) units. The
 // reach is where the lamp has faded to FAINT of its strength one unit away, so a lamp that lights
@@ -137,7 +143,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 
 	for sp, i in lvl.spawns {
 		fmt.sbprintf(w, "Begin Actor Class=PlayerStart Name=PlayerStart%d\n", i)
-		write_location(w, to_unreal(sp.position, game) + {0, 0, player_half_height(game)})
+		write_location(w, to_unreal(sp.position, game) + start_lift(game))
 		fmt.sbprintf(w, "    Rotation=(Yaw=%d)\n", unreal_yaw(sp.forward))
 		strings.write_string(w, "End Actor\n")
 	}

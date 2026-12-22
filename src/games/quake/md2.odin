@@ -77,7 +77,7 @@ read_md2 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	for s in 0 ..< num_st {
 		p := ofs_st + s * 4
 		ss := f32(get_u16(&b, p)); tt := f32(get_u16(&b, p + 2))
-		st[s] = {ss / max(f32(skin_w), 1), 1 - tt / max(f32(skin_h), 1)}
+		st[s] = {ss / max(f32(skin_w), 1), tt / max(f32(skin_h), 1)}   // t counts from the top row, as odinray does
 	}
 	for tr in 0 ..< num_tris {
 		p := ofs_tris + tr * 12
@@ -161,7 +161,7 @@ write_md2 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	put_name(&out, m.group_images[0] if len(m.group_images) > 0 else "", 64)
 	for uv in st_list {
 		put_u16(&out, u16(clamp(math.round(uv.x * f32(skin_w)), 0, 65535)))
-		put_u16(&out, u16(clamp(math.round((1 - uv.y) * f32(skin_h)), 0, 65535)))
+		put_u16(&out, u16(clamp(math.round(uv.y * f32(skin_h)), 0, 65535)))
 	}
 	for t, tr in tris {
 		for i in t do put_u16(&out, u16(i))

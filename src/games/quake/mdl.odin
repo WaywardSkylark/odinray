@@ -63,7 +63,7 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		if !in_range(&b, at, 12) do return fail(&m, "a texture position is damaged")
 		on_seam[v] = get_i32(&b, at) != 0
 		s := f32(get_i32(&b, at + 4)); t := f32(get_i32(&b, at + 8))
-		uvs[v] = {s / max(f32(skin_w), 1), 1 - t / max(f32(skin_h), 1)}
+		uvs[v] = {s / max(f32(skin_w), 1), t / max(f32(skin_h), 1)}   // t counts from the top row, as odinray does
 		at += 12
 	}
 	tris := make([][3]int, num_tris, context.temp_allocator)
@@ -208,7 +208,7 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	for k in keys {
 		put_i32(&out, 0)
 		put_i32(&out, i32(math.round(k.uv.x * f32(skin_w))))
-		put_i32(&out, i32(math.round((1 - k.uv.y) * f32(skin_h))))
+		put_i32(&out, i32(math.round(k.uv.y * f32(skin_h))))
 	}
 	for tri in tris {
 		put_i32(&out, 1)   // facesfront
