@@ -3,7 +3,9 @@
 // between rock and air: every solid's faces outside the other solids, and the inner walls of the
 // room the level sits in. Then a BSP tree of those faces, one face per node as UnrealEd builds
 // it: rock lies behind every face and air in front, so a point falls to a leaf that is air (in
-// front of its last face) or rock (behind it).
+// front of its last face) or rock (behind it). Glass is solid like rock but seen through, so it
+// is added after all the rock, as UnrealEd adds semisolid brushes: the walls and floors it touches
+// keep their whole faces, and the space inside it is divided off from the air around.
 package unreal
 
 import "core:math"
@@ -37,6 +39,7 @@ Csg_Poly :: struct {
 	pts:   []V3,
 	plane: Bsp_Plane,
 	surf:  int,
+	glass: bool,
 }
 
 // A convex solid by its outward planes, and the polygons of those faces that can face air.
@@ -44,6 +47,8 @@ Csg_Brush :: struct {
 	planes: []Bsp_Plane,
 	polys:  []Csg_Poly,
 	lo, hi: V3,
+	glass:  bool,
+	unseen: int,   // glass: the surface of the faces that close off space inside it
 }
 
 @(private)
@@ -162,7 +167,7 @@ clip_outside :: proc(pts: []V3, own: Bsp_Plane, b: ^Csg_Brush, later: bool, out:
 }
 
 // The faces of a set of convex solids that face air: each solid's polygons outside all the
-// others (temp allocator).
+// others (temp allocator). Glass hides nothing, so it cuts only glass.
 csg_faces :: proc(brushes: []Csg_Brush) -> [dynamic]Csg_Poly {
 	out := make([dynamic]Csg_Poly, 0, 256, context.temp_allocator)
 	for &a, ai in brushes {
@@ -170,13 +175,13 @@ csg_faces :: proc(brushes: []Csg_Brush) -> [dynamic]Csg_Poly {
 			frags := make([dynamic][]V3, 0, 4, context.temp_allocator)
 			append(&frags, poly.pts)
 			for &b, bi in brushes {
-				if bi == ai || !boxes_touch(&a, &b) do continue
+				if bi == ai || (b.glass && !a.glass) || !boxes_touch(&a, &b) do continue
 				next := make([dynamic][]V3, 0, len(frags), context.temp_allocator)
-				for f in frags do clip_outside(f, poly.plane, &b, bi > ai, &next)
+				for f in frags do clip_outside(f, poly.plane, &b, bi > ai || a.glass != b.glass, &next)
 				frags = next
 				if len(frags) == 0 do break
 			}
-			for f in frags do if poly_area(f) >= MIN_AREA do append(&out, Csg_Poly{f, poly.plane, poly.surf})
+			for f in frags do if poly_area(f) >= MIN_AREA do append(&out, Csg_Poly{f, poly.plane, poly.surf, a.glass})
 		}
 	}
 	return out
@@ -219,16 +224,22 @@ Bsp_Tree :: struct {
 	leaf_box: [][2]V3,   // each air leaf's box (min, max), cut at the world's edge
 }
 
-// The face to split by: few cut faces first, then an even split, scored on a sample of faces.
+// The face to split by: rock before glass, few cut faces first, then an even split, scored on a
+// sample of faces.
 @(private)
 choose_splitter :: proc(polys: []Csg_Poly) -> int {
-	if len(polys) <= 2 do return 0
+	if len(polys) <= 2 && !polys[0].glass do return 0
 	CANDIDATES :: 96
 	SAMPLE :: 2000
 	step := max(1, len(polys) / CANDIDATES)
 	sample := max(1, len(polys) / SAMPLE)
 	best, best_score := 0, max(int)
+	if polys[0].glass do for p, i in polys do if !p.glass {
+		best = i
+		break
+	}
 	for c := 0; c < len(polys); c += step {
+		if polys[c].glass && !polys[best].glass do continue
 		pl := polys[c].plane
 		front, back, splits := 0, 0, 0
 		for j := 0; j < len(polys); j += sample {
@@ -247,8 +258,9 @@ choose_splitter :: proc(polys: []Csg_Poly) -> int {
 	return best
 }
 
-// The BSP tree of the faces (temp allocator). Node 0 is the root.
-bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
+// The BSP tree of the faces (temp allocator). Node 0 is the root. glass holds the glass solids the
+// faces came from.
+bsp_build :: proc(polys: []Csg_Poly, glass: []Csg_Brush = nil) -> Bsp_Tree {
 	t := Bsp_Tree{nodes = make([dynamic]Bsp_Node_Out, 0, len(polys) * 2, context.temp_allocator)}
 	if len(polys) == 0 do return t
 	Work :: struct {
@@ -297,13 +309,14 @@ bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
 			case .Front: append(&front, p)
 			case .Back:  append(&back, p)
 			case .Split:
-				if poly_area(f) >= MIN_AREA do append(&front, Csg_Poly{f, p.plane, p.surf})
-				if poly_area(b) >= MIN_AREA do append(&back, Csg_Poly{b, p.plane, p.surf})
+				if poly_area(f) >= MIN_AREA do append(&front, Csg_Poly{f, p.plane, p.surf, p.glass})
+				if poly_area(b) >= MIN_AREA do append(&back, Csg_Poly{b, p.plane, p.surf, p.glass})
 			}
 		}
 		if len(front) > 0 do append(&stack, Work{front[:], node, true})
 		if len(back) > 0 do append(&stack, Work{back[:], node, false})
 	}
+	if len(glass) > 0 do bsp_fill_glass(&t, glass)
 	for &n in t.nodes {
 		if n.in_chain || n.front >= 0 do continue
 		n.leaf[1] = t.leaves
@@ -311,6 +324,42 @@ bsp_build :: proc(polys: []Csg_Poly) -> Bsp_Tree {
 	}
 	bsp_hulls(&t)
 	return t
+}
+
+// Where rock's planes cut a pane out whole (one flush with the wall round it), no face of the
+// glass is left inside that space to say it is solid: one of its unseen faces is added there.
+@(private)
+bsp_fill_glass :: proc(t: ^Bsp_Tree, glass: []Csg_Brush) {
+	if len(t.nodes) == 0 do return
+	Visit :: struct {
+		node, depth: int,
+		via:         Bsp_Step,
+	}
+	path := make([dynamic]Bsp_Step, 0, 64, context.temp_allocator)
+	stack := make([dynamic]Visit, 0, 64, context.temp_allocator)
+	append(&stack, Visit{})
+	for len(stack) > 0 {
+		v := pop(&stack)
+		resize(&path, v.depth)
+		if v.depth > 0 do path[v.depth - 1] = v.via
+		n := t.nodes[v.node]
+		if n.back >= 0 do append(&stack, Visit{n.back, v.depth + 1, {v.node, false}})
+		if n.front >= 0 {
+			append(&stack, Visit{n.front, v.depth + 1, {v.node, true}})
+			continue
+		}
+		append(&path, Bsp_Step{v.node, true})
+		_, _, _, mid := bsp_region(t, path[:])
+		for b in glass {
+			inside := len(b.polys) > 0
+			for pl in b.planes do if dot3(pl.n, mid) - pl.d > -ON_EPS do inside = false
+			if !inside do continue
+			p := b.polys[0]
+			append(&t.nodes, Bsp_Node_Out{plane = p.plane, surf = b.unseen, pts = node_pieces(p.pts)[0], front = -1, back = -1, coplanar = -1, leaf = {-1, -1}, hull = -1})
+			t.nodes[v.node].front = len(t.nodes) - 1
+			break
+		}
+	}
 }
 
 HULL_MAX :: 64                 // the game reads no more planes than this to a hull
@@ -322,9 +371,9 @@ Bsp_Step :: struct {
 }
 
 // The convex region a path down the tree leads to, cut at the world's edge: which steps' planes
-// bound it, and its box. No planes when the region is empty.
+// bound it, its box and a point inside it. No planes when the region is empty.
 @(private)
-bsp_region :: proc(t: ^Bsp_Tree, steps: []Bsp_Step) -> (bounding: [dynamic]int, lo, hi: V3) {
+bsp_region :: proc(t: ^Bsp_Tree, steps: []Bsp_Step) -> (bounding: [dynamic]int, lo, hi, mid: V3) {
 	planes := make([dynamic]Bsp_Plane, 0, len(steps) + 6, context.temp_allocator)
 	for s in steps {
 		pl := t.nodes[s.node].plane
@@ -337,9 +386,13 @@ bsp_region :: proc(t: ^Bsp_Tree, steps: []Bsp_Step) -> (bounding: [dynamic]int, 
 	}
 	bounding = make([dynamic]int, 0, len(steps), context.temp_allocator)
 	lo, hi = V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}, -V3{HALF_WORLD, HALF_WORLD, HALF_WORLD}
+	corners := 0
+	defer if corners > 0 do mid /= f64(corners)
 	for i in 0 ..< len(planes) {
 		face := brush_face(planes[:], i)
 		if face == nil do continue
+		for q in face do mid += q
+		corners += len(face)
 		for q in face do lo, hi = {min(lo.x, q.x), min(lo.y, q.y), min(lo.z, q.z)}, {max(hi.x, q.x), max(hi.y, q.y), max(hi.z, q.z)}
 		if i < len(steps) do append(&bounding, i)
 	}
@@ -373,14 +426,14 @@ bsp_hulls :: proc(t: ^Bsp_Tree) {
 			steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
 			append(&steps, ..path[:])
 			append(&steps, Bsp_Step{v.node, true})
-			_, lo, hi := bsp_region(t, steps[:])
+			_, lo, hi, _ := bsp_region(t, steps[:])
 			t.leaf_box[n.leaf[1]] = {lo, hi}
 		}
 		if n.back >= 0 do continue
 		steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
 		append(&steps, ..path[:])
 		append(&steps, Bsp_Step{v.node, false})
-		bounding, lo, hi := bsp_region(t, steps[:])
+		bounding, lo, hi, _ := bsp_region(t, steps[:])
 		if len(bounding) == 0 do continue   // no room for rock here
 		hull := make([dynamic]i32, 0, len(bounding), context.temp_allocator)
 		for i in bounding do append(&hull, i32(steps[i].node) | (HULL_FLIP if steps[i].front else 0))

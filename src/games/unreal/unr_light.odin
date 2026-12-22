@@ -3,7 +3,7 @@
 // of lumels and, for every light that reaches the surface, one bit per lumel saying whether that
 // light sees it. The game shades from the light actors itself. A bit is set when the lumel is in
 // the light's reach (25 units per step of LightRadius, plus one step), in front of the surface,
-// and no wall of the compiled level lies between them.
+// and no wall of the compiled level lies between them. Glass lets light through.
 package unreal
 
 import "core:math"
@@ -102,8 +102,8 @@ nearest_on_poly :: proc(pts: []V3, n, q: V3) -> (p: V3, dist: f64) {
 }
 
 // Lumel grids and light bits for every surface of the compiled level, and the lights that reach
-// each air leaf (for lighting players and pickups).
-unr_bake_lighting :: proc(t: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) -> Unr_Lighting {
+// each air leaf (for lighting players and pickups). rock is the level without its glass.
+unr_bake_lighting :: proc(t, rock: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) -> Unr_Lighting {
 	out := Unr_Lighting{
 		maps = make([dynamic]Unr_Lightmap, 0, len(surfs), context.temp_allocator),
 		surf_map = make([]int, len(surfs), context.temp_allocator),
@@ -119,7 +119,7 @@ unr_bake_lighting :: proc(t: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) 
 	}
 	for s, si in surfs {
 		out.surf_map[si] = -1
-		if len(polys[si]) == 0 do continue
+		if len(polys[si]) == 0 || s.flags & PF_INVISIBLE != 0 do continue
 		lo, hi := [2]f64{math.F64_MAX, math.F64_MAX}, [2]f64{-math.F64_MAX, -math.F64_MAX}
 		for pts in polys[si] do for q in pts {
 			c := [2]f64{dot3(q - s.base, s.u), dot3(q - s.base, s.v)}
@@ -128,7 +128,9 @@ unr_bake_lighting :: proc(t: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) 
 		m := Unr_Lightmap{offset = len(out.bits), pan = lo - 0.125, light_actors = -1}
 		for k in 0 ..< 2 {
 			span := hi[k] - lo[k]
-			m.size[k] = clamp(int(math.ceil(span / LUMEL_TEXELS)), 2, LUMEL_MAX)
+			axis := s.u if k == 0 else s.v
+			step := s.lumel * math.sqrt(dot3(axis, axis)) if s.lumel > 0 else LUMEL_TEXELS
+			m.size[k] = clamp(int(math.ceil(span / step)), 2, LUMEL_MAX)
 			m.scale[k] = (span + 0.25) / f64(m.size[k] - 1)
 		}
 		// Each lumel's point to test: on the surface's polygons, lifted off the wall.
@@ -157,7 +159,7 @@ unr_bake_lighting :: proc(t: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_Light) 
 				d := q - l.at
 				if dot3(d, d) > l.reach * l.reach || dot3(l.at - q, s.normal) <= 0 do continue
 				if l.cone >= -1 && dot3(norm3(d), l.aim) < l.cone do continue   // outside a spotlight's cone
-				if bsp_blocked(t, q, l.at) do continue
+				if bsp_blocked(rock, q, l.at) do continue
 				x, y := i % m.size.x, i / m.size.x
 				plane[y * row + x / 8] |= 1 << uint(x % 8)
 				lit = true

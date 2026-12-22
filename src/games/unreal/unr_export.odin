@@ -13,6 +13,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "src:games/quake"
+import "src:games/quake3"
 import "src:levels"
 import "src:maths"
 import "src:scene"
@@ -21,6 +22,7 @@ UNR_MARK :: "odinray_unr"   // a name in maps written here: such a file may be w
 UNR_VERSION :: 68           // as the game's own Entry.unr
 CSG_ADD :: 1
 CSG_SUBTRACT :: 2
+PF_SEMISOLID :: u32(0x20)   // solid, but cuts no other brush
 ROOM_SLAB :: f64(256)       // Unreal units: thickness of the rock around the room, for the CSG
 
 @(private)
@@ -58,6 +60,8 @@ Unr_Surf :: struct {
 	normal:     V3,
 	u, v:       V3,    // texels per unit along each axis
 	tex:        int,
+	flags:      u32,
+	lumel:      f64,   // Unreal units between lumels; 0: LUMEL_TEXELS of the texture
 }
 
 // A brush actor of the map and the polygons UnrealEd keeps for it (world space, outward).
@@ -66,6 +70,8 @@ Unr_Brush :: struct {
 	name:  string,
 	oper:  int,
 	polys: []Csg_Poly,
+	flags: u32,
+	metal: bool,
 }
 
 @(private)
@@ -76,6 +82,7 @@ Unr :: struct {
 	world_tex:  int,   // the room's walls and solids without a material
 	surfs:      [dynamic]Unr_Surf,
 	tree:       Bsp_Tree,
+	rock:       Bsp_Tree,   // the same without glass, for the lamps' shadows
 	actors:     [dynamic]int,
 	lights:     [dynamic]Unr_Light,
 	pool:       Weld_Pool,   // every corner written, so one shared by two brushes is one point
@@ -127,7 +134,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	for k in 0 ..< 6 {
 		slab := room_slab(room_lo, room_hi, k)
 		// the room brush's own corner as the texture's origin, as UnrealEd takes it from the brush
-		slab.polys[0].surf = unr_surf(&u, room_actor, k, Csg_Poly{room[k].pts, slab.polys[0].plane, -1}, texels_per_unit(1, game), u.world_tex)
+		slab.polys[0].surf = unr_surf(&u, room_actor, k, Csg_Poly{pts = room[k].pts, plane = slab.polys[0].plane, surf = -1}, texels_per_unit(1, game), u.world_tex)
 		append(&brushes, slab)
 	}
 
@@ -139,18 +146,25 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		}
 		polys := make([dynamic]Csg_Poly, 0, len(planes), context.temp_allocator)
 		for pl, i in planes {
-			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts, pl, -1})
+			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts = pts, plane = pl, surf = -1})
 		}
 		if len(polys) < 4 do continue
 		scale, tex := f32(1), u.world_tex
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
+		material := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
+		flags := unr_flags(material)
 		texels := texels_per_unit(scale, game)
-		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:]}, texels, tex)
+		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
 		append(&u.actors, actor)
-		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0]}
+		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
-			p.surf = unr_surf(&u, actor, i, p, texels, tex)
+			p.surf = unr_surf(&u, actor, i, p, texels, tex, flags)
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
+		}
+		if unr_shines(material) do for p in b.polys {
+			s := &u.surfs[p.surf]
+			s.base, s.u, s.v = unr_metal_axes(p.plane, b.lo, b.hi)
+			s.lumel = LUMEL_TEXELS / f64(texels)
 		}
 		append(&brushes, b)
 	}
@@ -166,7 +180,23 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		for k in 0 ..< 3 do if mid[k] < room_lo[k] - ON_EPS || mid[k] > room_hi[k] + ON_EPS do outside = true
 		if !outside do append(&kept, f)
 	}
-	u.tree = bsp_build(kept[:])
+	glass := make([dynamic]Csg_Brush, 0, 8, context.temp_allocator)
+	for &b in brushes do if b.glass {
+		s := u.surfs[b.polys[0].surf]
+		s.flags = PF_INVISIBLE | PF_SEMISOLID
+		b.unseen = len(u.surfs)
+		append(&u.surfs, s)
+		append(&glass, b)
+	}
+	if len(glass) == 0 {
+		u.tree = bsp_build(kept[:])
+		u.rock = u.tree
+	} else {
+		u.tree = bsp_build(kept[:], glass[:])
+		rock := make([dynamic]Csg_Poly, 0, len(kept), context.temp_allocator)
+		for f in kept do if !f.glass do append(&rock, f)
+		u.rock = bsp_build(rock[:])
+	}
 
 	for l, i in lvl.lights {
 		bright, radius := unreal_light(l.brightness, game)
@@ -298,11 +328,66 @@ unr_ambient :: proc(lvl: ^levels.Level) -> (bright, hue, sat: int) {
 	return clamp(int(math.round(mx * AMBIENT_MAX)), 1, 255), hue, sat
 }
 
-// A material's picture, or its flat colour, as a texture of the map.
+// What UT99 can show of a material: glass is seen through, and solid as a semisolid brush.
+@(private)
+unr_flags :: proc(m: levels.Material) -> u32 {
+	return PF_TRANSLUCENT | PF_SEMISOLID if m.transmission > 0 else 0
+}
+
+// Whether a material is drawn as shining metal; a patterned one keeps its pattern instead.
+@(private)
+unr_shines :: proc(m: levels.Material) -> bool {
+	return m.metal > 0 && m.transmission <= 0 && m.pattern.kind == .None
+}
+
+// UT99 draws no environment maps on walls (only on meshes) and its mirrors redraw the whole view
+// for every face, so metal gets a picture of what it would reflect: across it the way round, down
+// it from straight up to straight down. A light ceiling with two lamps, a dark horizon, a floor.
+@(private)
+unr_metal_tile :: proc(tile: []u8, size: int) {
+	for y in 0 ..< size do for x in 0 ..< size {
+		down := (f32(y) + 0.5) / f32(size)
+		round := (f32(x) + 0.5) / f32(size) * math.TAU
+		light := 1.15 - 0.5 * down / 0.5 if down < 0.5 else 0.35 + 0.45 * (down - 0.5) / 0.5
+		lamp := math.pow(max(math.cos(round - 1), math.cos(round - 3.6), 0), 12) * math.exp(-math.pow((down - 0.36) / 0.16, 2))
+		for c in 0 ..< 3 {
+			b := &tile[(y * size + x) * 4 + c]
+			lit := f32(b^) * light
+			b^ = u8(clamp(lit + (255 - lit) * 0.75 * lamp, 0, 255))
+		}
+	}
+}
+
+// How that picture lies on a face of a metal solid (its box lo to hi): each point shows what a
+// round thing of the solid's size would reflect there, so the picture goes on from face to face.
+@(private)
+unr_metal_axes :: proc(plane: Bsp_Plane, lo, hi: V3) -> (base, u, v: V3) {
+	T :: f64(levels.MATERIAL_TILE_SIZE)
+	n := plane.n
+	mid := (lo + hi) / 2
+	d := max(plane.d - dot3(n, mid), 1)   // Unreal units from the middle out to the face
+	across := norm3(cross3({0, 0, 1}, n)) if abs(n.z) < 0.99 else V3{1, 0, 0}
+	up := cross3(n, across)
+	size := hi - lo
+	tall := abs(up.x) * size.x + abs(up.y) * size.y + abs(up.z) * size.z
+	u = across * (T / (math.TAU * d))
+	v = -up * min(T / (math.PI * d), 0.75 * T / max(tall, 1))   // a tall one shows the picture once
+	at := [2]f64{math.atan2(n.y, n.x) / math.TAU * T, (0.5 - math.asin(clamp(n.z, -1, 1)) / math.PI) * T}
+	base = mid + n * (plane.d - dot3(n, mid)) - u * (at.x / dot3(u, u)) - v * (at.y / dot3(v, v))
+	return
+}
+
+// A material's picture, or its flat colour, as a texture of the map. The game adds glass to what
+// is behind it, so its picture is darkened to how opaque the glass is.
 @(private)
 unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
 	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
 	defer delete(tile)
+	if m.transmission > 0 {
+		opacity := quake3.q3_glass_opacity(m.transmission)
+		for &b, i in tile do if i % 4 != 3 do b = u8(f32(b) * opacity)
+	}
+	if unr_shines(m) do unr_metal_tile(tile, levels.MATERIAL_TILE_SIZE)
 	return unr_texture(w, name, levels.MATERIAL_TILE_SIZE, tile)
 }
 
@@ -327,7 +412,7 @@ box_polys :: proc(lo, hi: V3) -> []Csg_Poly {
 		{{0, 0, -1}, -lo.z}, {{0, 0, 1}, hi.z},
 	}
 	out := make([]Csg_Poly, 6, context.temp_allocator)
-	for pl, i in planes do out[i] = Csg_Poly{brush_face(planes, i), pl, -1}
+	for pl, i in planes do out[i] = Csg_Poly{pts = brush_face(planes, i), plane = pl, surf = -1}
 	return out
 }
 
@@ -352,18 +437,18 @@ room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
 	inner := k + 1 if !upper else k - 1   // the slab's face toward the room
 	pts := brush_face(b.planes, inner)
 	b.polys = make([]Csg_Poly, 1, context.temp_allocator)
-	b.polys[0] = Csg_Poly{pts, b.planes[inner], -1}
+	b.polys[0] = Csg_Poly{pts = pts, plane = b.planes[inner], surf = -1}
 	return b
 }
 
 // A surface for face i of a brush actor, p being the face as seen from the air.
 @(private)
-unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32, tex: int) -> int {
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32, tex: int, flags := u32(0)) -> int {
 	n := p.plane.n
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
 	append(&u.surfs, Unr_Surf{
 		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
-		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex,
+		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex, flags = flags,
 	})
 	return len(u.surfs) - 1
 }
@@ -380,6 +465,7 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	o := pw_data(w, actor)
 	put_state_frame(o, u.class_brush)
 	if b.oper != 0 do put_byte(w, o, "CsgOper", b.oper)
+	if b.flags != 0 do put_int(w, o, "PolyFlags", int(b.flags))
 	put_scale(w, o, "MainScale")
 	put_scale(w, o, "PostScale")
 	put_object(w, o, "Level", u.info)
@@ -416,13 +502,15 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	w_i32(o, len(b.polys))
 	for p, i in b.polys {
 		tu, tv := texture_axes(scene.Vec3{f32(p.plane.n.x), f32(p.plane.n.y), f32(p.plane.n.z)})
+		base, au, av := p.pts[0], to_v3(tu * texels), to_v3(tv * texels)
+		if b.metal do base, au, av = unr_metal_axes(p.plane, lo, hi)
 		w_index(o, len(p.pts))
-		w_vec(o, to_f32(p.pts[0]))
+		w_vec(o, to_f32(base))
 		w_vec(o, to_f32(p.plane.n))
-		w_vec(o, tu * texels)
-		w_vec(o, tv * texels)
+		w_vec(o, to_f32(au))
+		w_vec(o, to_f32(av))
 		for q in p.pts do w_vec(o, to_f32(q))
-		w_u32(o, 0)        // polygon flags
+		w_u32(o, b.flags)
 		w_index(o, 0)      // actor
 		w_index(o, tex)
 		w_index(o, pw_name(w, "OUTSIDE"))
@@ -514,11 +602,11 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_i32(o, n.leaf[0])
 		w_i32(o, n.leaf[1])
 	}
-	lit := unr_bake_lighting(&u.tree, u.surfs[:], u.lights[:])
+	lit := unr_bake_lighting(&u.tree, &u.rock, u.surfs[:], u.lights[:])
 	w_index(o, len(u.surfs))
 	for s, i in u.surfs {
 		w_index(o, s.tex)
-		w_u32(o, 0)      // polygon flags: lit
+		w_u32(o, s.flags)
 		w_index(o, surfs[i].base)
 		w_index(o, surfs[i].normal)
 		w_index(o, surfs[i].tu)
