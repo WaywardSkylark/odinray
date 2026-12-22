@@ -353,6 +353,12 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		// An animated model keeps the frame it shows, so a posed animated model opens posed.
 		if ref, ok := shape.(scene.Mesh_Ref); ok {
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
+				if m.library != "" {
+					wstr(w, "  library \"")
+					write_escaped(w, m.library)
+					wstr(w, "\"")
+					wline(w)
+				}
 				if m.shown > 0 {
 					wstr(w, "  frame ")
 					wfloat(w, f32(m.shown))
@@ -1799,6 +1805,18 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "tag":   // a parent mesh tag to attach at
 		if !need(r, 2) { return false }
 		s.nodes[current].tag = strings.clone(r.fields[1])
+	case "library":   // the library file a model was added from
+		path, _, path_ok := read_name(r.rest, len("library"))
+		shape, _ := s.nodes[current].kind.(scene.Shape)
+		ref, is_mesh := shape.(scene.Mesh_Ref)
+		m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+		if !path_ok || m == nil {
+			delete(path)
+			fail(r, "library needs a model and a quoted file name")
+			return false
+		}
+		delete(m.library)
+		m.library = path
 	case "surface":   // a plain shape's game surface
 		if !need(r, 2) { return false }
 		surface, known := scene.game_surface_from_key(r.fields[1])

@@ -66,5 +66,8 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	y += panellayout.ADD_ROW_STEP
 	if ui.button(c, ID_BUILD + 17, X, y, W, panellayout.ADD_BUTTON_H, "Build...") do build_open()
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Copies in a row, a circle or a grid, smooth shapes, pipes, springs and stairs")
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, ID_LIBRARY + 19, X, y, W, panellayout.ADD_BUTTON_H, "Library...") do library_open()
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Your folders of models, materials, pictures and scenes, with a picture of each")
 	return selected
 }

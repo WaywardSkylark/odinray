@@ -199,7 +199,7 @@ ADD_IMPORT_Y :: CONTENT_Y + 12
 ADD_ROW_STEP :: 22
 ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
 ADD_BUTTON_H :: 18
-ADD_LAST_Y :: ADD_PLAYER_Y + 3 * ADD_ROW_STEP  // Build, when Import whole player shows (Lamp, Lathe, Build)
+ADD_LAST_Y :: ADD_PLAYER_Y + 4 * ADD_ROW_STEP  // Library, when Import whole player shows (Lamp, Lathe, Build, Library)
 
 // Shape tab rows for a selected game item: position X/Y/Z, then Kind beside its dropdown, then
 // Delete. Items have no Scale, Turn or Tilt.

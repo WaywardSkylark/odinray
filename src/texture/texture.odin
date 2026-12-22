@@ -100,6 +100,32 @@ texture_cache_clear :: proc() {
 	sync.mutex_unlock(&texture_lock)
 }
 
+// The names of every picture held now, for texture_cache_drop_since (temp memory).
+texture_cache_names :: proc() -> map[string]bool {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	out := make(map[string]bool, context.temp_allocator)
+	for key in texture_cache do out[key] = true
+	return out
+}
+
+// Let go of the pictures loaded since `before` was taken: they were only needed for a thumbnail.
+// Not while another thread draws: it could be reading one of them.
+texture_cache_drop_since :: proc(before: map[string]bool) {
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	fresh := make([dynamic]string, context.temp_allocator)
+	for key, tex in texture_cache do if key not_in before && !tex.painted do append(&fresh, key)
+	for key in fresh {
+		tex := texture_cache[key]
+		delete_key(&texture_cache, key)
+		delete(key)
+		delete(tex.pixels)
+		free(tex)
+	}
+	if len(fresh) > 0 do texture_generation += 1   // remembered pointers must look again
+}
+
 // A token that changes whenever the cache is cleared, so renderers can drop any pointers or
 // copies they took from it rather than keep dangling ^Texture values.
 texture_cache_generation :: proc() -> u64 {

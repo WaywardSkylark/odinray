@@ -30,7 +30,11 @@ Settings :: struct {
 	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
 	show_speed: bool,        // the box with how long the picture takes
 	autosave_minutes: int,   // one of AUTOSAVE_MINUTES; 0 is off
+	library_folders: [LIBRARY_FOLDERS_MAX][PATH_CAP]u8,   // searched by the Library drawer, with the odinray folder
+	library_folder_lens: [LIBRARY_FOLDERS_MAX]int,        // 0: a free place
 }
+
+LIBRARY_FOLDERS_MAX :: 4
 
 AUTOSAVE_MINUTES :: [4]int{5, 10, 0, 1}   // in the order the Settings button goes through them
 
@@ -119,6 +123,14 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			set_settings_export_folder(&settings, i, strings.trim_space(value))
 			key = ""
 		}
+		if strings.equal_fold(key, "library_folder") {   // one line for each
+			value = strings.trim_space(value)
+			for &n, i in settings.library_folder_lens do if n == 0 && value != "" {
+				n = copy(settings.library_folders[i][:], value)
+				break
+			}
+			continue
+		}
 		if key == "" do continue
 		if strings.equal_fold(key, "game_folder") || strings.equal_fold(key, "engine") {
 			value = strings.trim_space(value)
@@ -188,6 +200,11 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 		strings.write_byte(&b, '\n')
 	}
 	if settings.show_speed do strings.write_string(&b, "show_speed=true\n")
+	for n, i in settings.library_folder_lens do if n > 0 {
+		strings.write_string(&b, "library_folder=")
+		strings.write_string(&b, string(settings.library_folders[i][:n]))
+		strings.write_byte(&b, '\n')
+	}
 	if settings.autosave_minutes != default_settings().autosave_minutes {
 		strings.write_string(&b, "autosave_minutes=")
 		strings.write_int(&b, settings.autosave_minutes)

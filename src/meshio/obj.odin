@@ -303,6 +303,37 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 	return savefile.write(native, transmute([]u8)text) == nil
 }
 
+// Name a mesh's pictures by their whole paths: those beside its file are found from its folder, so
+// this goes before the mesh gets another file.
+pin_pictures :: proc(m: ^scene.Mesh) {
+	for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
+	for len(m.group_texture_paths) < len(m.groups) do append(&m.group_texture_paths, strings.clone(""))
+	for &img, g in m.group_images {
+		if img == "" || strings.has_prefix(img, "data:") do continue
+		if found := texture.resolve_mesh_group_image(m, g); found != "" {
+			abs, aerr := filepath.abs(found, context.temp_allocator)
+			pinned := strings.clone(abs if aerr == nil else found)
+			delete(img)
+			img = pinned
+			if g < len(m.group_texture_paths) {
+				delete(m.group_texture_paths[g])
+				m.group_texture_paths[g] = strings.clone(pinned)
+			}
+		}
+	}
+}
+
+// Whether a mesh has something from a game's model file that OBJ has no place for.
+@(private)
+obj_loses :: proc(m: scene.Mesh) -> bool {
+	if len(m.frames) + len(m.tags) + len(m.frame_loops) > 0 do return true
+	for v in m.group_alpha_cutoff do if v > 0 do return true
+	for v in m.group_opacity do if v > 0 do return true
+	for v in m.group_emission do if v != {} do return true
+	for v in m.group_fullbright do if v != "" do return true
+	return false
+}
+
 // Before a scene is saved: write every mesh that has changed, or has never had a file, to its
 // OBJ. A mesh with no file gets one beside the scene: "room.odinray" gives "room-mesh2.obj".
 // Meshes no visible node uses are left alone.
@@ -340,7 +371,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string, copy_only := fals
 				}
 			}
 			// (OBJ has no place for baked light: a mesh with a lightmap goes in a .glb)
-			if rigged || prelit || embedded_images || m.lightmap != "" do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
+			if rigged || prelit || embedded_images || m.lightmap != "" || obj_loses(m) do m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 			else do m.source = fmt.aprintf("%s-mesh%d.obj", base, i + 1)
 		}
 		// Never write over an imported file (OBJ, glTF, MD2, MD3, MDL): only this scene's own side
@@ -350,22 +381,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string, copy_only := fals
 		side_obj := fmt.aprintf("%s-mesh%d.obj", base, i + 1, allocator = context.temp_allocator)
 		needs_side_glb := source_native != side_target && (rigged || prelit || source_native != side_obj)
 		if needs_side_glb {
-			// Pictures beside the original are found from its folder: pin them before the move.
-			for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
-			for len(m.group_texture_paths) < len(m.groups) do append(&m.group_texture_paths, strings.clone(""))
-			for &img, g in m.group_images {
-				if img == "" || strings.has_prefix(img, "data:") do continue
-				if found := texture.resolve_mesh_group_image(&m, g); found != "" {
-					abs, aerr := filepath.abs(found, context.temp_allocator)
-					pinned := strings.clone(abs if aerr == nil else found)
-					delete(img)
-					img = pinned
-					if g < len(m.group_texture_paths) {
-						delete(m.group_texture_paths[g])
-						m.group_texture_paths[g] = strings.clone(pinned)
-					}
-				}
-			}
+			pin_pictures(&m)
 			delete(m.source)
 			m.source = fmt.aprintf("%s-mesh%d.glb", base, i + 1)
 		}

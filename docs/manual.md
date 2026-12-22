@@ -201,6 +201,28 @@ Player starts, game items, the level room, jump pads and teleporters are in the 
   many sides it has. **Done** (or Enter) makes it an editable mesh, closed at both ends, as one
   undo step; **Cancel** or Esc leaves without making anything.
 - **Build...**: copies, smooth shapes, pipes, springs and stairs. See [Build](#build).
+- **Library...**: your folders of models, materials, pictures and scenes. See [Library](#library).
+
+## Library
+
+**Library...** in the Add drawer shows what is in your library folders, each with a small picture:
+models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and materials.
+
+- **Folders** chooses where it looks: the odinray folder (File > Settings...) and up to four more.
+- Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
+- Drag one into the view, or click it and press **Add**. A model or scene stands on the ground
+  there, a scene's things as one group. A material or picture goes on the thing you drop it on, or
+  on the picked one. One undo takes it back. A scene's sky and sun stay behind, and so does its
+  ground when yours has one.
+- **Add to library** saves the picked thing in the folder Things of your first library folder, and
+  **Keep look** saves only its material, in Materials. A file already there is never written over.
+
+What you add is a copy, saved with your scene: editing it never changes the library, and it stays
+whole when the library file goes. It remembers which file it came from; when that is gone the drawer
+says so, and **Find...** points to where it is now.
+
+The small pictures are drawn when they first come into view and kept beside odinray's settings
+file. A changed file gets a new one. Files over 32 MB get none.
 
 ## Build
 

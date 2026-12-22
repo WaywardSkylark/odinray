@@ -95,6 +95,7 @@ Mesh :: struct {
 	loop:         bool,                // the keys play round: after the last key the pose blends back to the first
 	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
 	recipe:       Recipe,              // the numbers it was made from, see recipe.odin
+	library:      string,              // the library file it was added from, "" for none; the model is its own copy
 }
 
 // The points of the frame on show.
@@ -150,6 +151,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.moves)
 	delete(m.posed)
 	recipe_destroy(&m.recipe)
+	delete(m.library)
 	m^ = {}
 }
 
@@ -198,6 +200,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.moves, ..m.moves[:])
 	append(&out.posed, ..m.posed[:])
 	out.recipe = recipe_clone(m.recipe)
+	out.library = strings.clone(m.library)
 	return out
 }
 
