@@ -24,10 +24,38 @@ player_half_height :: proc(game: quake.Item_Game) -> f32 {
 	return 44 if game == .UT2004 else 39
 }
 
-// How far a PlayerStart's middle is above a player start's, which stands 0.75 over its floor (as in
+// How far a PlayerStart's middle is above a player start's or a teleporter arrival's, which stands 0.75 over its floor (as in
 // Quake): the taller player's feet stay one Unreal unit clear of that floor.
 start_lift :: proc(game: quake.Item_Game) -> scene.Vec3 {
 	return {0, 0, player_half_height(game) - scene.ROOM_PLAYER_HEIGHT * unreal_scale(game) + 1}
+}
+
+// Player starts and teleporter arrivals less than standing height over a floor are lifted to it: the
+// games put nobody in a place where a player doesn't fit. Returns how many of each.
+lift_players :: proc(lvl: ^levels.Level) -> (starts, arrivals: int) {
+	lift :: proc(lvl: ^levels.Level, p: ^scene.Vec3) -> int {
+		HALF_WIDTH :: f32(0.42)   // UT2004's player, the wider one
+		floor := p.y - scene.ROOM_PLAYER_HEIGHT
+		for &solid in lvl.solids do for corner in ([5][2]f32{{0, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) {
+			// where the upright line there enters and leaves the solid
+			x, z := p.x + corner.x * HALF_WIDTH, p.z + corner.y * HALF_WIDTH
+			lo, hi := -math.INF_F32, math.INF_F32
+			for f in solid.faces[:solid.face_count] {
+				room := maths.dot(f.normal, f.point) - f.normal.x * x - f.normal.z * z
+				if f.normal.y > 1e-4 do hi = min(hi, room / f.normal.y)
+				else if f.normal.y < -1e-4 do lo = max(lo, room / f.normal.y)
+				else if room <= 0 do lo = math.INF_F32
+			}
+			// the floor it stands on, not a wall beside it or a roof over it
+			if lo < hi && lo < p.y && hi < p.y + scene.ROOM_PLAYER_HEIGHT do floor = max(floor, hi)
+		}
+		if floor <= p.y - scene.ROOM_PLAYER_HEIGHT + 1e-3 do return 0
+		p.y = floor + scene.ROOM_PLAYER_HEIGHT
+		return 1
+	}
+	for &sp in lvl.spawns do starts += lift(lvl, &sp.position)
+	for &t in lvl.teleports do arrivals += lift(lvl, &t.destination)
+	return
 }
 
 // An odinray lamp as Unreal's LightBrightness and LightRadius. odinray's lamp fades with the
@@ -69,6 +97,7 @@ export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game
 	if os.exists(playable) && !unr_written_here(playable) {
 		return false, fmt.aprintf("%s%s was not written by odinray: save the scene under another name, or move that file", stem, ext)
 	}
+	starts, arrivals := lift_players(lvl)
 	data: []u8
 	if game == .UT2004 {
 		done: bool
@@ -80,7 +109,7 @@ export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game
 	defer delete(text)
 	if os.write_entire_file(path, transmute([]u8)text) != nil do return false, fmt.aprintf("could not write %s", path)
 	if os.write_entire_file(playable, data) != nil do return false, fmt.aprintf("could not write %s", playable)
-	return true, export_note(lvl, game)
+	return true, export_note(lvl, game, starts, arrivals)
 }
 
 // The T3D text of a level; the caller deletes it. tex_base names the level's textures.
@@ -181,7 +210,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		write_location(w, to_unreal(t.position, game) + {0, 0, half})
 		strings.write_string(w, "End Actor\n")
 		fmt.sbprintf(w, "Begin Actor Class=Teleporter Name=Teleporter%d\n    Tag=\"odinray_to%d\"\n", 2 * i + 1, i)
-		write_location(w, to_unreal(t.destination, game))
+		write_location(w, to_unreal(t.destination, game) + start_lift(game))
 		fmt.sbprintf(w, "    Rotation=(Yaw=%d)\nEnd Actor\n", unreal_yaw(t.forward))
 	}
 
@@ -198,11 +227,13 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 
 // What the export left out, in plain words; "" when nothing. Owned by the caller.
 @(private)
-export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> string {
+export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game, starts, arrivals: int) -> string {
 	parts: [dynamic]string
 	parts.allocator = context.temp_allocator
 	if lvl.skipped_message != "" do append(&parts, lvl.skipped_message)
 	if note := levels.surface_note(lvl, {.Solid}, context.temp_allocator); note != "" do append(&parts, note)
+	if starts > 0 do append(&parts, fmt.tprintf("%d player start%s lifted to standing height", starts, "" if starts == 1 else "s"))
+	if arrivals > 0 do append(&parts, fmt.tprintf("%d teleporter arrival%s lifted to standing height", arrivals, "" if arrivals == 1 else "s"))
 	none := 0
 	for it in lvl.items do if item_class(game, it.kind) == "" do none += 1
 	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))

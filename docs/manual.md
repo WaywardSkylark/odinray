@@ -783,6 +783,8 @@ UT2004. odinray does not play them: that happens in the game.
 - Both maps have paths for bots: they reach every floor and pickup a player can walk, jump or drop
   to from a player start and come back from, and take jump pads and teleporters. A drop of more
   than 6.25 odinray units, or a leap over a gap, is left out.
+- A player start or a teleporter's arrival less than standing height over a floor is lifted to it, for
+  a player doesn't fit there and the game would put nobody in it; the message after the export says so.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,
   with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
   same solids the Quake games get. The builder brush (UnrealEd's red brush) comes first, as

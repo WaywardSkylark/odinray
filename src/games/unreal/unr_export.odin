@@ -287,7 +287,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		put_end(w, o)
 		append(&u.actors, actor)
 		append(&u.tele_in, actor)
-		o, actor = unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
+		o, actor = unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game) + start_lift(game), tag = fmt.tprintf("odinray_to%d", i))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
 		put_end(w, o)
 		append(&u.actors, actor)

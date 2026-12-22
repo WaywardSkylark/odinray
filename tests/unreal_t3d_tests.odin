@@ -437,6 +437,38 @@ t3d_pads_room :: proc() -> scene.Scene {
 	return s
 }
 
+// A start or an arrival on or near a floor is lifted to standing height; one that stands, or hangs in
+// the air, stays.
+@(test)
+starts_and_arrivals_are_lifted_to_stand :: proc(t: ^testing.T) {
+	s := t3d_pads_room()
+	defer scene.destroy(&s)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	stood := lvl.teleports[0].destination
+	lvl.spawns[0].position.y = scene.ROOM_PLAYER_HEIGHT
+	starts, arrivals := unreal.lift_players(&lvl)
+	testing.expect(t, starts == 0 && arrivals == 0 && lvl.teleports[0].destination == stood, "where odinray puts them, they stand")
+	for low in ([]f32{0, 0.05, 0.4, 0.74, -0.2}) {
+		lvl.teleports[0].destination = {stood.x, stood.y - scene.ARRIVAL_HEIGHT + low, stood.z}
+		lvl.spawns[0].position.y = low
+		starts, arrivals = unreal.lift_players(&lvl)
+		testing.expect(t, starts == 1 && arrivals == 1, "too low: lifted")
+		testing.expectf(t, abs(lvl.spawns[0].position.y - scene.ROOM_PLAYER_HEIGHT) < 1e-3, "the start from %v: %v", low, lvl.spawns[0].position.y)
+		testing.expectf(t, abs(lvl.teleports[0].destination.y - stood.y) < 1e-3, "from %v to standing height: %v", low, lvl.teleports[0].destination.y)
+	}
+	lvl.teleports[0].destination.y = stood.y + 2
+	_, arrivals = unreal.lift_players(&lvl)
+	testing.expect(t, arrivals == 0, "in the air it stays")
+
+	// In both games the player's whole height is then clear of the floor.
+	for game in ([]quake.Item_Game{.UT99, .UT2004}) {
+		at := unreal.to_unreal(stood, game) + unreal.start_lift(game)
+		floor := unreal.to_unreal(stood - {0, scene.ARRIVAL_HEIGHT, 0}, game)
+		testing.expectf(t, at.z - unreal.player_half_height(game) >= floor.z + 0.9, "%v: feet %v over the floor", game, at.z - unreal.player_half_height(game) - floor.z)
+	}
+}
+
 @(test)
 t3d_jump_pads_and_teleporters_go_both_ways :: proc(t: ^testing.T) {
 	s := t3d_pads_room()
@@ -547,7 +579,7 @@ End Map
 	}
 	testing.expectf(t, len(imp.teleports) == 2, "both ways of the pair, not the one to another level: %d", len(imp.teleports))
 	if len(imp.teleports) == 2 {
-		testing.expect(t, linalg.length(imp.teleports[0].destination - unreal.from_unreal({-960, 480, -201}, .UT99)) < 1e-4, "S goes to D")
+		testing.expect(t, linalg.length(imp.teleports[0].destination - unreal.from_unreal(scene.Vec3{-960, 480, -201} - unreal.start_lift(.UT99), .UT99)) < 1e-4, "S goes to D")
 		testing.expect(t, linalg.length(imp.teleports[0].forward - unreal.forward_from_yaw(16384)) < 1e-4, "facing D's way")
 	}
 }

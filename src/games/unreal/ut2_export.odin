@@ -201,7 +201,7 @@ ut2_points :: proc(u: ^Unr, lvl: ^levels.Level) {
 		put_float(w, o, "CollisionRadius", unreal_scale(game))
 		put_float(w, o, "CollisionHeight", half)
 		add(u, &u.tele_in, o, actor)
-		o, actor = unr_actor(u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
+		o, actor = unr_actor(u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game) + start_lift(game), tag = fmt.tprintf("odinray_to%d", i))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
 		add(u, &u.tele_out, o, actor)
 	}
