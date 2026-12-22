@@ -230,7 +230,7 @@ tri_target_ui_sides_field_typed_and_dragged_undoes_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.at, 0)
 
 	// Dragging the Sides label by 6 px changes the count once on release, not every frame.
-	drag_x := panellayout.CONTENT_X + 8
+	drag_x := panellayout.SHAPE_SIDES_X + 8
 	c.pointer = ui.Pointer{x = drag_x, y = sy, down = true, pressed = true}
 	tri_ui_frame(&c, &s, &h, sphere)
 	testing.expect_value(t, h.at, 0)
@@ -268,13 +268,13 @@ tri_target_ui_round_rows_keep_box_and_size_clicks :: proc(t: ^testing.T) {
 	third := W / 3
 	size_y := CY + 96 + 9
 
-	// A sphere's size row still does nothing (the new row sits above it, out of the click).
+	// A sphere's size row is its Radius; the round rows below leave it be.
 	before := scene.find_node(&s, ball)^
-	tri_ui_type_into(&c, &s, &h, ball, X + 20, size_y, "3")
+	tri_ui_type_into(&c, &s, &h, ball, X + 55, size_y, "3")
 	after := scene.find_node(&s, ball)
-	testing.expectf(t, after.kind.(scene.Shape).(scene.Sphere) == before.kind.(scene.Shape).(scene.Sphere) &&
+	testing.expectf(t, abs(after.kind.(scene.Shape).(scene.Sphere).radius - 3) < 1e-5 &&
 		after.xform == before.xform && after.detail == before.detail,
-		"the sphere keeps its form, transform and detail when its empty size row is clicked")
+		"the sphere's Radius sets its radius and nothing else: %v", after.kind)
 
 	// A sphere keeps the standard X and Scale rows too.
 	tri_ui_type_into(&c, &s, &h, ball, X + W - 20, CY + 20 + 9, "2.5")

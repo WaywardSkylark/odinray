@@ -156,7 +156,7 @@ slider_field_fits_the_narrowest_rows :: proc(t: ^testing.T) {
 // The number fits its field: six characters at most, long values shortened, short ones as before.
 @(test)
 slider_number_text_fits_its_field :: proc(t: ^testing.T) {
-	testing.expect(t, 2 + ui.SLIDER_VALUE_CHARS * ui.GLYPH_W + 2 <= ui.SLIDER_VALUE_W, "six characters fit inside the field, clear of its bevel")
+	testing.expect(t, 2 + ui.SLIDER_VALUE_CHARS * ui.GLYPH_W + 2 <= ui.SLIDER_BOX_W, "six characters fit inside the field, clear of its bevel")
 	cases := []struct { v: f32, want: string }{
 		{0.0453, "0.0453"}, {42.4, "42.4"}, {1, "1"}, {-0.125, "-0.125"},
 		{12345, "12345"}, {99999, "99999"}, {-12345, "-12345"}, {1234567, "1e+06"}, {-0.00123, "-0.001"},

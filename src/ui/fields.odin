@@ -6,7 +6,8 @@ import "core:math"
 import "src:sound"
 
 SLIDER_NAME_W :: 30
-SLIDER_VALUE_W :: 40   // six characters from 2 px in, clear of the 2 px bevel on the right
+SLIDER_VALUE_W :: 38
+SLIDER_BOX_W :: SLIDER_VALUE_W + 2   // the number's box reaches 2 px into the gap before it, so six characters clear its bevel
 SLIDER_VALUE_CHARS :: 6   // what the slider's number field shows whole
 COLOR_FIELD_H :: 76
 COLOR_ROW_Y :: 20
@@ -58,7 +59,7 @@ slider :: proc(
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
 	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
 	// The number at the right end is a field: click it to type a value.
-	vr := Rect{r.x + r.w - SLIDER_VALUE_W, r.y + 1, SLIDER_VALUE_W, r.h - 2}
+	vr := Rect{r.x + r.w - SLIDER_BOX_W, r.y + 1, SLIDER_BOX_W, r.h - 2}
 	v := value
 	if !blocked do v = number_typing(c, id, vr, value, min_v, max_v)
 	if !blocked && c.pointer.pressed && hit {
