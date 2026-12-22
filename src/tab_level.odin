@@ -11,8 +11,9 @@ import "src:scene"
 import "src:sound"
 import "src:ui"
 
-LIST_TIP_X :: panellayout.DRAWER_X + panellayout.PANEL_W + ui.PAD   // the lists' tips go past the drawer, off the list above
 import "src:panellayout"
+
+LIST_TIP_X :: panellayout.DRAWER_X + panellayout.PANEL_W + ui.PAD   // the lists' tips go past the drawer, off the list above
 
 Level_Part :: enum { Things, Export }
 level_part: Level_Part              // which part of the Level drawer shows under Game
