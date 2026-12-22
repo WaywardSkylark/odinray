@@ -44,8 +44,8 @@ tex_write :: proc(path: string, b64: string) {
 
 @(private)
 tex_large_bmp :: proc() -> []u8 {
-	// 2049 x 1 24-bit BMP: small on disk but wider than the texture size cap.
-	w, h := 2049, 1
+	// 8193 x 1 24-bit BMP: small on disk but wider than the texture size cap.
+	w, h := 8193, 1
 	row := ((w * 3 + 3) / 4) * 4
 	size := 54 + row * h
 	data := make([]u8, size)

@@ -56,6 +56,7 @@ Target :: struct {
 	hf_cache: [dynamic]Hf_Cache,
 	tex_cache: [dynamic]Mesh_Textures,
 	tex_groups: [dynamic]^Mesh_Group_Tex,
+	tex_side:   int,   // the longest side a copy in tex_groups may have, once they are many; 0: any
 	tex_generation: u64,
 	point_lights: Point_Lights,   // collected fresh for each draw
 	behind:       []u32,          // the picture before glass is drawn, for glass to look through
@@ -70,6 +71,7 @@ Mesh_Group_Tex :: struct {
 	pw, ph:  int,            // padded with a wrapped one-texel border for branch-free bilinear
 	fw, fh:  f32,
 	linear:  []simd.f32x4,   // RGB in linear light (fourth lane unused); alpha is not part of the face colour
+	whole:   bool,           // never made smaller: painted on, a tile sheet or a lightmap
 	sharp:   bool,           // a tile sheet: each texel drawn as a hard square, not blended with its neighbours
 }
 

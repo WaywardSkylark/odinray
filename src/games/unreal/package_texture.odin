@@ -7,11 +7,6 @@ import "core:mem/virtual"
 import "core:strings"
 import "src:games/quake"
 
-// Textures are stored at several sizes; the first no larger than this is used. The view is small
-// and a UT2004 map names hundreds of textures, so full size would cost minutes and much memory.
-// shortcut: one size for view and render; read the full size when 4K renders of game maps matter.
-TEXTURE_MAX_SIDE :: 256
-
 Picture :: struct {
 	width, height: int,   // the texture's full size, which its mapping counts in
 	w, h:          int,   // the size of rgba
@@ -29,7 +24,8 @@ read_palette :: proc(p: ^Package, ref: int) -> []u8 {
 	return r_take(&r, 256 * 4)
 }
 
-// Read a Texture export: the first stored size that fits TEXTURE_MAX_SIDE, as RGBA.
+// Read a Texture export at its full size, as RGBA: the largest of its stored sizes that can be read.
+// (The view keeps a smaller copy when a map has many: raster's VIEW_TEXELS_MAX.)
 read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 	props, r := export_props(p, e)
 	format := Texture_Format(prop_byte(props, "Format", 0))
@@ -48,9 +44,8 @@ read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 		r_take(&r, 2)   // the sizes again, as powers of two
 		if r.bad do break
 		if i == 0 do pic.width, pic.height = w, h
-		if max(w, h) > TEXTURE_MAX_SIDE && i < count - 1 do continue
 		rgba := decode_pixels(format, w, h, bytes, palette)
-		if rgba == nil do break
+		if rgba == nil do continue   // this size can't be read: the next smaller one may
 		pic.w, pic.h, pic.rgba = w, h, rgba
 		// a masked 8-bit texture is see-through where it uses its first colour
 		if format == .P8 && prop_bool(props, "bMasked") {

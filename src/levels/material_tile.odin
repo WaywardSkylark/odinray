@@ -2,6 +2,7 @@
 // Render a level material's pattern into a small RGBA tile for the game texture writers.
 package levels
 
+import "core:fmt"
 import "src:maths"
 import "src:scene"
 
@@ -48,6 +49,10 @@ render_material_tile :: proc(m: Material, size: int) -> []u8 {
 	p := m.pattern
 	scale := tile_scale(p)
 	span := MATERIAL_TILE_SPAN_CELLS * scale
+	if p.kind == .Picture {
+		picture_tile(m, n, span, out)
+		return out
+	}
 	for y in 0 ..< n {
 		v := (f32(y) + 0.5) / f32(n)
 		for x in 0 ..< n {
@@ -70,4 +75,41 @@ render_material_tile :: proc(m: Material, size: int) -> []u8 {
 		}
 	}
 	return out
+}
+
+// The tile of a material with a picture: the whole picture. A bigger one is scaled down, each pixel
+// the mean of what it covers (a sample reads up to 2 x 2 of the picture's pixels).
+@(private)
+picture_tile :: proc(m: Material, n: int, span: f32, out: []u8) {
+	w, h: int
+	if scene.picture_size != nil do w, h = scene.picture_size(m.pattern.picture)
+	// shortcut: 16 samples a side reach every pixel of a picture up to 32 tiles wide (2048 for 64);
+	// past that some are passed over. More samples if a level is ever made from bigger ones.
+	kx, ky := clamp((w + 2 * n - 1) / (2 * n), 1, 16), clamp((h + 2 * n - 1) / (2 * n), 1, 16)
+	for y in 0 ..< n do for x in 0 ..< n {
+		sum: scene.Vec3
+		for sy in 0 ..< ky do for sx in 0 ..< kx {
+			u := (f32(x) + (f32(sx) + 0.5) / f32(kx)) / f32(n)
+			v := (f32(y) + (f32(sy) + 0.5) / f32(ky)) / f32(n)
+			sum += scene.pattern_color(m.color, m.pattern, {(u - 0.5) * span, 0, (v - 0.5) * span}, {0, 1, 0})
+		}
+		c := sum / f32(kx * ky)
+		i := (y * n + x) * 4
+		out[i], out[i + 1], out[i + 2], out[i + 3] = u8(maths.to_srgb8(c.x)), u8(maths.to_srgb8(c.y)), u8(maths.to_srgb8(c.z)), 255
+	}
+}
+
+// Whether picture `id` is bigger than the tile a game gets of it.
+picture_shrinks :: proc(id: u32) -> bool {
+	if scene.picture_size == nil do return false
+	w, h := scene.picture_size(id)
+	return max(w, h) > MATERIAL_TILE_SIZE
+}
+
+// A line for the export's message when pictures were scaled down, or "".
+picture_note :: proc(lvl: ^Level, allocator := context.allocator) -> string {
+	count := 0
+	for m in lvl.materials do if m.pattern.kind == .Picture && picture_shrinks(m.pattern.picture) do count += 1
+	if count == 0 do return ""
+	return fmt.aprintf("%d picture%s scaled down to %d x %d", count, "" if count == 1 else "s", MATERIAL_TILE_SIZE, MATERIAL_TILE_SIZE, allocator = allocator)
 }

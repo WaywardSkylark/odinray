@@ -16,9 +16,10 @@ import "core:strings"
 import "core:sync"
 import "src:scene"
 
-MAX_DIMENSION :: 2048
-MAX_PIXELS :: 2048 * 2048
-MAX_FILE_BYTES :: 64 << 20
+// Larger than any of the games draws; the limits only keep a damaged file from taking all memory.
+MAX_DIMENSION :: 8192
+MAX_PIXELS :: MAX_DIMENSION * MAX_DIMENSION
+MAX_FILE_BYTES :: MAX_PIXELS * 4 + 1 << 20   // an uncompressed picture of that size
 
 // RGBA8 pixels in the file's sRGB encoding; sample() converts to linear light.
 Texture :: struct {
@@ -249,7 +250,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	file_path := path if is_data else texture_native_path(path)
 	key: string
 	if is_data {
-		key = strings.clone(path, context.temp_allocator)
+		key = path   // (megabytes long: not copied to look it up)
 	} else {
 		abs, aerr := filepath.abs(file_path, context.temp_allocator)
 		key = abs if aerr == nil else strings.clone(file_path, context.temp_allocator)

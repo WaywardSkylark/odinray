@@ -485,12 +485,12 @@ mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -
 	for &set in t.tex_cache {
 		if set.mesh != mesh_id || set.version != m.version do continue
 		if set.light == nil {
-			if tex, ok, _ := texture.texture_load(m.lightmap); ok do set.light = cached_group_tex(t, tex)
+			if tex, ok, _ := texture.texture_load(m.lightmap); ok do set.light = cached_group_tex(t, tex, whole = true)
 			delete(set.bright)
 			set.bright = make([]^Mesh_Group_Tex, len(m.group_fullbright))
 			for uri, g in m.group_fullbright {
 				if uri == "" do continue
-				if tex, ok, _ := texture.texture_load(uri); ok do set.bright[g] = cached_group_tex(t, tex)
+				if tex, ok, _ := texture.texture_load(uri); ok do set.bright[g] = cached_group_tex(t, tex, whole = true)
 			}
 		}
 		return set.light, set.bright
@@ -498,45 +498,86 @@ mesh_light_texture :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -
 	return nil, nil
 }
 
+// The view's copies of the pictures take 16 bytes a pixel. While all of them together are more
+// than VIEW_TEXELS_MAX pixels, the biggest are kept at half their size, down to VIEW_SIDE_MIN a
+// side; renders read the pictures themselves, at full size.
+VIEW_TEXELS_MAX :: 16 << 20   // 256 MB
+VIEW_SIDE_MIN :: 256
+
+// The size of the view's copy of a w x h picture when no side may be longer than `side` (0: any).
 @(private)
-cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false) -> ^Mesh_Group_Tex {
+view_copy_size :: proc(w, h, side: int, whole: bool) -> (int, int) {
+	w, h := w, h
+	if side > 0 && !whole do for max(w, h) > side do w, h = max(w / 2, 1), max(h / 2, 1)
+	return w, h
+}
+
+cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whole := false) -> ^Mesh_Group_Tex {
 	g: ^Mesh_Group_Tex
 	for old in t.tex_groups do if old.tex == tex {
 		old.sharp = sharp
-		if old.version == tex.version do return old
-		g = old   // painted since: refill the copy in place
+		if old.version == tex.version && (old.whole || !(sharp || whole)) do return old
+		g = old   // painted since, or needed whole now: refill the copy in place
 		break
 	}
 	if g == nil {
 		g = new(Mesh_Group_Tex)
 		append(&t.tex_groups, g)
 	}
-	delete(g.linear)
 	g.tex = tex
 	g.sharp = sharp
-	g.version = tex.version
-	g.w, g.h = tex.width, tex.height
-	g.pw, g.ph = tex.width + 2, tex.height + 2
-	g.fw, g.fh = f32(tex.width), f32(tex.height)
-	g.linear = make([]simd.f32x4, max(g.pw * g.ph, 0))
-	pix := tex.pixels
-	for y in 0 ..< g.ph {
-		sy := y - 1
-		if sy < 0 do sy += g.h
-		if sy >= g.h do sy -= g.h
-		for x in 0 ..< g.pw {
-			sx := x - 1
-			if sx < 0 do sx += g.w
-			if sx >= g.w do sx -= g.w
-			b := (sy * g.w + sx) * 4
-			if b + 2 >= len(pix) do continue
-			g.linear[y * g.pw + x] = simd.f32x4{srgb_to_linear(f32(pix[b])), srgb_to_linear(f32(pix[b + 1])), srgb_to_linear(f32(pix[b + 2])), 1}
+	g.whole = g.whole || sharp || whole || tex.painted
+	for {
+		total := 0
+		for each in t.tex_groups {
+			w, h := view_copy_size(each.tex.width, each.tex.height, t.tex_side, each.whole)
+			total += w * h
 		}
+		if total <= VIEW_TEXELS_MAX || t.tex_side == VIEW_SIDE_MIN do break
+		t.tex_side = t.tex_side / 2 if t.tex_side > 0 else texture.MAX_DIMENSION / 2
+	}
+	for each in t.tex_groups {
+		w, h := view_copy_size(each.tex.width, each.tex.height, t.tex_side, each.whole)
+		if each == g || each.w != w || each.h != h do group_tex_fill(each, w, h)
 	}
 	return g
 }
 
+// Fill a copy at w x h, each pixel the mean of those of the picture it covers.
 @(private)
+group_tex_fill :: proc(g: ^Mesh_Group_Tex, w, h: int) {
+	tex := g.tex
+	delete(g.linear)
+	g.version = tex.version
+	g.w, g.h = w, h
+	g.pw, g.ph = w + 2, h + 2
+	g.fw, g.fh = f32(w), f32(h)
+	g.linear = make([]simd.f32x4, max(g.pw * g.ph, 0))
+	pix := tex.pixels
+	for y in 0 ..< h {
+		y0, y1 := y * tex.height / h, (y + 1) * tex.height / h
+		for x in 0 ..< w {
+			x0, x1 := x * tex.width / w, (x + 1) * tex.width / w
+			sum: simd.f32x4
+			for sy in y0 ..< y1 do for sx in x0 ..< x1 {
+				b := (sy * tex.width + sx) * 4
+				if b + 2 >= len(pix) do continue
+				sum += simd.f32x4{srgb_to_linear(f32(pix[b])), srgb_to_linear(f32(pix[b + 1])), srgb_to_linear(f32(pix[b + 2])), 1}
+			}
+			n := f32((x1 - x0) * (y1 - y0))
+			g.linear[(y + 1) * g.pw + x + 1] = sum / simd.f32x4{n, n, n, n}
+		}
+	}
+	// the border: the opposite edge, wrapped
+	if w <= 0 || h <= 0 do return
+	for y in 1 ..= h {
+		row := g.linear[y * g.pw:][:g.pw]
+		row[0], row[w + 1] = row[w], row[1]
+	}
+	copy(g.linear[:g.pw], g.linear[h * g.pw:][:g.pw])
+	copy(g.linear[(h + 1) * g.pw:][:g.pw], g.linear[g.pw:][:g.pw])
+}
+
 fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> maths.Vec3 #no_bounds_check {
 	w, h := tex.w, tex.h
 	if w <= 0 || h <= 0 do return {1, 1, 1}

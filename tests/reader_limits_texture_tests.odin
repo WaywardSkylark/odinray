@@ -56,14 +56,14 @@ reader_limits_oversized_headers_rejected_before_decode :: proc(t: ^testing.T) {
 	testing.expect(t, len(src) >= 24, "local sample PNG has an IHDR header")
 	if len(src) < 24 do return
 
-	// Header-only PNG declaring 8192x8192: rejected from the header, never decoded.
+	// Header-only PNG declaring 16384x16384: rejected from the header, never decoded.
 	png_header := make([]u8, 24, context.temp_allocator)
 	copy(png_header, src[:24])
-	rlt_put_be32(png_header, 16, 8192)
-	rlt_put_be32(png_header, 20, 8192)
+	rlt_put_be32(png_header, 16, 16384)
+	rlt_put_be32(png_header, 20, 16384)
 	_ = os.write_entire_file(png_huge, png_header)
 	if _, ok, msg := texture.texture_load(png_huge); testing.expect(t, !ok, "oversized PNG header is refused") {
-		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "8192x8192") && !strings.contains(msg, "not readable"), "oversized PNG header message: %s", msg)
+		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "16384x16384") && !strings.contains(msg, "not readable"), "oversized PNG header message: %s", msg)
 	}
 
 	// A valid tiny PNG still loads normally.
@@ -72,32 +72,32 @@ reader_limits_oversized_headers_rejected_before_decode :: proc(t: ^testing.T) {
 		testing.expectf(t, tp.width == 2 && tp.height == 2 && len(tp.pixels) == 16, "valid tiny PNG dimensions/pixels: %dx%d (%d bytes)", tp.width, tp.height, len(tp.pixels))
 	}
 
-	// Header-only JPEG declaring 8192x8192 via SOF0.
-	jpg_header := [11]u8{0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x20, 0x00, 0x20, 0x00}
+	// Header-only JPEG declaring 16384x16384 via SOF0.
+	jpg_header := [11]u8{0xFF, 0xD8, 0xFF, 0xC0, 0x00, 0x11, 0x08, 0x40, 0x00, 0x40, 0x00}
 	_ = os.write_entire_file(jpg_huge, jpg_header[:])
 	if _, ok, msg := texture.texture_load(jpg_huge); testing.expect(t, !ok, "oversized JPEG header is refused") {
-		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "8192x8192") && !strings.contains(msg, "not readable"), "oversized JPEG header message: %s", msg)
+		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "16384x16384") && !strings.contains(msg, "not readable"), "oversized JPEG header message: %s", msg)
 	}
 
-	// Header-only BMP declaring 4096x4096.
+	// Header-only BMP declaring 16384x16384.
 	bmp_header := make([]u8, 26, context.temp_allocator)
 	bmp_header[0], bmp_header[1] = 'B', 'M'
 	rlt_put_le32(bmp_header, 14, 40)
-	rlt_put_le32(bmp_header, 18, 4096)
-	rlt_put_le32(bmp_header, 22, 4096)
+	rlt_put_le32(bmp_header, 18, 16384)
+	rlt_put_le32(bmp_header, 22, 16384)
 	_ = os.write_entire_file(bmp_huge, bmp_header)
 	if _, ok, msg := texture.texture_load(bmp_huge); testing.expect(t, !ok, "oversized BMP header is refused") {
-		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "4096x4096") && !strings.contains(msg, "not readable"), "oversized BMP header message: %s", msg)
+		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "16384x16384") && !strings.contains(msg, "not readable"), "oversized BMP header message: %s", msg)
 	}
 
-	// Header-only TGA declaring 4096x4096.
+	// Header-only TGA declaring 16384x16384.
 	tga_header := make([]u8, 18, context.temp_allocator)
 	tga_header[2] = 2 // uncompressed true-colour
-	rlt_put_le16(tga_header, 12, 4096)
-	rlt_put_le16(tga_header, 14, 4096)
+	rlt_put_le16(tga_header, 12, 16384)
+	rlt_put_le16(tga_header, 14, 16384)
 	_ = os.write_entire_file(tga_huge, tga_header)
 	if _, ok, msg := texture.texture_load(tga_huge); testing.expect(t, !ok, "oversized TGA header is refused") {
-		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "4096x4096") && !strings.contains(msg, "not readable"), "oversized TGA header message: %s", msg)
+		testing.expectf(t, strings.contains(msg, "large") && strings.contains(msg, "16384x16384") && !strings.contains(msg, "not readable"), "oversized TGA header message: %s", msg)
 	}
 }
 

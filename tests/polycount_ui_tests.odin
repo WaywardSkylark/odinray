@@ -3,6 +3,7 @@
 // commit/revert rules, and the helper's over-budget warning.
 package tests
 
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -194,6 +195,8 @@ polycount_ui_budget_field_commits_reverts_and_syncs :: proc(t: ^testing.T) {
 
 @(test)
 polycount_ui_box_render_and_tray_warning :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide; always taken after TEXTURE_TEST_LOCK
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History
