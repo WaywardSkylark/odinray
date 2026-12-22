@@ -328,6 +328,7 @@ draw_impl :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID, profile:
 			free(g)
 		}
 		clear(&t.tex_groups)
+		t.tex_side = 0
 	}
 	aspect := f32(t.w) / f32(t.h)
 	vp := viewport_matrix(s, aspect)

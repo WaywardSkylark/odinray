@@ -362,7 +362,9 @@ before Places, Edit flat or Tiles (a picture on its material needs nothing).
   every two units at Size 1, and repeats across bigger faces. Things that share a material change
   together (**Own copy** in Material gives one its own). The picture shows in the view and in
   **Render!**, a drawn picture is saved as a PNG beside the scene, and level exports use it for
-  the material's game texture. Each change or Size drag is one undo step.
+  the material's game texture. Under Size are the picture's own size and the size the Level drawer's
+  game gets it at (see **Picture sizes in the games**). A picture can be up to 8192 pixels a side.
+  Each change or Size drag is one undo step.
 - **Places...** (on a model) shows the model's picture with the outlines of its faces on it:
   the faces picked in edit mode, or all of them; **Done** closes it. Drag to move them, in steps of the **Grid**;
   **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.
@@ -557,6 +559,28 @@ odinray closes.
   press it again when the first has finished.
 - The compiled level is drawn in **Game light**: with the light the compilers baked into it, and
   glass as the game shows it.
+
+### Picture sizes in the games
+
+odinray draws a picture at its own size, whatever that is. A game gets each material's pattern or picture as
+a 64 x 64 texture: a bigger picture is scaled down to that, each pixel the average of what it covers, and
+the export's message says how many were. For a picture that has to look the same in the game, draw it at
+64 x 64 (**Draw...** makes one that size).
+
+| Game | Its own textures | What it takes |
+|---|---|---|
+| Quake | 256 fixed colours | Sides that are multiples of 16 |
+| Quake II | 256 fixed colours | Sides that are multiples of 16; its OpenGL renderer shows no more than 256 a side |
+| Quake III Arena, OpenArena | Full colour | Powers of two (64, 128, 256 and so on); others are resized, and so is one bigger than the graphics card takes |
+| UT99 | 256 colours chosen for each texture; most are 64 to 256 a side, the biggest 2048 | Powers of two |
+| UT2004 | Mostly compressed full colour; most are 256 to 1024 a side, the biggest 2048 | Powers of two |
+
+A UT2004 `.ut2` carries its textures. Its `.t3d` only names them: to use that one, import the pictures
+in UnrealEd, at any size the game takes.
+
+Levels opened from UT99 and UT2004 keep their textures at full size, for renders and saved scenes. When a
+level has very many, the view shows smaller copies of them to save memory; a render does not. A
+UT2004 map can need several hundred megabytes.
 
 ## Importing
 

@@ -690,24 +690,28 @@ unreal_brushes_are_kept_as_data :: proc(t: ^testing.T) {
 }
 
 @(test)
-unreal_texture_uses_a_stored_size_that_fits :: proc(t: ^testing.T) {
+unreal_texture_is_read_at_its_full_size :: proc(t: ^testing.T) {
 	u := up_new(UP_UT2004)
-	// DXT1 at 1024, 512, 256 and 128: the 256 one is read, and the mapping still counts in 1024
+	// DXT1 at 1024, 512, 256 and 128: the biggest is read
 	big := up_texture(&u, "Big", 3, {{1024, 512}, {512, 256}, {256, 128}, {128, 64}}, 0)
-	// a texture stored only larger than the limit is still read
 	only := up_texture(&u, "Only", 5, {{512, 4}}, 9)
+	// one whose biggest size can't be read (wider than any limit) shows the next, laid as the full one
+	next := up_texture(&u, "Next", 3, {{16384, 4}, {8192, 4}, {4096, 4}}, 0)
 	p, ok, message := unreal.read_package(up_bytes(&u))
 	defer unreal.destroy_package(&p)
 	defer delete(message)
 	if !testing.expect(t, ok) do return
 	pic, pok := unreal.read_texture(&p, unreal.export_of(&p, big))
 	testing.expect(t, pok)
-	testing.expect_value(t, [4]int{pic.width, pic.height, pic.w, pic.h}, [4]int{1024, 512, 256, 128})
-	testing.expect_value(t, len(pic.rgba), 256 * 128 * 4)
+	testing.expect_value(t, [4]int{pic.width, pic.height, pic.w, pic.h}, [4]int{1024, 512, 1024, 512})
+	testing.expect_value(t, len(pic.rgba), 1024 * 512 * 4)
 	pic, pok = unreal.read_texture(&p, unreal.export_of(&p, only))
 	testing.expect(t, pok)
 	testing.expect_value(t, [2]int{pic.w, pic.h}, [2]int{512, 4})
 	testing.expect_value(t, pic.rgba[3], u8(9))   // its alpha kept
+	pic, pok = unreal.read_texture(&p, unreal.export_of(&p, next))
+	testing.expect(t, pok)
+	testing.expect_value(t, [4]int{pic.width, pic.height, pic.w, pic.h}, [4]int{16384, 4, 8192, 4})
 }
 
 // A map whose floor names a texture of another package, Ancient.Wall; in UT2004's way when

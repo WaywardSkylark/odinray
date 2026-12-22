@@ -5,6 +5,7 @@
 package main
 
 import "core:fmt"
+import "src:levels"
 import "src:panellayout"
 import "src:scene"
 import "src:texture"
@@ -110,6 +111,29 @@ make_paintable_button :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.H
 	ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Turn this shape into a model of the same form, which takes paint (one undo step)")
 }
 
+// What each game's own textures are like and what it takes, for the Level drawer's game.
+Game_Textures :: struct { name, about: string }
+GAME_TEXTURES := [len(GAME_NAMES)]Game_Textures{
+	GAME_Q1     = {"Quake", "Quake draws in 256 fixed colours; a texture's sides are multiples of 16"},
+	GAME_Q2     = {"Quake II", "Quake II draws in 256 fixed colours, with sides up to 256; multiples of 16"},
+	GAME_Q3     = {"Quake III", "Quake III has full colour; sides are powers of two (64, 128, 256...), as big as the card takes"},
+	GAME_OA     = {"OpenArena", "OpenArena has full colour; sides are powers of two (64, 128, 256...), as big as the card takes"},
+	GAME_UT99   = {"UT99", "UT99's own are 256 colours each, powers of two, mostly 64 to 256 a side"},
+	GAME_UT2004 = {"UT2004", "UT2004's own are powers of two, mostly 256 to 1024 a side"},
+}
+
+// The picture's size, and what the level's game will show of it.
+picture_size_lines :: proc(c: ^ui.Context, game: int, picture: u32, x, y, w: int) {
+	pw, ph := scene.picture_size(picture)
+	if pw <= 0 || ph <= 0 || game < 0 || game >= len(GAME_TEXTURES) do return
+	g := GAME_TEXTURES[game]
+	SIDE :: levels.MATERIAL_TILE_SIZE
+	ui.label(c, x, y, fmt.tprintf("%d x %d pixels", pw, ph))
+	shrinks := levels.picture_shrinks(picture)
+	ui.label(c, x, y + 10, fmt.tprintf("%s: %d x %d", g.name, SIDE, SIDE), !shrinks)
+	ui.tooltip(c, x, y, w, 18, fmt.tprintf("%s. The export writes this picture %s%d x %d", g.about, "scaled down to " if shrinks else "at ", SIDE, SIDE))
+}
+
 // The picture on the thing's material, in place of a pattern: from a file, or drawn here; and
 // how big it shows.
 @(private = "file")
@@ -139,6 +163,7 @@ material_picture_rows :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.H
 		// Size: one copy of the picture every two units at 1; it repeats across each face.
 		m.pattern.scale = ui.slider(c, 326, X, y + 22, W, 18, "Size", m.pattern.scale, 0.05, 4)
 		ui.tooltip(c, X, y + 22, W, 18, "How big the picture shows; it repeats across bigger faces")
+		picture_size_lines(c, s.level.game, m.pattern.picture, X, y + 44, W)
 	}
 	scene.set_material(s, history, n.material, m, dragging = (c.pointer.down && !c.pointer.pressed) && !draw_new)   // one drag, one undo step
 	if draw_new do flat_open_material(s, int(n.material))

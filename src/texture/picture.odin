@@ -11,6 +11,14 @@ import "src:scene"
 @(init, private = "file")
 picture_sampler_install :: proc "contextless" () {
 	scene.picture_sampler = picture_sample
+	scene.picture_size = picture_size
+}
+
+@(private = "file")
+picture_size :: proc(id: u32) -> (w, h: int) {
+	tex := picture_texture(id)
+	if tex == nil do return 0, 0
+	return tex.width, tex.height
 }
 
 // The last picture this thread read, so a picture is looked up once, not at every pixel.
@@ -18,7 +26,7 @@ picture_sampler_install :: proc "contextless" () {
 picture_last: struct { id: u32, generation: u64, tex: ^Texture }
 
 @(private = "file")
-picture_sample :: proc(id: u32, uv: [2]f32) -> (colour: scene.Vec3, ok: bool) {
+picture_texture :: proc(id: u32) -> ^Texture {
 	generation := sync.atomic_load(&texture_generation)
 	if picture_last.id != id || picture_last.generation != generation {
 		name := scene.picture_name(id)
@@ -26,8 +34,14 @@ picture_sample :: proc(id: u32, uv: [2]f32) -> (colour: scene.Vec3, ok: bool) {
 		if tex == nil do tex, _, _ = texture_load(name)
 		picture_last = {id, generation, tex}   // nil is remembered too: a missing file is not tried again at every pixel
 	}
-	if picture_last.tex == nil do return {}, false
-	c := sample(picture_last.tex, uv)
+	return picture_last.tex
+}
+
+@(private = "file")
+picture_sample :: proc(id: u32, uv: [2]f32) -> (colour: scene.Vec3, ok: bool) {
+	tex := picture_texture(id)
+	if tex == nil do return {}, false
+	c := sample(tex, uv)
 	return {c.x, c.y, c.z}, true
 }
 

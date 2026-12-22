@@ -215,3 +215,93 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
 	testing.expect(t, s.materials[0].pattern.kind == .None, "None takes it off")
 }
+
+// A size x size painted picture of one-pixel black and white stripes.
+@(private = "file")
+fine_stripes :: proc(name: string, size: int) -> u32 {
+	pix := make([]u8, size * size * 4)
+	for y in 0 ..< size do for x in 0 ..< size do for c in 0 ..< 4 do pix[(y * size + x) * 4 + c] = 255 if c == 3 || x & 1 == 0 else 0
+	texture.texture_register_painted(name, size, size, pix)
+	return scene.picture_intern(name)
+}
+
+@(test)
+a_bigger_picture_is_scaled_down_for_the_game_and_said :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	big := levels.Material{pattern = {kind = .Picture, scale = 1, picture = fine_stripes("stripes-512.png", 512)}}
+	tile := levels.render_material_tile(big, 64)
+	defer delete(tile)
+	lo, hi := u8(255), u8(0)
+	for i := 0; i < len(tile); i += 4 do lo, hi = min(lo, tile[i]), max(hi, tile[i])
+	testing.expectf(t, lo >= 186 && hi <= 190, "stripes finer than a pixel become even grey (half the light), got %d to %d", lo, hi)
+
+	own := levels.Material{pattern = {kind = .Picture, scale = 1, picture = fine_stripes("stripes-64.png", 64)}}
+	same := levels.render_material_tile(own, 64)
+	defer delete(same)
+	testing.expectf(t, same[0] == 255 && same[4] == 0 && same[62 * 4] == 255 && same[63 * 4] == 0, "one of 64 x 64 goes out pixel for pixel")
+
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	append(&lvl.materials, own)
+	testing.expect_value(t, levels.picture_note(&lvl, context.temp_allocator), "")
+	append(&lvl.materials, big)
+	testing.expect_value(t, levels.picture_note(&lvl, context.temp_allocator), "1 picture scaled down to 64 x 64")
+}
+
+@(test)
+picture_part_says_what_the_game_shows :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	for g, i in app.GAME_TEXTURES {
+		testing.expectf(t, g.name != "" && g.about != "", "game %d is explained", i)
+		line := strings.concatenate({g.name, ": 64 x 64"}, context.temp_allocator)
+		testing.expectf(t, ui.text_width(line) <= panellayout.CONTENT_W, "%q fits the drawer", line)
+	}
+	fb := make([]u32, 1200 * 760)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 1200, h = 760}
+	drawn :: proc(fb: []u32) -> (n: int) { for p in fb do if p != 0 do n += 1; return }
+	app.picture_size_lines(&c, app.GAME_UT99, 0, 10, 10, panellayout.CONTENT_W)
+	testing.expect(t, drawn(fb) == 0, "nothing to say without a picture")
+	app.picture_size_lines(&c, app.GAME_UT99, fine_stripes("said.png", 512), 10, 10, panellayout.CONTENT_W)
+	testing.expect(t, drawn(fb) > 0, "its size and the game's")
+}
+
+@(test)
+the_view_keeps_smaller_copies_when_pictures_are_many :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	target := raster.target_make(8, 8)
+	defer raster.target_destroy(&target)
+	// 20 pictures of 1024 x 1024 are over the view's 16 million pixels: every copy is halved
+	texs: [20]texture.Texture
+	pix := make([]u8, 1024 * 1024 * 4, context.temp_allocator)
+	for i := 0; i < len(pix); i += 8 do pix[i], pix[i + 1], pix[i + 2] = 255, 255, 255   // white and black stripes
+	first: ^raster.Mesh_Group_Tex
+	for &tex, i in texs {
+		tex = {width = 1024, height = 1024, pixels = pix}
+		g := raster.cached_group_tex(&target, &tex)
+		if i == 0 {
+			first = g
+			testing.expect_value(t, g.w, 1024)
+		}
+	}
+	testing.expect_value(t, first.w, 512)
+	testing.expect_value(t, len(first.linear), 514 * 514)
+	total := 0
+	for g in target.tex_groups do total += g.w * g.h
+	testing.expect(t, total <= raster.VIEW_TEXELS_MAX)
+	grey := raster.fast_texture_sample(first, {0.3, 0.999})
+	testing.expectf(t, abs(grey.x - 0.5) < 0.01 && abs(grey.y - 0.5) < 0.01, "a halved pixel is the mean of those it covers: %v", grey)
+	testing.expect(t, raster.cached_group_tex(&target, &texs[0]) == first, "the same copy after")
+	// one drawn on by hand is never made smaller
+	painted := texture.Texture{width = 1024, height = 1024, pixels = pix, painted = true}
+	testing.expect_value(t, raster.cached_group_tex(&target, &painted).w, 1024)
+}

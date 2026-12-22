@@ -329,6 +329,11 @@ export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, pr
 	ok, message = export_level_description(&lvl, game, out_path, game_dir, progress, baker)
 	if ok {
 		warning := export_marker_note(s, context.allocator)
+		if note := levels.picture_note(&lvl, context.temp_allocator); note != "" {
+			both := combine_export_message(note, warning, context.temp_allocator)
+			delete(warning)
+			warning = strings.clone(both)
+		}
 		if warning != "" {
 			if message == "" {
 				message = warning

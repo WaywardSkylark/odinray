@@ -17,6 +17,9 @@ picture_lock: sync.Mutex
 // The colour of picture `id` at uv (linear RGB), or ok false when it cannot be read.
 picture_sampler: proc(id: u32, uv: [2]f32) -> (colour: Vec3, ok: bool)
 
+// The size of picture `id` in pixels, or 0, 0 when it cannot be read.
+picture_size: proc(id: u32) -> (w, h: int)
+
 // The number standing for a picture's file path or name: the same name always gets the same one.
 picture_intern :: proc(name: string) -> u32 {
 	if name == "" do return 0
