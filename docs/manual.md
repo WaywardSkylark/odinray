@@ -53,7 +53,7 @@ starts again whenever you move the camera.
   or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
   along.
 - **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials and paint
-  colours in Surface, render quality in Sky) and the helper, a little lamp whose speech
+  colours in Surface, render quality in Render) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
   and `^` on the strip brings it back.
