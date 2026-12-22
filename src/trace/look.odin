@@ -53,6 +53,29 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 	return c
 }
 
+// Works out the material graph at a hit, if its material has one, in place of the material's own
+// settings and pattern. Metal between 0 and 1 is a chance, so the picture settles on the mix of both.
+@(private)
+graph_hit :: proc(fs: ^Flat_Scene, h: ^Hit, rng: ^maths.Rng) {
+	if len(fs.graphs) == 0 do return
+	use, found := fs.graphs[h.node]
+	if !found do return
+	m := &fs.graph_materials[use.mat]
+	f := scene.material_surface(m, h.local, h.normal, use.over)
+	h.color, h.roughness, h.pattern = f.color, f.roughness, {}
+	if m.graph.out[.Metal] > 0 do h.metal = 1 if maths.rng_f32(rng) < f.metal else 0
+	if m.graph.out[.Glow] > 0 do h.emission += f.glow
+	if f.bumps == {} do return
+	if dot(h.shadow_normal, h.shadow_normal) < 1e-12 do h.shadow_normal = h.normal
+	across, up := scene.picture_axes(h.normal)
+	n := h.normal
+	x := linalg.quaternion_mul_vector3(use.rot, across)
+	y := linalg.quaternion_mul_vector3(use.rot, up)
+	x = normalize_or(x - n * dot(n, x), x)
+	y = normalize_or(y - n * dot(n, y), y)
+	h.normal = normalize_or(x * f.bumps.x + y * f.bumps.y + n * max(f.bumps.z, 0.01), n)
+}
+
 // Test/tool entry points; the renderer uses the same procedures internally.
 pattern_at :: proc(p: Material_Pattern, base: Vec3, local, normal: Vec3) -> Vec3 {
 	return scene.pattern_color(base, p, local, normal)

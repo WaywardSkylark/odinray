@@ -4,6 +4,7 @@ package trace
 import "core:mem"
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "src:maths"
 import "src:scene"
 
@@ -24,13 +25,14 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 	sh.mat = mi
 	sh.node = u32(n.id)
 	if mi >= 0 && mi < len(s.materials) {
-		m := s.materials[mi]
+		m := &s.materials[mi]
 		sh.color = m.color
 		sh.emission = m.emission
 		sh.roughness = m.roughness
 		sh.metal = m.metal
 		sh.ior = m.ior
 		sh.transmission = m.transmission
+		if m.graph.out[.Glow] > 0 do sh.emission = {}   // it differs from place to place: seen at hits, no lamp
 	} else {
 		sh.color = {0.8, 0.8, 0.8}
 	}
@@ -89,15 +91,23 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 
 @(private)
 apply_patterns :: proc(fs: ^Flat_Scene) {
+	use :: proc(fs: ^Flat_Scene, sh: ^Flat_Shape) {
+		if sh.mat < 0 || sh.mat >= len(fs.graph_materials) || fs.graph_materials[sh.mat].graph.count == 0 do return
+		over := max(sh.hf.size.x, sh.hf.size.z) if sh.kind == .Heightfield else 0
+		fs.graphs[sh.node] = {sh.mat, sh.rot, over}
+	}
 	for &sh in fs.shapes {
 		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
 		if sh.kind == .Heightfield do sh.pattern = scene.terrain_pattern(sh.pattern, {size = sh.hf.size})
+		use(fs, &sh)
 	}
 	for &sh in fs.planes {
 		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
+		use(fs, &sh)
 	}
 	for &n in fs.nodes {
 		if n.op == .Leaf && n.shape.mat >= 0 && n.shape.mat < len(fs.patterns) do n.shape.pattern = fs.patterns[n.shape.mat]
+		if n.op == .Leaf do use(fs, &n.shape)
 	}
 }
 
@@ -206,6 +216,12 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	delete(snap.scene.patterns)
 	snap.scene.patterns = make([]Material_Pattern, len(s.materials))
 	for m, i in s.materials do snap.scene.patterns[i] = m.pattern
+	delete(snap.scene.graph_materials)
+	snap.scene.graph_materials = nil
+	for &m in s.materials do if m.graph.count > 0 {
+		snap.scene.graph_materials = slice.clone(s.materials[:])
+		break
+	}
 	free_heightfields(&snap.scene, cache)
 
 	flat := flatten_plain(s)
@@ -328,6 +344,8 @@ free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
 	free_meshes(&s.scene, s.mesh_cache)
 	delete(s.scene.patterns)
+	delete(s.scene.graphs)
+	delete(s.scene.graph_materials)
 	delete(s.scene.lamps)
 	delete(s.scene.sky_tex.pixels)
 	delete(s.scene.shapes)

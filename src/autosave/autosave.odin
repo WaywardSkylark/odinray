@@ -317,7 +317,7 @@ take_over :: proc(st: ^State, l: ^Left, s: ^scene.Scene) {
 			m.group_images[g] = strings.clone(full)
 		}
 	}
-	for m in s.materials do if m.pattern.kind == .Picture {
-		if img := scene.picture_name(m.pattern.picture); ours(l.path, dir, img) do texture.texture_keep(img)
+	for &m in s.materials do for p in scene.material_pictures(&m) {
+		if img := scene.picture_name(p.picture); ours(l.path, dir, img) do texture.texture_keep(img)
 	}
 }

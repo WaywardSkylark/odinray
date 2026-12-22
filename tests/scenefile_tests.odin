@@ -219,7 +219,7 @@ a_terrain_is_saved_as_its_seed_and_comes_back_the_same :: proc(t: ^testing.T) {
 
 @(test)
 missing_or_newer_header_is_an_error :: proc(t: ^testing.T) {
-	texts := []string{"", "node \"A\" sphere radius 1\n", "odinray scene 2\n"}
+	texts := []string{"", "node \"A\" sphere radius 1\n", "odinray scene 3\n"}
 	for text in texts {
 		s: scene.Scene
 		ok, msg := scenefile.read(text, &s)

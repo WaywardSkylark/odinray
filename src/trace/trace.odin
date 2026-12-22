@@ -114,11 +114,20 @@ Flat_Scene :: struct {
 	lamp_exhaustive: bool,   // sample every lamp (tests and reference); false = importance sampled
 	lamps:    []Flat_Lamp,   // Lamp nodes, sampled at every diffuse hit
 	patterns: []Material_Pattern,
+	graphs:   map[u32]Graph_Use,   // by scene node, only those whose material has a graph
+	graph_materials: []scene.Material,   // the scene's, copied when one of them has a graph
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
 	sky_tex:   texture.Texture,   // the snapshot's own copy of the sky picture; no pixels when none
 	camera:    scene.Camera,
+}
+
+// What a hit needs to work out its node's material graph.
+Graph_Use :: struct {
+	mat:  int,
+	rot:  quaternion128,
+	over: f32,   // a terrain's size, 0 for other shapes
 }
 
 // A Lamp node in world space: where it is, the way a spot points, and its colour, brightness, size and cone.

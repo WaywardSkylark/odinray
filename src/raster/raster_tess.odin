@@ -427,15 +427,17 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 	}
 	pattern: scene.Pattern
 	base := material_color(s, n.material)
+	pixel := false
 	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
 		pattern = s.materials[int(n.material)].pattern
 		base = s.materials[int(n.material)].color
+		pixel = shown_by_pixel(&s.materials[int(n.material)])
 	}
 	for i in start ..< count^ {
 		out[i].node = u32(n.id)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
-		out[i].pattern_pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag || pattern.kind == .Picture
+		out[i].pattern_pixel = pixel
 		if n.reference {
 			out[i].c0 *= REFERENCE_DIM
 			out[i].c1 *= REFERENCE_DIM
@@ -667,12 +669,19 @@ shared_signature :: proc(s: ^scene.Scene) -> u64 {
 	h: u64 = 1469598103934665603
 	h = hu32(h, u32(s.render_mode))
 	h = hu32(h, u32(scene.cel_bands(s.sky)))   // the cartoon look changes every shaded corner
-	for m in s.materials {
+	for &m in s.materials {
 		h = hvec(h, m.color); h = hf32(h, m.roughness); h = hf32(h, m.metal)
 		h = hf32(h, m.ior); h = hf32(h, m.transmission); h = hvec(h, m.emission)
 		h = hu32(h, u32(m.pattern.kind)); h = hvec(h, m.pattern.color_b); h = hvec(h, m.pattern.color_c)
 		h = hf32(h, m.pattern.scale); h = hf32(h, m.pattern.low)
 		h = hf32(h, m.pattern.high); h = hf32(h, m.pattern.slope); h = hu32(h, m.pattern.picture)
+		for &n in m.graph.nodes[:m.graph.count] {
+			p := n.pattern
+			h = hu32(h, u32(n.kind)); h = hu32(h, u32(p.kind)); h = hvec(h, p.color_b); h = hvec(h, p.color_c)
+			h = hf32(h, p.scale); h = hf32(h, p.low); h = hf32(h, p.high); h = hf32(h, p.slope); h = hu32(h, p.picture)
+			for input in n.inputs { h = hu32(h, u32(input.node)); h = hvec(h, input.value) }
+		}
+		if m.graph.count > 0 do for from in m.graph.out do h = hu32(h, u32(from))
 	}
 	for l in s.lights { h = hvec(h, l.dir); h = hvec(h, l.color) }
 	h = hvec(h, s.sky.top); h = hvec(h, s.sky.horizon)
@@ -763,7 +772,7 @@ scene_static_signature :: proc(s: ^scene.Scene) -> u64 {
 }
 
 scene_has_metal :: proc(s: ^scene.Scene) -> bool {
-	for m in s.materials do if m.metal > 0 do return true
+	for &m in s.materials do if m.metal > 0 || m.graph.out[.Metal] > 0 do return true
 	return false
 }
 
