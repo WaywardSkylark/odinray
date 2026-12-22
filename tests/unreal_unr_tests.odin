@@ -398,3 +398,96 @@ unr_map_textures_of_its_own :: proc(t: ^testing.T) {
 		testing.expectf(t, strings.has_prefix(name, "odinray_dm_test_"), "every face names a texture of the map: %s", name)
 	}
 }
+
+// A wall with a pane flush in it, on a floor, and a metal cube. The pane is seen through and
+// solid all through, though nothing shows inside it; the floor under it is whole; the lamp on one
+// side lights the floor on the other through it but not through the wall.
+@(test)
+unr_map_glass_is_clear_and_solid :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	append(&lvl.materials, levels.Material{color = {1, 1, 1}, transmission = 1})
+	append(&lvl.materials, levels.Material{color = {0.8, 0.6, 0.3}, metal = 1})
+	unr_box(&lvl, {0, 0, 0}, {8, 1, 8})
+	unr_box(&lvl, {0, 1, 4}, {3, 3, 4.5})
+	unr_box(&lvl, {5, 1, 4}, {8, 3, 4.5})
+	unr_box(&lvl, {3, 1, 4}, {5, 3, 4.5})
+	unr_box(&lvl, {6, 1, 6}, {7, 2, 7})
+	lvl.solids[3].material = 0
+	lvl.solids[4].material = 1
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.lights, levels.Point_Light{position = {4, 2, 2.5}, color = {1, 1, 1}, brightness = 2})
+	data := unreal.write_unr(&lvl, "DM-Test")
+	p, ok, message := unreal.read_package(data)
+	defer unreal.destroy_package(&p)
+	defer delete(message)
+	testing.expectf(t, ok, "a UT99 package: %s", message)
+	world := unreal.find_export(&p, "Model", "Model0")
+	if world == nil {
+		testing.expect(t, false, "the compiled level")
+		return
+	}
+	m, _ := unreal.read_model(&p, world)
+	U :: proc(p: scene.Vec3) -> [3]f32 { return unreal.to_unreal(p, .UT99) }
+	for q in ([]scene.Vec3{{4, 2, 4.25}, {3.05, 1.05, 4.05}, {4.95, 2.95, 4.45}}) {
+		_, solid := unreal.model_point(&m, U(q))
+		testing.expectf(t, solid, "the pane is solid at %v", q)
+	}
+	for q in ([]scene.Vec3{{4, 2, 3.95}, {4, 2, 4.55}, {4, 3.05, 4.25}}) {
+		_, solid := unreal.model_point(&m, U(q))
+		testing.expectf(t, !solid, "and air just off it at %v", q)
+	}
+
+	clear, floor := 0, -1
+	floor_area := f32(0)
+	for n in m.nodes {
+		s := m.surfs[n.surf]
+		b := m.points[s.base]
+		if s.flags & unreal.PF_TRANSLUCENT != 0 do clear += 1
+		if m.vectors[s.normal].z < 0.99 || abs(b.z - 48) > 0.5 || s.flags & unreal.PF_INVISIBLE != 0 do continue
+		floor = n.surf
+		pts := make([][3]f32, n.count, context.temp_allocator)
+		for k in 0 ..< n.count do pts[k] = m.points[m.verts[n.vert_pool + k]]
+		c: scene.Vec3
+		for k in 1 ..< len(pts) - 1 do c += maths.cross(scene.Vec3(pts[k] - pts[0]), scene.Vec3(pts[k + 1] - pts[0]))
+		floor_area += maths.length(c) / 2 / (48 * 48)
+	}
+	testing.expect(t, clear >= 3, "the pane's two sides and its top are translucent")
+	testing.expectf(t, abs(floor_area - (64 - 3 - 1)) < 0.05, "the floor goes on under the pane: %v square units", floor_area)
+
+	lamp := 0
+	for &e, i in p.exports do if e.name == "Light0" do lamp = i + 1
+	lit, _ := unreal.model_lumel(&m, floor, U({4, 1, 5.5}), lamp)
+	testing.expect(t, lit, "light passes the pane")
+	lit, _ = unreal.model_lumel(&m, floor, U({0.7, 1, 5}), lamp)
+	testing.expect(t, !lit, "and not the wall")
+
+	// The metal cube's painted reflection goes on round its edge from one side to the next, and is
+	// lighter above than at its horizon; its lumels are as close as the other walls'.
+	Side :: struct { at: [2]f32, lumels: int }
+	side_at :: proc(p: ^unreal.Package, m: ^unreal.Model, n, q: [3]f32) -> (out: Side, found: bool) {
+		for s in m.surfs {
+			b := m.points[s.base]
+			if unreal.ref_name(p, s.texture) != "odinray_dm_test_m1" || maths.dot(scene.Vec3(m.vectors[s.normal]), scene.Vec3(n)) < 0.99 do continue
+			d := scene.Vec3(q - b)
+			out.at = {maths.dot(d, scene.Vec3(m.vectors[s.texture_u])), maths.dot(d, scene.Vec3(m.vectors[s.texture_v]))}
+			if s.lightmap >= 0 do out.lumels = m.lightmaps[s.lightmap].size.x
+			return out, true
+		}
+		return
+	}
+	edge := U({7, 1.5, 6})
+	east := unreal.to_unreal_dir({1, 0, 0})
+	north := unreal.to_unreal_dir({0, 0, -1})
+	a, aok := side_at(&p, &m, east, edge)
+	b, bok := side_at(&p, &m, north, edge)
+	turn := abs(a.at.x - b.at.x)
+	turn = min(turn, abs(turn - 64))
+	testing.expectf(t, aok && bok && abs(a.at.y - b.at.y) < 0.01, "the horizon is level: %v %v", a, b)
+	testing.expectf(t, turn < 5, "the picture goes on round the edge: %v texels apart", turn)
+	testing.expectf(t, a.lumels >= 2, "the cube's side has lumels: %d", a.lumels)
+	shine := unreal.find_export(&p, "Texture", "odinray_dm_test_m1")
+	pic, pok := unreal.read_texture(&p, shine)
+	testing.expect(t, pok && pic.rgba[0] > pic.rgba[33 * 64 * 4], "light above, dark at the horizon")
+}

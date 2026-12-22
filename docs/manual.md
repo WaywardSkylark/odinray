@@ -651,7 +651,10 @@ map is still built in UnrealEd. odinray does not play them: that happens in the 
 - For UT99 the export also writes `<name>.unr`, a map the game plays as it is, without UnrealEd:
   its walls are lit by the level's lamps, with their shadows worked out by odinray, and each
   material's pattern or colour is a 64 x 64 texture kept inside the map, so it needs no other
-  file. The textures have the names, size and placing the `.t3d` gives its walls. It has no
+  file. The textures have the names, size and placing the `.t3d` gives its walls. Glass is seen
+  through and lets lamp light pass, but is solid to players and shots. Metal without a pattern
+  shines: UT99 can't make walls reflect cheaply, so its texture is a painted reflection, which
+  stays put as you walk past. It has no
   paths for bots; for those, open it in UnrealEd.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,
   with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
