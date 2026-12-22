@@ -7,7 +7,7 @@ import "core:fmt"
 
 // The picture (size x size RGBA, size a power of two) as a Texture export; returns it.
 @(private)
-unr_texture :: proc(w: ^Package_Writer, name: string, size: int, rgba: []u8) -> int {
+unr_texture :: proc(w: ^Package_Writer, name: string, size: int, rgba: []u8, alpha := false) -> int {
 	assert(size > 0 && size & (size - 1) == 0 && len(rgba) == size * size * 4)
 	// Each mip halves the one before it, each texel the mean of four.
 	mips := make([dynamic][]u8, 0, 12, context.temp_allocator)
@@ -25,7 +25,7 @@ unr_texture :: proc(w: ^Package_Writer, name: string, size: int, rgba: []u8) -> 
 	shift: uint
 	slot: map[u32]int
 	palette := make([dynamic][4]u8, 0, 256, context.temp_allocator)
-	for {
+	for !alpha {
 		slot = make(map[u32]int, 256, context.temp_allocator)
 		clear(&palette)
 		for m in mips do for i := 0; i < len(m) && len(palette) <= 256; i += 4 {
@@ -38,20 +38,28 @@ unr_texture :: proc(w: ^Package_Writer, name: string, size: int, rgba: []u8) -> 
 		shift += 1
 	}
 
-	pal := pw_export(w, pw_class(w, "Engine", "Palette"), fmt.tprintf("%sPal", name), RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
-	o := pw_data(w, pal)
-	put_end(w, o)
-	w_index(o, 256)
-	for i in 0 ..< 256 {
-		c := palette[i] if i < len(palette) else [4]u8{0, 0, 0, 255}
-		for b in c do w_u8(o, b)
+	pal := 0
+	if !alpha {
+		pal = pw_export(w, pw_class(w, "Engine", "Palette"), fmt.tprintf("%sPal", name), RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
+		o := pw_data(w, pal)
+		put_end(w, o)
+		w_index(o, 256)
+		for i in 0 ..< 256 {
+			c := palette[i] if i < len(palette) else [4]u8{0, 0, 0, 255}
+			for b in c do w_u8(o, b)
+		}
 	}
 
 	tex := pw_export(w, pw_class(w, "Engine", "Texture"), name, RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
-	o = pw_data(w, tex)
+	o := pw_data(w, tex)
 	bits := 0
 	for 1 << uint(bits) < size do bits += 1
-	put_object(w, o, "Palette", pal)
+	if alpha {
+		put_bool(w, o, "bAlphaTexture", true)
+		put_byte(w, o, "Format", int(Texture_Format.RGBA8))
+	} else {
+		put_object(w, o, "Palette", pal)
+	}
 	put_byte(w, o, "UBits", bits)
 	put_byte(w, o, "VBits", bits)
 	put_int(w, o, "USize", size)
@@ -66,12 +74,13 @@ unr_texture :: proc(w: ^Package_Writer, name: string, size: int, rgba: []u8) -> 
 	w_index(o, len(mips))
 	s := size
 	for m in mips {
-		n := s * s
+		n := s * s * (4 if alpha else 1)
 		// where this mip's bytes end: the game skips to it without reading them
 		append(&w.exports[tex - 1].fixups, len(o))
 		w_u32(o, u32(len(o) + 4 + index_size(n) + n))
 		w_index(o, n)
-		for i in 0 ..< n {
+		if alpha do for i := 0; i < n; i += 4 do append(o, m[i + 2], m[i + 1], m[i], m[i + 3])   // blue first
+		else do for i in 0 ..< n {
 			k := u32(m[i * 4] >> shift) | u32(m[i * 4 + 1] >> shift) << 8 | u32(m[i * 4 + 2] >> shift) << 16
 			w_u8(o, u8(slot[k]))
 		}

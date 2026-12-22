@@ -691,7 +691,8 @@ UT2004. odinray does not play them: that happens in the game.
   carry light baked by odinray's own raytracer: lamps, sun, sky, glowing materials and one bounce,
   with their shadows. That takes a while for a big level; the Level tab shows how far it is. The
   lamps and the sun are also lights of the map, for players and pickups. The
-  room round the level shows the sky's colour, unlit. Glass is not seen through yet. Its textures are kept
+  room round the level shows the sky's colour, unlit. Glass is seen through and solid, lit like
+  the walls. Its textures are kept
   inside the map as in the `.unr`, and it has no paths for bots either. Name it `DM-` and
   something for the game to list it under deathmatch.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,

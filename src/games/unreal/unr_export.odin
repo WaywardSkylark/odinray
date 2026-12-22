@@ -161,7 +161,7 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		scale, tex := f32(1), u.world_tex
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
 		material := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
-		flags := unr_flags(material) if game == .UT99 else 0   // shortcut: glass is solid to the eye in UT2004, whose see-through walls need materials of its own kind
+		flags := unr_flags(material, game)
 		texels := texels_per_unit(scale, game)
 		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
 		append(&u.actors, actor)
@@ -358,10 +358,12 @@ unr_ambient :: proc(lvl: ^levels.Level) -> (bright, hue, sat: int) {
 	return clamp(int(math.round(mx * AMBIENT_MAX)), 1, 255), hue, sat
 }
 
-// What UT99 can show of a material: glass is seen through, and solid as a semisolid brush.
+// Glass is solid as a semisolid brush. UT99 sees through it by a flag of the surface, UT2004 by
+// its material (see unr_material_texture).
 @(private)
-unr_flags :: proc(m: levels.Material) -> u32 {
-	return PF_TRANSLUCENT | PF_SEMISOLID if m.transmission > 0 else 0
+unr_flags :: proc(m: levels.Material, game: quake.Item_Game) -> u32 {
+	if m.transmission <= 0 do return 0
+	return PF_SEMISOLID if game == .UT2004 else PF_TRANSLUCENT | PF_SEMISOLID
 }
 
 // Whether a material is drawn as shining metal; a patterned one keeps its pattern instead.
@@ -407,14 +409,25 @@ unr_metal_axes :: proc(plane: Bsp_Plane, lo, hi: V3) -> (base, u, v: V3) {
 	return
 }
 
-// A material's picture, or its flat colour, as a texture of the map. The game adds glass to what
-// is behind it, so its picture is darkened to how opaque the glass is.
+// A material's picture, or its flat colour, as a texture of the map. UT99 adds glass to
+// what is behind it, so its picture is darkened to how opaque the glass is. UT2004 blends it by the
+// picture's alpha, for a Shader that names it as its opacity, as the game's own glass does.
 @(private)
 unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
 	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
 	defer delete(tile)
-	if m.transmission > 0 && !w.ue2 {
+	if m.transmission > 0 {
 		opacity := quake3.q3_glass_opacity(m.transmission)
+		if w.ue2 {
+			for i := 3; i < len(tile); i += 4 do tile[i] = u8(math.round(255 * opacity))
+			pic := unr_texture(w, fmt.tprintf("%sPic", name), levels.MATERIAL_TILE_SIZE, tile, alpha = true)
+			shader := pw_export(w, pw_class(w, "Engine", "Shader"), name, RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
+			o := pw_data(w, shader)
+			put_object(w, o, "Diffuse", pic)
+			put_object(w, o, "Opacity", pic)
+			put_end(w, o)
+			return shader
+		}
 		for &b, i in tile do if i % 4 != 3 do b = u8(f32(b) * opacity)
 	}
 	if unr_shines(m) do unr_metal_tile(tile, levels.MATERIAL_TILE_SIZE)

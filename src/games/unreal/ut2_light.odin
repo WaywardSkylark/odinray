@@ -48,7 +48,7 @@ ut2_bake_lighting :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Ba
 	}
 	maps := make([dynamic]Ut2_Lightmap, 0, len(u.surfs), context.temp_allocator)
 	for s, si in u.surfs {
-		if len(polys[si]) == 0 || s.flags & PF_UNLIT != 0 do continue
+		if len(polys[si]) == 0 || s.flags & (PF_UNLIT | PF_INVISIBLE) != 0 do continue
 		// Measured along the two world axes the surface faces least.
 		k := 0
 		for i in 1 ..< 3 do if abs(s.normal[i]) > abs(s.normal[k]) do k = i
