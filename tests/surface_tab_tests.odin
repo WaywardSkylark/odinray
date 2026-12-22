@@ -37,6 +37,8 @@ click :: proc(c: ^ui.Context, x, y: int, draw: proc(c: ^ui.Context)) {
 surface_tab_holds_material_picture_and_paint :: proc(t: ^testing.T) {
 	sync.mutex_lock(&TEXTURE_TEST_LOCK)
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide; always taken after TEXTURE_TEST_LOCK
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
 	@(static) s: scene.Scene
