@@ -219,9 +219,8 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 				status = "Select a bone"
 			}
 		} else if rig_player_on {
-			hint_clip := ui.Rect{X, panellayout.RIG_HINT_Y, W, ui.GLYPH_H}
-			ui.label(c, X, panellayout.RIG_HINT_Y, fmt.tprintf("Writes %s.pk3", quake3.player_clean_name(n.name, "player")), true, &hint_clip)
 			status = rig_player_status if rig_player_for == selected else ""
+			if status == "" do status = fmt.tprintf("Writes %s.pk3", quake3.player_clean_name(n.name, "player"))
 		} else {
 			hint := "Drag turn; Shift moves"
 			if bone_ok && scene.bone_is_ik_end(m^, rig_selected_bone) do hint = "Drag pulls; Shift turns"
@@ -277,28 +276,38 @@ rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Histor
 		"Click to name the move that starts at this frame: Stand, Walk, Run, Jump, Attack, Death and more")
 
 	pb, why := quake3.player_bones(m^)
-	if why != "" {
-		ui.label(c, X, panellayout.RIG_PARTS_Y, "Name bones \"waist\"", true)
-		ui.label(c, X, panellayout.RIG_PARTS_Y + panellayout.RIG_LINE_H, "and \"head\" to export", true)
-	} else {
-		clip := ui.Rect{X, panellayout.RIG_PARTS_Y, W, 3 * panellayout.RIG_LINE_H}
-		ui.label(c, X, panellayout.RIG_PARTS_Y, fmt.tprintf("Waist: %s", m.bones[pb.waist].name), true, &clip)
-		ui.label(c, X, panellayout.RIG_PARTS_Y + panellayout.RIG_LINE_H, fmt.tprintf("Head: %s", m.bones[pb.head].name), true, &clip)
-		ui.label(c, X, panellayout.RIG_PARTS_Y + 2 * panellayout.RIG_LINE_H, fmt.tprintf("Hand: %s", m.bones[pb.hand].name), true, &clip)
+	parts := "Name bones waist, head"
+	tip := "The bone named waist starts the body, head the head; the rest is the legs. The weapon goes in the hand"
+	if why == "" {
+		parts = fmt.tprintf("%s, %s, %s", m.bones[pb.waist].name, m.bones[pb.head].name, m.bones[pb.hand].name)
+		tip = fmt.tprintf("Waist: %s. Head: %s. Hand: %s. %s", m.bones[pb.waist].name, m.bones[pb.head].name, m.bones[pb.hand].name, tip)
 	}
-	ui.tooltip(c, X, panellayout.RIG_PARTS_Y, W, 3 * panellayout.RIG_LINE_H,
-		"The bone named waist starts the body, head the head; the rest is the legs. The weapon goes in the hand")
+	clip := ui.Rect{X, panellayout.RIG_PARTS_Y, W, ui.GLYPH_H}
+	ui.label(c, X, panellayout.RIG_PARTS_Y, parts, true, &clip)
+	ui.tooltip(c, X, panellayout.RIG_PARTS_Y, W, ui.GLYPH_H, tip)
 
-	if ui.button(c, 259, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_SLIDER_H, "Export player", nil, why == "") {
+	rig_player_height = math.round(ui.slider(c, 263, X, panellayout.RIG_HEIGHT_Y, W, panellayout.RIG_SLIDER_H,
+		"Height", rig_player_height, 16, 112))
+	ui.tooltip(c, X, panellayout.RIG_HEIGHT_Y, W, panellayout.RIG_SLIDER_H,
+		"How tall the player is in the game, in its units, whatever size the model is here. 56 fills the box shots hit; the box stays the same")
+	if ui.button(c, 264, X, panellayout.RIG_FRONT_Y, W, panellayout.RIG_BTN_H, fmt.tprintf("Front: %s", quake3.PLAYER_FRONT_NAMES[rig_player_front])) {
+		rig_player_front = quake3.Player_Front((int(rig_player_front) + 1) % len(quake3.Player_Front))
+	}
+	ui.tooltip(c, X, panellayout.RIG_FRONT_Y, W, panellayout.RIG_BTN_H,
+		"The way the model looks here (+Z unless you turned it). Click to change it if the player walks sideways or backwards in the game")
+
+	if ui.button(c, 259, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_BTN_H, "Export player", nil, why == "") {
 		rig_player_for = selected
 		rig_player_status = rig_export_player(s, n, m^)
 	}
-	ui.tooltip(c, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_SLIDER_H,
+	ui.tooltip(c, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_BTN_H,
 		"Write NAME.pk3 for Quake III or OpenArena (beside the scene file unless an odinray folder is set)")
 	export_folder_line(c, .Player, X, panellayout.EXPORT_FOLDER_Y, W, player_game(s.level.game))
 }
 
 rig_player_on: bool
+rig_player_height := f32(quake3.PLAYER_HEIGHT)
+rig_player_front: quake3.Player_Front   // the zero is +Z
 rig_player_for: scene.Node_ID   // whose export the status line is about
 rig_player_status: string
 rig_player_status_buf: [200]u8
@@ -316,7 +325,7 @@ rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> str
 	export_armed = ""
 	color := scene.Vec3{0.7, 0.7, 0.7}
 	if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
-	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path))
+	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front)
 	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
 	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
 }

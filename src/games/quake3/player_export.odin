@@ -17,11 +17,15 @@ import "src:games/quake"
 import "src:scene"
 import "src:texture"
 
-PLAYER_HEIGHT :: 56   // the standing player box is 56 units, feet at -24
+PLAYER_HEIGHT :: 56   // the standing player box is 56 units, feet at -24; the size when none is chosen
 PLAYER_FEET :: -24
 PLAYER_FPS :: 10      // the rig's Frame slider counts 10 a second
 
 Player_Part :: enum { Legs, Upper, Head }
+
+// The way the model looks in the scene; it is turned to look forward in the game.
+Player_Front :: enum { Plus_Z, Plus_X, Minus_Z, Minus_X }
+PLAYER_FRONT_NAMES := [Player_Front]string{.Plus_Z = "+Z", .Plus_X = "+X", .Minus_Z = "-Z", .Minus_X = "-X"}
 
 // A sequence of animation.cfg, in the game's order: which file it plays from, the moves it takes
 // (the first one marked wins), whether it loops, and whether it is the last frame of the one before.
@@ -169,21 +173,23 @@ Pose_Sample :: struct {
 }
 
 @(private = "file")
-Export_Space :: struct { center: scene.Vec3, size: f32 }
+Export_Space :: struct { center: scene.Vec3, size: f32, turn: matrix[3, 3]f32 }
 
-// Turn the model so its front (+Z) looks down Quake's +X, size it to the player box, feet at -24.
-// shortcut: always 56 tall and facing +Z; add a size or facing choice if models need it.
+// Turn the model so its front looks down Quake's +X, at the chosen height, feet at -24.
 @(private = "file")
 to_export :: proc(e: Export_Space, p: scene.Vec3) -> scene.Vec3 {
-	q := (p - e.center) * e.size
-	return {q.z, q.y + PLAYER_FEET, -q.x}
+	return e.turn * ((p - e.center) * e.size) + {0, PLAYER_FEET, 0}
 }
 
 @(private = "file")
-TURN_Y :: matrix[3, 3]f32{
-	0, 0, 1,
-	0, 1, 0,
-	-1, 0, 0,
+front_turn :: proc(front: Player_Front) -> matrix[3, 3]f32 {
+	switch front {
+	case .Plus_Z:  return {0, 0, 1, 0, 1, 0, -1, 0, 0}
+	case .Plus_X:  return 1
+	case .Minus_Z: return {0, 0, -1, 0, 1, 0, 1, 0, 0}
+	case .Minus_X: return {-1, 0, 0, 0, 1, 0, 0, 0, -1}
+	}
+	return 1
 }
 
 @(private = "file")
@@ -200,7 +206,7 @@ sample_pose :: proc(work: ^scene.Mesh, e: Export_Space, pb: Player_Bones, frame:
 			col := linalg.normalize0(scene.Vec3{r[0, c], r[1, c], r[2, c]})
 			r[0, c], r[1, c], r[2, c] = col.x, col.y, col.z
 		}
-		out.turn[k] = TURN_Y * r * linalg.transpose(TURN_Y)
+		out.turn[k] = e.turn * r * linalg.transpose(e.turn)
 		out.origin[k] = to_export(e, world[bone][3].xyz)
 	}
 	return
@@ -221,7 +227,7 @@ IDENTITY_TAG :: scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
 
 // The bytes of every file of the player, named as they go in the pk3. Each entry's name and data
 // are the caller's: free them with player_entries_free. On failure message says why.
-build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(m.bones) == 0 do return nil, false, "Add bones on the Rig tab first"
 	pb, why := player_bones(m)
 	if why != "" do return nil, false, why
@@ -234,7 +240,7 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string) -> (entries
 	if hi.y - lo.y < 1e-6 do return nil, false, "The model is flat: it needs some height"
 	// The player stands on its waist's line: an arm held out does not push the body off centre.
 	waist := scene.bone_joint_rest(m, pb.waist)
-	e := Export_Space{center = {waist.x, lo.y, waist.z}, size = PLAYER_HEIGHT / (hi.y - lo.y)}
+	e := Export_Space{center = {waist.x, lo.y, waist.z}, size = height / (hi.y - lo.y), turn = front_turn(front)}
 
 	// Each point's part from its heaviest bone; each face's from most of its corners.
 	bone_part := make([]Player_Part, len(m.bones), context.temp_allocator)
@@ -504,8 +510,8 @@ player_icon :: proc(m: scene.Mesh, e: Export_Space, face_part: []Player_Part, pi
 }
 
 // Write NAME.pk3 into out_dir. Returns the path written, or ok false and why.
-export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string) -> (path: string, ok: bool, message: string) {
-	entries, bok, why := build_player(m, color, name)
+export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z) -> (path: string, ok: bool, message: string) {
+	entries, bok, why := build_player(m, color, name, height, front)
 	if !bok do return "", false, why
 	defer player_entries_free(&entries)
 	path, _ = filepath.join({out_dir, fmt.tprintf("%s.pk3", name)}, context.temp_allocator)
