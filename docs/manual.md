@@ -585,7 +585,10 @@ odinray closes.
   in as one mesh for each kind of model, holding every place it stands. Texture pictures are
   found without any setting when the map is opened from the game's own Maps folder; otherwise
   set the Level drawer's game folder to the game's folder (the one that holds Maps and
-  Textures). UT2004 terrain is left out, and the helper's bubble says so.
+  Textures). UT2004 terrain comes in as a terrain you can sculpt. Its
+  texture layers are blended into one picture laid from above, each in the place, size and turn
+  the game gives it; on a big map that picture is softer up close than in the game. Holes in the
+  terrain are filled, and the helper's bubble says how many.
 
 Each import is one undo step.
 

@@ -66,7 +66,7 @@ heightfield_bounds :: proc(sh: Flat_Shape) -> AABB {
 	lo := Vec3{1e30, 1e30, 1e30}
 	hi := Vec3{-1e30, -1e30, -1e30}
 	xs := [2]f32{-1, 1}
-	ys := [2]f32{0, 1}
+	ys := [2]f32{0, 2}   // in halves: a terrain stands on its base, its full height above it
 	for sx in xs {
 		for sy in ys {
 			for sz in xs {

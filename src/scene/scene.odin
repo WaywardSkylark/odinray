@@ -231,6 +231,7 @@ Pattern :: struct {
 	scale:            f32,
 	low, high, slope: f32,
 	picture:          u32,   // Picture: the picture's number (picture_name gives its file or name); 0 is none
+	from_above:       bool,  // Picture: laid from above on slopes too (see terrain_pattern); not saved
 }
 
 Material :: struct {

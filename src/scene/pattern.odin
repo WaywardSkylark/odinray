@@ -28,7 +28,7 @@ pattern_color :: proc(base: Vec3, p: Pattern, local, normal: Vec3) -> Vec3 {
 		return c + (p.color_c - c) * height
 	case .Picture:
 		if picture_sampler != nil && p.picture != 0 {
-			if c, ok := picture_sampler(p.picture, picture_uv(local, normal, scale)); ok do return c
+			if c, ok := picture_sampler(p.picture, picture_uv(local, Vec3{0, 1, 0} if p.from_above else normal, scale)); ok do return c
 		}
 	case .None:
 	}
