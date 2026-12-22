@@ -66,8 +66,8 @@ paths_level :: proc() -> levels.Level {
 	box(&lvl, {18, 1, 16}, {22, 5, 20})
 	box(&lvl, {2, 14, 14}, {8, 15, 20})
 	box(&lvl, {2, 1, 22}, {3, 9, 23})
-	append(&lvl.spawns, levels.Spawn{position = {3, 1, 3}, forward = {1, 0, 0}})
-	append(&lvl.spawns, levels.Spawn{position = {20, 1, 10}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {3, 1.75, 3}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {20, 1.75, 10}, forward = {1, 0, 0}})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {20, 2.2, 4}})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {20, 5.2, 18}})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {5, 15.2, 17}})
@@ -210,7 +210,7 @@ bots_climb_small_blocks_only_to_get_somewhere :: proc(t: ^testing.T) {
 			box(&lvl, {2, 1, 7}, {6, 4.2, 11})
 			append(&lvl.items, levels.Level_Item{kind = .Health, position = {4, 4.4, 9}})
 		}
-		append(&lvl.spawns, levels.Spawn{position = {13, 1, 13}, forward = {1, 0, 0}})
+		append(&lvl.spawns, levels.Spawn{position = {13, 1.75, 13}, forward = {1, 0, 0}})
 		nav := unreal.nav_build(&lvl, paths_solids(&lvl, .UT99), .UT99)
 		steps, item := 0, -1
 		for p, i in nav.points {

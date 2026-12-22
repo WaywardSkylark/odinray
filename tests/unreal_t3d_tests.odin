@@ -283,7 +283,7 @@ End Map
 		testing.expectf(t, linalg.length(lo - linalg.min(want_lo, want_hi)) < 1e-3 && linalg.length(hi - linalg.max(want_lo, want_hi)) < 1e-3, "placed: %v..%v", lo, hi)
 		testing.expect(t, len(imp.textures) == 1 && imp.textures[0].name == "GenFloor.Base.Tile", "its texture by name")
 	}
-	testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].position - unreal.from_unreal({60, 0, 0}, .UT2004)) < 1e-4, "the start stands on the floor")
+	testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].position - unreal.from_unreal({60, 0, 44}, .UT2004)) < 1e-4, "the start stands on the floor, its middle 0.75 up")
 	testing.expect(t, len(imp.spawns) == 1 && linalg.length(imp.spawns[0].forward - scene.Vec3{0, 0, 1}) < 1e-4, "Yaw 16384 faces Unreal +Y, odinray +z")
 	testing.expect(t, len(imp.items) == 2 && imp.items[0].kind == .Mega_Health && imp.items[1].kind == .Rocket_Launcher, "both pickups")
 	if len(imp.lights) == 1 {

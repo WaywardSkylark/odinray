@@ -562,17 +562,8 @@ gltf_build_skin :: proc(ctx: ^Gltf_Context, skin_idx: int, mesh_world: scene.Mat
 gltf_read_odinray_keys :: proc(m: ^scene.Mesh, keys: []json.Value) -> (ok: bool, message: string) {
 	if len(keys) > 1_000_000 do return false, "the model has too many keys"
 	for kv in keys {
-		row, rok := gltf_arr(kv)
-		if !rok || len(row) != 10 do return false, "an odinray key is not ten numbers"
 		n: [10]f32
-		for v, i in row {
-			#partial switch x in v {
-			case json.Integer: n[i] = f32(x)
-			case json.Float:   n[i] = f32(x)
-			case:              return false, "an odinray key is not ten numbers"
-			}
-			if !gltf_finite(n[i]) do return false, "an odinray key has a non-number"
-		}
+		if !gltf_numbers(kv, n[:]) do return false, "an odinray key is not ten numbers"
 		bone, frame, kind := int(n[0]), int(n[1]), int(n[2])
 		if bone < 0 || bone >= len(m.bones) || frame < 0 || frame > 1_000_000 do return false, "an odinray key names a bone or frame that is not there"
 		if kind < 0 || kind >= len(scene.Key_Kind) do kind = 0

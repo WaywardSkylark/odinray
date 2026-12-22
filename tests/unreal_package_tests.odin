@@ -658,7 +658,7 @@ unreal_ut99_map_becomes_a_level :: proc(t: ^testing.T) {
 		testing.expect(t, l.brightness > 0 && l.spot == 0)
 	}
 	if testing.expect_value(t, len(imp.spawns), 1) {
-		testing.expect(t, up_near(imp.spawns[0].position, {2, 0.5, 1}))
+		testing.expect(t, up_near(imp.spawns[0].position, {2, 20.0 / 48, 1}))
 		testing.expect(t, up_near(imp.spawns[0].forward, {0, 0, 1}))
 	}
 	if testing.expect_value(t, len(imp.items), 1) {

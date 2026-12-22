@@ -33,7 +33,7 @@ level :: proc() -> levels.Level {
 	box(&lvl, {0, 0, 0}, {8, 1, 8}, 0)
 	box(&lvl, {3, 1, 3}, {4, 2, 4}, 1)
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 2, 8}, true
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}}, levels.Spawn{position = {7, 1, 7}, forward = {-1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}}, levels.Spawn{position = {7, 1.75, 7}, forward = {-1, 0, 0}})
 	append(&lvl.lights, levels.Point_Light{position = {2, 1.8, 3}, color = {1, 1, 1}, brightness = 1})
 	append(&lvl.items, levels.Level_Item{kind = .Health, position = {6, 1.2, 1}}, levels.Level_Item{kind = .Shotgun, position = {6, 1.2, 2}})
 	append(&lvl.jumps, levels.Jump{position = {0.5, 1, 3.5}, landing = {0.5, 1, 0.5}})
@@ -230,7 +230,7 @@ ut2_map_reads_back_as_the_level :: proc(t: ^testing.T) {
 	defer delete(message)
 	testing.expectf(t, ok, "the map reads: %s", message)
 	near :: proc(a, b: scene.Vec3) -> bool { return maths.length(a - b) < 1e-3 }
-	testing.expectf(t, len(out.spawns) == 2 && near(out.spawns[0].position, {1, 1 + 44.0 / 60, 1}) && near(out.spawns[0].forward, {1, 0, 0}), "the starts: %v", out.spawns[:])
+	testing.expectf(t, len(out.spawns) == 2 && near(out.spawns[0].position, {1, 1.75, 1}) && near(out.spawns[0].forward, {1, 0, 0}), "the starts: %v", out.spawns[:])
 	testing.expectf(t, len(out.items) == 2 && out.items[0].kind == .Health && out.items[1].kind == .Shotgun, "the pickups: %v", out.items[:])
 	testing.expectf(t, len(out.jumps) == 1 && near(out.jumps[0].position, {0.5, 1, 3.5}) && near(out.jumps[0].landing, {0.5, 1, 0.5}), "the jump pad and its landing: %v", out.jumps[:])
 	testing.expectf(t, len(out.teleports) == 1 && near(out.teleports[0].position, {0.5, 1, 6}) && near(out.teleports[0].destination, {2.5, 1.5, 3.5}), "the teleporter: %v", out.teleports[:])
@@ -384,7 +384,7 @@ ut2_map_glass_is_clear_and_solid :: proc(t: ^testing.T) {
 	box(&lvl, {5, 1, 4}, {8, 3, 4.5}, 0)
 	box(&lvl, {3, 1, 4}, {5, 3, 4.5}, 1)
 	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
-	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}})
 	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
 		for &c in out do c = {0.5, 0.5, 0.5}
 		return true

@@ -253,7 +253,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		append(&u.actors, actor)
 	}
 	for sp, i in lvl.spawns {
-		o, actor := unr_actor(&u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + {0, 0, player_half_height(game)})
+		o, actor := unr_actor(&u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + start_lift(game))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(sp.forward)), 0)
 		put_end(w, o)
 		append(&u.actors, actor)

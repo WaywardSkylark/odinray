@@ -560,7 +560,7 @@ nav_build :: proc(lvl: ^levels.Level, solids: []Csg_Brush, game: quake.Item_Game
 	}
 	starts := make([dynamic]V3)
 	for s, i in lvl.spawns {
-		at := to_v3(to_unreal(s.position, game)) + {0, 0, w.half}
+		at := to_v3(to_unreal(s.position, game) + start_lift(game))
 		feet, ok := settle(&w, at, w.half, math.INF_F64)   // a start in the air falls however far
 		if !ok || !leads_on(&w, feet) {   // too steep to stand on, or a peak: the lowest floor round it, where a slide ends
 			low := V3{0, 0, math.INF_F64}

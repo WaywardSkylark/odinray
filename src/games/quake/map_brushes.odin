@@ -119,6 +119,7 @@ map_build_models :: proc(out: ^levels.Imported_Level, doc: ^Map_Document, resolv
 	tried: [dynamic]bool
 	tried.allocator = context.temp_allocator
 	for &e in doc.entities {
+		if strings.has_prefix(strings.to_lower(e.classname, context.temp_allocator), "trigger_") do continue   // the games never draw these
 		if len(e.brushes) == 0 do continue
 		model := levels.Imported_Model{
 			name = map_model_name(e.classname),

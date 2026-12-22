@@ -351,7 +351,9 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 		node := scene.add_node_step(s, history, name, kind, options.at + t.position, mid) if history != nil else scene.add_node(s, name, kind, options.at + t.position, mid)
 		append(&result.nodes, node)
 	}
-	for sp in imp.spawns {
+	starts: for sp, i in imp.spawns {
+		// Quake maps mark one start for each kind of game in the same place: one is enough.
+		for other in imp.spawns[:i] do if other == sp do continue starts
 		f := sp.forward
 		fl := maths.length({f.x, 0, f.z})
 		angle := f32(0)

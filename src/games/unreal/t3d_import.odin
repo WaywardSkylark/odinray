@@ -136,7 +136,7 @@ read_t3d_level :: proc(text: string, game: quake.Item_Game) -> (out: levels.Impo
 			}
 		case strings.equal_fold(class, "PlayerStart"):
 			append(&out.spawns, levels.Imported_Spawn{
-				position = from_unreal(a.location - {0, 0, player_half_height(game)}, game),
+				position = from_unreal(a.location - start_lift(game), game),
 				forward = forward_from_yaw(a.rotation.y),
 			})
 		case strings.has_suffix(strings.to_lower(class, context.temp_allocator), "light"):

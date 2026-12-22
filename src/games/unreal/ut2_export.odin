@@ -177,7 +177,7 @@ ut2_points :: proc(u: ^Unr, lvl: ^levels.Level) {
 		append(list, actor)
 	}
 	for sp, i in lvl.spawns {
-		o, actor := unr_actor(u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + {0, 0, half})
+		o, actor := unr_actor(u, "PlayerStart", fmt.tprintf("PlayerStart%d", i), to_unreal(sp.position, game) + start_lift(game))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(sp.forward)), 0)
 		add(u, &u.starts, o, actor)
 	}

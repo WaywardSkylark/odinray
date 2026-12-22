@@ -606,7 +606,12 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		strings.write_string(&j, s)
 	}
 	strings.write_string(&j, "]")
-	if lightmap_img >= 0 do fmt.sbprintf(&j, ",\"extras\":{{\"odinray_lightmap\":%d}}", lightmap_img)
+	part_groups := make([]int, len(parts), context.temp_allocator)
+	for p, i in parts do part_groups[i] = p.group
+	strings.write_string(&j, ",\"extras\":{")
+	if lightmap_img >= 0 do fmt.sbprintf(&j, "\"odinray_lightmap\":%d,", lightmap_img)
+	gltf_write_odinray_model(&j, m, part_groups)
+	strings.write_byte(&j, '}')
 	if len(mat_s) > 0 || len(img_s) > 0 {
 		strings.write_string(&j, ",\"materials\":[")
 		for s2, i in mat_s {

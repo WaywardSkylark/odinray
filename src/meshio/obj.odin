@@ -30,6 +30,14 @@ obj_dir_of :: proc(path: string) -> string {
 	return ""
 }
 
+// The name after a line's first word, spaces inside it included.
+@(private)
+obj_name :: proc(line: string) -> string {
+	s := strings.trim_space(line)
+	at := strings.index_any(s, " \t")
+	return strings.trim_space(s[at:]) if at >= 0 else ""
+}
+
 @(private)
 obj_read_mtl :: proc(materials: ^map[string]string, base_dir, mtl_name: string) {
 	if mtl_name == "" do return
@@ -49,7 +57,7 @@ obj_read_mtl :: proc(materials: ^map[string]string, base_dir, mtl_name: string) 
 		if len(fields) == 0 do continue
 		switch fields[0] {
 		case "newmtl":
-			if len(fields) > 1 do current = strings.clone(fields[1], context.temp_allocator)
+			if len(fields) > 1 do current = strings.clone(obj_name(s), context.temp_allocator)
 		case "map_Kd":
 			if current == "" do continue
 			value := strings.trim_space(s[len("map_Kd"):])
@@ -66,11 +74,14 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 	bdir := meshio_native_path(base_dir)
 	materials := make(map[string]string, context.temp_allocator)
 	current_material := ""
+	Part :: struct { name, material: string }
+	parts := make(map[Part]u16, context.temp_allocator)
+	part := ""
 	uvs := make([dynamic][2]f32, context.temp_allocator)
 	face_v := make([dynamic]u32, context.temp_allocator)
 	face_uv := make([dynamic][2]f32, context.temp_allocator)
 	group: u16 = 0
-	group_used := false
+	group_used := false   // a face has been read since the part or material last changed
 	smooth := false
 	fail :: proc(m: ^scene.Mesh, line_no: int, what: string) -> (scene.Mesh, bool, string) {
 		scene.mesh_destroy(m)
@@ -100,26 +111,16 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 		case "mtllib":
 			rest_mtl := strings.trim_space(line[len("mtllib"):])
 			if rest_mtl != "" do obj_read_mtl(&materials, bdir, rest_mtl)
-		case "g", "o", "usemtl":
-			// Each of these starts a new named part, except a material on an unused part.
-			if f[0] == "usemtl" && len(f) > 1 do current_material = f[1]
-			if group_used || len(m.groups) == 0 {
-				append(&m.groups, strings.clone(f[1] if len(f) > 1 else "part"))
-				tex := ""
-				if current_material != "" {
-					if found, has := materials[current_material]; has do tex = found
-				}
-				append(&m.group_images, strings.clone(tex))
-				group = u16(len(m.groups) - 1)
-				group_used = false
-			} else if f[0] == "usemtl" && current_material != "" {
-				if found, has := materials[current_material]; has {
-					if len(m.group_images) == len(m.groups) && int(group) < len(m.group_images) {
-						delete(m.group_images[group])
-						m.group_images[group] = strings.clone(found)
-					}
-				}
-			}
+		case "g", "o":
+			// The first name since the last face counts.
+			if group_used || part == "" do part = obj_name(line) if len(f) > 1 else "part"
+			group_used = false
+		case "usemtl":
+			// Another material in the middle of a part starts one named after it.
+			if len(f) < 2 || obj_name(line) == current_material && part != "" do continue
+			current_material = obj_name(line)
+			if group_used || part == "" do part = current_material
+			group_used = false
 		case "s":
 			smooth = len(f) > 1 && f[1] != "off" && f[1] != "0"
 		case "f":
@@ -141,13 +142,17 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 				append(&face_uv, uv)
 			}
 			if len(face_v) < 3 do continue   // a line or a point: nothing to draw
-			if len(m.groups) == 0 {
-				append(&m.groups, strings.clone("part"))
-				tex := ""
-				if current_material != "" {
-					if found, has := materials[current_material]; has do tex = found
+			if !group_used {
+				// A name and material seen before are the same group: parts may take turns in a file.
+				if part == "" do part = "part"
+				key := Part{part, current_material}
+				known: bool
+				if group, known = parts[key]; !known {
+					group = u16(len(m.groups))
+					parts[key] = group
+					append(&m.groups, strings.clone(part))
+					append(&m.group_images, strings.clone(materials[current_material]))
 				}
-				append(&m.group_images, strings.clone(tex))
 			}
 			scene.mesh_add_face(&m, face_v[:], face_uv[:], group, smooth)
 			group_used = true
