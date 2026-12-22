@@ -113,7 +113,7 @@ rig_frame: int       // the frame the Rig tab shows and keys at
 play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
-quality := trace.Quality.Normal   // raytracing preset, chosen on the Sky tab
+quality := trace.Quality.Normal   // raytracing preset, chosen on the Render tab
 FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Colours: Sky"}
 
 // The File menu's labels with the Sounds and Colours items showing the current settings.
@@ -1106,6 +1106,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	n := shown_node(s, selected)
 	editing := edit.on && edit.node == selected
+	if app_menu_open(c) do c.modal = true   // an open menu owns the clicks
 	draw_top_bar(c, s, history, dirty, rendering, game, selected)
 	modal_before := c.modal
 	defer c.modal = modal_before
@@ -1624,6 +1625,10 @@ main :: proc() {
 		if want_render_toggle {   // the title bar's Render! button, as if R was pressed
 			input.toggle_render = true
 			want_render_toggle = false
+		}
+		if want_save_picture {   // the Render tab's Save picture, as F12
+			input.save_png = true
+			want_save_picture = false
 		}
 		if confirm_kind == .None {
 			// Game!: R and Esc go back from the compiled level as Back does; Esc also stops a compile.
@@ -2190,7 +2195,7 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h) || panel.open_id == ID_THING_MENU
+		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h) || app_menu_open(&panel)
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
 			v := view_area(w, h)
 			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)

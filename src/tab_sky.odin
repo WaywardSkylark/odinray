@@ -1,21 +1,30 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Sky tab: aim the sun with a dome/compass handle, choose its colour, strength and
-// exposure, keep the sky and render-quality controls. Files and level export live in the File menu and Level tab.
+// The Light tab, in three parts. Sun: aim it with a dome/compass handle, choose its colour and
+// strength. Sky: the colours overhead and at the horizon, glow and haze. Lamps: every lamp in the
+// scene in a list; picking one selects it and shows its colour, brightness, size and spot.
+// How the picture is rendered lives in the Render tab.
 package main
 
 import "core:math"
 import "src:scene"
-import "src:trace"
 import "src:ui"
 import "src:panellayout"
 
-// Control ids. The colour field takes its own id and the next two (Hue, Vivid, Light),
+// Control ids. A colour field takes its own id and the next two (Hue, Vivid, Light),
 // so Strength starts after them.
 SKY_DOME_ID :: 82
 SKY_COLOR_ID :: 83       // 83 Hue, 84 Vivid, 85 Light
 SKY_STRENGTH_ID :: 86
 SKY_FROM_HERE_ID :: 87
-SKY_EXPOSURE_ID :: 88
+SKY_TOP_ID :: 720        // 720..722
+SKY_HORIZON_ID :: 723    // 723..725
+LIGHT_PART_ID :: 726     // 726..728, one per part
+LAMP_LIST_ID :: 729
+LAMP_HUE_ID :: 48        // 48 Hue, 49 Vivid, 50 Bright, 51 Size, 52 Spot
+
+Light_Part :: enum { Sun, Sky, Lamps }
+light_part: Light_Part
+lamp_scroll: int
 
 @(private)
 SKY_DEFAULT_SUN_DIR :: scene.Vec3{0.5, 0.8, 0.3}
@@ -102,9 +111,27 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	selected := selected
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
-	CY :: panellayout.CONTENT_Y
-	k := s.sky
 
+	// The three parts, as buttons in a row; the chosen one is orange.
+	names := panellayout.LIGHT_PART_NAMES
+	for part in Light_Part {
+		i := int(part)
+		x := X + i * W / len(names)
+		r := ui.Rect{x, panellayout.LIGHT_PART_Y, X + (i + 1) * W / len(names) - x - (2 if i < len(names) - 1 else 0), panellayout.LIGHT_PART_H}
+		if ui.block_button(c, LIGHT_PART_ID + i, r, names[i], ui.COLORS.accent if light_part == part else ui.COLORS.button) do light_part = part
+	}
+	switch light_part {
+	case .Sun:   sun_part(c, s, history)
+	case .Sky:   sky_part(c, s, history)
+	case .Lamps: selected = lamps_part(c, s, history, selected)
+	}
+	return selected
+}
+
+sun_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	k := s.sky
 	sun_dir := sky_sun_dir(s)
 	sun_color := sky_sun_color(s)
 	sun_changed := false
@@ -136,7 +163,6 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	ui.tooltip(c, X, panellayout.SKY_DOME_Y, W, panellayout.SKY_DOME_H,
 		"Drag the sun to set heading and height")
 
-	// The original sky controls, compacted above the sun colour field.
 	k.sun_disc = ui.toggle(c, 70, X, panellayout.SKY_SUN_DISC_Y, W, panellayout.SKY_ROW_H,
 		panellayout.SKY_SUN_DISC_LABEL, k.sun_disc)
 	ui.tooltip(c, X, panellayout.SKY_SUN_DISC_Y, W, panellayout.SKY_ROW_H,
@@ -144,13 +170,6 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	k.sun_glow = ui.slider(c, 71, X, panellayout.SKY_GLOW_Y, W, panellayout.SKY_ROW_H,
 		panellayout.SKY_GLOW_LABEL, k.sun_glow, 0, 1)
 	ui.tooltip(c, X, panellayout.SKY_GLOW_Y, W, panellayout.SKY_ROW_H, "Glow around the sun")
-	k.horizon_glow = ui.slider(c, 72, X, panellayout.SKY_HORIZ_Y, W, panellayout.SKY_ROW_H,
-		panellayout.SKY_HORIZ_LABEL, k.horizon_glow, 0, 1)
-	ui.tooltip(c, X, panellayout.SKY_HORIZ_Y, W, panellayout.SKY_ROW_H,
-		"Brighten the horizon on the sun's side")
-	k.haze = ui.slider(c, 73, X, panellayout.SKY_HAZE_Y, W, panellayout.SKY_ROW_H,
-		panellayout.SKY_HAZE_LABEL, k.haze, 0, 0.1)
-	ui.tooltip(c, X, panellayout.SKY_HAZE_Y, W, panellayout.SKY_ROW_H, "Fade far things into the sky")
 
 	if ui.button(c, SKY_FROM_HERE_ID, X, panellayout.SKY_FROM_HERE_Y, W, panellayout.SKY_FROM_HERE_H,
 		panellayout.SKY_FROM_HERE_LABEL) {
@@ -186,21 +205,103 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	ui.tooltip(c, X, panellayout.SKY_STRENGTH_Y, W, panellayout.SKY_STRENGTH_H,
 		"How bright the sun shines, from 0 to 2")
 
-	// Exposure in stops: 0 leaves the picture as it was, +1 doubles the brightness.
-	k.exposure = ui.slider(c, SKY_EXPOSURE_ID, X, panellayout.SKY_EXPOSURE_Y, W,
-		panellayout.SKY_EXPOSURE_H, panellayout.SKY_EXPOSURE_LABEL, k.exposure,
-		panellayout.SKY_EXPOSURE_MIN, panellayout.SKY_EXPOSURE_MAX)
-	ui.tooltip(c, X, panellayout.SKY_EXPOSURE_Y, W, panellayout.SKY_EXPOSURE_H,
-		"Exposure in stops: 0 normal, +1 twice as bright, -1 half")
-
 	draw_sky_dome(c, s, dome_r, sun_dir, sun_color, c.active == SKY_DOME_ID && c.pointer.down)
-
-	ui.label(c, X, panellayout.SKY_HINT_Y, panellayout.SKY_HINT_LINE1, true)
 
 	dragging = dragging || ui.color_picking(c)   // one colour picker session, one undo step
 	if sun_changed {
 		scene.set_sun(s, history, sun_dir, sun_color, dragging = dragging)
 	}
 	scene.set_sky(s, history, k, dragging = dragging)   // one drag, one undo step
+}
+
+sky_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	k := s.sky
+	k.top = ui.color_field(c, SKY_TOP_ID, X, panellayout.SKY_TOP_Y, W, panellayout.SKY_TOP_LABEL, k.top)
+	ui.tooltip(c, X, panellayout.SKY_TOP_Y, W, ui.COLOR_FIELD_H, "The sky's colour straight up")
+	k.horizon = ui.color_field(c, SKY_HORIZON_ID, X, panellayout.SKY_HORIZON_Y, W, panellayout.SKY_HORIZON_LABEL, k.horizon)
+	ui.tooltip(c, X, panellayout.SKY_HORIZON_Y, W, ui.COLOR_FIELD_H, "The sky's colour low down, where it meets the ground")
+	k.horizon_glow = ui.slider(c, 72, X, panellayout.SKY_HORIZ_Y, W, panellayout.SKY_ROW_H,
+		panellayout.SKY_HORIZ_LABEL, k.horizon_glow, 0, 1)
+	ui.tooltip(c, X, panellayout.SKY_HORIZ_Y, W, panellayout.SKY_ROW_H,
+		"Brighten the horizon on the sun's side")
+	k.haze = ui.slider(c, 73, X, panellayout.SKY_HAZE_Y, W, panellayout.SKY_ROW_H,
+		panellayout.SKY_HAZE_LABEL, k.haze, 0, 0.1)
+	ui.tooltip(c, X, panellayout.SKY_HAZE_Y, W, panellayout.SKY_ROW_H, "Fade far things into the sky")
+	dragging := (c.pointer.down && !c.pointer.pressed) || ui.color_picking(c)
+	scene.set_sky(s, history, k, dragging = dragging)   // one drag, one undo step
+}
+
+// The scene's lamps, in node order; the caller's temp allocator holds them.
+scene_lamps :: proc(s: ^scene.Scene) -> []scene.Node_ID {
+	ids := make([dynamic]scene.Node_ID, context.temp_allocator)
+	for &n in s.nodes {
+		if n.hidden do continue
+		if _, is_lamp := n.kind.(scene.Lamp); is_lamp do append(&ids, n.id)
+	}
+	return ids[:]
+}
+
+lamps_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	selected := selected
+	lamps := scene_lamps(s)
+	if len(lamps) == 0 {
+		ui.label(c, X, panellayout.LAMP_LIST_Y + 2, panellayout.LAMPS_NONE_LINE, true)
+		return selected
+	}
+	rows := make([]string, len(lamps), context.temp_allocator)
+	picked := -1
+	for id, i in lamps {
+		rows[i] = scene.find_node(s, id).name
+		if rows[i] == "" do rows[i] = "Lamp"
+		if id == selected do picked = i
+	}
+	if i := ui.list(c, LAMP_LIST_ID, X, panellayout.LAMP_LIST_Y, W, panellayout.LAMP_LIST_H, rows, picked, &lamp_scroll); i >= 0 {
+		selected = lamps[i]
+		picked = i
+	}
+	ui.tooltip(c, X, panellayout.LAMP_LIST_Y, W, panellayout.LAMP_LIST_H, "Click a lamp to pick it; Shape moves it")
+	if picked < 0 {
+		ui.label(c, X, panellayout.LAMP_HUE_Y + 2, "Pick a lamp in the list", true)
+		return selected
+	}
+	lamp_settings(c, s, history, selected)
 	return selected
+}
+
+// The picked lamp's colour (hue and how vivid, with a swatch), brightness, size and spot.
+// Dragging a field is one undo step.
+lamp_settings :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID) {
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	H :: panellayout.LAMP_ROW_H
+	n := scene.find_node(s, id)
+	if n == nil do return
+	l, is_lamp := n.kind.(scene.Lamp)
+	if !is_lamp do return
+	v := scene.node_values(n)
+	hsv := ui.hsv_from_linear(l.color / max(l.color.x, l.color.y, l.color.z, 1e-6))
+	if hsv[1] < 1e-4 && c.hue_id == LAMP_HUE_ID do hsv[0] = c.hue_value   // white has no hue: keep the one being dragged
+	SWATCH :: 20
+	hue := ui.slider(c, LAMP_HUE_ID, X, panellayout.LAMP_HUE_Y, W - SWATCH - 2, H, "Hue", hsv[0], 0, 360)
+	ui.swatch(c, X + W - SWATCH, panellayout.LAMP_HUE_Y + 2, SWATCH, 14, ui.linear_rgb_u32(l.color / max(l.color.x, l.color.y, l.color.z, 1e-6)))
+	vivid := ui.slider(c, LAMP_HUE_ID + 1, X, panellayout.LAMP_VIVID_Y, W, H, "Vivid", hsv[1], 0, 1)
+	if hue != hsv[0] || vivid != hsv[1] {
+		c.hue_id, c.hue_value = LAMP_HUE_ID, hue
+		l.color = ui.linear_from_hsv({hue, vivid, 1})
+	}
+	ui.tooltip(c, X, panellayout.LAMP_VIVID_Y, W, H, "0 is white light, 1 is the full colour")
+	l.brightness = ui.slider(c, LAMP_HUE_ID + 2, X, panellayout.LAMP_BRIGHT_Y, W, H, "Bright", l.brightness, 0, 100)
+	ui.tooltip(c, X, panellayout.LAMP_BRIGHT_Y, W, H, "How much light it gives")
+	l.radius = ui.slider(c, LAMP_HUE_ID + 3, X, panellayout.LAMP_SIZE_Y, W, H, "Size", l.radius, 0.02, 2)
+	ui.tooltip(c, X, panellayout.LAMP_SIZE_Y, W, H, "A bigger lamp gives softer shadows")
+	spot := ui.slider(c, LAMP_HUE_ID + 4, X, panellayout.LAMP_SPOT_Y, W, H, "Spot", math.to_degrees(l.spot), 0, 90)
+	if spot != math.to_degrees(l.spot) do l.spot = math.to_radians(spot)
+	ui.tooltip(c, X, panellayout.LAMP_SPOT_Y, W, H, "0 shines all round; above 0, a cone this many degrees from its middle (Shape tilts it)")
+	if l == n.kind.(scene.Lamp) do return
+	v.kind = l
+	scene.set_node(s, history, id, v, dragging = c.pointer.down && !c.pointer.pressed)
 }

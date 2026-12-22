@@ -128,14 +128,8 @@ cel_is_saved_with_the_scene_and_old_files_open_without_it :: proc(t: ^testing.T)
 }
 
 @(test)
-cel_controls_fit_the_tray_and_work :: proc(t: ^testing.T) {
-	testing.expect(t, panellayout.cel_fits(panellayout.MIN_W), "the cartoon controls fit the smallest window beside the helper")
-	testing.expect(t, panellayout.CEL_BANDS_Y_IN + panellayout.CEL_BANDS_H <= panellayout.TRAY_H, "they stay inside the tray")
-	testing.expect(t, panellayout.CEL_TOGGLE_Y_IN + panellayout.CEL_TOGGLE_H <= panellayout.CEL_BANDS_Y_IN, "the switch clears the list")
+cel_controls_in_the_render_tab_work :: proc(t: ^testing.T) {
 	testing.expect(t, app.ID_CEL != app.ID_RENDER_SIZE && app.ID_CEL_BANDS != app.ID_RENDER_SIZE && app.ID_CEL != app.ID_CEL_BANDS, "the ids are their own")
-	names := app.CEL_BAND_NAMES
-	for name in names do testing.expectf(t, ui.text_width(name) + ui.PAD + 14 <= panellayout.CEL_BANDS_W, "%q fits beside the arrow", name)
-
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	s := scene.default_scene()
@@ -143,12 +137,9 @@ cel_controls_fit_the_tray_and_work :: proc(t: ^testing.T) {
 	h: scene.History
 	defer scene.history_destroy(&h)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	tab_before := app.panel_tab
-	defer app.panel_tab = tab_before
-	app.panel_tab = panellayout.TAB_SKY
 	frame :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, x, y: int, pressed, released: bool) {
 		c.pointer = {x = x, y = y, down = pressed, pressed = pressed, released = released}
-		_ = app.draw_tray(c, s, h, 0, nil, "", false)
+		_ = app.render_tab(c, s, h, 0, nil)
 		ui.overlays(c)
 	}
 	click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, x, y: int) {
@@ -156,17 +147,17 @@ cel_controls_fit_the_tray_and_work :: proc(t: ^testing.T) {
 		frame(c, s, h, x, y, false, true)
 		frame(c, s, h, -1, -1, false, false)
 	}
-	x := panellayout.cel_x() + 8
-	ty := panellayout.tray_y(360)
-	click(&c, &s, &h, x, ty + panellayout.CEL_TOGGLE_Y_IN + 6)
+	X := panellayout.CONTENT_X
+	click(&c, &s, &h, X + 8, panellayout.RENDER_CEL_Y + 6)
 	testing.expect(t, s.sky.cel, "a click on Cartoon look turns it on")
 	testing.expectf(t, h.at == 1, "that is one undo step, at %d", h.at)
 	scene.undo(&s, &h)
 	testing.expect(t, !s.sky.cel, "undo turns it off again")
 
-	// The list opens upwards from the tray; its last row is five bands, and choosing turns the look on.
-	click(&c, &s, &h, x, ty + panellayout.CEL_BANDS_Y_IN + 6)
+	// The list opens under its button; its last row is five bands, and choosing turns the look on.
+	lx := X + panellayout.RENDER_LIST_LABEL_W + 8
+	click(&c, &s, &h, lx, panellayout.RENDER_BANDS_Y + 6)
 	testing.expect(t, c.open_id == app.ID_CEL_BANDS, "a click opens the list of bands")
-	click(&c, &s, &h, x, ty + panellayout.CEL_BANDS_Y_IN - ui.ROW_H / 2)
+	click(&c, &s, &h, lx, panellayout.RENDER_BANDS_Y + panellayout.RENDER_ROW_H + 3 * ui.ROW_H + ui.ROW_H / 2)
 	testing.expectf(t, s.sky.cel && s.sky.cel_bands == 5, "the last row is five bands and turns the look on, got %v %d", s.sky.cel, s.sky.cel_bands)
 }

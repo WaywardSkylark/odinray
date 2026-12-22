@@ -79,12 +79,8 @@ outline_is_saved_with_the_scene_and_old_files_open_without_it :: proc(t: ^testin
 }
 
 @(test)
-outline_switch_is_in_the_sky_tray_and_is_one_undo_step :: proc(t: ^testing.T) {
-	testing.expect(t, panellayout.cel_fits(panellayout.MIN_W), "the cartoon controls with the outline fit the smallest window")
-	testing.expect(t, panellayout.CEL_BANDS_W + 2 <= panellayout.OUTLINE_X_IN, "the switch clears the list of bands")
-	testing.expect(t, ui.text_width(panellayout.OUTLINE_LABEL) + 18 <= panellayout.OUTLINE_W, "the word fits its switch")
+outline_switch_is_in_the_render_tab_and_is_one_undo_step :: proc(t: ^testing.T) {
 	testing.expect(t, app.ID_OUTLINE != app.ID_CEL && app.ID_OUTLINE != app.ID_CEL_BANDS && app.ID_OUTLINE != app.ID_RENDER_SIZE, "the id is its own")
-
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	s := scene.default_scene()
@@ -92,14 +88,11 @@ outline_switch_is_in_the_sky_tray_and_is_one_undo_step :: proc(t: ^testing.T) {
 	h: scene.History
 	defer scene.history_destroy(&h)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	tab_before := app.panel_tab
-	defer app.panel_tab = tab_before
-	app.panel_tab = panellayout.TAB_SKY
-	x := panellayout.cel_x() + panellayout.OUTLINE_X_IN + 6
-	y := panellayout.tray_y(360) + panellayout.CEL_BANDS_Y_IN + 8
+	x := panellayout.CONTENT_X + 6
+	y := panellayout.RENDER_OUTLINE_Y + 8
 	for p in ([?]ui.Pointer{{x = x, y = y, down = true, pressed = true}, {x = x, y = y, released = true}, {x = -1, y = -1}}) {
 		c.pointer = p
-		_ = app.draw_tray(&c, &s, &h, 0, nil, "", false)
+		_ = app.render_tab(&c, &s, &h, 0, nil)
 		ui.overlays(&c)
 	}
 	testing.expect(t, s.sky.outline && !s.sky.cel, "a click turns the outline on and leaves the Cartoon look alone")

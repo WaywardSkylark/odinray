@@ -21,7 +21,7 @@ dropdown :: proc(
 	open := c.open_id == id
 	hit := inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
-	if c.pointer.pressed && hit {
+	if c.pointer.pressed && hit && (open || !c.modal) {   // not through another open list
 		if open {
 			c.open_id = 0
 			c.modal = false

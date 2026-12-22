@@ -16,16 +16,18 @@ Export_Folder :: enum { Pictures, Odinray }   // the order of sound.EXPORT_FOLDE
 
 EXPORT_FOLDER_NAMES := [Export_Folder]string{.Pictures = "Pictures", .Odinray = "odinray folder"}
 EXPORT_LINE_ID :: 311   // 311 ..< 315: the folder line under each kind's export button
-EXPORT_BOX_ID :: 315    // 315 ..< 320: the Export folders box's Choose/Clear pairs and Close
+EXPORT_BOX_ID :: 315    // 315 ..< 320: the Settings box's Choose/Clear pairs and Close
+SETTINGS_ID :: 736      // 736, 737: Sounds and Colours
 EXPORT_BOX_W :: 300
-EXPORT_BOX_H :: 86
+EXPORT_BOX_H :: 110
+SETTINGS_ROW_H :: 24     // the Sounds and Colours row, above the folders
 EXPORT_BUTTON_W :: 60
 EXPORT_LINE_H :: 14
 
 export_folder_bufs: [Export_Folder][PATH_CAP]u8
 export_folder_lens: [Export_Folder]int
 export_folder_asking: Export_Folder   // which setting the open folder dialog is for
-export_folders_open: bool             // the Export folders box shows over the picture
+export_folders_open: bool             // the Settings box (File > Settings...) shows over the picture
 
 export_folder :: proc(f: Export_Folder) -> string {
 	return string(export_folder_bufs[f][:export_folder_lens[f]])
@@ -110,24 +112,31 @@ export_folder_line :: proc(c: ^ui.Context, kind: Export_Kind, x, y, w: int, game
 	ui.tooltip(c, x, y, w, EXPORT_LINE_H, tip)
 }
 
-// Where the Export folders box sits: at the top left of the picture, like the keys box.
+// Where the Settings box sits: at the top left of the picture, like the keys box.
 export_box_rect :: proc(w, h: int) -> ui.Rect {
 	v := view_area(w, h)
 	return {v.x + 8, v.y + 6, min(EXPORT_BOX_W, v.w - 16), EXPORT_BOX_H}
 }
 
-// The Export folders box: both settings with Choose... and Clear, and Close.
+// The Settings box: Sounds and Colours, then both export folders with Choose... and Clear, and Close.
 export_folders_box :: proc(c: ^ui.Context) {
 	r := export_box_rect(c.w, c.h)
 	clip := ui.viewport(c)
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)   // the drawers' colour, so the dark text reads
-	ui.text_at(c, clip, r.x + 6, r.y + 5, "EXPORT FOLDERS", ui.COLORS.text)
+	ui.text_at(c, clip, r.x + 6, r.y + 5, "SETTINGS", ui.COLORS.text)
 	close_x := r.x + r.w - 44
 	if ui.button(c, EXPORT_BOX_ID + 4, close_x, r.y + 3, 40, 14, "Close") do export_folders_open = false
 	ui.tooltip(c, close_x, r.y + 3, 40, 14, "Close this box")
+	labels: [8]string
+	file_menu_labels(&labels)   // "Sounds: On", "Colours: Sky" and so on
+	half := (r.w - 12 - 4) / 2
+	if ui.button(c, SETTINGS_ID, r.x + 6, r.y + 22, half, 16, labels[6]) do want_file_action = .Sounds
+	ui.tooltip(c, r.x + 6, r.y + 22, half, 16, "Turn the editor's sounds on or off")
+	if ui.button(c, SETTINGS_ID + 1, r.x + 6 + half + 4, r.y + 22, half, 16, labels[7]) do want_file_action = .Colours
+	ui.tooltip(c, r.x + 6 + half + 4, r.y + 22, half, 16, "Change the panels' colours: Sky or Mint")
 	for f in Export_Folder {
-		y := r.y + 22 + int(f) * 30
+		y := r.y + 22 + SETTINGS_ROW_H + int(f) * 30
 		ui.label(c, r.x + 6, y, EXPORT_FOLDER_NAMES[f])
 		path := export_folder(f)
 		line_clip := ui.Rect{r.x + 6, y + 12, r.w - 12 - 2 * (EXPORT_BUTTON_W + 2), ui.GLYPH_H}

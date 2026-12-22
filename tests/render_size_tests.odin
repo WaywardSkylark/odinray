@@ -81,19 +81,7 @@ render_fit_picture_averages_blocks_and_blacks_the_bars :: proc(t: ^testing.T) {
 }
 
 @(test)
-render_size_list_fits_the_tray_and_its_names_fit_the_list :: proc(t: ^testing.T) {
-	testing.expect(t, panellayout.render_size_fits(panellayout.MIN_W), "the list fits the smallest window beside the helper")
-	testing.expect(t, panellayout.RENDER_SIZE_Y_IN + panellayout.RENDER_SIZE_H <= panellayout.TRAY_H, "the list stays inside the tray")
-	testing.expect(t, panellayout.RENDER_SIZE_LABEL_Y_IN + ui.GLYPH_H <= panellayout.RENDER_SIZE_Y_IN, "the label clears the list")
-	testing.expect(t, ui.text_width(panellayout.RENDER_SIZE_LABEL) <= panellayout.RENDER_SIZE_W, "the label is no wider than the list")
-	names := app.RENDER_SIZE_NAMES
-	for name in names {
-		testing.expectf(t, ui.text_width(name) + ui.PAD + 14 <= panellayout.RENDER_SIZE_W, "%q fits beside the arrow", name)
-	}
-}
-
-@(test)
-render_size_is_chosen_from_the_sky_tray :: proc(t: ^testing.T) {
+render_size_is_chosen_in_the_render_tab :: proc(t: ^testing.T) {
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	s := scene.default_scene()
@@ -101,33 +89,26 @@ render_size_is_chosen_from_the_sky_tray :: proc(t: ^testing.T) {
 	h: scene.History
 	defer scene.history_destroy(&h)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	tab_before, size_before := app.panel_tab, app.render_size
-	defer app.panel_tab, app.render_size = tab_before, size_before
-	app.panel_tab = panellayout.TAB_SKY
+	size_before := app.render_size
+	defer app.render_size = size_before
 	app.render_size = .View
 	frame :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, p: ui.Pointer) {
 		c.pointer = p
-		_ = app.draw_tray(c, s, h, 0, nil, "", false)
+		_ = app.render_tab(c, s, h, 0, nil)
 		ui.overlays(c)
 	}
 
-	bx := panellayout.stamp_x(3) + 2 + 10
-	by := panellayout.tray_y(360) + panellayout.RENDER_SIZE_Y_IN + 5
+	bx := panellayout.CONTENT_X + panellayout.RENDER_LIST_LABEL_W + 10
+	by := panellayout.RENDER_SIZE_Y + 5
 	frame(&c, &s, &h, {x = bx, y = by, down = true, pressed = true})
 	testing.expect(t, c.open_id == app.ID_RENDER_SIZE, "a press opens the picture-size list")
 	frame(&c, &s, &h, {x = bx, y = by, released = true})
 
-	// The tray is at the window's bottom, so the list opens upwards: its last row is just above.
-	row_y := panellayout.tray_y(360) + panellayout.RENDER_SIZE_Y_IN - ui.ROW_H / 2
+	// The list opens under its button: its sixth row is 3840 x 2160.
+	row_y := panellayout.RENDER_SIZE_Y + panellayout.RENDER_ROW_H + 5 * ui.ROW_H + ui.ROW_H / 2
 	frame(&c, &s, &h, {x = bx, y = row_y, down = true, pressed = true})
 	frame(&c, &s, &h, {x = bx, y = row_y, released = true})
 	frame(&c, &s, &h, {x = -1, y = -1})
 	testing.expectf(t, app.render_size == .UHD, "the last row is 3840 x 2160, got %v", app.render_size)
 	testing.expect(t, c.open_id == 0, "choosing closes the list")
-
-	// On another tab the tray has no size list.
-	app.panel_tab = panellayout.TAB_ADD
-	frame(&c, &s, &h, {x = bx, y = by, down = true, pressed = true})
-	testing.expect(t, c.open_id != app.ID_RENDER_SIZE, "the list belongs to the Sky tab")
-	frame(&c, &s, &h, {x = bx, y = by, released = true})
 }

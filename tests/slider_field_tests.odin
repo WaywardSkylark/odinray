@@ -142,7 +142,7 @@ slider_field_fits_the_narrowest_rows :: proc(t: ^testing.T) {
 	Row :: struct { w: int, name: string }
 	rows := []Row{
 		{panellayout.CONTENT_W - panellayout.RIG_PLAY_W - panellayout.RIG_BTN_GAP, "Frame"},
-		{panellayout.CONTENT_W, panellayout.SKY_EXPOSURE_LABEL},
+		{panellayout.CONTENT_W, panellayout.RENDER_EXPOSURE_LABEL},
 		{panellayout.CONTENT_W, panellayout.SKY_STRENGTH_LABEL},
 		{panellayout.CONTENT_W, "Opacity"},
 		{panellayout.CONTENT_W - 22, "Hue"},
