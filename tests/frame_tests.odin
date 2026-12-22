@@ -42,18 +42,19 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	old_tab, old_shelf := app.panel_tab, app.shelf_open
+	old_tab, old_shelf, old_part := app.panel_tab, app.shelf_open, app.surface_part
 	defer {
-		app.panel_tab = old_tab
+		app.panel_tab, app.surface_part = old_tab, old_part
 		app.shelf_open = old_shelf
 	}
 	app.panel_tab = panellayout.TAB_ADD
 	app.shelf_open = true
 
 	// A tool button chooses its tool.
-	r := panellayout.tool_rect(panellayout.TAB_LOOK)
+	app.surface_part = .Material
+	r := panellayout.tool_rect(panellayout.TAB_SURFACE)
 	sel := frame_click(&c, &s, &h, a, r.x + r.w / 2, r.y + r.h / 2)
-	testing.expect(t, app.panel_tab == panellayout.TAB_LOOK, "the Look button chooses Look")
+	testing.expect(t, app.panel_tab == panellayout.TAB_SURFACE, "the Surface button chooses Surface")
 	testing.expect(t, sel == a, "choosing a tool keeps the selection")
 
 	// A chip on the shelf selects its thing: Crate is the second chip.
@@ -62,7 +63,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	sel = frame_click(&c, &s, &h, sel, shelf_x, chip_y)
 	testing.expectf(t, sel == b, "clicking the Crate chip selects it, got %d", sel)
 
-	// A material stamp in Look's tray changes the selected thing's material in one undo step.
+	// A material stamp in Surface's tray, on Material, changes the selected thing's material in one undo step.
 	at := h.at
 	ball := panellayout.stamp_x(3) + panellayout.STAMP_W / 2   // Chrome
 	tray := panellayout.tray_y(360) + panellayout.STAMP_Y_IN + panellayout.STAMP_H / 2

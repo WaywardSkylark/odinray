@@ -162,11 +162,11 @@ export_job_states_progress_done_failed_and_cancel :: proc(t: ^testing.T) {
 
 @(test)
 panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
-	want := [8]string{"Add", "Shape", "Look", "Paint", "Textures", "Rig", "Sky", "Level"}
-	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tools are Add, Shape, Look, Paint, Textures, Rig, Sky, Level")
-	testing.expect(t, panellayout.TAB_ADD == 0 && panellayout.TAB_SHAPE == 1 && panellayout.TAB_LOOK == 2 &&
-		panellayout.TAB_PAINT == 3 && panellayout.TAB_TEXTURES == 4 && panellayout.TAB_RIG == 5 && panellayout.TAB_SKY == 6 &&
-		panellayout.TAB_LEVEL == 7, "tool indices match the column order")
+	want := [7]string{"Add", "Shape", "Surface", "Rig", "Light", "Render", "Level"}
+	testing.expect(t, panellayout.PANEL_TAB_NAMES == want, "tools are Add, Shape, Surface, Rig, Light, Render, Level")
+	testing.expect(t, panellayout.TAB_ADD == 0 && panellayout.TAB_SHAPE == 1 && panellayout.TAB_SURFACE == 2 &&
+		panellayout.TAB_RIG == 3 && panellayout.TAB_SKY == 4 && panellayout.TAB_RENDER == 5 &&
+		panellayout.TAB_LEVEL == 6, "tool indices match the column order")
 	tray := panellayout.tray_y(panellayout.MIN_H)
 	for name, i in want {
 		r := panellayout.tool_rect(i)

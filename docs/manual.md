@@ -19,10 +19,10 @@ starts again whenever you move the camera.
   and **Keys** (the same as F1). In the middle it counts the scene's **Triangles** and the
   selected thing's; type a number in **Budget** and the count turns red when the scene goes over
   it (blank or `off` turns the budget off; it is saved with the scene).
-- **Tool column** (left): a big picture button for each tool: Add, Shape, Look, Paint, Textures
-  (its button reads **Tex**), Rig, Sky and Level. While you edit a shape's points the other tools are greyed out.
+- **Tool column** (left): a big picture button for each tool: Add, Shape, Surface (its button
+  reads **Surf**), Rig, Light, Render (its button reads **Photo**) and Level. While you edit a shape's points the other tools are greyed out.
 - **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
-  controls. Shape and Look ask you to click a thing first when nothing is selected. Click the
+  controls. Shape and Surface ask you to click a thing first when nothing is selected. Click the
   tool that is already on to fold the drawer away for a bigger picture; click any tool to open
   it again on that tool. Editing a shape's points, and anything else that needs the drawer,
   opens it.
@@ -52,8 +52,8 @@ starts again whenever you move the camera.
   Each is one step for Ctrl+Z. The keys act on the selection whenever you are not typing in a box
   or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
   along.
-- **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials in Look,
-  paint colours in Paint, render quality in Sky) and the helper, a little lamp whose speech
+- **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials and paint
+  colours in Surface, render quality in Sky) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
   and `^` on the strip brings it back.
@@ -294,9 +294,14 @@ After **Extrude**, **Inset**, **Flip** or **Subdivide** on faces, pick other fac
 - Saving the scene keeps the sculpted heights beside the scene file, so they are there when you
   open it again.
 
-## Look
+## Surface
 
-The Look drawer sets the selected thing's material.
+The Surface tool sets how the selected thing's outside looks. Its top line chooses one of three
+parts: **Material** (colour, shine and pattern), **Picture** (a picture on it, drawn or from a
+file, and tiles) and **Paint** (a brush on a model). The tray shows ready-made materials on
+Material, and the paint colours on Picture and Paint.
+
+### Material
 
 - **Preset...**, or a stamp in the tray, makes it a ready-made material. The list has plastic,
   rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint and lamp; the
@@ -307,14 +312,14 @@ The Look drawer sets the selected thing's material.
   see-through like glass, and **Glow** makes it give off light.
 - The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
   it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
-- A picture can take the pattern's place: **Picture: in Textures...** opens the Textures tool,
-  where it is put on (see **Textures**).
+- A picture can take the pattern's place, in the **Picture** part. While it has one, the pattern
+  list gives way to **Pattern: a picture...**, which opens that part.
 - Things that share a material change together. **Own copy** (shown when they share one) gives
   the selected thing its own copy, so changes stop affecting the others.
 
-## Paint
+### Paint
 
-- The **Painting on** card names the selected thing. A sphere, box, tube, ring or cone needs one
+- The card names the selected thing. A sphere, box, tube, ring or cone needs one
   press of **Make it paintable** first: it becomes a model, in one undo step. Things that can't
   take paint say so.
 - Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the tray (a narrow
@@ -327,7 +332,7 @@ The Look drawer sets the selected thing's material.
   beside it and never changes the original picture file.
 
 The card's top line chooses what a drag paints: **Picture** (the brush above) or **Colours**.
-On Picture, **Edit flat, Places...** opens the Textures tool, where those are.
+On Picture, **Edit flat, Places...** opens the **Picture** part, where those are.
 
 - **Colours** paints a colour at each corner of the model's faces; the colours blend across each
   face. The drawer has the colour, the brush size and **Strength**. **Prelight** on the card
@@ -337,10 +342,10 @@ On Picture, **Edit flat, Places...** opens the Textures tool, where those are.
   colour. To prelight only some faces, pick them in edit mode, leave it, and the button reads
   **Prelight picked**. glTF files keep the colours; OBJ, Quake models and levels do not.
 
-## Textures
+### Picture
 
-The Textures tool holds the pictures on things. Its card names the selected thing; its top line
-chooses **Picture** or **Tiles**. A sphere, box, tube, ring or cone needs **Make it paintable**
+The Picture part holds the pictures on things. Its card names the selected thing; its top line
+chooses **One picture** or **Tiles**. A sphere, box, tube, ring or cone needs **Make it paintable**
 before Places, Edit flat or Tiles (a picture on its material needs nothing).
 
 - **Picture...** puts a picture from a file on the thing's material, in place of its pattern;
@@ -348,18 +353,18 @@ before Places, Edit flat or Tiles (a picture on its material needs nothing).
   and opens it again later; **None** takes the picture off. **Size** sets how big it shows: the
   picture is laid across each face the way it looks (floors from above, walls upright), one copy
   every two units at Size 1, and repeats across bigger faces. Things that share a material change
-  together (**Own copy** in Look gives one its own). The picture shows in the view and in
+  together (**Own copy** in Material gives one its own). The picture shows in the view and in
   **Render!**, a drawn picture is saved as a PNG beside the scene, and level exports use it for
   the material's game texture. Each change or Size drag is one undo step.
 - **Places...** (on a model) shows the model's picture with the outlines of its faces on it:
-  the faces picked in edit mode, or all of them. Drag to move them, in steps of the **Grid**;
+  the faces picked in edit mode, or all of them; **Done** closes it. Drag to move them, in steps of the **Grid**;
   **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.
 - **Edit flat...** (on a model) lays the model's picture flat in a big box over the view, to
   draw on it pixel by pixel. Turn the wheel to zoom and drag with the middle button to move it;
   **Fit** shows all of it again. **Pencil** draws with the brush, **Line** draws a straight line
   from where you press to where you let go, **Fill** fills an area of one colour, and **Pick
   colour** takes a pixel's colour for the paint. They use the colour, brush size, **Soft** and **Opacity**
-  that the drawer shows while it is open (the same as Paint's), and the tray's colours. Every stroke shows on the model at once and is one undo step.
+  that the drawer shows while it is open (the same as the Paint part's), and the tray's colours. Every stroke shows on the model at once and is one undo step.
   **Repeat** shows the picture 3 by 3, to check that its edges meet without a seam;
   **Outlines** shows where the faces sit; **16 colours** and **256 colours** bring the picture
   down to that many. **Done** closes it.

@@ -52,14 +52,15 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       the picture size (default 640x360); the window opens at twice this
   --splash         with --shot: draw the startup splash
-  --tab1           with --panel: show the Look tab
+  --tab1           with --panel: show Surface's Material part
   --tab2           with --panel: show the Add tab
-  --tab3           with --panel: show the Sky tab
-  --tab4           with --panel: show the Paint tab
+  --tab3           with --panel: show the Light tab
+  --tab4           with --panel: show Surface's Paint part
   --tab5           with --panel: show the Rig tab
   --tab6           with --panel: show the Level tab
   --tab7           with --panel: show the Shape tab
-  --tab8           with --panel: show the Textures tab
+  --tab8           with --panel: show Surface's Picture part
+  --tab9           with --panel: show the Render tab
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
@@ -73,7 +74,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
 list_scroll: int   // how far the Scene list is scrolled
 show_help: bool    // F1: the keys, over the picture
 help_scroll: int
-panel_tab: int     // 0 Add, 1 Shape, 2 Look, 3 Paint, 4 Rig, 5 Sky, 6 Level
+panel_tab: int     // panellayout.TAB_ADD ..< len(panellayout.PANEL_TAB_NAMES)
 combine_with: int  // which other object the Shape tab's Join, Cut and Overlap use
 name_buf: [40]u8   // the Shape tab's Name field
 name_len: int
@@ -1138,16 +1139,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		selected = add_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SHAPE && n != nil:
 		selected = shape_tab(c, s, history, selected, n)
-	case panel_tab == panellayout.TAB_LOOK && n != nil && int(n.material) < len(s.materials):
-		selected = look_tab(c, s, history, selected, n)
-	case panel_tab == panellayout.TAB_PAINT:
-		selected = paint_tab(c, s, history, selected, n)
-	case panel_tab == panellayout.TAB_TEXTURES:
-		selected = textures_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_SURFACE:
+		selected = surface_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_RIG:
 		selected = rig_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SKY:
 		selected = sky_tab(c, s, history, selected, n)
+	case panel_tab == panellayout.TAB_RENDER:
+		selected = render_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_LEVEL:
 		selected = level_tab(c, s, history, selected, n)
 	case:
@@ -1274,18 +1273,20 @@ main :: proc() {
 			i += 1
 			ui.set_palette(ui.palette_index(args[i]))
 			palette_given = true
-		case "--tab1":   // with --panel: show the Look tab
-			panel_tab, tab_asked = panellayout.TAB_LOOK, true
-		case "--tab3":   // with --panel: show the Sky tab
+		case "--tab1":   // with --panel: show Surface's Material part
+			panel_tab, surface_part, tab_asked = panellayout.TAB_SURFACE, .Material, true
+		case "--tab3":   // with --panel: show the Light tab
 			panel_tab, tab_asked = panellayout.TAB_SKY, true
 		case "--keys":   // with --panel: show the F1 help
 			show_help = true
 		case "--tab2":   // with --panel: show the Add tab
 			panel_tab, tab_asked = panellayout.TAB_ADD, true
-		case "--tab4":   // with --panel: show the Paint tab
-			panel_tab, tab_asked = panellayout.TAB_PAINT, true
-		case "--tab8":   // with --panel: show the Textures tab
-			panel_tab, tab_asked = panellayout.TAB_TEXTURES, true
+		case "--tab4":   // with --panel: show Surface's Paint part
+			panel_tab, surface_part, tab_asked = panellayout.TAB_SURFACE, .Paint, true
+		case "--tab8":   // with --panel: show Surface's Picture part
+			panel_tab, surface_part, tab_asked = panellayout.TAB_SURFACE, .Picture, true
+		case "--tab9":   // with --panel: show the Render tab
+			panel_tab, tab_asked = panellayout.TAB_RENDER, true
 		case "--tab5":   // with --panel: show the Rig tab
 			panel_tab, tab_asked = panellayout.TAB_RIG, true
 		case "--tab6":   // with --panel: show the Level tab
@@ -2200,7 +2201,7 @@ main :: proc() {
 		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
-		paint_mode := (panel_tab == panellayout.TAB_PAINT || tiles_mode()) && !edit.on   // a brush, or tiles
+		paint_mode := paint_mode_on() || tiles_mode()   // a brush, or tiles
 		rig_mode := panel_tab == panellayout.TAB_RIG && !edit.on
 		sculpt_now := false
 		if panel_tab == panellayout.TAB_SHAPE && !edit.on && sculpt_mode {

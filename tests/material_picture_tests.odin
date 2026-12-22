@@ -148,18 +148,9 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	fb := make([]u32, 1200 * 760)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 1200, h = 760}
-	tab, kind := app.panel_tab, app.texture_kind
-	defer app.panel_tab, app.texture_kind, app.flat = tab, kind, {}
-
-	// Look's picture button takes a beginner to Textures, on Picture.
-	app.panel_tab, app.texture_kind = panellayout.TAB_LOOK, .Tiles
-	look_y := panellayout.CONTENT_Y + ui.COLOR_FIELD_H + 4 + 122 + 5
-	for p in ([2]ui.Pointer{{x = panellayout.CONTENT_X + 20, y = look_y, down = true, pressed = true}, {x = panellayout.CONTENT_X + 20, y = look_y, released = true}}) {
-		c.pointer, c.labels_cut = p, 0
-		app.look_tab(&c, &s, &h, id, scene.find_node(&s, id))
-		testing.expectf(t, c.labels_cut == 0, "the Look tab's labels fit: %q is cut", c.label_cut)
-	}
-	testing.expect(t, app.panel_tab == panellayout.TAB_TEXTURES && app.texture_kind == .Picture, "Look's Picture button opens Textures on Picture")
+	tab, kind, part := app.panel_tab, app.texture_kind, app.surface_part
+	defer app.panel_tab, app.texture_kind, app.surface_part, app.flat = tab, kind, part, {}
+	app.panel_tab, app.surface_part, app.texture_kind = panellayout.TAB_SURFACE, .Picture, .Picture
 
 	tex_tab :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, id: scene.Node_ID, p: ui.Pointer) {
 		c.pointer, c.labels_cut = p, 0
@@ -178,7 +169,7 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	testing.expect(t, p.kind == .Picture && h.at == steps + 1, "Draw... puts a picture on, one undo step")
 	tex := texture.texture_lookup(scene.picture_name(p.picture))
 	testing.expect(t, tex != nil && tex.width == 64 && tex.height == 64 && tex.pixels[1] > tex.pixels[0], "64 by 64, in the material's green")
-	testing.expect(t, app.flat.open && app.flat.material == 0 && app.flat_shown(), "and the flat editor opens on it, in Textures")
+	testing.expect(t, app.flat.open && app.flat.material == 0 && app.flat_shown(), "and the flat editor opens on it, in Surface's Picture part")
 
 	// Size, under the buttons, sets how big the picture shows: a drag is one undo step.
 	app.flat = {}

@@ -45,7 +45,7 @@ top_stats_w :: proc(w: int) -> int { return max(top_budget_label_x(w) - TOP_STAT
 TOOL_W :: 44
 TOOL_X :: 3
 TOOL_BUTTON_W :: TOOL_W - 8
-TOOL_STEP :: 36       // eight tools fit above the tray at MIN_H
+TOOL_STEP :: 36       // the tools fit above the tray at MIN_H
 TOOL_BUTTON_H :: 33
 TOOL_Y :: TOP_H + 3
 
@@ -217,25 +217,23 @@ ITEM_KIND_LABEL :: "Kind"
 // The tools, in the order of the tool column.
 TAB_ADD :: 0
 TAB_SHAPE :: 1
-TAB_LOOK :: 2
-TAB_PAINT :: 3
-TAB_TEXTURES :: 4
-TAB_RIG :: 5
-TAB_SKY :: 6
-TAB_LEVEL :: 7
-PANEL_TAB_NAMES := [8]string{"Add", "Shape", "Look", "Paint", "Textures", "Rig", "Sky", "Level"}
+TAB_SURFACE :: 2   // Material, Picture and Paint, as its parts (tab_surface.odin)
+TAB_RIG :: 3
+TAB_SKY :: 4       // the Light tool: sun, sky and lamps
+TAB_RENDER :: 5
+TAB_LEVEL :: 6
+PANEL_TAB_NAMES := [7]string{"Add", "Shape", "Surface", "Rig", "Light", "Render", "Level"}
 // The names on the tool buttons, which are narrower than the drawer's heading.
-PANEL_TAB_LABELS := [8]string{"Add", "Shape", "Look", "Paint", "Tex", "Rig", "Sky", "Level"}
-PANEL_TAB_ICONS := [8]ui.Icon{.Add, .Shape, .Look, .Paint, .Textures, .Rig, .Sky, .Level}
+PANEL_TAB_LABELS := [7]string{"Add", "Shape", "Surf", "Rig", "Light", "Photo", "Level"}
+PANEL_TAB_ICONS := [7]ui.Icon{.Add, .Shape, .Look, .Rig, .Sky, .Draft, .Level}
 // One line under each tool's heading saying what it is for.
-PANEL_TAB_BLURBS := [8]string{
+PANEL_TAB_BLURBS := [7]string{
 	"Pick a stamp below",
 	"Move, size and turn it",
-	"Colour, shine and glass",
-	"Brush colour on models",
-	"Pictures and tiles",
+	"Colour, pictures, paint",
 	"Bones to pose a model",
-	"Sun, sky and render",
+	"Sun, sky and lamps",
+	"Quality, size and look",
 	"Make a game level",
 }
 PANEL_TAB_CONTENT_Y :: CONTENT_Y
@@ -270,7 +268,11 @@ LEVEL_FOOT_Y :: LEVEL_PLAY_MESSAGE_Y
 
 // Paint tab rows: the "Painting on" card first, then the colour field, the brush-size buttons
 // and the Soft and Opacity sliders, all above PANEL_BOTTOM. The colour swatches are in the tray.
-PAINT_CARD_Y :: CONTENT_Y
+// Surface: Material, Picture and Paint along the top; the chosen part's controls under them.
+SURFACE_PART_Y :: CONTENT_Y
+SURFACE_PART_H :: 14
+SURFACE_Y :: SURFACE_PART_Y + SURFACE_PART_H + 4
+PAINT_CARD_Y :: SURFACE_Y
 PAINT_CARD_H :: 48
 PAINT_FIX_H :: 16          // the card's Make it paintable button, along its bottom
 PAINT_COLOR_Y :: PAINT_CARD_Y + PAINT_CARD_H + 4

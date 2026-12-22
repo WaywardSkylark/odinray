@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Paint tab: what the brush will paint on, its colour, size and strength. The colour
+// Surface's Paint part: what the brush will paint on, its colour, size and strength. The colour
 // swatches are in the tray (frame.odin).
 package main
 
@@ -71,9 +71,9 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		switch target {
 		case .Paintable:
 			if paint_kind == .Picture {
-				// Places and Edit flat live in Textures now; this takes a painter there.
+				// Places and Edit flat are in the Picture part; this takes a painter there.
 				if ui.block_button(c, 323, fix, "Edit flat, Places...") do textures_show(.Picture)
-				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Edit flat and Places are in the Textures tool")
+				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Edit flat and Places are in Surface's Picture part")
 			} else {
 				prelight_row(c, s, history, n, fix)
 			}
