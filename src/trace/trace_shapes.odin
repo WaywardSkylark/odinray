@@ -464,5 +464,6 @@ hit_other :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	if sh.kind == .Cone do return hit_cone(sh, r, t_min)
 	if sh.kind == .Mesh do return hit_mesh(sh, r, t_min)
 	if sh.kind == .Torus do return hit_torus(sh, r, t_min)
+	if sh.kind == .Heightfield do return hit_heightfield(sh, r, t_min)
 	return {}, false
 }

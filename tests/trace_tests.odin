@@ -310,6 +310,33 @@ bvh_and_brute_force_render_the_same_pixels :: proc(t: ^testing.T) {
 	testing.expectf(t, differ == 0, "BVH and brute force differ on %d pixels", differ)
 }
 
+// A scene with enough shapes for the box tree lost its terrain, and the tree's box for a terrain
+// was half as high as the terrain.
+@(test)
+a_terrain_among_many_shapes_is_hit_up_to_its_top :: proc(t: ^testing.T) {
+	W :: 24
+	H :: 24
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.35, 0.5, 0.8}})
+	samples := make([]f32, 9)
+	for &h in samples do h = 1
+	_ = scene.add_node(&s, "Hill", scene.Shape(scene.Heightfield{res = {3, 3}, size = {4, 3, 4}, samples = samples}), {0, 0, 0}, mat)
+	for i in 0 ..< 6 do _ = scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.1}), {f32(i) - 3, 0.1, 5}, mat)
+	s.camera.target, s.camera.pitch, s.camera.distance = {0, 3, 0}, 0.1, 9
+
+	out: [2][W * H]u32
+	for use_tree, k in ([2]bool{true, false}) {
+		r := trace.make_renderer(W, H, true, use_tree)
+		for !trace.done(&r) do _ = trace.step(&r, &s)
+		trace.resolve(&r, out[k][:])
+		trace.destroy(&r)
+	}
+	differ := 0
+	for p, i in out[0] do if p != out[1][i] do differ += 1
+	testing.expectf(t, differ == 0, "with and without the box tree %d pixels differ", differ)
+}
+
 @(test)
 far_and_near_tiny_spheres_cast_a_shadow_without_acne :: proc(t: ^testing.T) {
 	s := scene.default_scene()
