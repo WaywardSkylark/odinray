@@ -555,7 +555,7 @@ nav_build :: proc(lvl: ^levels.Level, solids: []Csg_Brush, game: quake.Item_Game
 	}
 	for p, i in lvl.teleports {
 		t := Trigger{kind = .Tele_In, index = i, feet = to_v3(to_unreal(p.position, game))}
-		t.to, t.landed = settle(&w, to_v3(to_unreal(p.destination, game)), w.half)
+		t.to, t.landed = settle(&w, to_v3(to_unreal(p.destination, game) + start_lift(game)), w.half)
 		append(&w.triggers, t)
 	}
 	starts := make([dynamic]V3)
@@ -595,7 +595,7 @@ nav_build :: proc(lvl: ^levels.Level, solids: []Csg_Brush, game: quake.Item_Game
 		if t.kind == .Tele_In {
 			if cell_near(&w, t.to, false) < 0 do continue
 			append(&nav.points, Nav_Point{.Tele_In, t.index, t.feet + {0, 0, w.half}, t.feet})
-			append(&nav.points, Nav_Point{.Tele_Out, t.index, to_v3(to_unreal(lvl.teleports[t.index].destination, game)), t.to})
+			append(&nav.points, Nav_Point{.Tele_Out, t.index, to_v3(to_unreal(lvl.teleports[t.index].destination, game) + start_lift(game)), t.to})
 			append(&nav.links, Nav_Link{from = len(nav.points) - 2, to = len(nav.points) - 1, distance = 100, radius = tele, height = tele, special = true})
 			continue
 		}

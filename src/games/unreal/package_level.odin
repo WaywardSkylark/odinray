@@ -380,7 +380,7 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 		if t.url == "" do continue
 		for d in teleporters do if strings.equal_fold(d.tag, t.url) {
 			append(&out.teleports, levels.Imported_Teleport{position = from_unreal(t.location - {0, 0, t.height}, b.game),
-				destination = from_unreal(d.location, b.game), forward = forward_from_yaw(d.yaw)})
+				destination = from_unreal(d.location - start_lift(b.game), b.game), forward = forward_from_yaw(d.yaw)})
 			break
 		}
 	}

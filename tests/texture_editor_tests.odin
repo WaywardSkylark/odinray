@@ -193,6 +193,8 @@ flat_editor_view :: proc(t: ^testing.T) {
 flat_editor_fewer_colours_and_labels :: proc(t: ^testing.T) {
 	sync.mutex_lock(&TEXTURE_TEST_LOCK)
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // edit_message is program-wide; always taken after TEXTURE_TEST_LOCK
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
 	s: scene.Scene

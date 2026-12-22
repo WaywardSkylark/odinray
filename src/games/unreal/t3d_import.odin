@@ -149,7 +149,7 @@ read_t3d_level :: proc(text: string, game: quake.Item_Game) -> (out: levels.Impo
 			if dest := t3d_find(actors[:], t3d_unquote(a.props["URL"] or_else ""), by_tag = true); dest != nil {
 				append(&out.teleports, levels.Imported_Teleport{
 					position = from_unreal(a.location - {0, 0, t3d_num(&a, "CollisionHeight", player_half_height(game))}, game),
-					destination = from_unreal(dest.location, game),
+					destination = from_unreal(dest.location - start_lift(game), game),
 					forward = forward_from_yaw(dest.rotation.y),
 				})
 			}   // one with no URL, or one to another level, is only a way in
