@@ -254,10 +254,11 @@ class_is_light :: proc(class: string) -> bool {
 @(private)
 build_light :: proc(b: ^Build, class: string, props: []Prop) {
 	// what a plain Light is when its properties say nothing: white, brightness 64, radius 64
+	// (UT2004 keeps both as floats)
 	light := levels.Imported_Light{
 		position = from_unreal(prop_vec(props, "Location"), b.game),
 		color = light_colour(prop_byte(props, "LightHue", 0), prop_byte(props, "LightSaturation", 255)),
-		brightness = light_brightness(prop_byte(props, "LightBrightness", 64), prop_byte(props, "LightRadius", 64), b.scale),
+		brightness = light_brightness(prop_byte(props, "LightBrightness", int(prop_float(props, "LightBrightness", 64))), prop_byte(props, "LightRadius", int(prop_float(props, "LightRadius", 64))), b.scale),
 	}
 	if strings.equal_fold(class, "Spotlight") {
 		light.aim = from_unreal_dir(rotate({1, 0, 0}, prop_rot(props, "Rotation")))

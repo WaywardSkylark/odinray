@@ -10,6 +10,7 @@ import "core:path/filepath"
 import "core:strings"
 import "core:sync"
 import "core:thread"
+import "core:time"
 import "src:games/quake"
 import "src:levels"
 import "src:trace"
@@ -111,9 +112,15 @@ export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 		return fmt.bprintf(buf, "Exporting...")
 	case .Done:
 		_ = msg   // the Level tab shows the message on its own line
-		// An Unreal level is a .t3d (and for UT99 a .unr) beside the name asked for, not a .bsp.
+		// An Unreal level is a .t3d and a .unr or .ut2 beside the name asked for, not a .bsp.
 		if stem := strings.trim_suffix(out, ".bsp"); !os.exists(out) && os.exists(fmt.tprintf("%s.t3d", stem)) {
-			if os.exists(fmt.tprintf("%s.unr", stem)) do return fmt.bprintf(buf, "Exported %s.unr, .t3d", filepath.base(stem))
+			// a scene exported for both games has both maps: the newer is this one
+			unr, unr_err := os.last_write_time_by_name(fmt.tprintf("%s.unr", stem))
+			ut2, ut2_err := os.last_write_time_by_name(fmt.tprintf("%s.ut2", stem))
+			if unr_err == nil || ut2_err == nil {
+				newer := ".ut2" if unr_err != nil || (ut2_err == nil && time.diff(unr, ut2) > 0) else ".unr"
+				return fmt.bprintf(buf, "Exported %s%s, .t3d", filepath.base(stem), newer)
+			}
 			return fmt.bprintf(buf, "Exported %s.t3d", filepath.base(stem))
 		}
 		return fmt.bprintf(buf, "Exported %s", filepath.base(out))
@@ -318,7 +325,7 @@ export_job_stop_requested :: proc() -> bool {
 
 // Snapshot the scene and level description on the main thread, then run the export on a
 // worker thread. Returns false if an export is already running or the thread cannot start.
-// bake: light Quake III and OpenArena lightmaps with odinray's raytracer (others ignore it).
+// bake: light Quake III and OpenArena lightmaps with odinray's raytracer (see bakes_light).
 export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game_dir: string, bake := false) -> bool {
 	export_job_poll(job)
 	if job.state.state == .Running do return false
@@ -341,7 +348,7 @@ export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game
 	job.marker_note = export_marker_note(s, context.allocator)
 	trace.bake_free(job.baker)
 	job.baker = nil
-	if bake && (game == "q3" || game == "oa") do job.baker = trace.bake_prepare(s)   // the scene as it is now
+	if bakes_light(game, bake) do job.baker = trace.bake_prepare(s)   // the scene as it is now
 	sync.mutex_lock(&job.mutex)
 	export_job_state_start(&job.state, out_path)
 	sync.atomic_store(&job.cancel_flag, false)

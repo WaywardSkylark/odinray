@@ -14,6 +14,8 @@ RF_LOAD_ALL      :: u32(0x00070000)   // for the client, the server and the edit
 RF_STANDALONE    :: u32(0x00080000)   // kept though nothing names it, as the game's own textures
 RF_EDITOR_ONLY   :: u32(0x00340000)   // brushes: not for the client nor the server
 PKG_ALLOW_DOWNLOAD :: u32(0x00000001)
+UE2_PACKAGE_FLAGS  :: u32(0x00000021)   // UT2004's own maps, as is the licensee number
+UE2_LICENSEE       :: u16(29)
 
 @(private)
 Write_Import :: struct {
@@ -35,10 +37,12 @@ Package_Writer :: struct {
 	name_at: map[string]int,   // by lower case: Unreal names ignore case
 	imports: [dynamic]Write_Import,
 	exports: [dynamic]Write_Export,
+	ue2:     bool,   // UT2004's format: structs as property lists, and its own header numbers
 }
 
-package_writer :: proc() -> Package_Writer {
+package_writer :: proc(ue2 := false) -> Package_Writer {
 	w := Package_Writer{
+		ue2 = ue2,
 		names = make([dynamic]string, 0, 256, context.temp_allocator),
 		name_at = make(map[string]int, 256, context.temp_allocator),
 		imports = make([dynamic]Write_Import, 0, 64, context.temp_allocator),
@@ -166,8 +170,8 @@ pw_bytes :: proc(w: ^Package_Writer, version: int) -> []u8 {
 	h := make([dynamic]u8, 0, HEADER, context.temp_allocator)
 	w_u32(&h, PACKAGE_TAG)
 	w_u16(&h, u16(version))
-	w_u16(&h, 0)   // licensee
-	w_u32(&h, PKG_ALLOW_DOWNLOAD)
+	w_u16(&h, UE2_LICENSEE if w.ue2 else 0)
+	w_u32(&h, UE2_PACKAGE_FLAGS if w.ue2 else PKG_ALLOW_DOWNLOAD)
 	w_i32(&h, len(w.names))
 	w_i32(&h, name_offset)
 	w_i32(&h, len(w.exports))
@@ -274,10 +278,26 @@ put_rotator :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name: string, pitch, ya
 
 // An actor's PointRegion: its zone's actor, BSP leaf and zone number.
 put_region :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name: string, zone_actor, leaf, zone: int) {
+	if w.ue2 {
+		in_struct := make([dynamic]u8, 0, 24, context.temp_allocator)
+		put_object(w, &in_struct, "Zone", zone_actor)
+		put_int(w, &in_struct, "iLeaf", leaf)
+		put_byte(w, &in_struct, "ZoneNumber", zone)
+		put_struct(w, o, name, "PointRegion", &in_struct)
+		return
+	}
 	prop_head(w, o, name, .Struct, index_size(zone_actor) + 5, "PointRegion")
 	w_index(o, zone_actor)
 	w_i32(o, leaf)
 	w_u8(o, u8(zone))
+}
+
+// UT2004's way with structs other than vectors, rotators and colours: a property list of its
+// own. in_struct holds the properties, not yet ended.
+put_struct :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name, struct_name: string, in_struct: ^[dynamic]u8) {
+	put_end(w, in_struct)
+	prop_head(w, o, name, .Struct, len(in_struct), struct_name)
+	append(o, ..in_struct[:])
 }
 
 put_end :: proc(w: ^Package_Writer, o: ^[dynamic]u8) {

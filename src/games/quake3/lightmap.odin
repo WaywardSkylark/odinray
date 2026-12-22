@@ -7,6 +7,7 @@ package quake3
 import "core:fmt"
 import "core:math"
 import "src:games/quake"
+import "src:levels"
 import "src:scene"
 
 LIGHTMAP_SIZE :: 128
@@ -27,15 +28,6 @@ Lightmap_Texel :: struct {
 Lm_Vert :: struct {
 	pos, normal: scene.Vec3,
 	st:          [2]f32,   // lightmap coordinates, 0..1 across the page
-}
-
-// Gives each point its light: one colour per point, linear, what a white matte surface there
-// would show. False stops the bake.
-Lightmap_Bake_Proc :: #type proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool
-
-Lightmap_Baker :: struct {
-	bake: Lightmap_Bake_Proc,
-	user: rawptr,
 }
 
 // The texel grid of one page. Each texel keeps the best candidate: inside a triangle beats the pad.
@@ -165,25 +157,9 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 	return texels, pages, true, ""
 }
 
-// How a baked colour is stored. The engine doubles lightmap values (its overbright shift), and a
-// texture is already in sRGB, so storing half the sRGB of the light makes texture x lightmap x 2
-// come out as the sRGB of colour x light: odinray's own picture. Light brighter than the byte can
-// hold is scaled down as a whole, keeping its colour, as q3map2 does.
-lightmap_rgb :: proc(c: scene.Vec3) -> [3]u8 {
-	enc :: proc(v: f32) -> f32 {
-		c := max(v, 0)
-		s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
-		return s * 0.5 * 255
-	}
-	v := [3]f32{enc(c.x), enc(c.y), enc(c.z)}
-	top := max(v[0], v[1], v[2])
-	if top > 255 do v *= 255 / top
-	return {u8(v[0] + 0.5), u8(v[1] + 0.5), u8(v[2] + 0.5)}
-}
-
 // Replace the BSP's lightmap texels with baked ones, in place. progress counts nothing itself:
 // the baker reports its own. Texels no surface covers keep q3map2's values.
-bake_lightmaps :: proc(data: []u8, baker: Lightmap_Baker) -> (ok: bool, message: string) {
+bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, message: string) {
 	texels, pages, found, why := lightmap_texels(data)
 	defer delete(texels)
 	if !found do return false, why
@@ -203,7 +179,7 @@ bake_lightmaps :: proc(data: []u8, baker: Lightmap_Baker) -> (ok: bool, message:
 	lm := data[lumps[LIGHTMAP_LUMP].offset:]
 	for t, i in texels {
 		at := t.page * LIGHTMAP_BYTES + (t.y * LIGHTMAP_SIZE + t.x) * 3
-		rgb := lightmap_rgb(colors[i])
+		rgb := levels.lightmap_rgb(colors[i])
 		lm[at + 0], lm[at + 1], lm[at + 2] = rgb[0], rgb[1], rgb[2]
 	}
 	return true, ""

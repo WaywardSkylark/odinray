@@ -175,16 +175,23 @@ unr_bake_lighting :: proc(t, rock: ^Bsp_Tree, surfs: []Unr_Surf, lights: []Unr_L
 		out.surf_map[si] = len(out.maps)
 		append(&out.maps, m)
 	}
+	leaf_lights(t, lights, &out.lights, out.leaf_lights)
+	return out
+}
+
+// The lights that reach each air leaf, added to list (whose place 0 is the empty list); first
+// gets where each leaf's own lights start.
+@(private)
+leaf_lights :: proc(t: ^Bsp_Tree, lights: []Unr_Light, list: ^[dynamic]int, first: []int) {
 	// shortcut: a leaf lists every light whose reach meets its box, walls or not; per-leaf visibility if actors glow through walls.
 	for box, li in t.leaf_box {
-		start := len(out.lights)
+		start := len(list)
 		for l in lights {
 			near := V3{clamp(l.at.x, box[0].x, box[1].x), clamp(l.at.y, box[0].y, box[1].y), clamp(l.at.z, box[0].z, box[1].z)}
-			if d := near - l.at; dot3(d, d) <= l.reach * l.reach do append(&out.lights, l.actor)
+			if d := near - l.at; dot3(d, d) <= l.reach * l.reach do append(list, l.actor)
 		}
-		if len(out.lights) == start do continue   // leaf_lights stays 0: the empty list
-		append(&out.lights, 0)
-		out.leaf_lights[li] = start
+		if len(list) == start do continue   // first stays 0: the empty list
+		append(list, 0)
+		first[li] = start
 	}
-	return out
 }

@@ -26,12 +26,12 @@ PF_SEMISOLID :: u32(0x20)   // solid, but cuts no other brush
 ROOM_SLAB :: f64(256)       // Unreal units: thickness of the rock around the room, for the CSG
 
 @(private)
-unr_path :: proc(out_dir, stem: string) -> string {
-	path, _ := filepath.join({out_dir, strings.concatenate({stem, ".unr"}, context.temp_allocator)}, context.temp_allocator)
+unr_path :: proc(out_dir, stem, ext: string) -> string {
+	path, _ := filepath.join({out_dir, strings.concatenate({stem, ext}, context.temp_allocator)}, context.temp_allocator)
 	return path
 }
 
-// Whether a .unr file was written here (and may be written over).
+// Whether a .unr or .ut2 file was written here (and may be written over).
 @(private)
 unr_written_here :: proc(path: string) -> bool {
 	data, err := os.read_entire_file(path, context.allocator)
@@ -62,6 +62,7 @@ Unr_Surf :: struct {
 	tex:        int,
 	flags:      u32,
 	lumel:      f64,   // Unreal units between lumels; 0: LUMEL_TEXELS of the texture
+	solid:      int,   // the level's solid it belongs to, -1 for the room
 }
 
 // A brush actor of the map and the polygons UnrealEd keeps for it (world space, outward).
@@ -87,39 +88,45 @@ Unr :: struct {
 	lights:     [dynamic]Unr_Light,
 	pool:       Weld_Pool,   // every corner written, so one shared by two brushes is one point
 	class_brush, class_model, class_polys: int,
+	game:       quake.Item_Game,
+	volume:     int,           // UT2004: the DefaultPhysicsVolume every actor names
+	brushes:    []Csg_Brush,   // the rock round the room and every solid, in the game's units
 }
 
-// The map's bytes (temp allocator); title names it in the game's map list.
-write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
-	game := quake.Item_Game.UT99
-	u := Unr{w = package_writer(), pool = make(Weld_Pool, context.temp_allocator)}
+// An empty map for a game: the writer, with the mark that says who wrote it, and the lists.
+@(private)
+unr_begin :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> Unr {
+	u := Unr{game = game, w = package_writer(game == .UT2004), pool = make(Weld_Pool, context.temp_allocator)}
 	w := &u.w
 	pw_name(w, UNR_MARK)
 	u.surfs = make([dynamic]Unr_Surf, 0, 256, context.temp_allocator)
 	u.actors = make([dynamic]int, 0, 64, context.temp_allocator)
 	u.lights = make([dynamic]Unr_Light, 0, len(lvl.lights), context.temp_allocator)
-	class_info := pw_class(w, "Engine", "LevelInfo")
-	class_level := pw_class(w, "Engine", "Level")
 	u.class_brush = pw_class(w, "Engine", "Brush")
 	u.class_model = pw_class(w, "Engine", "Model")
 	u.class_polys = pw_class(w, "Engine", "Polys")
+	return u
+}
+
+// Every material's picture as a texture inside the map, and one for the room's walls.
+@(private)
+unr_textures :: proc(u: ^Unr, lvl: ^levels.Level, title: string) {
 	tex_base := levels.asset_dir_for_stem(title)
 	sky := lvl.background_color
 	if sky == {} do sky = {0.4, 0.55, 0.85}
 	u.textures = make([]int, len(lvl.materials), context.temp_allocator)
-	u.world_tex = unr_material_texture(w, tex_name(tex_base, -1, game), levels.Material{color = sky})
-	for m, i in lvl.materials do u.textures[i] = unr_material_texture(w, tex_name(tex_base, i, game), m)
+	u.world_tex = unr_material_texture(&u.w, tex_name(tex_base, -1, .UT99), levels.Material{color = sky})
+	for m, i in lvl.materials do u.textures[i] = unr_material_texture(&u.w, tex_name(tex_base, i, .UT99), m)
+}
 
-	u.info = pw_export(w, class_info, "LevelInfo0", RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
-	summary := pw_export(w, pw_class(w, "Engine", "LevelSummary"), "LevelSummary", RF_LOAD_ALL | RF_PUBLIC)
-	level := pw_export(w, class_level, "MyLevel", RF_LOAD_ALL | RF_TRANSACTIONAL)
-	world := pw_export(w, u.class_model, "Model0", RF_LOAD_ALL | RF_TRANSACTIONAL)
-	world_polys := pw_export(w, u.class_polys, "Polys0", RF_LOAD_ALL | RF_TRANSACTIONAL)
-	append(&u.actors, u.info)
-
+// The world both games are given: the builder brush, the room carved out of the rock and every
+// solid, as brush actors and surfaces, and the BSP tree of the faces between rock and air.
+@(private)
+unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
+	game := u.game
 	// The builder brush, UnrealEd's red brush, is always the level's second actor.
 	builder := box_polys({-128, -128, -128}, {128, 128, 128})
-	append(&u.actors, unr_brush(&u, Unr_Brush{name = "Brush", polys = builder}, 0, 0))
+	append(&u.actors, unr_brush(u, Unr_Brush{name = "Brush", polys = builder}, 0, 0))
 
 	// The room around the level and the solids, as brushes and as the faces of the CSG.
 	lo, hi := scene.Vec3{-8, 0, -8}, scene.Vec3{8, 8, 8}
@@ -129,12 +136,14 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	room_hi := V3{f64(max(a.x, c.x)), f64(max(a.y, c.y)), f64(max(a.z, c.z))}
 	brushes := make([dynamic]Csg_Brush, 0, len(lvl.solids) + 6, context.temp_allocator)
 	room := box_polys(room_lo, room_hi)
-	room_actor := unr_brush(&u, Unr_Brush{name = "Brush1", oper = CSG_SUBTRACT, polys = room}, texels_per_unit(1, game), u.world_tex)
+	// UT2004 shows the room's walls as they are, for they stand for the sky.
+	sky := PF_UNLIT if game == .UT2004 else 0
+	room_actor := unr_brush(u, Unr_Brush{name = "Brush1", oper = CSG_SUBTRACT, polys = room, flags = sky}, texels_per_unit(1, game), u.world_tex)
 	append(&u.actors, room_actor)
 	for k in 0 ..< 6 {
 		slab := room_slab(room_lo, room_hi, k)
 		// the room brush's own corner as the texture's origin, as UnrealEd takes it from the brush
-		slab.polys[0].surf = unr_surf(&u, room_actor, k, Csg_Poly{pts = room[k].pts, plane = slab.polys[0].plane, surf = -1}, texels_per_unit(1, game), u.world_tex)
+		slab.polys[0].surf = unr_surf(u, room_actor, k, Csg_Poly{pts = room[k].pts, plane = slab.polys[0].plane, surf = -1}, texels_per_unit(1, game), u.world_tex, sky)
 		append(&brushes, slab)
 	}
 
@@ -152,13 +161,14 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		scale, tex := f32(1), u.world_tex
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
 		material := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
-		flags := unr_flags(material)
+		flags := unr_flags(material) if game == .UT99 else 0   // shortcut: glass is solid to the eye in UT2004, whose see-through walls need materials of its own kind
 		texels := texels_per_unit(scale, game)
-		actor := unr_brush(&u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
+		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
-			p.surf = unr_surf(&u, actor, i, p, texels, tex, flags)
+			p.surf = unr_surf(u, actor, i, p, texels, tex, flags)
+			u.surfs[p.surf].solid = si
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
 		if unr_shines(material) do for p in b.polys {
@@ -168,7 +178,8 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		}
 		append(&brushes, b)
 	}
-	faces := csg_faces(brushes[:])
+	u.brushes = brushes[:]
+	faces := csg_faces(u.brushes)
 	// The slabs' walls reach past the room's corners into the next slab; what is left outside the
 	// room is rock on both sides.
 	kept := make([dynamic]Csg_Poly, 0, len(faces), context.temp_allocator)
@@ -181,7 +192,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		if !outside do append(&kept, f)
 	}
 	glass := make([dynamic]Csg_Brush, 0, 8, context.temp_allocator)
-	for &b in brushes do if b.glass {
+	for &b in u.brushes do if b.glass {
 		s := u.surfs[b.polys[0].surf]
 		s.flags = PF_INVISIBLE | PF_SEMISOLID
 		b.unseen = len(u.surfs)
@@ -197,6 +208,25 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		for f in kept do if !f.glass do append(&rock, f)
 		u.rock = bsp_build(rock[:])
 	}
+}
+
+// The map's bytes (temp allocator); title names it in the game's map list.
+write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
+	game := quake.Item_Game.UT99
+	u := unr_begin(lvl, game)
+	w := &u.w
+	class_info := pw_class(w, "Engine", "LevelInfo")
+	class_level := pw_class(w, "Engine", "Level")
+	unr_textures(&u, lvl, title)
+
+	u.info = pw_export(w, class_info, "LevelInfo0", RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)
+	summary := pw_export(w, pw_class(w, "Engine", "LevelSummary"), "LevelSummary", RF_LOAD_ALL | RF_PUBLIC)
+	level := pw_export(w, class_level, "MyLevel", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	world := pw_export(w, u.class_model, "Model0", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	world_polys := pw_export(w, u.class_polys, "Polys0", RF_LOAD_ALL | RF_TRANSACTIONAL)
+	append(&u.actors, u.info)
+
+	unr_world(&u, lvl)
 
 	for l, i in lvl.lights {
 		bright, radius := unreal_light(l.brightness, game)
@@ -383,7 +413,7 @@ unr_metal_axes :: proc(plane: Bsp_Plane, lo, hi: V3) -> (base, u, v: V3) {
 unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
 	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
 	defer delete(tile)
-	if m.transmission > 0 {
+	if m.transmission > 0 && !w.ue2 {
 		opacity := quake3.q3_glass_opacity(m.transmission)
 		for &b, i in tile do if i % 4 != 3 do b = u8(f32(b) * opacity)
 	}
@@ -448,7 +478,7 @@ unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32, tex: int, fla
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
 	append(&u.surfs, Unr_Surf{
 		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
-		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex, flags = flags,
+		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex, flags = flags, solid = -1,
 	})
 	return len(u.surfs) - 1
 }
@@ -471,6 +501,7 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	put_object(w, o, "Level", u.info)
 	put_name(w, o, "Tag", "Brush")
 	put_region(w, o, "Region", u.info, -1, 0)
+	if w.ue2 do put_object(w, o, "PhysicsVolume", u.volume)
 	put_object(w, o, "Brush", model)
 	put_end(w, o)
 
@@ -492,9 +523,11 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	w_i32(o, 0)        // shared sides
 	w_i32(o, 0)        // zones
 	w_index(o, polys)
-	for _ in 0 ..< 6 do w_index(o, 0)   // lightmaps, their bits, bounds, hulls, leaves, lights
+	// lightmaps, their bits (these two not in UT2004), bounds, hulls, leaves, lights
+	for _ in 0 ..< (4 if w.ue2 else 6) do w_index(o, 0)
 	w_i32(o, 1)        // the root is outside
 	w_i32(o, 0)        // not linked
+	if w.ue2 do for _ in 0 ..< 3 do w_index(o, 0)   // sections, lightmaps, their pages
 
 	o = pw_data(w, polys)
 	put_end(w, o)
@@ -516,6 +549,10 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 		w_index(o, pw_name(w, "OUTSIDE"))
 		w_index(o, i)      // link
 		w_index(o, -1)     // brush polygon
+		if w.ue2 {
+			w_f32(o, UT2_LUMEL)
+			continue
+		}
 		w_u16(o, 0)
 		w_u16(o, 0)
 	}
@@ -525,6 +562,14 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 // A Scale of one with UnrealEd's shear axis, as every brush of the game's maps has.
 @(private)
 put_scale :: proc(w: ^Package_Writer, o: ^[dynamic]u8, name: string) {
+	if w.ue2 {
+		in_struct := make([dynamic]u8, 0, 40, context.temp_allocator)
+		put_vector(w, &in_struct, "Scale", {1, 1, 1})
+		put_float(w, &in_struct, "SheerRate", 0)
+		put_byte(w, &in_struct, "SheerAxis", 5)   // SHEER_ZX
+		put_struct(w, o, name, "Scale", &in_struct)
+		return
+	}
 	prop_head(w, o, name, .Struct, 17, "Scale")
 	w_vec(o, {1, 1, 1})
 	w_f32(o, 0)
@@ -544,6 +589,7 @@ unr_actor :: proc(u: ^Unr, class, name: string, at: scene.Vec3, pkg := "Engine",
 	put_name(w, o, "Tag", tag if tag != "" else class)
 	leaf := bsp_leaf_at(&u.tree, to_v3(at))
 	put_region(w, o, "Region", u.info, leaf, 1 if leaf >= 0 else 0)
+	if w.ue2 do put_object(w, o, "PhysicsVolume", u.volume)
 	put_vector(w, o, "Location", at)
 	return
 }
