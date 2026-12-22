@@ -1201,6 +1201,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
 	} else if editing {
 		draw_drawer(c, "EDIT", n.name if n != nil else "")
+	} else if build.on && panel_tab == build.tab {
+		draw_drawer(c, "BUILD", "Numbers you can change")
 	} else {
 		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
 	}
@@ -1215,8 +1217,11 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		return selected
 	}
 	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
+	if build.on && panel_tab != build.tab do build_close()
 	switch {
 	case !drawer_open || editing:   // folded: the drawer's controls take no clicks and show no tips
+	case build.on:
+		selected = build_tab(c, s, history, selected)
 	case panel_tab == panellayout.TAB_ADD && lathe.on:
 		selected = lathe_tab(c, s, history, selected)
 	case panel_tab == panellayout.TAB_ADD:

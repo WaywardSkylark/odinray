@@ -90,6 +90,7 @@ Mesh_Meta :: struct {
 	import_scale:      f32,
 	lightmap:          string,
 	loop:              bool,
+	recipe:            Recipe,
 }
 
 Mesh_Shape_Delta :: struct {
@@ -125,6 +126,7 @@ mesh_meta_from :: proc(m: ^Mesh) -> Mesh_Meta {
 		import_scale = m.import_scale,
 		lightmap = strings.clone(m.lightmap),
 		loop = m.loop,
+		recipe = recipe_clone(m.recipe),
 	}
 }
 
@@ -132,6 +134,7 @@ mesh_meta_from :: proc(m: ^Mesh) -> Mesh_Meta {
 mesh_meta_destroy :: proc(meta: ^Mesh_Meta) {
 	delete(meta.source)
 	delete(meta.lightmap)
+	recipe_destroy(&meta.recipe)
 	meta^ = {}
 }
 
@@ -193,6 +196,7 @@ mesh_shape_edit_bytes :: proc(e: Edit) -> int {
 	d := e.mesh_shape
 	n := size_of(Mesh_Shape_Delta)
 	n += len(d.meta_before.source) + len(d.meta_after.source) + len(d.meta_before.lightmap) + len(d.meta_after.lightmap)
+	n += recipe_bytes(d.meta_before.recipe) + recipe_bytes(d.meta_after.recipe)
 	n += mesh_array_delta_bytes(&d.positions)
 	n += mesh_array_delta_bytes(&d.corners)
 	n += mesh_array_delta_bytes(&d.faces)
@@ -244,6 +248,9 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	m.has_import_color = meta.has_import_color
 	m.import_scale = meta.import_scale
 	m.loop = meta.loop
+	recipe_destroy(&m.recipe)
+	m.recipe = recipe_clone(meta.recipe)
+	m.recipe.checked = 0
 	if m.lightmap != meta.lightmap {
 		delete(m.lightmap)
 		m.lightmap = strings.clone(meta.lightmap)

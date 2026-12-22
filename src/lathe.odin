@@ -99,7 +99,6 @@ lathe_overlay :: proc(view: ^raster.Target, s: ^scene.Scene) {
 	raster.draw_wire_of(view, s, &m, &ghost, LATHE_WIRE)
 }
 
-@(private = "file")
 pad_line :: proc(c: ^ui.Context, clip: ui.Rect, x0, y0, x1, y1: int, colour: u32) {
 	steps := max(abs(x1 - x0), abs(y1 - y0), 1)
 	for i in 0 ..= steps {

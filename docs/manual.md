@@ -194,6 +194,42 @@ Player starts, game items, the level room, jump pads and teleporters are in the 
   point out. The picture shows the spun shape as an orange wire where it will land; pick how
   many sides it has. **Done** (or Enter) makes it an editable mesh, closed at both ends, as one
   undo step; **Cancel** or Esc leaves without making anything.
+- **Build...**: copies, smooth shapes, pipes, springs and stairs. See [Build](#build).
+
+## Build
+
+**Build...** in the Add drawer, or in the Shape drawer beside **Look at it**, makes models from a few
+numbers that stay with the model: open Build again, even after the scene was saved and opened, and
+change them. Every change, or a whole drag, is one undo step.
+
+Make a new one:
+
+- **Pipe**: a pipe along points you draw. The pad looks straight down on it, a line for every unit:
+  click to add a point at the end, drag a point to move it. **Height** lifts the picked point (or the
+  last one) and **Remove** takes it out. **Flat** makes it a ribbon, like a road or a belt; without
+  **Curved** it goes straight from point to point.
+- **Spring**: a coiled wire: how many turns, how wide, how tall, how thick.
+- **Stairs**: a spiral stair. It is one step in a **Circle**, so its numbers are the circle's.
+
+Or build on the selected shape or model:
+
+- **Row**: copies in a line; X, Y and Z say how far each is from the last (Y above 0 climbs).
+- **Circle**: copies round a circle, all facing outwards. **Rise** lifts each above the last and **Turn**
+  says how far round they go: 360 is once round, less is an arc, more goes round again.
+- **Grid**: copies in rows, side to side and front to back.
+- **Smooth**: rounds the shape off, in three levels; each makes four times the faces.
+
+Row, Circle and Grid take each other's place on the one thing that is copied. Smooth starts from the
+model as it is, and so does everything after **Keep as is**, which fixes the numbers: a circle, kept,
+then a row gives a row of circles.
+
+Editing the model by hand (**Edit shape**, painting light on it, joining another to it) also fixes the
+numbers, and Build says so; undoing the edit brings them back. Changing a model's file in another
+program does too: the file's own faces are what odinray shows. A model with animation or bones can't
+be built on, and a model stops at about 200,000 faces.
+
+Built models are ordinary models: they save to OBJ and glTF and to the games' model files (MD2, MD3,
+MDL) as they look. Like every model they are left out of exported levels.
 
 ## Shape
 
@@ -799,9 +835,10 @@ comes back as it was.
 | Bones and keys | lost | kept | turned into frames | turned into frames | turned into frames |
 | Prelight's colours | lost | kept | lost | lost | lost |
 | Cut-outs and glowing groups | lost | kept | lost | lost | lost |
+| [Build](#build)'s numbers | kept | kept | lost | lost | lost |
 
 - glTF is what a changed model is saved as with its scene. Attachment points, playing frames, glowing
-  groups and inside-out cut-outs are odinray's own notes in the file, which other programs skip.
+  groups, inside-out cut-outs and Build's numbers are odinray's own notes in the file, which other programs skip.
 - A model file holds the model alone: where it stands in the scene, its turn and its size stay in the
   scene.
 - MD2 and MDL have no normals for the game's lighting: odinray writes the same one for every point.

@@ -586,10 +586,16 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		if choice != current do scene.set_tag(s, history, selected, names[choice] if choice > 0 else "")
 		ui.tooltip(c, X, panellayout.LOOK_Y, panellayout.ATTACH_W, panellayout.LOOK_H, "Attach at a tag on the parent mesh")
 	} else {
-		if ui.button(c, 146, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Look at it") {
+		look_w := W
+		if n := scene.find_node(s, selected); can_edit_shape(n) {
+			look_w = W / 2 - 1
+			if ui.button(c, ID_BUILD + 18, X + W / 2, panellayout.LOOK_Y, W - W / 2, panellayout.LOOK_H, "Build...") do build_open()
+			ui.tooltip(c, X + W / 2, panellayout.LOOK_Y, W - W / 2, panellayout.LOOK_H, "Copies in a row, a circle or a grid, or a smoother shape; and its numbers again later")
+		}
+		if ui.button(c, 146, X, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Look at it") {
 			request_focus(s, selected, c.w, c.h)
 		}
-		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
+		ui.tooltip(c, X, panellayout.LOOK_Y, look_w, panellayout.LOOK_H, "Point the camera at it (F)")
 	}
 	if n := scene.find_node(s, selected); n != nil {
 		if _, is_mesh := mesh_ref_of(n); is_mesh {   // where a round shape has its Sides
