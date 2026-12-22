@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Textures tab: the pictures on things. Picture puts a picture on a thing's material (from a
+// Surface's Picture part: the pictures on things. One picture puts a picture on a thing's material (from a
 // file, or drawn) and sets its Size; on a model it opens Places and Edit flat. Tiles puts tiles
 // from a small sheet on a model's faces (tab_tiles.odin).
 package main
@@ -13,30 +13,30 @@ import "src:ui"
 Texture_Kind :: enum { Picture, Tiles }
 texture_kind: Texture_Kind
 
-// Open the drawer on Textures, showing `kind`.
+// Open the drawer on Surface's Picture part, showing `kind`.
 textures_show :: proc(kind: Texture_Kind) {
-	show_tool(panellayout.TAB_TEXTURES)
+	surface_show(.Picture)
 	texture_kind = kind
 }
 
 // Whether a click on the model puts tiles on its faces.
-tiles_mode :: proc() -> bool { return panel_tab == panellayout.TAB_TEXTURES && texture_kind == .Tiles && !edit.on }
+tiles_mode :: proc() -> bool { return panel_tab == panellayout.TAB_SURFACE && surface_part == .Picture && texture_kind == .Tiles && !edit.on }
 
 textures_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
 	clip := ui.viewport(c)
 
-	// The card: Picture or Tiles along its top, then the thing, then what it needs.
+	// The card: One picture or Tiles along its top, then the thing, then what it needs.
 	card := ui.Rect{X, panellayout.PAINT_CARD_Y, W, panellayout.PAINT_CARD_H}
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
 	target := paint_target_of(s, n)
-	kinds := [Texture_Kind]string{.Picture = "Picture", .Tiles = "Tiles"}
+	kinds := [Texture_Kind]string{.Picture = "One picture", .Tiles = "Tiles"}
 	kind_tips := [Texture_Kind]string{
 		.Picture = "A picture on it: from a file or drawn, how big it shows, and where faces sit on it",
 		.Tiles   = "Put tiles from one small picture on faces, by clicking them",
 	}
-	kind_w := [Texture_Kind]int{.Picture = 46, .Tiles = card.w - 6 - ui.SHADOW - 46}
+	kind_w := [Texture_Kind]int{.Picture = 70, .Tiles = card.w - 6 - ui.SHADOW - 70}
 	kx := card.x + 3
 	for kind in Texture_Kind {
 		r := ui.Rect{kx, card.y + 2, kind_w[kind], 13}
@@ -58,7 +58,7 @@ textures_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 			if texture_kind == .Picture {
 				// Where the faces sit on the picture: the editor opens in place of the brush.
 				places := ui.Rect{fix.x, fix.y, (fix.w - 2) / 2, fix.h}
-				if ui.block_button(c, 297, places, "Places..." if !places_open else "Places: done", ui.COLORS.accent if places_open else ui.COLORS.button) {
+				if ui.block_button(c, 297, places, "Places..." if !places_open else "Done", ui.COLORS.accent if places_open else ui.COLORS.button) {
 					places_open = !places_open
 					if places_open {
 						flat.open = false

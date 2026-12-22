@@ -92,7 +92,7 @@ colour_radius :: proc(s: ^scene.Scene, point: scene.Vec3, view_w, view_h: int) -
 	return paint_size / 2 * 2 * tan_half * d / f32(max(view_h, 1))
 }
 
-// The Colours view of the Paint tab, below the card: the brush, then how Prelight bakes.
+// The Colours view of Surface > Paint, below the card: the brush, then how Prelight bakes.
 colours_panel :: proc(c: ^ui.Context) {
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W

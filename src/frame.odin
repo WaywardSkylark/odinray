@@ -52,7 +52,7 @@ want_game_press: bool      // the title bar's Game! (Cancel, Back) button, acted
 CEL_BAND_NAMES :: [scene.CEL_BANDS_MAX - scene.CEL_BANDS_MIN + 1]string{"2 bands", "3 bands", "4 bands", "5 bands"}
 
 // Widget ids for the frame, clear of the tools' own (which stay below 300).
-ID_TOOL :: 600       // 600..607
+ID_TOOL :: 600       // 600..606
 ID_UNDO :: 610
 ID_REDO :: 611
 ID_RENDER :: 612
@@ -555,8 +555,19 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, st.hint)
 				used = i + 1
 			}
-		case panellayout.TAB_LOOK:
-			if n != nil && int(n.material) < len(s.materials) {
+		case panellayout.TAB_SURFACE:
+			if surface_part != .Material {
+				// Paint, Edit flat and the tile sheet draw in the paint colour.
+				for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
+					sx := 6 + i * panellayout.PAINT_SWATCH_STEP
+					if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
+					sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
+					col := paint_swatch(i)
+					chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
+					if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
+					used_x = sx + panellayout.PAINT_SWATCH_STEP
+				}
+			} else if n != nil && int(n.material) < len(s.materials) {
 				for p, i in TRAY_PRESETS {
 					if i >= room do break
 					m := MATERIAL_PRESETS[p.preset]
@@ -567,16 +578,6 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, fmt.tprintf("Make it %s", MATERIAL_PRESET_NAMES[p.preset + 1]))
 					used = i + 1
 				}
-			}
-		case panellayout.TAB_PAINT, panellayout.TAB_TEXTURES:   // Edit flat and the tile sheet draw in the paint colour too
-			for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
-				sx := 6 + i * panellayout.PAINT_SWATCH_STEP
-				if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
-				sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
-				col := paint_swatch(i)
-				chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
-				if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
-				used_x = sx + panellayout.PAINT_SWATCH_STEP
 			}
 		case panellayout.TAB_SKY:
 			names := [3]string{"Draft", "Normal", "Fine"}
@@ -631,32 +632,18 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	switch panel_tab {
 	case panellayout.TAB_ADD:   return "Click in the pad to draw half an outline; it spins round the dotted line. Done makes it." if lathe.on else "Click a stamp to drop it where you're looking."
 	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; right-drag lifts it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
-	case panellayout.TAB_LOOK:  return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
-	case panellayout.TAB_PAINT:
-		if paint_kind == .Colours && paint_target_of(s, n) == .Paintable do return "Drag on the model to colour its corners; the colours blend across each face. Ctrl+Z undoes a stroke."
-		switch paint_target_of(s, n) {
-		case .None:        return "Click a thing in the picture to paint it."
-		case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."
-		case .Convertible: return "Press Make it paintable, then drag on it to paint."
-		case .Unpaintable: return "That can't take paint. Click a model or a plain shape."
+	case panellayout.TAB_SURFACE:
+		switch surface_part {
+		case .Material: return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
+		case .Picture:  return picture_hint(s, n)
+		case .Paint:    return paint_hint(s, n)
 		}
-	case panellayout.TAB_TEXTURES:
-		if texture_kind == .Tiles && tile_lay > 0 {
-			corner := [4]string{"", "top left", "top right", "bottom left"}
-			return fmt.tprintf("Lay flat: click on the model where the tile's %s corner goes. Esc stops.", corner[clamp(tile_lay, 1, 3)])
-		}
-		target := paint_target_of(s, n)
-		if texture_kind == .Tiles && target == .Paintable do return "Click a tile on the sheet, then click faces of the model. Drag across faces to tile a row."
-		if target == .None do return "Click a thing to put a picture or tiles on it."
-		if texture_kind == .Tiles && target == .Convertible do return "Press Make it paintable, then click its faces to tile them."
-		return "Put a picture on it from a file, or Draw one. Size sets how big it shows."
 	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
 	case panellayout.TAB_SKY:   return "Pick how good and how big, then press Render! Bigger takes longer."
 	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."
 	}
 	return ""
 }
-
 
 // A press that moves less than this many pixels before it is let go is a click, not a drag.
 GRAB_SLOP :: f32(4)
@@ -700,4 +687,29 @@ draw_name_tag :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID, 
 	ui.draw_border(c, clip, tag, ui.COLORS.border)
 	text_clip := ui.intersect(clip, {tag.x + 4, tag.y, tw, tag.h})
 	ui.text_at(c, text_clip, tag.x + 4, tag.y + 4, n.name, ui.COLORS.text)
+}
+
+// What the helper says in Surface's Paint part.
+paint_hint :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
+	if paint_kind == .Colours && paint_target_of(s, n) == .Paintable do return "Drag on the model to colour its corners; the colours blend across each face. Ctrl+Z undoes a stroke."
+	switch paint_target_of(s, n) {
+	case .None:        return "Click a thing in the picture to paint it."
+	case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."
+	case .Convertible: return "Press Make it paintable, then drag on it to paint."
+	case .Unpaintable: return "That can't take paint. Click a model or a plain shape."
+	}
+	return ""
+}
+
+// What the helper says in Surface's Picture part.
+picture_hint :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
+	if texture_kind == .Tiles && tile_lay > 0 {
+		corner := [4]string{"", "top left", "top right", "bottom left"}
+		return fmt.tprintf("Lay flat: click on the model where the tile's %s corner goes. Esc stops.", corner[clamp(tile_lay, 1, 3)])
+	}
+	target := paint_target_of(s, n)
+	if texture_kind == .Tiles && target == .Paintable do return "Click a tile on the sheet, then click faces of the model. Drag across faces to tile a row."
+	if target == .None do return "Click a thing to put a picture or tiles on it."
+	if texture_kind == .Tiles && target == .Convertible do return "Press Make it paintable, then click its faces to tile them."
+	return "Put a picture on it from a file, or Draw one. Size sets how big it shows."
 }

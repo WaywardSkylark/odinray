@@ -9,7 +9,8 @@ import "src:ui"
 
 @(test)
 paint_tab_rows_fit_above_the_panel_bottom :: proc(t: ^testing.T) {
-	testing.expectf(t, panellayout.PAINT_CARD_Y == panellayout.CONTENT_Y, "the Paint tab starts at the drawer's content row")
+	testing.expectf(t, panellayout.PAINT_CARD_Y == panellayout.SURFACE_Y && panellayout.SURFACE_Y >= panellayout.SURFACE_PART_Y + panellayout.SURFACE_PART_H + ui.SHADOW,
+		"the Paint part starts under Surface's part buttons")
 	testing.expect(t, panellayout.PAINT_FIX_H + 4 + 15 + ui.GLYPH_H + 4 <= panellayout.PAINT_CARD_H,
 		"the card holds its title, the thing's name and the Make it paintable button")
 	testing.expectf(t, panellayout.PAINT_CARD_Y + panellayout.PAINT_CARD_H <= panellayout.PAINT_COLOR_Y,
@@ -22,8 +23,8 @@ paint_tab_rows_fit_above_the_panel_bottom :: proc(t: ^testing.T) {
 		"the brush buttons clear Soft")
 	testing.expectf(t, panellayout.PAINT_SOFT_Y + panellayout.PAINT_ROW_H <= panellayout.PAINT_OPACITY_Y,
 		"Soft clears Opacity")
-	testing.expectf(t, panellayout.PAINT_OPACITY_Y + panellayout.PAINT_ROW_H <= panellayout.PANEL_BOTTOM,
-		"Opacity stays inside the drawer, got %d", panellayout.PAINT_OPACITY_Y + panellayout.PAINT_ROW_H)
+	testing.expectf(t, panellayout.PAINT_OPACITY_Y + panellayout.PAINT_ROW_H + ui.SHADOW + 2 <= panellayout.tray_top(panellayout.MIN_H, true),
+		"Opacity stays above the tray in the smallest window, got %d", panellayout.PAINT_OPACITY_Y + panellayout.PAINT_ROW_H)
 	testing.expect(t, ui.text_width("Make it paintable") <= panellayout.CONTENT_W - 12, "Make it paintable fits its button")
 }
 

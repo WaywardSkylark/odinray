@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Textures > Picture > Places: where faces sit on the model's picture. A view of the picture with
+// Surface > Picture > Places: where faces sit on the model's picture. A view of the picture with
 // the faces' outlines on it (the faces picked in edit mode, or every face but tiled ones), and
 // Turn, Flip, Bigger and Smaller for them; a drag on the view moves them, in whole grid steps.
 // Each action is one undo step.
@@ -160,9 +160,9 @@ places_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n
 	ui.tooltip(c, bx, gy, bw, 13, "A drag moves the places in steps of this many pixels of the picture; press for the next")
 
 	y := Y + VIEW + 4
-	ui.label(c, X, y + 2, "the faces picked in edit mode" if len(prelight_picks_for(s, mesh)) > 0 else "all faces (pick some with Tab)", true)
+	ui.label(c, X, y + 2, "the faces you picked" if len(prelight_picks_for(s, mesh)) > 0 else "all faces (Tab picks)", true)
 	y += 14
-	if ui.button(c, 296, X, y, W - ui.SHADOW, 18, "Done: back to the brush") do places_open = false
+	if ui.button(c, 296, X, y, W - ui.SHADOW, 18, "Done") do places_open = false
 }
 
 // A line between two texture positions, drawn on the view (white over a dark edge).

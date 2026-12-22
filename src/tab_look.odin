@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Look tab: the selected object's material.
+// Surface's Material part: the selected object's material.
 package main
 
 import "core:fmt"
@@ -14,7 +14,7 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	selected := selected
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
-	CY :: panellayout.CONTENT_Y
+	CY :: panellayout.SURFACE_Y
 	// Shapes can share a material: changing it changes all of them.
 	m := s.materials[n.material]
 	// A ready-made material in one pick, on the colour field's top row beside its swatch; the
@@ -36,29 +36,36 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	m.emission = m.color * glow
 	if m.transmission > 0 && m.ior < 1 do m.ior = 1.5   // glass needs a bending strength
 	// The pattern, then its Size under it. The slider is drawn first so the dropdown's list
-	// opens over it.
-	if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 100, W, 18, "Size", m.pattern.scale, 0.05, 4)
-	kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 80, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain", "Zigzag", "Picture"}, int(m.pattern.kind)))
-	ui.tooltip(c, X, y + 80, W, 18, "A pattern on top of the colour; Size under it scales it")
-	if kind != m.pattern.kind {
-		m.pattern.kind = kind
-		if m.pattern.scale <= 0 do m.pattern.scale = 1
-		if m.pattern.color_b == {} do m.pattern.color_b = m.color * 0.3   // a second colour that shows
-		if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22, 0}
+	// opens over it. A picture is in the Picture part, with its own Size: a button goes there.
+	if m.pattern.kind == .Picture {
+		if ui.button(c, 327, X, y + 80, W, 18, "Pattern: a picture...") do textures_show(.Picture)
+		ui.tooltip(c, X, y + 80, W, 18, "It has a picture on it: change it, or take it off, in the Picture part")
+	} else {
+		if m.pattern.kind != .None do m.pattern.scale = ui.slider(c, 68, X, y + 100, W, 18, "Size", m.pattern.scale, 0.05, 4)
+		kind := scene.Pattern_Kind(ui.dropdown(c, 80, X, y + 80, W, 18, {"Plain", "Checker", "Stripes", "Noise", "Terrain", "Zigzag"}, int(m.pattern.kind)))
+		ui.tooltip(c, X, y + 80, W, 18, "A pattern on top of the colour; Size under it scales it")
+		look_set_pattern(&m, kind)
 	}
-	// Pictures on the material are in Textures; this takes a beginner there.
-	if ui.button(c, 327, X, y + 122, W, 18, "Picture: in Textures...") do textures_show(.Picture)
-	ui.tooltip(c, X, y + 122, W, 18, "Put a picture from a file on it, or draw one, in the Textures tool")
 	scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed || ui.color_picking(c))   // one drag or picker, one undo step
 	shared := 0
 	for other in s.nodes do if other.material == n.material && !other.hidden do shared += 1
-	if shared > 1 && ui.button(c, 86, X, y + 142, W, 18, "Own copy") {
+	if shared > 1 && ui.button(c, 86, X, y + 122, W, 18, "Own copy") {
 		// The copy stays in the material list after an undo; unused materials cost nothing.
 		v := scene.node_values(n)
 		v.material = scene.add_material(s, m)
 		scene.set_node(s, history, n.id, v, false)
 	}
 	return selected
+}
+
+// Change the material's pattern to `kind`, with a second colour that shows.
+look_set_pattern :: proc(m: ^scene.Material, kind: scene.Pattern_Kind) {
+	if kind != m.pattern.kind {
+		m.pattern.kind = kind
+		if m.pattern.scale <= 0 do m.pattern.scale = 1
+		if m.pattern.color_b == {} do m.pattern.color_b = m.color * 0.3   // a second colour that shows
+		if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22, 0}
+	}
 }
 
 // Put the picture in file `path` on the node's material, in place of its pattern (one undo step).
@@ -89,7 +96,7 @@ look_new_picture :: proc(colour: scene.Vec3) -> u32 {
 	return scene.picture_intern(name)
 }
 
-// The Look tab's ready-made materials. The first name is the dropdown's resting label.
+// Surface > Material's ready-made materials. The first name is the dropdown's resting label.
 MATERIAL_PRESET_NAMES := [?]string{"Preset...", "Plastic", "Rubber", "Ceramic", "Chrome", "Steel", "Gold", "Bronze", "Copper", "Glass", "Obsidian", "Car paint", "Lamp"}
 MATERIAL_PRESETS := [?]scene.Material{
 	{color = {0.8, 0.15, 0.12}, roughness = 0.35, ior = 1.5},             // Plastic: a glossy coat over colour

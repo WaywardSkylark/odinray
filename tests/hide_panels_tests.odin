@@ -58,9 +58,9 @@ panels_fold_and_the_view_takes_their_room :: proc(t: ^testing.T) {
 	testing.expect(t, s1.drawer_folded, "the fold is remembered in the settings file")
 
 	// Any tool opens it, on that tool.
-	look := panellayout.tool_rect(panellayout.TAB_LOOK)
+	look := panellayout.tool_rect(panellayout.TAB_SURFACE)
 	sel = fold_click(&c, &s, &h, sel, look.x + look.w / 2, look.y + look.h / 2)
-	testing.expect(t, app.drawer_open && app.panel_tab == panellayout.TAB_LOOK, "a click on Look opens the drawer on Look")
+	testing.expect(t, app.drawer_open && app.panel_tab == panellayout.TAB_SURFACE, "a click on Surface opens the drawer on Surface")
 	testing.expect(t, app.view_area(W, H) == open, "and the view gives the room back")
 
 	// The tray: its v folds it to a strip; ^ on the strip brings it back.
@@ -92,10 +92,10 @@ panels_fold_and_the_view_takes_their_room :: proc(t: ^testing.T) {
 	}
 	app.drawer_open, app.tray_open = true, true
 
-	// What needs the drawer opens it: Draw... on Look switches to Paint, edit mode, a tool.
+	// What needs the drawer opens it: a link to another part, edit mode, a tool.
 	app.set_folds(drawer = false, tray = true, shelf = true)
-	app.show_tool(panellayout.TAB_PAINT)
-	testing.expect(t, app.drawer_open && app.panel_tab == panellayout.TAB_PAINT, "show_tool opens the drawer on its tool")
+	app.show_tool(panellayout.TAB_RIG)
+	testing.expect(t, app.drawer_open && app.panel_tab == panellayout.TAB_RIG, "show_tool opens the drawer on its tool")
 
 	// No settings file (as in every other test): folds change but nothing is written.
 	app.folds_settings_path = ""
