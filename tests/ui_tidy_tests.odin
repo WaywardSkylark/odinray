@@ -74,7 +74,4 @@ add_game_item_uses_the_chosen_kind :: proc(t: ^testing.T) {
 	id := app.add_game_item(&s, &h, kinds[5], {0, 0.5, 0})
 	item, ok := scene.find_node(&s, id).kind.(scene.Item)
 	testing.expect(t, ok && item.kind == kinds[5], "the node is the chosen pickup")
-	icon_w, _ := ui.icon_size(ui.icon_for("Game item"))
-	testing.expectf(t, icon_w + 3 + ui.display_width("Game item") + 6 <= panellayout.ADD_ITEM_BTN_W,
-		"Game item keeps the button font beside its dropdown (%d px)", panellayout.ADD_ITEM_BTN_W)
 }

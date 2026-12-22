@@ -198,10 +198,8 @@ ADD_LABEL_Y :: CONTENT_Y + 2
 ADD_IMPORT_Y :: CONTENT_Y + 12
 ADD_ROW_STEP :: 22
 ADD_PLAYER_Y :: ADD_IMPORT_Y + ADD_ROW_STEP   // Import whole player, else Player start
-ADD_GAME_ITEM_Y :: ADD_PLAYER_Y + ADD_ROW_STEP   // Game item, when Import whole player does not show
 ADD_BUTTON_H :: 18
-ADD_ITEM_BTN_W :: 78   // Game item, with the pickup dropdown beside it
-ADD_LAST_Y :: ADD_PLAYER_Y + 6 * ADD_ROW_STEP  // Lathe, when Import whole player shows
+ADD_LAST_Y :: ADD_PLAYER_Y + 2 * ADD_ROW_STEP  // Lathe, when Import whole player shows (Lamp, then Lathe)
 
 // Shape tab rows for a selected game item: position X/Y/Z, then Kind beside its dropdown, then
 // Delete. Items have no Scale, Turn or Tilt.
@@ -238,23 +236,36 @@ PANEL_TAB_BLURBS := [7]string{
 }
 PANEL_TAB_CONTENT_Y :: CONTENT_Y
 
-// Level tab rows. Everything fits between the content row and PANEL_BOTTOM.
+// Level tab rows. Everything fits between the content row and PANEL_BOTTOM. Under the game, a
+// Things | Export switch; each part has its own rows.
 LEVEL_GAME_Y :: CONTENT_Y
-LEVEL_GAME_LABEL_Y :: LEVEL_GAME_Y + 5   // "Game" sits beside its list, which leaves a row each for the two toggles
+LEVEL_GAME_LABEL_Y :: LEVEL_GAME_Y + 5   // "Game" sits beside its list
 LEVEL_GAME_LABEL_W :: 28
-LEVEL_LOOK_Y :: CONTENT_Y + 20           // Game look: glass as the chosen game shows it
-LEVEL_LIGHT_Y :: CONTENT_Y + 40          // Game light: an imported level in its own baked light
-LEVEL_FOLDER_Y :: CONTENT_Y + 61
+LEVEL_PART_Y :: CONTENT_Y + 20
+LEVEL_PART_H :: 16
+LEVEL_ROW_H :: 18
+// Things: the markers, then the game's items (a group list, the item list and Add), then Surface.
+LEVEL_START_Y :: CONTENT_Y + 40
+LEVEL_ROOM_Y :: CONTENT_Y + 60
+LEVEL_LINKS_Y :: CONTENT_Y + 80          // Jump pad | Teleporter
+LEVEL_ITEMS_LABEL_Y :: CONTENT_Y + 104
+LEVEL_GROUP_Y :: CONTENT_Y + 116
+LEVEL_ITEM_Y :: CONTENT_Y + 136         // the whole width: a game's own names are up to 19 letters
+LEVEL_ITEM_ADD_Y :: CONTENT_Y + 156
+// Export:
+LEVEL_LOOK_Y :: CONTENT_Y + 40           // Game look: glass as the chosen game shows it
+LEVEL_LIGHT_Y :: CONTENT_Y + 60          // Game light: an imported level in its own baked light
+LEVEL_FOLDER_Y :: CONTENT_Y + 81
 LEVEL_FOLDER_BTN_W :: 62
 LEVEL_FOLDER_PATH_Y :: LEVEL_FOLDER_Y + 5   // beside the Folder... button
-LEVEL_BAKE_Y :: CONTENT_Y + 82            // Light with odinray (Quake III Arena and OpenArena)
+LEVEL_BAKE_Y :: CONTENT_Y + 102            // Light with odinray (Quake III Arena and OpenArena)
 LEVEL_BAKE_H :: 16
-LEVEL_EXPORT_Y :: CONTENT_Y + 102
+LEVEL_EXPORT_Y :: CONTENT_Y + 122
 LEVEL_EXPORT_H :: 18
-LEVEL_STATUS_Y :: CONTENT_Y + 124
-LEVEL_DETAIL_Y :: CONTENT_Y + 134
-// Game surface for the selected plain shape, in its own row above Play.
-LEVEL_SURFACE_Y :: CONTENT_Y + 146
+LEVEL_STATUS_Y :: CONTENT_Y + 144
+LEVEL_DETAIL_Y :: CONTENT_Y + 154
+// Things: the game surface for the selected plain shape, under the items.
+LEVEL_SURFACE_Y :: CONTENT_Y + 180
 LEVEL_SURFACE_H :: 18
 LEVEL_SURFACE_LABEL_Y :: LEVEL_SURFACE_Y + 5
 LEVEL_SURFACE_LABEL_W :: 46

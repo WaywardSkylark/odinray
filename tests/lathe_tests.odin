@@ -122,7 +122,7 @@ lathe_drawer_draws_drags_removes_and_makes_one_undo_step :: proc(t: ^testing.T) 
 	pad := ui.Rect{X, app.LATHE_PAD_Y, W, app.LATHE_PAD_H}
 
 	// Add > Lathe... opens the lathe with the vase to start from.
-	sel := lathe_click(&c, &s, &h, 0, X + 10, panellayout.ADD_PLAYER_Y + 5 * panellayout.ADD_ROW_STEP + 9)
+	sel := lathe_click(&c, &s, &h, 0, X + 10, panellayout.ADD_PLAYER_Y + panellayout.ADD_ROW_STEP + 9)
 	testing.expect(t, app.lathe.on && len(app.lathe.points) == len(app.LATHE_STARTERS[0].outline), "Lathe... opens it with the vase")
 	testing.expectf(t, app.lathe.at == {2, 0, -1}, "it will land at the camera target, on the ground, got %v", app.lathe.at)
 
@@ -175,7 +175,7 @@ lathe_drawer_draws_drags_removes_and_makes_one_undo_step :: proc(t: ^testing.T) 
 	testing.expect(t, scene.undo(&s, &h) && scene.find_node(&s, sel).hidden, "one undo takes it away")
 
 	// Esc leaves without making anything.
-	sel = lathe_click(&c, &s, &h, 0, X + 10, panellayout.ADD_PLAYER_Y + 5 * panellayout.ADD_ROW_STEP + 9)
+	sel = lathe_click(&c, &s, &h, 0, X + 10, panellayout.ADD_PLAYER_Y + panellayout.ADD_ROW_STEP + 9)
 	testing.expect(t, app.lathe.on, "open again")
 	count := len(s.nodes)
 	c.text_input.cancel = true

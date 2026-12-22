@@ -2,8 +2,6 @@
 // Self-tests for the game-item Add row, Shape tab controls and viewport marker. No game data.
 package tests
 
-import "core:strings"
-import "core:sync"
 import "core:testing"
 import "src:panellayout"
 import "src:raster"
@@ -43,21 +41,13 @@ item_ui_count_color :: proc(pixels: []u32, color: u32) -> int {
 item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 	inner := panellayout.PANEL_W - 8
 
-	// Add tab: Game item sits under Player start and leaves Level room inside the panel.
+	// Add tab: Import, then Import whole player (for a player part), Lamp and Lathe.
 	testing.expectf(t, panellayout.ADD_IMPORT_Y + panellayout.ADD_BUTTON_H <= panellayout.ADD_PLAYER_Y,
-		"Import clears the player start row")
-	testing.expectf(t, panellayout.ADD_PLAYER_Y + panellayout.ADD_BUTTON_H <= panellayout.ADD_GAME_ITEM_Y,
-		"Player start clears the Game item row")
-	testing.expectf(t, panellayout.ADD_GAME_ITEM_Y + panellayout.ADD_BUTTON_H <= panellayout.ADD_LAST_Y,
-		"Game item clears the Level room row when Import whole player shows")
-	testing.expectf(t, panellayout.ADD_GAME_ITEM_Y + panellayout.ADD_ROW_STEP + panellayout.ADD_BUTTON_H <= panellayout.ADD_LAST_Y,
-		"Game item shifted down by Import whole player still clears Level room")
+		"Import clears the next row")
 	testing.expectf(t, panellayout.ADD_LAST_Y + panellayout.ADD_BUTTON_H <= panellayout.PANEL_BOTTOM,
 		"the last Add row fits above the panel bottom, got %d", panellayout.ADD_LAST_Y + panellayout.ADD_BUTTON_H)
 	testing.expectf(t, panellayout.PANEL_BOTTOM <= 360, "the panel bottom fits a 360 px window")
-	testing.expectf(t, panellayout.ADD_ROW_STEP == 22 && panellayout.ADD_BUTTON_H == 18,
-		"the Game item row uses the Add tab's 22 px step and 18 px buttons")
-	testing.expectf(t, ui.text_width("Game item") <= inner, "Game item label fits the panel inner width")
+	_ = inner
 
 	// Shape tab item rows: X/Y/Z, Kind dropdown, then Delete; no overlap and above Look at it.
 	testing.expectf(t, panellayout.ITEM_X_Y == panellayout.CONTENT_Y + 20 && panellayout.ITEM_Y_Y == panellayout.CONTENT_Y + 39 && panellayout.ITEM_Z_Y == panellayout.CONTENT_Y + 58,
@@ -96,80 +86,7 @@ item_ui_layout_rows_fit_360 :: proc(t: ^testing.T) {
 	}
 }
 
-@(private="file")
-item_ui_click_add_row :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, y: int) -> scene.Node_ID {
-	x := panellayout.CONTENT_X + panellayout.ADD_ITEM_BTN_W / 2   // the left part of a row: Game item sits beside its dropdown
-	my := y + panellayout.ADD_BUTTON_H / 2
-	item_ui_press(c, x, my)
-	_ = app.add_tab(c, s, h, 0, nil)
-	item_ui_release(c, x, my)
-	return app.add_tab(c, s, h, 0, nil)
-}
 
-// The tests that use the Add drawer's pickup choice (app.add_item_kind) take turns.
-@(private = "file")
-add_item_kind_lock: sync.Mutex
-
-@(test)
-item_ui_add_tab_game_item_and_existing_rows :: proc(t: ^testing.T) {
-	s: scene.Scene
-	defer scene.destroy(&s)
-	s.camera = scene.Camera{target = {3, 1, 5}, yaw = 0.4, pitch = 0.3, distance = 6, fov_y = 0.8}
-	h: scene.History
-	defer scene.history_destroy(&h)
-	canvas := item_ui_canvas_make(200, 360)
-	defer delete(canvas)
-	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
-
-	sync.mutex_lock(&add_item_kind_lock)
-	defer sync.mutex_unlock(&add_item_kind_lock)
-	old_import_len := app.import_len
-	old_edit_message := app.edit_message
-	old_kind := app.add_item_kind
-	app.import_len = 0
-	app.add_item_kind = 1   // Health: the drawer's pickup choice is shared, another test may have changed it
-	defer {
-		app.import_len = old_import_len
-		app.edit_message = old_edit_message
-		app.add_item_kind = old_kind
-	}
-
-	// Existing rows still work and are packed around the new Game item row.
-	player_id := item_ui_click_add_row(&c, &s, &h, panellayout.ADD_PLAYER_Y)
-	player := scene.find_node(&s, player_id)
-	testing.expect(t, player != nil, "Player start row still adds a node")
-	if player != nil {
-		_, is_player := player.kind.(scene.Player_Start)
-		testing.expect(t, is_player && player.xform.position.y == 0.75, "Player start sits above the floor")
-	}
-
-	item_y := panellayout.ADD_GAME_ITEM_Y
-	at_before := h.at
-	item_id := item_ui_click_add_row(&c, &s, &h, item_y)
-	item := scene.find_node(&s, item_id)
-	testing.expect(t, item != nil, "Game item row adds a node")
-	if item != nil {
-		kind, is_item := item.kind.(scene.Item)
-		testing.expect(t, is_item && kind.kind == .Health, "Game item starts as Health")
-		testing.expect(t, item.name == "Health", "the new node is named Health, got %s", item.name)
-		testing.expectf(t, item.xform.position == scene.Vec3{3, 0.5, 5},
-			"Health stands above the floor at the camera target, got %v", item.xform.position)
-	}
-	testing.expectf(t, h.at == at_before + 1, "adding an item is one undo step (at %d -> %d)", at_before, h.at)
-	testing.expect(t, strings.contains(c.tooltip_text, "pickup"), "the Game item row has a tooltip")
-	testing.expect(t, scene.undo(&s, &h), "undo removes the new item")
-	testing.expect(t, item != nil && item.hidden, "undone item is hidden")
-	testing.expect(t, scene.redo(&s, &h), "redo brings the item back")
-	testing.expect(t, item != nil && !item.hidden, "redone item is visible")
-	testing.expect(t, item_id != 0, "item has an id")
-
-	room_y := panellayout.ADD_GAME_ITEM_Y + panellayout.ADD_ROW_STEP
-	camera := s.camera
-	room_id := item_ui_click_add_row(&c, &s, &h, room_y)
-	room := scene.find_node(&s, room_id)
-	testing.expect(t, room != nil && room.name == "Room", "Level room row still works below Game item")
-	testing.expect(t, s.camera == camera, "adding keeps the view where it is")
-}
 
 @(test)
 item_ui_add_helper_placement_and_undo :: proc(t: ^testing.T) {
@@ -205,9 +122,8 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
 
 	// Open the Kind dropdown with a click on its control.
-	kind_x := panellayout.CONTENT_X + panellayout.ITEM_KIND_LABEL_W
-	kind_w := panellayout.PANEL_W - 8 - panellayout.ITEM_KIND_LABEL_W
-	control_x := kind_x + kind_w / 2
+	// the whole width: it lists the Level drawer's game's pickups (Quake's here) by their own names
+	control_x := panellayout.CONTENT_X + panellayout.CONTENT_W / 2
 	control_y := panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2
 	item_ui_press(&c, control_x, control_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
@@ -215,12 +131,12 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	testing.expect(t, c.open_id == 94, "the Kind dropdown opens")
 
-	// The list is too long to open under or over the control, so it stands where it fits whole;
-	// pick Rocket launcher.
+	// The whole list shows; pick the Rocket Launcher.
 	list := ui.dropdown_list_rect(&c, c.overlay)
-	testing.expectf(t, list.h == len(app.ITEM_KINDS) * ui.ROW_H, "the whole list shows: %d px", list.h)
+	choices, _ := app.item_kind_choices(s.level.game, .Health)
+	testing.expectf(t, list.h == len(choices) * ui.ROW_H, "the whole list shows: %d px", list.h)
 	rocket := 0
-	for k, i in app.ITEM_KINDS do if k == .Rocket_Launcher do rocket = i
+	for it, i in choices do if it.kind == .Rocket_Launcher do rocket = i
 	row_y := list.y + rocket * ui.ROW_H + ui.ROW_H / 2
 	row_x := list.x + 20
 	item_ui_press(&c, row_x, row_y)
@@ -235,7 +151,7 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	node = scene.find_node(&s, id)
 	kind, is_item := node.kind.(scene.Item)
 	testing.expect(t, is_item && kind.kind == .Rocket_Launcher, "choosing a row changes the item kind")
-	testing.expectf(t, node.name == "Rocket launcher", "changing kind renames the node, got %s", node.name)
+	testing.expectf(t, node.name == "Rocket Launcher", "changing kind renames the node, got %s", node.name)
 	testing.expectf(t, h.at == 3, "kind change and rename are recorded together as one action (at %d)", h.at)
 
 	testing.expect(t, scene.undo(&s, &h), "one undo works")
@@ -247,7 +163,7 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 	testing.expect(t, scene.redo(&s, &h), "redo works")
 	node = scene.find_node(&s, id)
 	kind, is_item = node.kind.(scene.Item)
-	testing.expect(t, is_item && kind.kind == .Rocket_Launcher && node.name == "Rocket launcher",
+	testing.expect(t, is_item && kind.kind == .Rocket_Launcher && node.name == "Rocket Launcher",
 		"redo restores the new kind and name")
 }
 
@@ -286,7 +202,7 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	item_ui_clear_pointer(&c)
 	scale_before := node.xform.scale
 	rot_before := node.xform.rotation
-	// Where Scale and Tilt used to sit; the Kind row only has a label at its left.
+	// Where Scale and Tilt used to sit; the Kind row is a list the whole width now.
 	for y in ([2]int{panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2, panellayout.CONTENT_Y + 115}) {
 		item_ui_press(&c, panellayout.CONTENT_X + 6, y)
 		_ = app.shape_tab(&c, &s, &h, id, node)
@@ -299,6 +215,7 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	testing.expect(t, node.xform.scale == scale_before, "item Scale is unchanged")
 	testing.expect(t, node.xform.rotation == rot_before, "item Turn and Tilt are unchanged")
 	testing.expectf(t, h.at == at_before, "those drags add no undo step, at %d", h.at)
+	c.open_id, c.overlay.active, c.modal = 0, false, false   // a press on the Kind row opened its list
 
 	// Delete uses remove_node and is undoable.
 	item_ui_clear_pointer(&c)
@@ -387,59 +304,4 @@ item_ui_raster_marker_groups_selection_and_hash :: proc(t: ^testing.T) {
 	testing.expectf(t, hit == box, "the raytracer ignores the item in front of the box (hit %d, box %d)", hit, box)
 }
 
-// One press and release on the Add drawer, with the dropdown list drawn over it as the frame does;
-// returns the thing added, if any.
-@(private = "file")
-item_ui_add_click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, x, y: int) -> scene.Node_ID {
-	frame :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History) -> scene.Node_ID {
-		c.modal = false   // as the main loop starts each frame: only the open list itself blocks
-		sel := app.add_tab(c, s, h, 0, nil)
-		ui.overlays(c)
-		return sel
-	}
-	item_ui_press(c, x, y)
-	a := frame(c, s, h)
-	item_ui_release(c, x, y)
-	b := frame(c, s, h)
-	item_ui_clear_pointer(c)
-	last := frame(c, s, h)
-	return a if a != 0 else b if b != 0 else last
-}
 
-// Choosing a pickup and pressing Game item adds that pickup, each time the choice changes:
-// Rocket launcher, then Armor, then Health.
-@(test)
-item_ui_add_kind_choice_follows_each_change :: proc(t: ^testing.T) {
-	s: scene.Scene
-	defer scene.destroy(&s)
-	h: scene.History
-	defer scene.history_destroy(&h)
-	canvas := item_ui_canvas_make(200, 360)
-	defer delete(canvas)
-	c := ui.Context{framebuffer = canvas, w = 200, h = 360, pointer = {x = -1, y = -1}}
-	sync.mutex_lock(&add_item_kind_lock)
-	defer sync.mutex_unlock(&add_item_kind_lock)
-	old_kind, old_import := app.add_item_kind, app.import_len
-	app.add_item_kind, app.import_len = 1, 0
-	defer app.add_item_kind, app.import_len = old_kind, old_import
-
-	X :: panellayout.CONTENT_X
-	W :: panellayout.CONTENT_W
-	y := panellayout.ADD_GAME_ITEM_Y
-	kind_x := X + panellayout.ADD_ITEM_BTN_W + 2
-	kind_w := W - panellayout.ADD_ITEM_BTN_W - 2
-	kinds := app.ITEM_KINDS
-	for want in ([3]scene.Item_Kind{.Rocket_Launcher, .Armor, .Health}) {
-		row := -1
-		for k, i in kinds do if k == want do row = i
-		item_ui_add_click(&c, &s, &h, kind_x + kind_w / 2, y + panellayout.ADD_BUTTON_H / 2)   // open the list
-		list := ui.dropdown_list_rect(&c, c.overlay)   // too long to open under the button: it stands where it fits
-		item_ui_add_click(&c, &s, &h, list.x + 10, list.y + row * ui.ROW_H + ui.ROW_H / 2)   // choose
-		id := item_ui_add_click(&c, &s, &h, X + 10, y + panellayout.ADD_BUTTON_H / 2)   // Game item
-		n := scene.find_node(&s, id)
-		item: scene.Item
-		is_item := false
-		if n != nil do item, is_item = n.kind.(scene.Item)
-		testing.expectf(t, is_item && item.kind == want, "Game item adds %v, got %v", want, item.kind)
-	}
-}

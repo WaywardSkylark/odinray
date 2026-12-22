@@ -157,7 +157,7 @@ shape_reference_toggle :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.
 }
 
 // Change a game item's kind and rename the node to its display name as one undo action.
-set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, kind: scene.Item_Kind) {
+set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, kind: scene.Item_Kind, name := "") {
 	n := scene.find_node(s, id)
 	if n == nil do return
 	item, is_item := n.kind.(scene.Item)
@@ -166,7 +166,7 @@ set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 	v := scene.node_values(n)
 	v.kind = scene.Node_Kind(scene.Item{kind = kind})
 	scene.set_node(s, history, id, v)
-	scene.rename_step(s, history, id, scene.item_display_name(kind))
+	scene.rename_step(s, history, id, name if name != "" else scene.item_display_name(kind))
 	scene.one_action(history, from)
 }
 
@@ -438,23 +438,16 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			// Dragging a position field is one undo step. The kind dropdown comes after, so its
 			// kind and rename edits build on the position already set.
 			scene.set_node(s, history, selected, v, dragging = c.pointer.down && !c.pointer.pressed)
-			names := make([dynamic]string, context.temp_allocator)
-			kinds := ITEM_KINDS
-			current := 0
-			for kind in kinds {
-				if kind == item.kind do current = len(names)
-				append(&names, scene.item_display_name(kind))
-			}
-			ui.label(c, X, panellayout.ITEM_KIND_Y + (panellayout.ITEM_ROW_H - ui.GLYPH_H) / 2,
-				panellayout.ITEM_KIND_LABEL)
-			kind_w := W - panellayout.ITEM_KIND_LABEL_W
-			choice := ui.dropdown(c, 94, X + panellayout.ITEM_KIND_LABEL_W, panellayout.ITEM_KIND_Y,
-				kind_w, panellayout.ITEM_ROW_H, names[:], current)
-			if choice != current && choice >= 0 && choice < len(kinds) {
-				set_item_kind(s, history, selected, kinds[choice])
+			// The Level drawer's game's pickups, under its own names (item_list.odin), the whole width.
+			items, current := item_kind_choices(s.level.game, item.kind)
+			names := make([dynamic]string, 0, len(items), context.temp_allocator)
+			for it in items do append(&names, it.name)
+			choice := ui.dropdown(c, 94, X, panellayout.ITEM_KIND_Y, W, panellayout.ITEM_ROW_H, names[:], current)
+			if choice != current && choice >= 0 && choice < len(items) {
+				set_item_kind(s, history, selected, items[choice].kind, items[choice].name)
 			}
 			ui.tooltip(c, X, panellayout.ITEM_KIND_Y, W, panellayout.ITEM_ROW_H,
-				"Health, armor, weapon or ammo pickup for exported levels")
+				fmt.tprintf("Kind: which %s pickup this is (the Level drawer's game)", game_display_name(game_code_for_index(s.level.game))))
 		} else {
 			is_plane := false
 			if is_shape {
