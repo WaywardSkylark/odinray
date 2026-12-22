@@ -619,9 +619,9 @@ below for what goes in it.
   Every game has no collision. Quake also has water; Quake II ladder, water and slick; Quake III
   Arena and OpenArena water and slick. The export says which it left out.
 - **Models** go into every game's level as walls. Each loose piece of a model has to be closed (no
-  holes in its skin), must not bend inwards, and can have up to 64 sides; a model has up to 256
-  pieces. A ring of pillars made with Build fits. A model that doesn't is left out, and the export
-  names it and says why. A model's walls take its material's colour, not its own pictures.
+  holes in its skin), with its faces looking outwards. A piece that bends inwards is cut into convex
+  parts, up to 64, and a model has up to 256 parts of up to 64 sides each. A model that doesn't fit
+  is left out, and the export names it and says why. A model's walls take its material's colour, not its own pictures.
 
 **Export**:
 

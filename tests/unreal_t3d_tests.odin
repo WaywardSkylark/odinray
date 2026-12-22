@@ -460,6 +460,10 @@ starts_and_arrivals_are_lifted_to_stand :: proc(t: ^testing.T) {
 	lvl.teleports[0].destination.y = stood.y + 2
 	_, arrivals = unreal.lift_players(&lvl)
 	testing.expect(t, arrivals == 0, "in the air it stays")
+	for &solid in lvl.solids do solid.surface = .No_Collision
+	lvl.spawns[0].position.y -= 0.3
+	starts, _ = unreal.lift_players(&lvl)
+	testing.expect(t, starts == 0, "nobody stands on what is walked through")
 
 	// In both games the player's whole height is then clear of the floor.
 	for game in ([]quake.Item_Game{.UT99, .UT2004}) {

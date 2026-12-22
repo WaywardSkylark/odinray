@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // A model as convex solids, so every game takes it like any wall: each loose piece of it that is
-// closed and convex is one solid.
+// closed and convex is one solid, and one that bends inwards is cut into some.
 package levels
 
 import "core:fmt"
@@ -38,9 +38,10 @@ add_model :: proc(l: ^Level, xf: scene.Transform, m: ^scene.Mesh, material: int,
 	// apart so; a model whose faces share no points (many files') needs them joined by place.
 	own := make([]u32, len(pts), context.temp_allocator)
 	for &v, i in own do v = u32(i)
+	mirrored := xf.scale.x * xf.scale.y * xf.scale.z < 0
 	solids: []Solid
-	if solids, why = model_solids(m, at, same, own, material, surface); why != "" {
-		if solids, why = model_solids(m, at, same, same, material, surface); why != "" do return why
+	if solids, why = model_solids(m, at, same, own, mirrored, material, surface); why != "" {
+		if solids, why = model_solids(m, at, same, same, mirrored, material, surface); why != "" do return why
 	}
 	for solid in solids do record_solid(l, solid)
 	for p in at do include_point(l, p)
@@ -48,12 +49,15 @@ add_model :: proc(l: ^Level, xf: scene.Transform, m: ^scene.Mesh, material: int,
 	return ""
 }
 
+// A face's corners, without repeated points.
+@(private = "file")
+Outline :: struct { first, count, face: int }
+
 // The model's pieces as solids: corners at the points `at`, of which same[vertex] is a vertex's, and
 // joined into pieces where their link[vertex] is the same.
 @(private = "file")
-model_solids :: proc(m: ^scene.Mesh, at: []scene.Vec3, same, link: []u32, material: int, surface: scene.Game_Surface) -> (out: []Solid, why: string) {
+model_solids :: proc(m: ^scene.Mesh, at: []scene.Vec3, same, link: []u32, mirrored: bool, material: int, surface: scene.Game_Surface) -> (out: []Solid, why: string) {
 	// the faces without repeated points, and the loose pieces they make
-	Outline :: struct { first, count: int }
 	corners := make([dynamic]u32, 0, len(m.corners), context.temp_allocator)
 	links := make([dynamic]u32, 0, len(m.corners), context.temp_allocator)   // each corner's link
 	outlines := make([dynamic]Outline, 0, len(m.faces), context.temp_allocator)
@@ -67,7 +71,7 @@ model_solids :: proc(m: ^scene.Mesh, at: []scene.Vec3, same, link: []u32, materi
 		}
 		return i
 	}
-	for f in m.faces {
+	for f, face in m.faces {
 		first := len(corners)
 		for c in m.corners[f.first:][:f.count] {
 			v := same[c.vertex]
@@ -84,7 +88,7 @@ model_solids :: proc(m: ^scene.Mesh, at: []scene.Vec3, same, link: []u32, materi
 			resize(&links, first)
 			continue
 		}
-		append(&outlines, Outline{first, len(corners) - first})
+		append(&outlines, Outline{first, len(corners) - first, face})
 		for v in links[first + 1:] do joined[top(joined, v)] = top(joined, links[first])
 	}
 	if len(outlines) == 0 do return nil, "it has no faces"
@@ -120,43 +124,87 @@ model_solids :: proc(m: ^scene.Mesh, at: []scene.Vec3, same, link: []u32, materi
 	if open > 0 do return nil, fmt.tprintf("it isn't closed: %d open %s", open, "edge" if open == 1 else "edges")
 	if crowded > 0 do return nil, fmt.tprintf("%d %s more than two faces", crowded, "edge joins" if crowded == 1 else "edges join")
 
-	solids := make([dynamic]Solid, 0, len(pieces), context.temp_allocator)
-	for piece in pieces {
-		solid := Solid{material = material, surface = surface}
-		lo, hi, middle := at[piece.points[0]], at[piece.points[0]], scene.Vec3{}
-		for v in piece.points {
-			lo, hi = linalg.min(lo, at[v]), linalg.max(hi, at[v])
-			middle += at[v] / f32(len(piece.points))
-		}
-		// how far a point may stand out of a face and the piece still count as convex
-		slack := clamp(linalg.length(hi - lo) * 5e-4, 5e-4, 4e-3)
+	// each piece's triangles, and which way they look
+	pos := make([]scene.Vec3, len(same), context.temp_allocator)
+	for &p, i in pos do p = at[same[i]]
+	skins := make([][]scene.Vec3, len(pieces), context.temp_allocator)
+	outwards, inwards := 0, 0
+	for piece, k in pieces {
+		skin := make([dynamic]scene.Vec3, 0, len(piece.faces) * 6, context.temp_allocator)
+		volume := f64(0)
 		for fi in piece.faces {
-			o := outlines[fi]
-			outline := corners[o.first:][:o.count]
-			// a bent face is taken as its triangles
-			flat := true
-			n, mid := outline_plane(at, outline)
-			for v in outline do if abs(maths.dot(at[v] - mid, n)) > slack do flat = false
-			if flat {
-				if !add_plane(&solid, n, mid, middle, slack) do return nil, too_round()
-				continue
-			}
-			for k in 1 ..< o.count - 1 {
-				tri := [3]u32{outline[0], outline[k], outline[k + 1]}
-				tn, tm := outline_plane(at, tri[:])
-				if !add_plane(&solid, tn, tm, middle, slack) do return nil, too_round()
+			f := m.faces[outlines[fi].face]
+			tris := make([]u32, int(f.count - 2) * 3, context.temp_allocator)
+			for t in 0 ..< scene.mesh_face_triangles(m^, pos, f, tris) {
+				p := [3]scene.Vec3{pos[m.corners[tris[t * 3]].vertex], pos[m.corners[tris[t * 3 + 1]].vertex], pos[m.corners[tris[t * 3 + 2]].vertex]}
+				if mirrored do p[1], p[2] = p[2], p[1]
+				append(&skin, p[0], p[1], p[2])
+				volume += f64(maths.dot(p[0] - at[piece.points[0]], maths.cross(p[1] - p[0], p[2] - p[0])))
 			}
 		}
-		for f in solid.faces[:solid.face_count] {
-			if maths.dot(f.point - middle, f.normal) < slack do return nil, "a piece of it is flat"
-			for v in piece.points do if maths.dot(at[v] - f.point, f.normal) > slack do return nil, "a piece of it is hollow or bends inwards"
+		skins[k] = skin[:]
+		if volume > 0 {
+			outwards += 1
+		} else if volume < 0 {
+			inwards += 1
 		}
-		if solid.face_count < 4 do return nil, "a piece of it is flat"
-		append(&solids, solid)
+	}
+	if inwards > 0 {
+		if outwards == 0 do return nil, "its faces look inwards"
+		// a hollow in it, perhaps: all pieces are cut as one
+		all := make([dynamic]scene.Vec3, 0, 1024, context.temp_allocator)
+		for skin in skins do append(&all, ..skin)
+		if out, why = cut_convex(all[:], material, surface); why != "" do return nil, "some of its faces look inwards"
+		return out, ""
+	}
+
+	solids := make([dynamic]Solid, 0, len(pieces), context.temp_allocator)
+	for piece, k in pieces {
+		if solid, ok := convex_solid(at, corners[:], outlines[:], piece.faces[:], piece.points[:]); ok {
+			solid.material, solid.surface = material, surface
+			append(&solids, solid)
+		} else {
+			parts, bad := cut_convex(skins[k], material, surface)
+			if bad != "" do return nil, bad
+			append(&solids, ..parts)
+		}
+		if len(solids) > MODEL_SOLIDS_MAX do return nil, fmt.tprintf("it takes more than %d convex parts", MODEL_SOLIDS_MAX)
 	}
 	return solids[:], ""
+}
 
-	too_round :: proc() -> string { return fmt.tprintf("a piece of it has more than %d sides", MAX_SOLID_FACES) }
+// A closed piece as one solid, when it is convex: no point stands out of a face.
+@(private = "file")
+convex_solid :: proc(at: []scene.Vec3, corners: []u32, outlines: []Outline, faces: []int, points: []u32) -> (solid: Solid, ok: bool) {
+	lo, hi, middle := at[points[0]], at[points[0]], scene.Vec3{}
+	for v in points {
+		lo, hi = linalg.min(lo, at[v]), linalg.max(hi, at[v])
+		middle += at[v] / f32(len(points))
+	}
+	// how far a point may stand out of a face and the piece still count as convex
+	slack := clamp(linalg.length(hi - lo) * 5e-4, 5e-4, 4e-3)
+	for fi in faces {
+		o := outlines[fi]
+		outline := corners[o.first:][:o.count]
+		// a bent face is taken as its triangles
+		flat := true
+		n, mid := outline_plane(at, outline)
+		for v in outline do if abs(maths.dot(at[v] - mid, n)) > slack do flat = false
+		if flat {
+			add_plane(&solid, n, mid, middle, slack) or_return
+			continue
+		}
+		for k in 1 ..< o.count - 1 {
+			tri := [3]u32{outline[0], outline[k], outline[k + 1]}
+			tn, tm := outline_plane(at, tri[:])
+			add_plane(&solid, tn, tm, middle, slack) or_return
+		}
+	}
+	for f in solid.faces[:solid.face_count] {
+		if maths.dot(f.point - middle, f.normal) < slack do return
+		for v in points do if maths.dot(at[v] - f.point, f.normal) > slack do return
+	}
+	return solid, solid.face_count >= 4
 }
 
 // An outline's Newell normal (zero when it has no area) and its middle.

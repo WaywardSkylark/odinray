@@ -127,13 +127,60 @@ a_model_that_cant_be_solid_is_named :: proc(t: ^testing.T) {
 	append(&flag.groups, strings.clone("part"))
 	_ = scene.mesh_add_face(&flag, {0, 1, 2}, nil, 0)
 	add_model_node(&s, "Flag", flag, {3, 1, 0})
-	dented := scene.mesh_box({1, 1, 1})
-	for &p in dented.positions do if p.x > 0 && p.y > 0 && p.z > 0 do p = {0.1, 0.1, 0.1}
-	add_model_node(&s, "Dent", dented, {6, 1, 0})
+	inside := scene.mesh_box({4, 4, 4})
+	for f in inside.faces do for k in 0 ..< f.count / 2 {
+		a, b := &inside.corners[f.first + k], &inside.corners[f.first + f.count - 1 - k]
+		a^, b^ = b^, a^
+	}
+	add_model_node(&s, "Room", inside, {6, 1, 0})
 	l := levels.describe_scene(&s)
 	defer levels.destroy_level(&l)
 	testing.expect_value(t, len(l.solids), 0)
-	for part in ([]string{"models left out: ", "Crate (it isn't closed: 4 open edges)", "Flag (it isn't closed: 3 open edges)", "Dent (a piece of it is hollow or bends inwards)"}) {
+	for part in ([]string{"models left out: ", "Crate (it isn't closed: 4 open edges)", "Flag (it isn't closed: 3 open edges)", "Room (its faces look inwards)"}) {
 		testing.expectf(t, strings.contains(l.skipped_message, part), "%q is in %q", part, l.skipped_message)
 	}
+}
+
+@(test)
+models_that_bend_inwards_are_cut_into_solids :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	scene.add_material(&s, {color = {0.7, 0.2, 0.2}, roughness = 1})
+	// a cross-shaped floor plan, two units high: one face of twelve corners below and above
+	OUTLINE :: [12][2]f32{{1, -3}, {1, -1}, {3, -1}, {3, 1}, {1, 1}, {1, 3}, {-1, 3}, {-1, 1}, {-3, 1}, {-3, -1}, {-1, -1}, {-1, -3}}
+	cross: scene.Mesh
+	append(&cross.groups, strings.clone("part"))
+	bottom, top: [12]u32
+	for p, i in OUTLINE {
+		append(&cross.positions, scene.Vec3{p.x, 0, p.y}, scene.Vec3{p.x, 2, p.y})
+		bottom[i], top[11 - i] = u32(i * 2), u32(i * 2 + 1)
+	}
+	_ = scene.mesh_add_face(&cross, bottom[:], nil, 0)
+	_ = scene.mesh_add_face(&cross, top[:], nil, 0)
+	for i in 0 ..< u32(12) {
+		n := (i + 1) % 12
+		_ = scene.mesh_add_face(&cross, {i * 2, i * 2 + 1, n * 2 + 1, n * 2}, nil, 0)
+	}
+	id := add_model_node(&s, "Cross", cross, {0, 0, 0})
+	for mirror in ([]f32{1, -1}) {
+		scene.find_node(&s, id).xform.scale = {mirror, 1, 1}
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		testing.expect_value(t, l.skipped_message, "")
+		testing.expectf(t, len(l.solids) >= 3 && len(l.solids) <= 5, "a cross is a few boxes: %d", len(l.solids))
+		for x in -3 ..= 3 do for z in -3 ..= 3 {
+			p := scene.Vec3{f32(x) + 0.1, 1, f32(z) + 0.1}
+			want := (abs(p.x) < 1 && abs(p.z) < 3) || (abs(p.z) < 1 && abs(p.x) < 3)
+			testing.expectf(t, solid_at(&l, p) == want, "solid at %v: %v", p, want)
+		}
+	}
+
+	dented := scene.mesh_box({1, 1, 1})
+	for &p in dented.positions do if p.x > 0 && p.y > 0 && p.z > 0 do p = {0.1, 0.1, 0.1}
+	scene.find_node(&s, id).hidden = true
+	add_model_node(&s, "Dent", dented, {6, 1, 0})
+	l := levels.describe_scene(&s)
+	defer levels.destroy_level(&l)
+	testing.expect(t, l.skipped_message == "" && len(l.solids) > 1, "a dented box too")
+	testing.expect(t, solid_at(&l, {5.7, 0.7, -0.3}) && !solid_at(&l, {6.3, 1.3, 0.3}), "with its dent free")
 }
