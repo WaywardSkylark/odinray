@@ -41,15 +41,15 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 6 | Quake models: MDL (Quake), MD2 (Quake II), MD3 (Quake III), read and write | Done, with animation frames playable in the window |
 | 7 | glTF 2.0 | Done: read and written, with textures, colours and cut-outs |
 | 8 | Textures on meshes in both renderers | Done |
-| 9 | Paint on the model | Done: Paint tab, brush mark, undo, painted pictures saved beside the scene |
+| 9 | Paint on the model | Done: Paint (in the Surface tab), brush mark, undo, painted pictures saved beside the scene |
 | 10 | Rigging: bones, weights, posing | Done: bones, automatic weights, weight brush, posing, glTF skins and animations |
 | 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | Done: terrain sculpting and settings; playable level export for all four games, with game items, jump pads, teleporters, curved patches, glass and bot navigation; Quake III lightmaps baked by odinray's own raytracer; the map compilers on Windows; opening compiled .bsp levels (also from inside .pak and .pk3 files) and .map files |
 | 12 | The interface: a late-90s look of its own (goal 5) | Done in 1.0.0: a toy-box layout with picture tools, a stamp tray and a helper; its own pixel font, icons, pointers and sounds; Sky and Mint colour schemes |
-| 13 | Unreal Tournament and UT2004 | Opening both games' maps from their packages (walls, textures, lights, static meshes, UT2004 terrain); `.t3d` maps both ways with pickups, jump pads and teleporters; UT99 maps written as `.unr`, playable without UnrealEd (lighting and textures in them still to come) |
+| 13 | Unreal Tournament and UT2004 | Opening both games' maps from their packages (walls, textures, lights, static meshes, UT2004 terrain); `.t3d` maps both ways with pickups, jump pads and teleporters; UT99 maps written as `.unr`, lit and textured, playable without UnrealEd. Still to come: UT2004 `.ut2` maps and bot paths |
 
 ## Next
 
-- Unreal: lit and textured `.unr` maps, then UT2004's `.ut2`.
+- Unreal: UT2004's `.ut2` maps and bot paths, glass and metal, UT2004 terrain.
 - Other games through the same game/core split: Half-Life and Source games.
 
 ## Design notes
