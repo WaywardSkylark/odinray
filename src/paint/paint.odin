@@ -502,8 +502,9 @@ paint_png_encode :: proc(tex: ^texture.Texture) -> (data: []u8, ok: bool) {
 }
 
 // Write every painted texture as a PNG beside the scene and point group_images at the files.
-// Existing files that do not carry our PNG marker are never overwritten.
-paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
+// Existing files that do not carry our PNG marker are never overwritten. copy_only is for a copy of
+// the scene: a picture saved already stays where it is, and the others still count as unsaved.
+paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false) -> bool {
 	sync.mutex_lock(&paint_lock)
 	defer sync.mutex_unlock(&paint_lock)
 	sp := paint_native_path(scene_path)
@@ -515,7 +516,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			img := m.group_images[g]
 			if img == "" || !texture.texture_is_painted(img) do continue
 			tex := texture.texture_lookup(img)
-			if tex == nil do continue
+			if tex == nil || (copy_only && !tex.paint_dirty && os.exists(img)) do continue
 			target := fmt.aprintf("%s-mesh%d-group%d.png", base, mi + 1, g, allocator = context.temp_allocator)
 			candidate := target
 			suffix := 0
@@ -542,7 +543,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 				all_ok = false
 				continue
 			}
-			texture.texture_mark_clean(tex)
+			if !copy_only do texture.texture_mark_clean(tex)
 			texture.texture_alias(saved_path, tex)
 			delete(m.group_images[g])
 			m.group_images[g] = strings.clone(saved_path)
@@ -558,7 +559,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 		img := scene.picture_name(p.picture)
 		if p.kind != .Picture || img == "" || !texture.texture_is_painted(img) do continue
 		tex := texture.texture_lookup(img)
-		if tex == nil do continue
+		if tex == nil || (copy_only && !tex.paint_dirty && os.exists(img)) do continue
 		candidate := fmt.aprintf("%s-picture%d.png", base, mi + 1, allocator = context.temp_allocator)
 		for suffix := 1; os.exists(candidate); suffix += 1 {
 			old, rerr := os.read_entire_file(candidate, context.temp_allocator)
@@ -573,7 +574,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string) -> bool {
 			all_ok = false
 			continue
 		}
-		texture.texture_mark_clean(tex)
+		if !copy_only do texture.texture_mark_clean(tex)
 		texture.texture_alias(saved_path, tex)
 		mat.pattern.picture = scene.picture_intern(saved_path)
 		scene.touch(s)

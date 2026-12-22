@@ -289,9 +289,9 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 // Before a scene is saved: write every mesh that has changed, or has never had a file, to its
 // OBJ. A mesh with no file gets one beside the scene: "room.odinray" gives "room-mesh2.obj".
 // Meshes no visible node uses are left alone.
-save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string) -> bool {
+save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string, copy_only := false) -> bool {
 	sp := meshio_native_path(scene_path)
-	all_ok := paint.paint_save_scene(s, sp)
+	all_ok := paint.paint_save_scene(s, sp, copy_only)
 	for &m, i in s.meshes {
 		used := false
 		has_node_color := false

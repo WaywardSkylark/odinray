@@ -108,6 +108,22 @@ Closing the window or pressing Ctrl+Q with unsaved changes asks first: **Save**,
 windows. Save writes to the file you opened, or asks for a name the first time. New and Open ask
 first when there are unsaved changes. Esc or a click outside closes the menu.
 
+### If something goes wrong
+
+- **Autosave**: while a scene has unsaved changes, odinray keeps a copy of it, made every 5 minutes
+  (Settings: every 1, 5 or 10 minutes, or off). The copy is beside your scene as
+  `<name>.autosave.odinray`, or in odinray's own folder for a scene with no file yet. Your scene's
+  own file is not touched, and the copy goes when you save, choose **Don't save** or close.
+- **After a crash** or a power cut, the next start offers the copy: **Bring it back** opens it as
+  unsaved work on your scene, so save it to keep it; **Delete it** lets it go; **Not now** asks
+  again next time.
+- **A damaged scene file** opens with everything that can still be read. The status line names what
+  could not be, by its line in the file (the terminal gets the whole list). Saving over such a file asks
+  first; use **Save as...** to keep both. `--shot`, `--level` and `--save` stop at a damaged file
+  instead.
+- Scenes saved by an older odinray open in a newer one. One from a newer odinray may be refused,
+  with a message that says so.
+
 **Export** opens a second menu beside it:
 
 | Row | Writes |
@@ -132,6 +148,9 @@ toggle going on or off, adding and deleting, undo and redo, an error, and a chim
 
 **Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
 Mint (green). The 3D view keeps its own colours.
+
+**Autosave: every 5 min** goes through every 5, every 10, off and every 1 minute; see **If something
+goes wrong** above.
 
 ### Export folders
 

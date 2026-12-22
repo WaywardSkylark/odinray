@@ -349,6 +349,14 @@ texture_alias :: proc(name: string, tex: ^Texture) {
 	texture_generation += 1
 }
 
+// Load a picture whose file is about to go, as if it had just been painted: the next save writes it.
+texture_keep :: proc(path: string) -> bool {
+	tex, ok, _ := texture_load(path)
+	if !ok do return false
+	tex.painted, tex.paint_dirty = true, true
+	return true
+}
+
 texture_mark_dirty :: proc(tex: ^Texture) {
 	if tex != nil do tex.paint_dirty = true
 }

@@ -20,4 +20,7 @@ is_dirty :: proc(s: ^scene.Scene, h: ^scene.History, m: ^Mark) -> bool {
 	return h.serial != m.serial || h.at != m.history_at
 }
 
+// Nothing is saved yet: a scene brought back from an autosave.
+mark_unsaved :: proc(m: ^Mark) { m.history_at = -1 }
+
 mark_destroy :: proc(m: ^Mark) { m^ = {} }
