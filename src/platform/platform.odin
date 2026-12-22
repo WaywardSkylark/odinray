@@ -46,6 +46,7 @@ Input :: struct {
 	toggle_render: bool,   // R
 	save_png:      bool,   // F12
 	help:          bool,   // F1
+	speed:         bool,   // F3: the box with how long the picture takes
 	delete:        bool,   // Delete: remove the selection, or in edit mode the picks
 	edit_mode:     bool,   // Tab
 	focus:         bool,   // F: look at the selection
@@ -215,6 +216,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			case sdl.K_L:      input.connected_pick = true
 			case sdl.K_F1:     input.help = true
 			case sdl.K_F2:     input.rename = true
+			case sdl.K_F3:     input.speed = true
 			case sdl.K_DELETE: input.delete = true
 			case sdl.K_PERIOD, sdl.K_KP_PERIOD: input.again = true
 			}

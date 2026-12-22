@@ -28,6 +28,7 @@ Settings :: struct {
 	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
 	export_folders: [len(EXPORT_FOLDER_KEYS)][PATH_CAP]u8,   // pictures, odinray; "" (length 0): beside the scene file
 	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
+	show_speed: bool,        // the box with how long the picture takes
 	autosave_minutes: int,   // one of AUTOSAVE_MINUTES; 0 is off
 }
 
@@ -140,6 +141,8 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			if parsed, ok := parse_bool(value); ok {
 				settings.enabled = parsed
 			}
+		} else if strings.equal_fold(key, "show_speed") {
+			if v, ok := parse_bool(value); ok do settings.show_speed = v
 		} else if strings.equal_fold(key, "autosave_minutes") {
 			for m in AUTOSAVE_MINUTES do if n, ok := strconv.parse_int(value, 10); ok && n == m do settings.autosave_minutes = m
 		} else if strings.equal_fold(key, "drawer_folded") {
@@ -184,6 +187,7 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 		strings.write_string(&b, p)
 		strings.write_byte(&b, '\n')
 	}
+	if settings.show_speed do strings.write_string(&b, "show_speed=true\n")
 	if settings.autosave_minutes != default_settings().autosave_minutes {
 		strings.write_string(&b, "autosave_minutes=")
 		strings.write_int(&b, settings.autosave_minutes)

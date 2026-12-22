@@ -92,6 +92,7 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on (the next number not taken), beside the scene file or in the **Pictures** folder (see **Export folders**); a render is saved at its full size (Render > **Size**) |
+| F3 | show or hide how long the picture takes (see **Speed** under Settings) |
 | F1 | show or hide the list of keys |
 | Esc | close an open list or menu; leave edit mode; back from Game! (or stop its compile); otherwise close the keys list or deselect |
 | Ctrl+Q | quit (as the window's close button) |
@@ -151,6 +152,11 @@ Mint (green). The 3D view keeps its own colours.
 
 **Autosave: every 5 min** goes through every 5, every 10, off and every 1 minute; see **If something
 goes wrong** above.
+
+**Speed: off** / **Speed: on** (or F3) shows a small box with how long the last picture took, in
+milliseconds: the sky, preparing the triangles, copying their pictures, filling them, shapes cut by
+others, haze, and marks such as the outline; how many triangles were drawn of all there are; the
+memory the pictures take; and the time for the panels and the window. A lower number is faster.
 
 ### Export folders
 
@@ -867,6 +873,9 @@ A pickup a game doesn't have comes back as the one it was swapped for.
 - `--shot picture.png` draws the scene to a PNG without opening a window. Add `--trace` to
   raytrace it, `--size 1280x720` to choose the size (640x360 if you don't say), `--panel` to
   include the interface, and `--splash` to draw the splash.
+- `--profile` draws the scene along a fixed path (the first picture, one turn of the camera round it,
+  and its first thing being moved), prints the same figures as the **Speed** box for each, and exits.
+  `--size` chooses the picture size.
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
 - `--palette sky` or `--palette mint` chooses the panel colours for this run.

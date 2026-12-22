@@ -19,8 +19,9 @@ project :: proc(vp: maths.Mat4, p: maths.Vec3, w, h: int) -> (Vec2, f32, bool) {
 	return { (ndc.x * 0.5 + 0.5) * f32(w), (0.5 - ndc.y * 0.5) * f32(h) }, clip.w, true
 }
 
-// Sutherland-Hodgman against the view-space near plane, then project the resulting fan.
-draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4, lights: Point_Lights) {
+// Sutherland-Hodgman against the view-space near plane, then project the resulting fan and fill
+// its part in rows[0] to rows[1].
+draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.Scene, view: maths.Mat4, lights: Point_Lights, frame: Camera_Frame, rows: [2]int) {
 	tri := tri_arg
 	eye := scene.camera_eye(s.camera)
 	// Closed plain shapes are culled before touching the clipper or any pixel. Meshes are
@@ -33,7 +34,6 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 		tri.c1 *= 0.42
 		tri.c2 *= 0.42
 	}
-	t.triangles_drawn += 1
 	node := &s.nodes[0]
 	placed_node: scene.Node
 	if tri.pattern.kind != .None {
@@ -99,14 +99,14 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, tri.light, tri.bright)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright)
 	}
 }
 
 draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost: bool, glass: ^Glass, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
-	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights,
+	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights, frame: Camera_Frame, rows: [2]int,
 	light: ^Mesh_Group_Tex = nil, bright: ^Mesh_Group_Tex = nil,
 ) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
@@ -136,8 +136,8 @@ draw_projected :: proc(
 	den := (pb.y - pc.y) * (pa.x - pc.x) + (pc.x - pb.x) * (pa.y - pc.y)
 	ps := [3]Vec2{pa, pb, pc}
 	ws := [3]f32{wa, wb, wc}
-	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), 0)
-	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), t.h - 1)
+	miny := max(int(math.floor(min(pa.y, min(pb.y, pc.y)))), rows[0])
+	maxy := min(int(math.ceil(max(pa.y, max(pb.y, pc.y)))), rows[1])
 	if miny > maxy do return
 	need_weights := pattern_pixel || has_tex || has_light
 	inv_wa, inv_wb, inv_wc := 1 / wa, 1 / wb, 1 / wc
@@ -241,12 +241,12 @@ draw_projected :: proc(
 					if shape, ok := node_ptr.kind.(scene.Shape); ok {
 						if hf, is_terrain := shape.(scene.Heightfield); is_terrain do pattern = scene.terrain_pattern(pattern, hf)
 						if _, is_plane := shape.(scene.Plane); is_plane {
-							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
+							dir := sky_dir(frame, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h))
 							n := local_normal(node_ptr, {0, 1, 0})
-							d2 := maths.dot(ray.dir, n)
+							d2 := maths.dot(dir, n)
 							if math.abs(d2) > 1e-8 {
-								tt := maths.dot(node_ptr.xform.position - ray.origin, n) / d2
-								local = world_to_local(node_ptr, ray.origin + ray.dir * tt)
+								tt := maths.dot(node_ptr.xform.position - frame.eye, n) / d2
+								local = world_to_local(node_ptr, frame.eye + dir * tt)
 								local.y = 0   // exactly on the plane, or the checker flickers between two layers
 							}
 						}

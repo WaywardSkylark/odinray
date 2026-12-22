@@ -52,6 +52,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       the picture size (default 640x360); the window opens at twice this
+  --profile        draw SCENE along a fixed camera path, print how long each part took, and exit
   --splash         with --shot: draw the startup splash
   --tab1           with --panel: show Surface's Material part
   --tab2           with --panel: show the Add tab
@@ -1281,6 +1282,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Ctrl+S", "save the scene"},
 			{"Ctrl+Shift+S", "save the scene as"},
 			{"F12", "save a picture"},
+			{"F3", "show how long the picture takes"},
 			{"F1", "show or hide this help"},
 			{"Esc", "close a list, leave editing, or deselect"},
 			{"Ctrl+Q", "quit"},
@@ -1336,6 +1338,7 @@ main :: proc() {
 	shot, scene_path, save_path, import_path, level_game, level_out, game_dir: string
 	use_trace := false
 	with_panel := false
+	with_profile := false
 	shot_splash := false
 	palette_given := false   // --palette wins over the settings file
 	tab_asked := false       // a --tab choice opens the drawer even if it was folded
@@ -1349,6 +1352,8 @@ main :: proc() {
 		case "--help", "-h":
 			fmt.print(USAGE)
 			return
+		case "--profile":
+			with_profile = true
 		case "--trace":
 			use_trace = true
 		case "--draft":   // raytrace at half size: about four times faster, blockier
@@ -1525,6 +1530,10 @@ main :: proc() {
 	traced := make([]u32, w * h)
 	defer delete(traced)
 
+	if with_profile {
+		fmt.print(profile_scene(&s, &view))
+		return
+	}
 	if shot != "" {   // no window: the self-test and the examples use this
 		if with_panel do s.camera.lens = view_lens(w, h)
 		pixels := view.color
@@ -1585,6 +1594,7 @@ main :: proc() {
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
 			folds_settings_path = strings.clone(settings_path)
 			autosave_minutes = settings.autosave_minutes
+			show_speed = settings.show_speed
 			for f in Export_Folder do export_folder_lens[f] = copy(export_folder_bufs[f][:], sound.settings_export_folder(&settings, int(f)))
 		}
 		delete(settings_path)
@@ -2144,6 +2154,10 @@ main :: proc() {
 		sync_rig_selection(&s, selected)
 		sync_sculpt_selection(&s, selected)
 		if input.toggle_render do rendering = !rendering
+		if input.speed {
+			set_show_speed(!show_speed)
+			redraw_next = true
+		}
 		if input.help {
 			show_help = !show_help
 			changed = true
@@ -3038,6 +3052,7 @@ main :: proc() {
 			busy           = working && time.duration_seconds(time.since(work_since)) >= platform.BUSY_AFTER_SECONDS,
 		}))
 		if changed {   // the status line goes on a copy, so F12 saves the picture without it
+			window_start := time.tick_now()
 			copy(screen, pixels)
 			// The viewport outlines the selected shape itself; the raytraced picture gets a marker.
 			if n := scene.find_node(&s, selected); n != nil && rendering && game_view.state != .Showing && render.out_w * h == render.out_h * w do draw_marker(screen, w, h, s.camera, scene.node_world_xform(&s, n).position)
@@ -3183,7 +3198,9 @@ main :: proc() {
 				case .None:
 				}
 			}
+			if show_speed && !rendering do speed_box(&panel, view.profile)
 			platform.present(&win, screen)
+			window_ms = time.duration_milliseconds(time.tick_since(window_start))
 			if quit_after do break
 		} else {
 			platform.rest(8)
