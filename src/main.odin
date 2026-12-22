@@ -31,6 +31,7 @@ import "src:sound"
 import "src:focus"
 import "src:snapping"
 import "src:unsaved"
+import "src:autosave"
 import "src:paint"
 import "src:texture"
 
@@ -584,10 +585,11 @@ perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsav
 	unsaved.mark_clean(s, history, mark)
 }
 
-// Load a scene into an existing editor state, resetting undo, selection and live strokes.
+// Load a scene into an existing editor state, resetting undo, selection and live strokes. A damaged
+// file opens with what is good in it; the message says what isn't, and saving over it asks first.
 perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID, path: string) -> (ok: bool, message: string) {
 	loaded: scene.Scene
-	lok, lmsg := scenefile.load(path, &loaded)
+	lok, lmsg := scenefile.load(path, &loaded, keep = true)
 	if !lok do return false, lmsg
 	if edit.on do edit_leave()
 	if paint_active.on do paint_active = {}
@@ -612,12 +614,33 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	s^ = loaded
 	selected^ = 0
 	path_len = copy(path_buf[:len(path_buf) - 8], path)
-	safe_len = copy(safe_buf[:], path_buf[:path_len])
+	safe_len = copy(safe_buf[:], path_buf[:path_len]) if lmsg == "" else 0
 	save_armed = false
 	level_play_status = ""
 	game_scene_number += 1
 	unsaved.mark_clean(s, history, mark)
 	return true, lmsg
+}
+
+// Open a copy a crash left, as unsaved work on the scene it was made from.
+perform_recover :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID, st: ^autosave.State, left: ^autosave.Left) -> (ok: bool, message: string) {
+	ok, message = perform_open_scene(s, history, mark, selected, left.path)
+	if !ok do return
+	autosave.take_over(st, left, s)
+	unsaved.mark_unsaved(mark)
+	path_len, safe_len = 0, 0
+	if left.scene != "" && len(left.scene) < len(path_buf) - 8 {
+		path_len = copy(path_buf[:], left.scene)
+		if message == "" do safe_len = copy(safe_buf[:], left.scene)
+	}
+	return
+}
+
+// What to say of a scene that opened: its name, and what in it could not be read.
+opened_notice :: proc(buf: []u8, path, message: string) -> string {
+	if message == "" do return fmt.bprintf(buf, "opened %s", path)
+	fmt.eprintf("odinray: %s: %s\n", path, message)   // the whole of it; the status line is short
+	return fmt.bprintf(buf, "opened, but not all of it: %s", message)
 }
 
 mesh_ref_of :: proc(n: ^scene.Node) -> (scene.Mesh_Ref, bool) {
@@ -1069,14 +1092,16 @@ attach_nodes :: proc(s: ^scene.Scene, history: ^scene.History, a, b: scene.Node_
 
 Quit_Choice :: enum { None, Save, Discard, Cancel }
 
-// Which unsaved-changes prompt is open: closing, starting a new scene, or opening one.
-Confirm_Kind :: enum { None, Quit, New, Open }
+// Which prompt is open: unsaved changes on closing, starting a new scene or opening one, or at the
+// start the offer of a copy a crash left.
+Confirm_Kind :: enum { None, Quit, New, Open, Recover }
 
 confirm_title :: proc(kind: Confirm_Kind) -> string {
 	switch kind {
 	case .Quit: return "Save changes before closing?"
 	case .New:  return "Save changes before starting a new scene?"
 	case .Open: return "Save changes before opening another scene?"
+	case .Recover:
 	case .None:
 	}
 	return "Save changes?"
@@ -1095,6 +1120,34 @@ draw_unsaved_dialog :: proc(c: ^ui.Context, title: string) -> Quit_Choice {
 	if ui.button(c, 160, bx, by, bw_button, bh_button, "Save") do return .Save
 	if ui.button(c, 161, bx + bw_button + gap, by, bw_button, bh_button, "Don't save") do return .Discard
 	if ui.button(c, 162, bx + 2 * (bw_button + gap), by, bw_button, bh_button, "Cancel") do return .Cancel
+	return .None
+}
+
+Recover_Choice :: enum { None, Bring_Back, Delete, Later }
+
+// Shown at the start when odinray last stopped without closing and left a copy of unsaved work.
+draw_recover_dialog :: proc(c: ^ui.Context, left: ^autosave.Left, now: time.Time) -> Recover_Choice {
+	bw, bh := 336, 104
+	x := (c.w - bw) / 2
+	y := (c.h - bh) / 2
+	ui.panel(c, x, y, bw, bh, "Bring back your unsaved work?")
+	name := filepath.base(left.scene) if left.scene != "" else "a scene with no file yet"
+	ui.label(c, x + 12, y + 28, fmt.tprintf("odinray stopped without closing: %s", middle_cut(name, bw - 24 - 33 * ui.GLYPH_W)), true)
+	minutes := int(time.duration_minutes(time.diff(left.written, now)))
+	age := "less than a minute ago"
+	switch {
+	case minutes >= 48 * 60: age = fmt.tprintf("%d days ago", minutes / (24 * 60))
+	case minutes >= 120:     age = fmt.tprintf("%d hours ago", minutes / 60)
+	case minutes >= 2:       age = fmt.tprintf("%d minutes ago", minutes)
+	case minutes == 1:       age = "a minute ago"
+	}
+	ui.label(c, x + 12, y + 42, fmt.tprintf("Its last autosave is from %s.", age), true)
+	w, gap, h := 100, 2, 24
+	bx := x + (bw - (3 * w + 2 * gap)) / 2
+	by := y + 68
+	if ui.button(c, 163, bx, by, w, h, "Bring it back") do return .Bring_Back
+	if ui.button(c, 164, bx + w + gap, by, w, h, "Delete it") do return .Delete
+	if ui.button(c, 165, bx + 2 * (w + gap), by, w, h, "Not now") do return .Later
 	return .None
 }
 
@@ -1394,19 +1447,22 @@ main :: proc() {
 	}
 
 	s: scene.Scene
+	start_notice: string   // what the scene file on the command line opened without
+	start_notice_buf: [160]u8
 	if scene_path != "" {
 		if len(scene_path) > len(path_buf) - len(".odinray") - 1 {
 			fmt.eprintf("odinray: %s: path too long\n", scene_path)
 			os.exit(2)
 		}
-		ok, message := scenefile.load(scene_path, &s)
+		// The window opens what is good of a damaged file; a job run from a script stops at it.
+		ok, message := scenefile.load(scene_path, &s, keep = shot == "" && level_game == "" && save_path == "")
 		if !ok {
 			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
 			os.exit(1)
 		}
-		if message != "" do fmt.eprintf("odinray: %s: %s\n", scene_path, message)
+		if message != "" do start_notice = opened_notice(start_notice_buf[:], scene_path, message)
 		path_len = copy(path_buf[:len(path_buf) - 8], scene_path)
-		safe_len = copy(safe_buf[:], path_buf[:path_len])
+		if message == "" do safe_len = copy(safe_buf[:], path_buf[:path_len])
 		delete(message)
 	} else {
 		s = scene.default_scene()
@@ -1523,6 +1579,7 @@ main :: proc() {
 			drawer_open = !settings.drawer_folded || tab_asked
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
 			folds_settings_path = strings.clone(settings_path)
+			autosave_minutes = settings.autosave_minutes
 			for f in Export_Folder do export_folder_lens[f] = copy(export_folder_bufs[f][:], sound.settings_export_folder(&settings, int(f)))
 		}
 		delete(settings_path)
@@ -1548,6 +1605,17 @@ main :: proc() {
 	defer unsaved.mark_destroy(&save_mark)
 	unsaved.mark_clean(&s, &history, &save_mark)
 	confirm_kind: Confirm_Kind = .None
+	copies := autosave.start(strings.concatenate({filepath.dir(folds_settings_path), "/autosave"}, context.temp_allocator) if folds_settings_path != "" else "")
+	copies.threaded = true
+	defer autosave.destroy(&copies)
+	defer autosave.forget(&copies)   // closed by the user, saved or let go: only a crash leaves a copy
+	left: autosave.Left
+	defer autosave.left_destroy(&left)
+	if copies.dir != "" {
+		found: bool
+		if left, found = autosave.find_left(copies.dir); found do confirm_kind = .Recover
+	}
+	autosave_failed := false
 	quit_after := false
 	redraw_next := false
 	quit_ctx := ui.Context{w = w, h = h}
@@ -1555,6 +1623,7 @@ main :: proc() {
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
 	notice_buf: [160]u8
 	notice_until: time.Time
+	if start_notice != "" do notice, notice_until = start_notice, time.time_add(time.now(), 15 * time.Second)
 	selected: scene.Node_ID      // 0 is nothing
 	marker_watch: Marker_Watch   // the selected marker and where it was last checked
 	panel := ui.Context{w = w, h = h}
@@ -1629,6 +1698,21 @@ main :: proc() {
 		export_job_poll(&game_job)
 		poll_engine_process()
 		raw := platform.poll(&win, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
+		if confirm_kind == .None && !raw.held && !raw.released && raw.other_held == 0 && raw.other_released == 0 && !hand_on {
+			dirty := unsaved.is_dirty(&s, &history, &save_mark)
+			switch autosave.tick(&copies, &s, &history, dirty, string(path_buf[:path_len]), autosave_minutes, time.now()) {
+			case .Nothing:
+			case .Written: autosave_failed = false
+			case .Failed:
+				if !autosave_failed {   // said once, not every few minutes
+					notice = "could not keep a copy of your unsaved work: save it yourself"
+					notice_until = time.time_add(time.now(), 15 * time.Second)
+					status_at = {}
+					sound.play(.Error)
+				}
+				autosave_failed = true
+			}
+		}
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
@@ -1832,13 +1916,14 @@ main :: proc() {
 			case .Load_Scene:
 				ok, lmsg := perform_open_scene(&s, &history, &save_mark, &selected, outcome.path)
 				if ok {
-					notice = fmt.bprintf(notice_buf[:], "opened %s", outcome.path)
+					notice = opened_notice(notice_buf[:], outcome.path, lmsg)
+					if lmsg != "" do sound.play(.Error)
 				} else {
 					notice = fmt.bprintf(notice_buf[:], "could not open: %s", lmsg)
 					sound.play(.Error)
 				}
+				notice_until = time.time_add(time.now(), (4 if ok && lmsg == "" else 15) * time.Second)
 				if lmsg != "" do delete(lmsg)
-				notice_until = time.time_add(time.now(), 4 * time.Second)
 				changed = true
 				redraw_next = true
 				status_at = {}
@@ -3005,14 +3090,35 @@ main :: proc() {
 				quit_ctx.modal = false
 				quit_ctx.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), false, false, false}
 				action_kind := confirm_kind
-				switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
+				if action_kind == .Recover {
+					switch draw_recover_dialog(&quit_ctx, &left, time.now()) {
+					case .Bring_Back:
+						ok, lmsg := perform_recover(&s, &history, &save_mark, &selected, &copies, &left)
+						if ok {
+							notice = "your unsaved work is back: save it to keep it" if lmsg == "" else opened_notice(notice_buf[:], left.path, lmsg)
+						} else {
+							notice = fmt.bprintf(notice_buf[:], "could not open the autosave: %s", lmsg)
+							sound.play(.Error)
+						}
+						if lmsg != "" do delete(lmsg)
+						notice_until = time.time_add(time.now(), 15 * time.Second)
+						confirm_kind = .None
+					case .Delete:
+						autosave.discard(&left)
+						confirm_kind = .None
+					case .Later:
+						confirm_kind = .None
+					case .None:
+					}
+					if confirm_kind == .None do redraw_next, status_at = true, {}
+				} else do switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:
 					after: After_Save = .None
 					switch action_kind {
 					case .Quit: after = .Quit
 					case .New:  after = .New
 					case .Open: after = .Open
-					case .None:
+					case .None, .Recover:
 					}
 					if path_len == 0 {
 						pending_after_save = after
@@ -3064,7 +3170,7 @@ main :: proc() {
 							notice_until = time.time_add(time.now(), 3 * time.Second)
 							sound.play(.Error)
 						}
-					case .None:
+					case .None, .Recover:
 					}
 				case .Cancel:
 					confirm_kind = .None

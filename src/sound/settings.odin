@@ -5,6 +5,7 @@ package sound
 
 import "core:os"
 import "core:path/filepath"
+import "core:strconv"
 import "core:strings"
 import "src:savefile"
 import sdl "vendor:sdl3"
@@ -27,7 +28,10 @@ Settings :: struct {
 	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
 	export_folders: [len(EXPORT_FOLDER_KEYS)][PATH_CAP]u8,   // pictures, odinray; "" (length 0): beside the scene file
 	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
+	autosave_minutes: int,   // one of AUTOSAVE_MINUTES; 0 is off
 }
+
+AUTOSAVE_MINUTES :: [4]int{5, 10, 0, 1}   // in the order the Settings button goes through them
 
 // Where exports go: the Pictures folder (rendered pictures) and the odinray folder (everything
 // else, laid out inside it). Unset means beside the scene file.
@@ -65,7 +69,7 @@ set_settings_palette :: proc(s: ^Settings, name: string) {
 }
 
 default_settings :: proc() -> Settings {
-	return Settings{enabled = true}
+	return Settings{enabled = true, autosave_minutes = 5}
 }
 
 @(private = "file")
@@ -136,6 +140,8 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			if parsed, ok := parse_bool(value); ok {
 				settings.enabled = parsed
 			}
+		} else if strings.equal_fold(key, "autosave_minutes") {
+			for m in AUTOSAVE_MINUTES do if n, ok := strconv.parse_int(value, 10); ok && n == m do settings.autosave_minutes = m
 		} else if strings.equal_fold(key, "drawer_folded") {
 			if parsed, ok := parse_bool(value); ok do settings.drawer_folded = parsed
 		} else if strings.equal_fold(key, "tray_folded") {
@@ -176,6 +182,11 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 		strings.write_string(&b, k)
 		strings.write_byte(&b, '=')
 		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	if settings.autosave_minutes != default_settings().autosave_minutes {
+		strings.write_string(&b, "autosave_minutes=")
+		strings.write_int(&b, settings.autosave_minutes)
 		strings.write_byte(&b, '\n')
 	}
 	if settings.drawer_folded do strings.write_string(&b, "drawer_folded=true\n")

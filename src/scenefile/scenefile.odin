@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The plain-text scene file: one thing per line, version 1.  The caller owns read's message.
+// The plain-text scene file: one thing per line. The caller owns read's message. A file of an older
+// version is brought up to date first (MIGRATIONS); a damaged one can be read for what is good in it.
 package scenefile
 
 import "core:fmt"
@@ -15,6 +16,21 @@ import "src:scene"
 import "src:terrain"
 
 VERSION :: 1
+HEADER :: "odinray scene "
+MAX_WARNINGS :: 50   // more are only counted
+
+// Changes the lines of a scene file, in place, from one version to the next. A line's number stays
+// what it is in the file, so messages name the right one: a line may be emptied, never moved.
+Migration :: proc(lines: []string)
+
+// MIGRATIONS[n - 1] turns version n into version n + 1. When the format changes in a way older
+// files don't fit: raise VERSION, add the step here, and a file of the old version to the tests.
+MIGRATIONS := [VERSION - 1]Migration{}
+
+migrate :: proc(lines: []string, from: int, steps: []Migration) {
+	for n in from ..= len(steps) do steps[n - 1](lines)
+}
+
 MAX_NODES :: 100000
 MAX_TERRAIN_RES :: 1025   // a hostile file must not ask for gigabytes
 VEC_EPS :: 1e-6
@@ -118,7 +134,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 	w := Writer{b = &b, stem = stem}
 	if base_dir != "" do w.base, _ = filepath.abs(base_dir, context.temp_allocator)
 	if w.stem == "" do w.stem = "scene"
-	wstr(w, "odinray scene 1")
+	wstr(w, fmt.tprintf("%s%d", HEADER, VERSION))
 	wline(w)
 	wkey(w, "camera target")
 	wvec3(w, s.camera.target)
@@ -475,11 +491,70 @@ Reader :: struct {
 	warnings:      [dynamic]string,   // non-fatal problems; joined into the message read returns
 	parent_line:   [dynamic]int,
 	material_line: [dynamic]int,
+	keep:          bool,             // a bad line is left out with a warning, instead of refusing the file
+	more:          int,              // warnings past MAX_WARNINGS
+	lost:          [dynamic]int,     // nodes that could not be read: they keep their number until the end
+	unknown:       [dynamic]int,     // lines that say nothing this version knows
 }
 
 @(private)
 warn :: proc(r: ^Reader, msg: string) {
+	if len(r.warnings) >= MAX_WARNINGS {
+		r.more += 1
+		return
+	}
 	append(&r.warnings, fmt.aprintf("line %d: %s", r.line, msg))
+}
+
+// Whether reading goes on after what was just read: always when it was good; when it was not,
+// only for a reader that keeps the rest, which has it as a warning from now on.
+@(private)
+go_on :: proc(r: ^Reader) -> bool {
+	if r.err == "" do return true
+	if !r.keep do return false
+	if len(r.warnings) < MAX_WARNINGS {
+		append(&r.warnings, r.err)
+	} else {
+		r.more += 1
+		delete(r.err)
+	}
+	r.err = ""
+	return true
+}
+
+// Holds the place of a node that could not be read, so the numbers of the nodes after it hold.
+@(private)
+lose_node :: proc(r: ^Reader, s: ^scene.Scene) {
+	append(&r.lost, len(s.nodes))
+	append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), kind = scene.Group{}, xform = scene.IDENTITY})
+	append(&r.parent_line, r.line)
+	append(&r.material_line, r.line)
+}
+
+// Takes the lost nodes' places out again and renumbers the rest. Nothing names one by now.
+@(private)
+drop_lost :: proc(r: ^Reader, s: ^scene.Scene) {
+	if len(r.lost) == 0 do return
+	new_id := make([]scene.Node_ID, len(s.nodes) + 1, context.temp_allocator)
+	kept, next := 0, 0
+	for i in 0 ..< len(s.nodes) {
+		if next < len(r.lost) && r.lost[next] == i {
+			next += 1
+			continue
+		}
+		s.nodes[kept] = s.nodes[i]
+		kept += 1
+		new_id[i + 1] = scene.Node_ID(kept)
+	}
+	resize(&s.nodes, kept)
+	for &n, i in s.nodes {
+		n.id = scene.Node_ID(i + 1)
+		n.parent = new_id[int(n.parent)]
+		#partial switch &k in n.kind {
+		case scene.Jump_Pad:   k.landing = new_id[int(k.landing)]
+		case scene.Teleporter: k.destination = new_id[int(k.destination)]
+		}
+	}
 }
 
 fail :: proc(r: ^Reader, msg: string) {
@@ -965,13 +1040,27 @@ repair_link_targets :: proc(r: ^Reader, s: ^scene.Scene) {
 }
 
 validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
+	if len(r.lost) > 0 {   // what named a lost node names none
+		gone := make([]bool, len(s.nodes) + 1, context.temp_allocator)
+		for i in r.lost do gone[i + 1] = true
+		is_gone :: proc(gone: []bool, id: scene.Node_ID) -> bool { return int(id) > 0 && int(id) < len(gone) && gone[int(id)] }
+		for &n in s.nodes {
+			if is_gone(gone, n.parent) do n.parent = 0
+			#partial switch &k in n.kind {
+			case scene.Jump_Pad:   if is_gone(gone, k.landing) do k.landing = 0
+			case scene.Teleporter: if is_gone(gone, k.destination) do k.destination = 0
+			}
+		}
+	}
+	if r.keep && len(s.materials) == 0 && len(s.nodes) > 0 do append(&s.materials, GREY)
 	repair_link_targets(r, s)
 	for i in 0 ..< len(s.nodes) {
 		p := int(s.nodes[i].parent)
 		if p < 0 || p >= i + 1 {
 			r.line = r.parent_line[i]
 			fail(r, fmt.tprintf("parent %d is not an earlier node", p))
-			return
+			if !go_on(r) do return
+			s.nodes[i].parent = 0
 		}
 		if t := int(scene.link_target(s.nodes[i])); t != 0 {
 			is_arrival := false
@@ -979,21 +1068,28 @@ validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
 			if !is_arrival {
 				r.line = r.parent_line[i]
 				fail(r, fmt.tprintf("target %d is not an arrival", t))
-				return
+				if !go_on(r) do return
+				#partial switch &k in s.nodes[i].kind {
+				case scene.Jump_Pad:   k.landing = 0
+				case scene.Teleporter: k.destination = 0
+				}
 			}
 		}
 		m := int(s.nodes[i].material)
 		if m < 0 || m >= len(s.materials) {
 			r.line = r.material_line[i]
 			fail(r, fmt.tprintf("material %d does not exist", m))
-			return
+			if !go_on(r) do return
+			s.nodes[i].material = 0
 		}
 	}
 }
 
 // `base_dir` is the scene file's folder: a model path that is not absolute is looked for there
-// first, then from the current folder (how older scene files were written).
-read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, message: string) {
+// first, then from the current folder (how older scene files were written). With keep, a line that
+// is wrong is left out and named in the message, and the rest is read; without it, the file is
+// refused at its first wrong line.
+read :: proc(text: string, s: ^scene.Scene, base_dir := "", keep := false) -> (ok: bool, message: string) {
 	lines := strings.split(text, "\n", context.temp_allocator)
 	first := -1
 	for raw, i in lines {
@@ -1005,24 +1101,32 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 	}
 	if first < 0 { return false, fmt.aprintf("line 1: expected \"odinray scene 1\"") }
 	header := strings.trim_space(strings.trim_suffix(lines[first], "\r"))
-	if header != "odinray scene 1" {
-		if strings.has_prefix(header, "odinray scene ") {
-			version := strings.trim_space(header[len("odinray scene "):])
-			return false, fmt.aprintf("line %d: scene version %s is not supported (want 1)", first + 1, version)
-		}
-		return false, fmt.aprintf("line %d: expected \"odinray scene 1\"", first + 1)
+	version, headed := 0, false
+	if strings.has_prefix(header, HEADER) do version, headed = strconv.parse_int(strings.trim_space(header[len(HEADER):]), 10)
+	if headed && (version < 1 || version > VERSION) {
+		return false, fmt.aprintf("line %d: scene version %d is not supported: this odinray reads up to %d, so the file needs a newer one", first + 1, version, VERSION)
 	}
+	if !headed && !keep do return false, fmt.aprintf("line %d: expected \"odinray scene %d\"", first + 1, VERSION)
 	tmp: scene.Scene
-	r := Reader{base = base_dir}
+	r := Reader{base = base_dir, keep = keep, line = first + 1}
+	if headed {
+		migrate(lines, version, MIGRATIONS[:])
+	} else {
+		fail(&r, "this is not how a scene file starts")   // go on only for the nodes that may follow
+		go_on(&r)
+	}
 	defer {
 		for w in r.warnings do delete(w)
 		delete(r.warnings)
+		delete(r.lost)
+		delete(r.unknown)
 	}
 	defer delete(r.parent_line)
 	defer delete(r.material_line)
 	current := -1
 	skipping := false
-	skipped := 0
+	full := false
+	maybe_node := false   // the unknown line above may be a damaged node: it is if it has properties
 	for raw, i in lines {
 		if i <= first do continue
 		line := strings.trim_space(strings.trim_suffix(raw, "\r"))
@@ -1033,19 +1137,26 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 		r.fields = fields
 		r.line = i + 1
 		if indented {
-			if skipping do continue
+			if skipping {
+				if maybe_node do lose_node(&r, &tmp)
+				maybe_node = false
+				continue
+			}
 			if current < 0 {
 				fail(&r, "indented line has no node above it")
-				break
+				if !go_on(&r) do break
+				continue
 			}
 			r.rest = line   // quoted pose bone names need the raw property line
-			if !read_property(&r, &tmp, current) {
-				skipped += 1
-			}
-			if r.err != "" do break
+			before := tmp.nodes[current]
+			if !read_property(&r, &tmp, current) && r.err == "" do append(&r.unknown, r.line)
+			if r.err != "" do tmp.nodes[current] = before   // not half of it
+			if !go_on(&r) do break
 			continue
 		}
-		skipping = false
+		skipping, maybe_node = false, false
+		camera, sky := tmp.camera, tmp.sky
+		materials, lights := len(tmp.materials), len(tmp.lights)
 		key := fields[0]
 		switch key {
 		case "camera":
@@ -1104,11 +1215,14 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 		case "node":
 			if len(tmp.nodes) >= MAX_NODES {
 				fail(&r, fmt.tprintf("more than %d nodes", MAX_NODES))
+				full = true
 				break
 			}
+			current, skipping = -1, true   // until it is read
 			name, next, name_ok := read_name(line, 4)
 			if !name_ok {
 				fail(&r, "node needs a quoted name")
+				lose_node(&r, &tmp)
 				break
 			}
 			rest := strings.trim_space(line[next:])
@@ -1116,25 +1230,36 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 			if len(rf) == 0 {
 				delete(name)
 				fail(&r, "node needs a kind")
+				lose_node(&r, &tmp)
 				break
 			}
 			r.fields = rf
 			r.rest = rest
-			if !read_node(&r, &tmp, name) {
-				delete(name)
-				// An unknown kind is not fatal: it and its indented lines are skipped.
-				if r.err == "" {
-					skipping = true
-					current = -1
-					skipped += 1
+			nodes := len(tmp.nodes)
+			if !read_node(&r, &tmp, name) || r.err != "" {
+				if len(tmp.nodes) > nodes {
+					resize(&tmp.nodes, nodes)
+					resize(&r.parent_line, nodes)
+					resize(&r.material_line, nodes)
 				}
+				delete(name)
+				lose_node(&r, &tmp)
+				// An unknown kind is not fatal: it and its indented lines are skipped.
+				if r.err == "" do append(&r.unknown, r.line)
 				break
 			}
-			current = len(tmp.nodes) - 1
+			current, skipping = len(tmp.nodes) - 1, false
 		case:
-			skipped += 1
+			append(&r.unknown, r.line)
+			current, skipping, maybe_node = -1, true, true
 		}
-		if r.err != "" do break
+		if r.err != "" {   // not half of it, and a material keeps its number
+			tmp.camera, tmp.sky = camera, sky
+			resize(&tmp.materials, materials)
+			resize(&tmp.lights, lights)
+			if key == "material" do append(&tmp.materials, GREY)
+		}
+		if !go_on(&r) || full do break
 	}
 	if r.err != "" {
 		scene.destroy(&tmp)
@@ -1145,14 +1270,25 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "") -> (ok: bool, messag
 		scene.destroy(&tmp)
 		return false, r.err
 	}
+	drop_lost(&r, &tmp)
+	if !headed && len(tmp.nodes) == 0 {
+		scene.destroy(&tmp)
+		return false, fmt.aprintf("line %d: expected \"odinray scene %d\"", first + 1, VERSION)
+	}
+	if keep && tmp.camera.distance <= 0 do tmp.camera = scene.Camera{target = {0, 1, 0}, yaw = 0.6, pitch = 0.35, distance = 6, fov_y = math.to_radians_f32(45)}
 	scene.touch(&tmp)
 	tmp.generation = scene.next_generation()
 	s^ = tmp
-	return true, reader_message(&r, skipped)
+	return true, reader_message(&r)
 }
 
+// What a node shows when its material could not be read.
 @(private)
-reader_message :: proc(r: ^Reader, skipped: int) -> string {
+GREY :: scene.Material{color = {0.7, 0.7, 0.7}, roughness = 1}
+
+@(private)
+reader_message :: proc(r: ^Reader) -> string {
+	skipped := len(r.unknown)
 	if len(r.warnings) == 0 && skipped == 0 do return ""
 	b := strings.builder_make(context.allocator)
 	first := true
@@ -1161,9 +1297,19 @@ reader_message :: proc(r: ^Reader, skipped: int) -> string {
 		strings.write_string(&b, w)
 		first = false
 	}
+	if r.more > 0 do strings.write_string(&b, fmt.tprintf("; and %d more", r.more))
 	if skipped > 0 {
 		if !first do strings.write_string(&b, "; ")
-		strings.write_string(&b, fmt.tprintf("skipped %d unknown line%s", skipped, skipped == 1 ? "" : "s"))
+		strings.write_string(&b, fmt.tprintf("skipped %d unknown line%s (", skipped, skipped == 1 ? "" : "s"))
+		for l, i in r.unknown {
+			if i == 5 {
+				strings.write_string(&b, "...")
+				break
+			}
+			if i > 0 do strings.write_string(&b, ", ")
+			strings.write_int(&b, l)
+		}
+		strings.write_byte(&b, ')')
 	}
 	return strings.to_string(b)
 }
@@ -1439,6 +1585,7 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "parent":
 		if !need(r, 2) { return false }
 		s.nodes[current].parent = scene.Node_ID(integer(r, 1))
+		if current < len(r.parent_line) do r.parent_line[current] = r.line
 	case "target":   // the arrival a jump pad or teleporter sends the player to
 		if !need(r, 2) { return false }
 		t := scene.Node_ID(integer(r, 1))
@@ -1472,6 +1619,7 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "material":
 		if !need(r, 2) { return false }
 		s.nodes[current].material = scene.Material_ID(integer(r, 1))
+		if current < len(r.material_line) do r.material_line[current] = r.line
 	case "hidden":
 		if !need(r, 1) { return false }
 		s.nodes[current].hidden = true
@@ -1568,9 +1716,10 @@ save :: proc(path: string, s: ^scene.Scene) -> bool {
 	return savefile.write(path, transmute([]byte)text) == nil
 }
 
-load :: proc(path: string, s: ^scene.Scene) -> (ok: bool, message: string) {
+// keep: as read's.
+load :: proc(path: string, s: ^scene.Scene, keep := false) -> (ok: bool, message: string) {
 	data, err := os.read_entire_file(path, context.allocator)
 	if err != nil do return false, fmt.aprintf("cannot read %s: %v", path, err)
 	defer delete(data)
-	return read(string(data), s, filepath.dir(path))
+	return read(string(data), s, filepath.dir(path), keep)
 }

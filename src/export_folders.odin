@@ -17,10 +17,10 @@ Export_Folder :: enum { Pictures, Odinray }   // the order of sound.EXPORT_FOLDE
 EXPORT_FOLDER_NAMES := [Export_Folder]string{.Pictures = "Pictures", .Odinray = "odinray folder"}
 EXPORT_LINE_ID :: 311   // 311 ..< 315: the folder line under each kind's export button
 EXPORT_BOX_ID :: 315    // 315 ..< 320: the Settings box's Choose/Clear pairs and Close
-SETTINGS_ID :: 736      // 736, 737: Sounds and Colours
+SETTINGS_ID :: 736      // 736 ..< 739: Sounds, Colours and Autosave
 EXPORT_BOX_W :: 300
-EXPORT_BOX_H :: 110
-SETTINGS_ROW_H :: 24     // the Sounds and Colours row, above the folders
+EXPORT_BOX_H :: 130
+SETTINGS_ROW_H :: 44     // the Sounds and Colours row and the Autosave one, above the folders
 EXPORT_BUTTON_W :: 60
 EXPORT_LINE_H :: 14
 
@@ -41,6 +41,20 @@ set_export_folder :: proc(f: Export_Folder, path: string) -> (remembered: bool) 
 	if !ok do return false   // a file that can't be read is not written over with defaults
 	sound.set_settings_export_folder(&settings, int(f), path)
 	return sound.save_settings(folds_settings_path, settings)
+}
+
+autosave_minutes: int = 5   // how often unsaved work is copied; 0 is off
+
+next_autosave_minutes :: proc() {
+	steps := sound.AUTOSAVE_MINUTES
+	at := 0
+	for m, i in steps do if m == autosave_minutes do at = i
+	autosave_minutes = steps[(at + 1) % len(steps)]
+	if folds_settings_path == "" do return   // set only for the real window, never in tests
+	settings, ok := sound.read_settings(folds_settings_path)
+	if !ok do return
+	settings.autosave_minutes = autosave_minutes
+	sound.save_settings(folds_settings_path, settings)
 }
 
 // The game a player model is for: OpenArena when that is the Level drawer's game, else Quake III Arena.
@@ -118,7 +132,7 @@ export_box_rect :: proc(w, h: int) -> ui.Rect {
 	return {v.x + 8, v.y + 6, min(EXPORT_BOX_W, v.w - 16), EXPORT_BOX_H}
 }
 
-// The Settings box: Sounds and Colours, then both export folders with Choose... and Clear, and Close.
+// The Settings box: Sounds, Colours and Autosave, then both export folders with Choose... and Clear, and Close.
 export_folders_box :: proc(c: ^ui.Context) {
 	r := export_box_rect(c.w, c.h)
 	clip := ui.viewport(c)
@@ -135,6 +149,9 @@ export_folders_box :: proc(c: ^ui.Context) {
 	ui.tooltip(c, r.x + 6, r.y + 22, half, 16, "Turn the editor's sounds on or off")
 	if ui.button(c, SETTINGS_ID + 1, r.x + 6 + half + 4, r.y + 22, half, 16, labels[7]) do want_file_action = .Colours
 	ui.tooltip(c, r.x + 6 + half + 4, r.y + 22, half, 16, "Change the panels' colours: Sky or Mint")
+	autosave_label := "Autosave: off" if autosave_minutes == 0 else fmt.tprintf("Autosave: every %d min", autosave_minutes)
+	if ui.button(c, SETTINGS_ID + 2, r.x + 6, r.y + 42, r.w - 12, 16, autosave_label) do next_autosave_minutes()
+	ui.tooltip(c, r.x + 6, r.y + 42, r.w - 12, 16, "Keep a copy of unsaved work, to bring back after a crash: every 1, 5 or 10 minutes, or off")
 	for f in Export_Folder {
 		y := r.y + 22 + SETTINGS_ROW_H + int(f) * 30
 		ui.label(c, r.x + 6, y, EXPORT_FOLDER_NAMES[f])
