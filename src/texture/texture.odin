@@ -2,6 +2,7 @@
 // Texture loading, caching, UV sampling and model texture resolution. No renderer imports.
 package texture
 
+import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
 import "core:image"
@@ -43,6 +44,11 @@ texture_retired: [dynamic]^Texture
 @(private)
 texture_generation: u64
 
+// The cache is the whole program's, so what it holds never comes from the caller's allocator: that
+// one may go before the cache does (each test has its own).
+@(private)
+cache_allocator :: proc() -> runtime.Allocator { return runtime.heap_allocator() }
+
 // True when any pixel has alpha below opaque; used to alpha-test model skins.
 has_transparency :: proc(tex: ^Texture) -> bool {
 	if tex == nil || len(tex.pixels) < tex.width * tex.height * 4 do return false
@@ -63,6 +69,7 @@ texture_cache_ensure :: proc() {
 }
 
 texture_cache_clear :: proc() {
+	context.allocator = cache_allocator()
 	sync.mutex_lock(&texture_lock)
 	seen := make(map[^Texture]bool, context.temp_allocator)
 	if texture_cache != nil {
@@ -247,6 +254,7 @@ texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, m
 // Load an image file (or a data: image URI) into RGBA8, cached by resolved path.
 // The returned texture stays owned by the cache until texture_cache_clear.
 texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string) {
+	context.allocator = cache_allocator()
 	is_data := strings.has_prefix(path, "data:")
 	file_path := path if is_data else texture_native_path(path)
 	key: string
@@ -287,8 +295,16 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	return decoded_tex, true, ""
 }
 
-// Register a paint-owned texture under a cache name. Ownership of pixels moves to the cache.
+// Register a paint-owned texture under a cache name. Ownership of pixels moves to the cache: use the
+// texture's own from here on.
 texture_register_painted :: proc(name: string, width, height: int, pixels: []u8) -> ^Texture {
+	pixels := pixels
+	if context.allocator != cache_allocator() {
+		kept := slice.clone(pixels, cache_allocator())
+		delete(pixels)
+		pixels = kept
+	}
+	context.allocator = cache_allocator()
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
@@ -324,6 +340,7 @@ texture_lookup :: proc(name: string) -> ^Texture {
 // Register another cache name for the same texture (e.g. its saved file path); cache_clear
 // frees each texture once.
 texture_alias :: proc(name: string, tex: ^Texture) {
+	context.allocator = cache_allocator()
 	if tex == nil do return
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)

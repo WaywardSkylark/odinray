@@ -292,11 +292,10 @@ paint_prepare_relays_overlapping_uvs_and_keeps_the_picture :: proc(t: ^testing.T
 	append(&m.group_images, strings.clone("old.png"))
 	append(&m.group_texture_paths, strings.clone(""))
 	// The old picture: red, green / blue, yellow quarters.
-	old := new(texture.Texture)
-	old.width, old.height = 2, 2
-	old.pixels = make([]u8, 16)
-	copy(old.pixels, []u8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255})
-	texture.texture_alias("old.png", old)
+	pix := make([]u8, 16)
+	copy(pix, []u8{255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 0, 255})
+	old := texture.texture_register_painted("old.png", 2, 2, pix)
+	old.painted, old.paint_dirty = false, false   // as one read from a file
 	id := scene.add_mesh(&s, m)
 	testing.expect(t, scene.mesh_uvs_overlap(scene.find_mesh(&s, id)^), "the test mesh starts overlapping")
 
