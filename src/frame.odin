@@ -61,9 +61,9 @@ ID_GAME :: 614
 ID_BUDGET :: 617     // the title bar's triangle budget field
 ID_FILE :: 200       // the File menu keeps its old id
 ID_FOLD :: 619
-ID_CEL :: 620        // the Sky tray's Cartoon look switch
+ID_CEL :: 620        // the Render tab's Cartoon look switch
 ID_CEL_BANDS :: 621  // and its list of bands
-ID_OUTLINE :: 622    // the Outline switch beside it
+ID_OUTLINE :: 622    // and the Outline switch
 ID_STAMP :: 640      // 640..659: shape and quality stamps
 ID_BALL :: 660       // 660..679: material stamps
 ID_SWATCH :: 680     // 680..689: paint colours
@@ -246,12 +246,7 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	title_clip := ui.Rect{name_x, 0, panellayout.TOP_FILE_X - 1 - name_x, panellayout.TOP_H}
 	ui.text_at(c, title_clip, title_clip.x, 6, ui.path_end(title, title_clip.w), ui.COLORS.hover)
 
-	file_labels: [8]string
-	file_menu_labels(&file_labels)   // the Sounds and Colours items show their current settings
-	file_pick := ui.dropdown(c, ID_FILE, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H, file_labels[:], 0)
-	ui.tooltip(c, panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H,
-		"New Ctrl+N; Open Ctrl+O; Save Ctrl+S; Save as Ctrl+Shift+S; Import...")
-	if file_pick > 0 do want_file_action = File_Action(file_pick)
+	file_menu(c, s, sel)
 
 	can_undo := history.at > 0
 	can_redo := history.at < len(history.edits)
@@ -579,44 +574,15 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					used = i + 1
 				}
 			}
-		case panellayout.TAB_SKY:
-			names := [3]string{"Draft", "Normal", "Fine"}
+		case panellayout.TAB_RENDER:
+			names, hints := QUALITY_NAMES, QUALITY_HINTS
 			icons := [3]ui.Icon{.Draft, .Normal, .Fine}
-			hints := [3]string{"Render fast and blocky", "Render at the usual quality", "Render slowly and cleanly"}
 			for name, i in names {
 				if i >= room do break
 				sr := stamp(i, ty)
 				if ui.picture_button(c, ID_STAMP + i, sr, icons[i], name, int(quality) == i) do quality = trace.Quality(i)
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
 				used = i + 1
-			}
-			// Picture size, beside the quality stamps: one list of sizes.
-			if used == len(names) && panellayout.render_size_fits(c.w) {
-				sx := panellayout.stamp_x(used) + 2
-				ui.label(c, sx, ty + panellayout.RENDER_SIZE_LABEL_Y_IN, panellayout.RENDER_SIZE_LABEL)
-				size_names := RENDER_SIZE_NAMES
-				sy := ty + panellayout.RENDER_SIZE_Y_IN
-				render_size = Render_Size(ui.dropdown(c, ID_RENDER_SIZE, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, size_names[:], int(render_size)))
-				ui.tooltip(c, sx, sy, panellayout.RENDER_SIZE_W, panellayout.RENDER_SIZE_H, "How big the picture is. Bigger takes longer.")
-				used_x = sx + panellayout.RENDER_SIZE_W
-				// The cartoon look: on or off, and how many bands of light. Saved with the scene.
-				if panellayout.cel_fits(c.w) {
-					k := s.sky
-					cx := panellayout.cel_x()
-					ty1, ty2 := ty + panellayout.CEL_TOGGLE_Y_IN, ty + panellayout.CEL_BANDS_Y_IN
-					k.cel = ui.toggle(c, ID_CEL, cx, ty1, panellayout.CEL_W, panellayout.CEL_TOGGLE_H, panellayout.CEL_LABEL, k.cel)
-					ui.tooltip(c, cx, ty1, panellayout.CEL_W, panellayout.CEL_TOGGLE_H, "Light in a few flat bands, like a cartoon")
-					band_names := CEL_BAND_NAMES
-					bands := k.cel_bands if k.cel_bands != 0 else scene.CEL_BANDS_DEFAULT
-					picked := ui.dropdown(c, ID_CEL_BANDS, cx, ty2, panellayout.CEL_BANDS_W, panellayout.CEL_BANDS_H, band_names[:], bands - scene.CEL_BANDS_MIN) + scene.CEL_BANDS_MIN
-					ui.tooltip(c, cx, ty2, panellayout.CEL_BANDS_W, panellayout.CEL_BANDS_H, "How many bands of light the cartoon look has")
-					ox := cx + panellayout.OUTLINE_X_IN
-					k.outline = ui.toggle(c, ID_OUTLINE, ox, ty2 + 1, panellayout.OUTLINE_W, panellayout.CEL_TOGGLE_H, panellayout.OUTLINE_LABEL, k.outline)
-					ui.tooltip(c, ox, ty2 + 1, panellayout.OUTLINE_W, panellayout.CEL_TOGGLE_H, "A dark line round every thing, in the view and the render")
-					if picked != bands do k.cel_bands, k.cel = picked, true   // choosing bands turns the look on
-					scene.set_sky(s, history, k)
-					used_x = cx + panellayout.CEL_COLUMN_W
-				}
 			}
 		}
 	}
@@ -639,7 +605,8 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 		case .Paint:    return paint_hint(s, n)
 		}
 	case panellayout.TAB_RIG:   return "Give a model bones, then bend them to pose it."
-	case panellayout.TAB_SKY:   return "Pick how good and how big, then press Render! Bigger takes longer."
+	case panellayout.TAB_SKY:   return "Aim the sun on the dome; Sky colours the sky; Lamps lists every lamp."
+	case panellayout.TAB_RENDER: return "Pick how good and how big, then press Render! Bigger takes longer."
 	case panellayout.TAB_LEVEL: return "Pick a game, then Export level to play it."
 	}
 	return ""

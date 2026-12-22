@@ -14,84 +14,45 @@ sun_ui_vec_near :: proc(a, b: scene.Vec3, eps: f32) -> bool {
 	return abs(a.x - b.x) <= eps && abs(a.y - b.y) <= eps && abs(a.z - b.z) <= eps
 }
 
+// Each part of the Light tab (Sun, Sky, Lamps) fits a 640 x 360 drawer under the row of parts,
+// with no two controls overlapping and every label fitting.
 @(test)
-sun_ui_rows_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
-	X := panellayout.CONTENT_X
+light_parts_fit_a_360_drawer_without_overlap :: proc(t: ^testing.T) {
 	W := panellayout.CONTENT_W
-	testing.expectf(t, panellayout.CONTENT_Y == 58, "content starts at 58, got %d", panellayout.CONTENT_Y)
 	testing.expectf(t, panellayout.tray_y(360) == 316, "the tray top is 316, got %d", panellayout.tray_y(360))
-
-	testing.expectf(t, panellayout.SKY_DOME_Y == panellayout.CONTENT_Y, "the dome starts at the content row, got %d", panellayout.SKY_DOME_Y)
-	testing.expectf(t, panellayout.SKY_DOME_H >= 40 && panellayout.SKY_DOME_H <= 48,
-		"the dome is 40..48 px tall, got %d", panellayout.SKY_DOME_H)
-	testing.expectf(t, panellayout.SKY_ROW_H == 16, "sky rows are 16 px tall, got %d", panellayout.SKY_ROW_H)
-	testing.expectf(t, panellayout.SKY_DOME_Y + panellayout.SKY_DOME_H <= panellayout.SKY_SUN_DISC_Y, "the dome clears Sun disc")
-	testing.expectf(t, panellayout.SKY_SUN_DISC_Y + panellayout.SKY_ROW_H <= panellayout.SKY_GLOW_Y, "Sun disc clears Glow")
-	testing.expectf(t, panellayout.SKY_GLOW_Y + panellayout.SKY_ROW_H <= panellayout.SKY_HORIZ_Y, "Glow clears Horiz")
-	testing.expectf(t, panellayout.SKY_HORIZ_Y + panellayout.SKY_ROW_H <= panellayout.SKY_HAZE_Y, "Horiz clears Haze")
-	testing.expectf(t, panellayout.SKY_HAZE_Y + panellayout.SKY_ROW_H <= panellayout.SKY_FROM_HERE_Y, "Haze clears Sun from here")
-	testing.expectf(t, panellayout.SKY_FROM_HERE_Y + panellayout.SKY_FROM_HERE_H <= panellayout.SKY_COLOR_Y,
-		"Sun from here clears the colour field")
-	testing.expectf(t, panellayout.SKY_COLOR_Y + ui.COLOR_FIELD_H <= panellayout.SKY_STRENGTH_Y,
-		"the colour field clears Strength")
-	testing.expectf(t, panellayout.SKY_STRENGTH_Y + panellayout.SKY_STRENGTH_H <= panellayout.SKY_EXPOSURE_Y,
-		"Strength clears Exposure")
-	testing.expectf(t, panellayout.SKY_EXPOSURE_Y + panellayout.SKY_EXPOSURE_H <= panellayout.SKY_HINT_Y,
-		"Exposure clears the render-quality hint")
-	testing.expectf(t, panellayout.SKY_HINT_Y + ui.GLYPH_H == panellayout.SKY_LAST_ROW_END,
-		"the last row end covers the single hint line")
-	testing.expectf(t, panellayout.SKY_LAST_ROW_END <= 312,
-		"the last Sky row ends at or above 312, got %d", panellayout.SKY_LAST_ROW_END)
-	testing.expectf(t, panellayout.SKY_LAST_ROW_END <= panellayout.tray_y(360),
-		"the last Sky row stays above the tray")
-
-	// Every control rect is inside the 142 px content width and clears the tray.
-	rows := [?]int{
-		panellayout.SKY_DOME_Y,
-		panellayout.SKY_SUN_DISC_Y,
-		panellayout.SKY_GLOW_Y,
-		panellayout.SKY_HORIZ_Y,
-		panellayout.SKY_HAZE_Y,
-		panellayout.SKY_FROM_HERE_Y,
-		panellayout.SKY_COLOR_Y,
-		panellayout.SKY_STRENGTH_Y,
-		panellayout.SKY_EXPOSURE_Y,
+	testing.expect(t, panellayout.LIGHT_PART_Y + panellayout.LIGHT_PART_H <= panellayout.LIGHT_BODY_Y, "the parts row clears the part's rows")
+	for name in panellayout.LIGHT_PART_NAMES do testing.expectf(t, ui.text_width(name) + 4 <= W / 3 - 2, "%q fits its third of the row", name)
+	Row :: struct { y, h: int }
+	parts := [3][]Row{
+		{{panellayout.SKY_DOME_Y, panellayout.SKY_DOME_H}, {panellayout.SKY_SUN_DISC_Y, panellayout.SKY_ROW_H},
+		 {panellayout.SKY_GLOW_Y, panellayout.SKY_ROW_H}, {panellayout.SKY_FROM_HERE_Y, panellayout.SKY_FROM_HERE_H},
+		 {panellayout.SKY_COLOR_Y, ui.COLOR_FIELD_H}, {panellayout.SKY_STRENGTH_Y, panellayout.SKY_STRENGTH_H}},
+		{{panellayout.SKY_TOP_Y, ui.COLOR_FIELD_H}, {panellayout.SKY_HORIZON_Y, ui.COLOR_FIELD_H},
+		 {panellayout.SKY_HORIZ_Y, panellayout.SKY_ROW_H}, {panellayout.SKY_HAZE_Y, panellayout.SKY_ROW_H}},
+		{{panellayout.LAMP_LIST_Y, panellayout.LAMP_LIST_H}, {panellayout.LAMP_HUE_Y, panellayout.LAMP_ROW_H},
+		 {panellayout.LAMP_VIVID_Y, panellayout.LAMP_ROW_H}, {panellayout.LAMP_BRIGHT_Y, panellayout.LAMP_ROW_H},
+		 {panellayout.LAMP_SIZE_Y, panellayout.LAMP_ROW_H}, {panellayout.LAMP_SPOT_Y, panellayout.LAMP_ROW_H}},
 	}
-	heights := [?]int{
-		panellayout.SKY_DOME_H,
-		panellayout.SKY_ROW_H,
-		panellayout.SKY_ROW_H,
-		panellayout.SKY_ROW_H,
-		panellayout.SKY_ROW_H,
-		panellayout.SKY_FROM_HERE_H,
-		ui.COLOR_FIELD_H,
-		panellayout.SKY_STRENGTH_H,
-		panellayout.SKY_EXPOSURE_H,
-	}
-	for y, i in rows {
-		testing.expectf(t, y >= panellayout.CONTENT_Y && y + heights[i] <= panellayout.tray_y(360),
-			"Sky control %d at %d..%d stays in the 360 drawer", i, y, y + heights[i])
-		if i > 0 {
-			testing.expectf(t, rows[i - 1] + heights[i - 1] <= y,
-				"Sky controls %d and %d do not overlap", i - 1, i)
+	ends := [3]int{panellayout.SUN_LAST_ROW_END, panellayout.SKY_LAST_ROW_END, panellayout.LAMPS_LAST_ROW_END}
+	for rows, p in parts {
+		for r, i in rows {
+			testing.expectf(t, r.y >= panellayout.LIGHT_BODY_Y && r.y + r.h <= panellayout.tray_y(360),
+				"Light part %d row %d at %d..%d stays in the 360 drawer", p, i, r.y, r.y + r.h)
+			if i > 0 do testing.expectf(t, rows[i - 1].y + rows[i - 1].h <= r.y, "Light part %d rows %d and %d do not overlap", p, i - 1, i)
 		}
+		last := rows[len(rows) - 1]
+		testing.expectf(t, last.y + last.h == ends[p], "Light part %d's last row end is right", p)
 	}
 
 	// Slider labels and values fit the 142 px rows, and labels fit their buttons.
-	strength_name_w := ui.slider_name_width(panellayout.SKY_STRENGTH_LABEL)
-	strength_track_w := W - strength_name_w - ui.SLIDER_VALUE_W - 2 * ui.PAD
-	testing.expectf(t, strength_track_w >= 8, "the Strength track has room, got %d", strength_track_w)
-	exposure_name_w := ui.slider_name_width(panellayout.SKY_EXPOSURE_LABEL)
-	exposure_track_w := W - exposure_name_w - ui.SLIDER_VALUE_W - 2 * ui.PAD
-	testing.expectf(t, exposure_track_w >= 8, "the Exposure track has room, got %d", exposure_track_w)
-	testing.expectf(t, ui.text_width(panellayout.SKY_FROM_HERE_LABEL) <= W - 6,
-		"Sun from here fits its full-width button")
-	testing.expectf(t, ui.text_width(panellayout.SKY_COLOR_LABEL) + 40 <= W,
-		"the Sun label clears the colour swatch")
-	testing.expectf(t, ui.text_width(panellayout.SKY_HINT_LINE1) <= W,
-		"the render-quality hint fits the drawer")
-	testing.expectf(t, X >= panellayout.CONTENT_X && X + W <= panellayout.CONTENT_X + panellayout.CONTENT_W,
-		"the Sky content width is the drawer's inner width")
+	for name in ([?]string{panellayout.SKY_STRENGTH_LABEL, panellayout.SKY_GLOW_LABEL, panellayout.SKY_HORIZ_LABEL, panellayout.SKY_HAZE_LABEL, "Bright", "Vivid", "Size", "Spot"}) {
+		testing.expectf(t, W - ui.slider_name_width(name) - ui.SLIDER_VALUE_W - 2 * ui.PAD >= 8, "the %s track has room", name)
+	}
+	testing.expectf(t, ui.text_width(panellayout.SKY_FROM_HERE_LABEL) <= W - 6, "Sun from here fits its full-width button")
+	for name in ([?]string{panellayout.SKY_COLOR_LABEL, panellayout.SKY_TOP_LABEL, panellayout.SKY_HORIZON_LABEL}) {
+		testing.expectf(t, ui.text_width(name) + 40 <= W, "the %s label clears the colour swatch", name)
+	}
+	testing.expect(t, ui.text_width(panellayout.LAMPS_NONE_LINE) <= W, "the no-lamps line fits the drawer")
 }
 
 @(private)

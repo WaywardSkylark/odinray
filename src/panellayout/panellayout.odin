@@ -290,37 +290,82 @@ PAINT_SWATCH_COUNT :: 10
 PAINT_SWATCH_W :: 28
 PAINT_SWATCH_STEP :: 32
 
-// Sky tab rows: the dome/compass handle, the four original sun controls, Sun from here,
-// the sun colour field, its Strength and Exposure sliders and the one-line render-quality
-// hint. Everything fits between CONTENT_Y (58) and tray_y(360) = 316; the hint ends at 312.
-SKY_DOME_Y :: CONTENT_Y
-SKY_DOME_H :: 46
+// Light tab: a row of three parts (Sun, Sky, Lamps), then the chosen part's rows. Every part
+// fits between CONTENT_Y (58) and tray_y(360) = 316.
+LIGHT_PART_Y :: CONTENT_Y
+LIGHT_PART_H :: 16
+LIGHT_PART_NAMES :: [3]string{"Sun", "Sky", "Lamps"}
+LIGHT_BODY_Y :: LIGHT_PART_Y + LIGHT_PART_H + 3
 SKY_ROW_H :: 16
+
+// Sun: the dome/compass handle, Sun disc, Glow, Sun from here, the sun's colour and Strength.
+SKY_DOME_Y :: LIGHT_BODY_Y
+SKY_DOME_H :: 46
 SKY_SUN_DISC_Y :: SKY_DOME_Y + SKY_DOME_H + 1
 SKY_GLOW_Y :: SKY_SUN_DISC_Y + SKY_ROW_H + 1
-SKY_HORIZ_Y :: SKY_GLOW_Y + SKY_ROW_H + 1
-SKY_HAZE_Y :: SKY_HORIZ_Y + SKY_ROW_H + 1
-SKY_FROM_HERE_Y :: SKY_HAZE_Y + SKY_ROW_H + 1
+SKY_FROM_HERE_Y :: SKY_GLOW_Y + SKY_ROW_H + 1
 SKY_FROM_HERE_H :: 18
 SKY_COLOR_Y :: SKY_FROM_HERE_Y + SKY_FROM_HERE_H + 2
 SKY_STRENGTH_Y :: SKY_COLOR_Y + ui.COLOR_FIELD_H + 1
 SKY_STRENGTH_H :: 16
-SKY_EXPOSURE_Y :: SKY_STRENGTH_Y + SKY_STRENGTH_H + 1
-SKY_EXPOSURE_H :: 16
-SKY_HINT_Y :: SKY_EXPOSURE_Y + SKY_EXPOSURE_H + 1
-SKY_LAST_ROW_END :: SKY_HINT_Y + ui.GLYPH_H
-SKY_EXPOSURE_MIN :: -3   // stops: 0 is normal, +1 twice as bright, -1 half
-SKY_EXPOSURE_MAX :: 5
+SUN_LAST_ROW_END :: SKY_STRENGTH_Y + SKY_STRENGTH_H
+
+// Sky: the colour overhead and at the horizon, the horizon's glow and the haze.
+SKY_TOP_Y :: LIGHT_BODY_Y
+SKY_HORIZON_Y :: SKY_TOP_Y + ui.COLOR_FIELD_H + 2
+SKY_HORIZ_Y :: SKY_HORIZON_Y + ui.COLOR_FIELD_H + 2
+SKY_HAZE_Y :: SKY_HORIZ_Y + SKY_ROW_H + 1
+SKY_LAST_ROW_END :: SKY_HAZE_Y + SKY_ROW_H
+
+// Lamps: the scene's lamps in a list, then the picked lamp's colour, brightness, size and spot.
+LAMP_LIST_Y :: LIGHT_BODY_Y
+LAMP_LIST_ROWS :: 6
+LAMP_LIST_H :: LAMP_LIST_ROWS * ui.ROW_H + 4
+LAMP_ROW_H :: 18
+LAMP_ROW_STEP :: 19
+LAMP_HUE_Y :: LAMP_LIST_Y + LAMP_LIST_H + 3
+LAMP_VIVID_Y :: LAMP_HUE_Y + LAMP_ROW_STEP
+LAMP_BRIGHT_Y :: LAMP_VIVID_Y + LAMP_ROW_STEP
+LAMP_SIZE_Y :: LAMP_BRIGHT_Y + LAMP_ROW_STEP
+LAMP_SPOT_Y :: LAMP_SIZE_Y + LAMP_ROW_STEP
+LAMPS_LAST_ROW_END :: LAMP_SPOT_Y + LAMP_ROW_H
 
 SKY_SUN_DISC_LABEL :: "Sun disc"
 SKY_GLOW_LABEL :: "Glow"
 SKY_HORIZ_LABEL :: "Horiz"
 SKY_HAZE_LABEL :: "Haze"
 SKY_COLOR_LABEL :: "Sun"
+SKY_TOP_LABEL :: "Overhead"
+SKY_HORIZON_LABEL :: "Horizon"
 SKY_STRENGTH_LABEL :: "Strength"
-SKY_EXPOSURE_LABEL :: "Exposure"
 SKY_FROM_HERE_LABEL :: "Sun from here"
-SKY_HINT_LINE1 :: "Quality is in the tray"
+LAMPS_NONE_LINE :: "No lamps: Add > Lamp"
+
+// Render tab rows: Draft/Normal/Fine, picture size, exposure, the cartoon look and its bands,
+// the outline, and Save picture.
+RENDER_ROW_H :: 16
+RENDER_ROW_STEP :: 19
+RENDER_QUALITY_Y :: CONTENT_Y
+RENDER_SIZE_Y :: RENDER_QUALITY_Y + RENDER_ROW_STEP + 2
+RENDER_EXPOSURE_Y :: RENDER_SIZE_Y + RENDER_ROW_STEP
+RENDER_CEL_Y :: RENDER_EXPOSURE_Y + RENDER_ROW_STEP + 4
+RENDER_BANDS_Y :: RENDER_CEL_Y + RENDER_ROW_STEP
+RENDER_OUTLINE_Y :: RENDER_BANDS_Y + RENDER_ROW_STEP
+RENDER_SAVE_Y :: RENDER_OUTLINE_Y + RENDER_ROW_STEP + 4
+RENDER_SAVE_H :: 18
+RENDER_FOLDER_Y :: RENDER_SAVE_Y + RENDER_SAVE_H + 2
+RENDER_HINT_Y :: RENDER_FOLDER_Y + RENDER_ROW_H + 4
+RENDER_LAST_ROW_END :: RENDER_HINT_Y + ui.GLYPH_H
+RENDER_LIST_LABEL_W :: 36   // "Size" and "Bands" before their lists
+RENDER_SIZE_LABEL :: "Size"
+RENDER_BANDS_LABEL :: "Bands"
+RENDER_EXPOSURE_LABEL :: "Exposure"
+RENDER_EXPOSURE_MIN :: -3   // stops: 0 is normal, +1 twice as bright, -1 half
+RENDER_EXPOSURE_MAX :: 5
+CEL_LABEL :: "Cartoon look"
+OUTLINE_LABEL :: "Outline"
+RENDER_SAVE_LABEL :: "Save picture"
+RENDER_HINT_LINE :: "Render! (R) traces it"
 
 // Rig tab rows: a scrollable bone list, rename field, toggle row, weight-brush or pose
 // controls, and two hint/status lines, all between the tab content start (138) and
@@ -389,30 +434,6 @@ tray_top :: proc(h: int, open: bool) -> int { return h - (TRAY_H if open else TR
 
 // The x of stamp `i` in the tray.
 stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
-
-// The Sky tab's picture-size list, in the tray after the three quality stamps.
-RENDER_SIZE_LABEL :: "Picture size"
-RENDER_SIZE_LABEL_Y_IN :: 5
-RENDER_SIZE_Y_IN :: 16
-RENDER_SIZE_W :: 104
-RENDER_SIZE_H :: 18
-render_size_fits :: proc(w: int) -> bool { return stamp_x(3) + 2 + RENDER_SIZE_W + 4 + HELPER_MIN_W <= w }
-
-// The Sky tab's cartoon look, in the tray after the picture size: a switch over a list of bands.
-CEL_X_IN :: 4            // from the picture-size list's right edge
-CEL_W :: 98
-CEL_TOGGLE_Y_IN :: 3
-CEL_TOGGLE_H :: 16
-CEL_BANDS_Y_IN :: 21
-CEL_BANDS_H :: 18
-CEL_LABEL :: "Cartoon look"
-CEL_BANDS_W :: 60        // the list of bands, under the switch
-OUTLINE_X_IN :: 62       // the Outline switch, beside the list
-OUTLINE_W :: 62
-OUTLINE_LABEL :: "Outline"
-CEL_COLUMN_W :: OUTLINE_X_IN + OUTLINE_W
-cel_x :: proc() -> int { return stamp_x(3) + 2 + RENDER_SIZE_W + CEL_X_IN }
-cel_fits :: proc(w: int) -> bool { return cel_x() + CEL_COLUMN_W + 4 + HELPER_MIN_W <= w }
 
 // How many stamps fit in the tray beside the helper in a window w pixels wide.
 stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }

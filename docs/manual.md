@@ -91,7 +91,7 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Tab | edit the selected shape's points, edges and faces; Tab again when done |
 | Ctrl+Z / Ctrl+Y (or Ctrl+Shift+Z) | undo / redo |
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
-| F12 | save what you see as `odinray-001.png`, `-002` and so on (the next number not taken), beside the scene file or in the **Pictures** folder (see **Export folders**); a render is saved at its full **Picture size** |
+| F12 | save what you see as `odinray-001.png`, `-002` and so on (the next number not taken), beside the scene file or in the **Pictures** folder (see **Export folders**); a render is saved at its full size (Render > **Size**) |
 | F1 | show or hide the list of keys |
 | Esc | close an open list or menu; leave edit mode; back from Game! (or stop its compile); otherwise close the keys list or deselect |
 | Ctrl+Q | quit (as the window's close button) |
@@ -103,23 +103,42 @@ Closing the window or pressing Ctrl+Q with unsaved changes asks first: **Save**,
 
 ## File menu
 
-**Open...**, **Save as...** and **Import...** use your system's file windows.
-Save writes to the file you opened, or asks for a name the first time. New and Open ask first
-when there are unsaved changes.
+**New** (Ctrl+N), **Open...** (Ctrl+O), **Save** (Ctrl+S), **Save as...** (Ctrl+Shift+S),
+**Import...**, **Export** and **Settings...**. Open, Save as and Import use your system's file
+windows. Save writes to the file you opened, or asks for a name the first time. New and Open ask
+first when there are unsaved changes. Esc or a click outside closes the menu.
+
+**Export** opens a second menu where you clicked it:
+
+| Row | Writes |
+|-----|--------|
+| Model as OBJ | the selected model or plain shape as `<name>.obj` (as Save OBJ in edit mode) |
+| Model as glTF | the same as `<name>.glb`, in the thing's colour |
+| Player | the selected rigged model as a Quake III or OpenArena player, as **Export player** in Rig |
+| Picture | what the picture shows, as F12 does |
+| Level | the level for the Level drawer's game, as **Export level** does |
+
+A row that can't apply to what is selected is greyed (a lamp is no model; a model with no waist
+and head bones is no player). Replacing a model file that is already there takes a second pick;
+the status line says where each file went.
+
+### Settings
+
+**Settings...** opens a box over the picture with the program's own settings, remembered between
+sessions on this computer, not in the scene:
 
 **Sounds: On** / **Sounds: Off** turns the interface sounds on or off: a click, a tab changing, a
-toggle going on or off, adding and deleting, undo and redo, an error, and a chime when a level export finishes. The setting is
-remembered between sessions.
+toggle going on or off, adding and deleting, undo and redo, an error, and a chime when a level export finishes.
 
 **Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
-Mint (green). The 3D view keeps its own colours. The choice is remembered between sessions.
+Mint (green). The 3D view keeps its own colours.
 
 ### Export folders
 
 Exports go beside the scene file unless you choose folders for them. Under **Export level**,
-**Export player** and **Save OBJ** a line says where the file goes (`To: beside the scene`, or
-the folder; rest the pointer on it for the whole path). Click it to open the **Export folders**
-box, which has two settings, each with **Choose...** and **Clear**:
+**Export player**, **Save OBJ** and **Save picture** a line says where the file goes (`To: beside the scene`, or
+the folder; rest the pointer on it for the whole path). Click it, or File > Settings..., to open the **Settings**
+box, which has the two folders, each with **Choose...** and **Clear**:
 
 - **Pictures**: where F12 saves pictures.
 - **odinray folder**: everything else, sorted inside it. Levels go in `Games/<game>/Maps` and
@@ -157,7 +176,7 @@ The drawer has:
   Deleting a pad or teleporter takes its arrival with it. Exported for all four games.
 - **Lamp**: a light two units above where the camera is looking, shown in the view as a wire bulb
   in its colour. It lights the render with soft shadows and the view too, and becomes a light in
-  exported levels. Click the bulb to select it and drag to move it; set it up in the Shape drawer.
+  exported levels. Click the bulb to select it and drag to move it; set its light in Light > Lamps.
 - **Lathe...**: draw half an outline and spin it round into a model. The drawer becomes a pad, a
   flat side view with the spin axis as a dotted line down its left edge. **Vase**, **Goblet** and
   **Pawn** start you off; click the pad to add a point at the end of the outline, drag a point to
@@ -197,12 +216,9 @@ The Shape drawer moves, sizes and turns the selected thing.
   on **Play** to run them at 10 a second. Looking changes nothing in the model.
 - For a Game item: X, Y and Z set where it stands and **Kind** picks a health, armor, weapon or
   ammo pickup. There is no Scale, Turn or Tilt.
-- For a Lamp: **Height**; its colour as **Hue** and **Vivid** (0 is white light), with a swatch;
-  **Bright**, how much light it gives (it falls off with the square of the distance); **Size**,
-  how big the light source is (bigger gives softer shadows; the lamp itself doesn't show in the
-  render); and **Spot**, 0 to shine all round or
-  the angle from the middle of its cone to the edge. A spot points straight down; **Turn** and
-  **Tilt** aim it, and the view draws its cone. Drag the bulb in the view to move it sideways.
+- For a Lamp: **X**, **Height** and **Z** place it, and **Turn** and **Tilt** aim a spot (a spot
+  points straight down until turned; the view draws its cone). Drag the bulb in the view to move
+  it sideways. Its light (colour, brightness, size and spot) is set in **Light**, under **Lamps**.
 - **Look at it** (or F): turn the camera onto the selected thing.
 - For a sphere, tube, cone or ring: **Sides** (beside Reference) sets how many sides it is drawn
   and exported with (24 to start with), and **Triangles** takes a number of triangles and picks
@@ -412,33 +428,51 @@ The Rig tool poses a model with bones.
   OpenArena's, inside the odinray folder), 56 units tall. Put it in the
   game's `baseq3` folder.
 
-## Sky
+## Light
 
-- Drag the sky dome to aim the sun: left and right set its heading, and up and down set its
-  height above the horizon. **Sun from here** puts the sun behind the camera, where you are
-  looking.
-- **Sun** picks the sun's colour; **Strength** (0 to 2) sets how bright it is, and **Exposure**
-  (-3 to +5 stops) brightens or darkens the whole picture: 0 is as it was, +1 twice as bright.
-  Each drag or change is one undo step, and the sun and sky are saved with the scene.
-- **Sun disc** shows the sun, **Glow** the glow around it, **Horiz** brightens the horizon and
-  **Haze** fades far things into the sky.
-- The tray's **Draft**, **Normal** and **Fine** stamps choose the render quality: Draft is fast
-  and blocky, Normal is the usual picture, Fine takes about four times longer and cleans up lamp
-  light.
-- **Picture size**, beside them, chooses how big the render is: the same as the view, 2x or 4x
-  the view, or 1280 x 720, 1920 x 1080 or 3840 x 2160. Bigger takes longer: 2x the view is about
-  four times the work. The window shows a bigger picture shrunk to fit (with black bars if its
-  shape differs), the status line shows its size and how far it is, and F12 saves it at full
-  size. Back, R or Esc stops a render at any point. The choice is not saved with the scene.
-- **Cartoon look**, next to it, draws light in a few flat bands instead of a smooth fall-off, in
-  the working view and in the render. The list under it picks **2 to 5 bands**: fewer is bolder.
-  Choosing a number turns the look on. It is saved with the scene and is one undo step. Models
-  with Prelight colours keep them in the working view; game lightmaps and Prelight stay smooth.
-  The working view's band edges are a little soft on round shapes; the render's are sharp.
-- **Outline**, beside the bands, draws a dark line round every thing, in the working view and in
-  the render, with or without the Cartoon look. The line follows the edge between one thing and
-  the next (or the sky), not the folds inside a thing. It is saved with the scene, is one undo
-  step, and is left out of game lightmaps and Prelight.
+The Light drawer has three parts, chosen with the buttons at its top: **Sun**, **Sky** and
+**Lamps**. Each drag or change is one undo step, and all of it is saved with the scene.
+
+- **Sun**: drag the sky dome to aim the sun: left and right set its heading, and up and down set
+  its height above the horizon. **Sun from here** puts the sun behind the camera, where you are
+  looking. **Sun disc** shows the sun and **Glow** the glow around it. **Sun** picks its colour
+  and **Strength** (0 to 2) how bright it is.
+- **Sky**: **Overhead** is the sky's colour straight up and **Horizon** its colour low down,
+  each with Hue, Vivid and Light and a swatch that opens the colour picker. **Horiz** brightens
+  the horizon on the sun's side and **Haze** fades far things into the sky.
+- **Lamps**: every lamp in the scene, by name. Click one to select it (as clicking it in the
+  picture or on the Things shelf does), and set its colour as **Hue** and **Vivid** (0 is white
+  light), with a swatch; **Bright**, how much light it gives (it falls off with the square of the
+  distance); **Size**, how big the light source is (bigger gives softer shadows; the lamp itself
+  doesn't show in the render); and **Spot**, 0 to shine all round or the angle from the middle of
+  its cone to the edge. Where it stands and where a spot points are in **Shape**.
+
+## Render
+
+How Render! makes the picture. **Render!** in the title bar (or R) traces it; Back, R or Esc stops
+a render at any point.
+
+- **Draft**, **Normal** and **Fine** choose the quality (the tray has them as stamps too): Draft
+  is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans
+  up lamp light.
+- **Size** chooses how big the render is: the same as the view, 2x or 4x the view, or 1280 x 720,
+  1920 x 1080 or 3840 x 2160. Bigger takes longer: 2x the view is about four times the work. The
+  window shows a bigger picture shrunk to fit (with black bars if its shape differs), the status
+  line shows its size and how far it is, and Save picture saves it at full size. The choice is
+  not saved with the scene.
+- **Exposure** (-3 to +5 stops) brightens or darkens the whole picture: 0 is as it was, +1 twice
+  as bright. It is saved with the scene.
+- **Cartoon look** draws light in a few flat bands instead of a smooth fall-off, in the working
+  view and in the render. **Bands** picks **2 to 5 bands**: fewer is bolder. Choosing a number
+  turns the look on. It is saved with the scene and is one undo step. Models with Prelight colours
+  keep them in the working view; game lightmaps and Prelight stay smooth. The working view's band
+  edges are a little soft on round shapes; the render's are sharp.
+- **Outline** draws a dark line round every thing, in the working view and in the render, with
+  or without the Cartoon look. The line follows the edge between one thing and the next (or the
+  sky), not the folds inside a thing. It is saved with the scene, is one undo step, and is left
+  out of game lightmaps and Prelight.
+- **Save picture** saves what the picture shows, as F12 does: a finished or running render at its
+  full size, otherwise the view. The line under it says where it goes.
 
 ## Level
 

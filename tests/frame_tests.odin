@@ -152,9 +152,9 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	sel = b
 	app.want_file_action = {}
 	sel = frame_click(&c, &s, &h, sel, panellayout.TOP_FILE_X + 10, panellayout.TOP_BUTTON_Y + 7)   // open it
-	row_y := panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + 2 * ui.ROW_H + ui.ROW_H / 2
+	row_y := panellayout.TOP_H + ui.ROW_H + ui.ROW_H / 2
 	sel = frame_click(&c, &s, &h, sel, panellayout.TOP_FILE_X + 10, row_y)
-	testing.expectf(t, int(app.want_file_action) == 2, "the File menu's second item is chosen, got %v", app.want_file_action)
+	testing.expectf(t, app.want_file_action == .Open, "the File menu's second item, Open, is chosen, got %v", app.want_file_action)
 	app.want_file_action = {}
 
 	// The fold button folds the shelf and gives the picture its room.

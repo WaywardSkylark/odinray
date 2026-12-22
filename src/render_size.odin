@@ -14,7 +14,7 @@ RENDER_MAX_PIXELS :: 3840 * 2160
 
 ID_RENDER_SIZE :: 615
 
-render_size: Render_Size   // chosen in the Sky tab's tray; this session only
+render_size: Render_Size   // chosen in the Render tab; this session only
 
 // The picture's size for a choice, in a w x h view. A multiple too big for RENDER_MAX_PIXELS
 // falls back to the next smaller one.

@@ -1,0 +1,146 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The title bar's File menu: New, Open, Save, Save as, Import, Export (a second menu: the model as
+// OBJ or glTF, the player, the picture, the level) and Settings (sounds, colours, export folders).
+package main
+
+import "core:fmt"
+import "core:os"
+import "core:strings"
+import "src:meshio"
+import "src:panellayout"
+import "src:scene"
+import "src:games/quake3"
+import "src:ui"
+
+ID_FILE_BUTTON :: 735
+ID_EXPORT_MENU :: 734
+
+File_Row :: enum { New, Open, Save, Save_As, Import, Export, Settings }
+// The rows in File_Row's order, and each one's key.
+FILE_ROW_NAMES :: [len(File_Row)]string{"New", "Open...", "Save", "Save as...", "Import...", "Export", "Settings..."}
+FILE_ROW_KEYS :: [len(File_Row)]string{"Ctrl+N", "Ctrl+O", "Ctrl+S", "Ctrl+Shift+S", "", ">", ""}
+
+Export_Row :: enum { Model_OBJ, Model_GLTF, Player, Picture, Level }
+// The rows in Export_Row's order, and what each one writes.
+EXPORT_ROW_NAMES :: [len(Export_Row)]string{"Model as OBJ", "Model as glTF", "Player", "Picture", "Level"}
+EXPORT_ROW_KEYS :: [len(Export_Row)]string{".obj", ".glb", ".pk3", "F12", ""}
+
+export_menu_x, export_menu_y: int
+
+// A menu of the app's own is open (File, Export or the shelf's): it owns the clicks and Esc.
+app_menu_open :: proc(c: ^ui.Context) -> bool {
+	return c.open_id == ID_FILE || c.open_id == ID_EXPORT_MENU || c.open_id == ID_THING_MENU
+}
+
+// Whether an Export row can do anything for the selected thing.
+export_row_applies :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) -> bool {
+	n := scene.find_node(s, selected)
+	switch row {
+	case .Model_OBJ, .Model_GLTF:
+		return n != nil && !n.hidden && can_edit_shape(n)
+	case .Player:
+		if n == nil || n.hidden do return false
+		ref, is_mesh := mesh_ref_of(n)
+		if !is_mesh do return false
+		m := scene.find_mesh(s, ref.mesh)
+		if m == nil || len(m.bones) == 0 do return false
+		_, why := quake3.player_bones(m^)
+		return why == ""
+	case .Picture, .Level:
+		return true
+	}
+	return false
+}
+
+// The File button, its menu and the Export menu beside it. Picks go to the main loop through
+// want_file_action, want_save_picture and want_export; model and player exports run at once and
+// say how they went on the status line.
+file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
+	r := ui.Rect{panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H}
+	open := c.open_id == ID_FILE || c.open_id == ID_EXPORT_MENU
+	if ui.block_button(c, ID_FILE_BUTTON, r, "File", ui.COLORS.hover if open else ui.COLORS.button) {
+		if open {
+			ui.menu_close(c)
+		} else {
+			ui.menu_open(c, ID_FILE)
+			c.pointer.pressed = false   // a quick click's press, in this frame, is the button's, not one outside the menu
+		}
+	}
+	// No tip while a menu is open: it would cover the first row.
+	if !open do ui.tooltip(c, r.x, r.y, r.w, r.h, "New, Open, Save, Import, Export and Settings")
+
+	names, keys := FILE_ROW_NAMES, FILE_ROW_KEYS
+	row := ui.menu(c, ID_FILE, r.x, panellayout.TOP_H, names[:], keys[:], nil)   // under the title bar
+	if row >= 0 {
+		switch File_Row(row) {
+		case .New:      want_file_action = .New
+		case .Open:     want_file_action = .Open
+		case .Save:     want_file_action = .Save
+		case .Save_As:  want_file_action = .Save_As
+		case .Import:   want_file_action = .Import
+		case .Export:
+			export_menu_x, export_menu_y = c.pointer.x, c.pointer.y   // where Export was clicked
+			ui.menu_open(c, ID_EXPORT_MENU)
+		case .Settings: export_folders_open = true
+		}
+	}
+
+	ex_names, ex_keys := EXPORT_ROW_NAMES, EXPORT_ROW_KEYS
+	off: [len(Export_Row)]bool
+	for e in Export_Row do off[int(e)] = !export_row_applies(s, e, selected)
+	pick := ui.menu(c, ID_EXPORT_MENU, export_menu_x, export_menu_y, ex_names[:], ex_keys[:], off[:])
+	if pick >= 0 do export_do(s, Export_Row(pick), selected)
+}
+
+export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
+	n := scene.find_node(s, selected)
+	switch row {
+	case .Model_OBJ, .Model_GLTF:
+		if n == nil do return
+		m, owned := export_mesh_of(s, n)
+		if m == nil do return
+		edit_message = export_mesh(m, n.name) if row == .Model_OBJ else export_mesh_gltf(s, m, n)
+		if owned do scene.mesh_destroy(m)
+	case .Player:
+		ref, is_mesh := mesh_ref_of(n)
+		if !is_mesh do return
+		if m := scene.find_mesh(s, ref.mesh); m != nil do edit_message = rig_export_player(s, n, m^)
+	case .Picture: want_save_picture = true
+	case .Level:   want_export = true
+	}
+}
+
+@(private = "file")
+shape_mesh: scene.Mesh
+
+// The mesh a thing exports as: its own, or one made from a plain shape (owned: the caller
+// destroys it).
+@(private = "file")
+export_mesh_of :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, owned: bool) {
+	if ref, is_mesh := mesh_ref_of(n); is_mesh do return scene.find_mesh(s, ref.mesh), false
+	shape, is_shape := n.kind.(scene.Shape)
+	if !is_shape do return nil, false
+	made, ok := scene.mesh_from_shape(shape, n.detail)
+	if !ok do return nil, false
+	shape_mesh = made
+	return &shape_mesh, true
+}
+
+// Write the mesh as "<name>.glb" where models go, in the thing's colour. Replacing a file takes a
+// second pick, like Save OBJ.
+export_mesh_gltf :: proc(s: ^scene.Scene, m: ^scene.Mesh, n: ^scene.Node) -> string {
+	clean, _ := strings.replace_all(n.name if n.name != "" else "mesh", "/", "_", context.temp_allocator)
+	clean, _ = strings.replace_all(clean, "\\", "_", context.temp_allocator)
+	path, path_ok, why := export_path(.Model, fmt.tprintf("%s.glb", clean))
+	if !path_ok do return fmt.bprintf(edit_message_buf[:], "%s", why)
+	if os.exists(path) && path != export_armed {
+		export_armed = string(export_armed_buf[:copy(export_armed_buf[:], path)])
+		return fmt.bprintf(edit_message_buf[:], "%s exists: pick Export > Model as glTF again to replace it", path)
+	}
+	export_armed = ""
+	color: Maybe(scene.Vec3)
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
+	ok, message := meshio.save_glb(path, m^, color)
+	if !ok do return fmt.bprintf(edit_message_buf[:], "COULD NOT WRITE %s: %s", path, message)
+	return fmt.bprintf(edit_message_buf[:], "wrote %s", path)
+}
