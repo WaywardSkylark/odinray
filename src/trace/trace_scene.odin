@@ -91,6 +91,7 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 apply_patterns :: proc(fs: ^Flat_Scene) {
 	for &sh in fs.shapes {
 		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
+		if sh.kind == .Heightfield do sh.pattern = scene.terrain_pattern(sh.pattern, {size = sh.hf.size})
 	}
 	for &sh in fs.planes {
 		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]

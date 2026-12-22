@@ -237,7 +237,9 @@ draw_projected :: proc(
 					n2 := p2 * inv_sum
 					local := la * n0 + lb * n1 + lc * n2
 					point := a.p * n0 + b.p * n1 + c.p * n2
+					pattern := pattern
 					if shape, ok := node_ptr.kind.(scene.Shape); ok {
+						if hf, is_terrain := shape.(scene.Heightfield); is_terrain do pattern = scene.terrain_pattern(pattern, hf)
 						if _, is_plane := shape.(scene.Plane); is_plane {
 							ray := scene.camera_ray(s.camera, (f32(x) + .5) / f32(t.w), (f32(y) + .5) / f32(t.h), f32(t.w) / f32(t.h))
 							n := local_normal(node_ptr, {0, 1, 0})

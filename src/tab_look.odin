@@ -64,7 +64,7 @@ look_set_pattern :: proc(m: ^scene.Material, kind: scene.Pattern_Kind) {
 		m.pattern.kind = kind
 		if m.pattern.scale <= 0 do m.pattern.scale = 1
 		if m.pattern.color_b == {} do m.pattern.color_b = m.color * 0.3   // a second colour that shows
-		if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22, 0}
+		if kind == .Terrain && m.pattern.color_c == {} do m.pattern = {kind, {0.42, 0.4, 0.38}, {0.95, 0.95, 0.97}, 1, 2.4, 4.6, 0.22, 0, false}
 	}
 }
 

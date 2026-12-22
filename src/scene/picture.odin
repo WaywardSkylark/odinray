@@ -53,3 +53,11 @@ picture_uv :: proc(local, normal: Vec3, scale: f32) -> [2]f32 {
 	uv := p / span + 0.5
 	return {uv.x - math.floor(uv.x), uv.y - math.floor(uv.y)}
 }
+
+// The pattern as it lies on a terrain: a picture as big as the whole terrain is a map of it, laid
+// from above on its slopes too.
+terrain_pattern :: proc(p: Pattern, hf: Heightfield) -> Pattern {
+	out := p
+	out.from_above = p.kind == .Picture && 2 * p.scale >= max(hf.size.x, hf.size.z) * 0.999
+	return out
+}

@@ -319,7 +319,6 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 	teleporters := make([dynamic]Pending_Teleporter, 0, 8, context.temp_allocator)
 	spots := make([dynamic]Pending_Teleporter, 0, 8, context.temp_allocator)
 	terrains, meshes_skipped, terrain_holes := 0, 0, 0
-	pending_terrains := make([dynamic]Pending_Terrain, 0, 4, context.temp_allocator)
 	for &e in p.exports {
 		if e.class == 0 do continue
 		class := export_class(&p, &e)
@@ -338,7 +337,7 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 			})
 		case strings.equal_fold(class, "TerrainInfo"):
 			if pt, hidden, tok := read_terrain(&b, props, e.name); tok {
-				append(&pending_terrains, pt)
+				append(&out.terrains, pt)
 				terrain_holes += hidden
 			} else {
 				terrains += 1   // its heightmap could not be read, or the game draws none of it
@@ -416,7 +415,6 @@ read_map_level :: proc(data: []u8, finder: ^Texture_Finder = nil) -> (out: level
 	for br in brushes do if is_mover(br) do build_mover(&b, br)
 	meshes_skipped = build_static_meshes(&b)
 	build_resolve_textures(&b)
-	build_terrains(&b, pending_terrains[:])
 
 	if len(out.models) == 0 && len(out.spawns) == 0 && len(out.lights) == 0 && len(out.terrains) == 0 {
 		levels.destroy_imported_level(&out)
