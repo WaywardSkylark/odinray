@@ -39,7 +39,7 @@ FB_H :: 360
 SPLASH_SECONDS :: f32(1.5)
 
 USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
-  (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Esc quits
+  (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Ctrl+Q quits
   SCENE            open this scene file instead of the first scene
   --help, -h       print this help and exit
   --version        print the version and exit
@@ -1188,7 +1188,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Ctrl+Shift+S", "save the scene as"},
 			{"F12", "save a picture"},
 			{"F1", "show or hide this help"},
-			{"Esc", "leave editing, or quit"},
+			{"Esc", "close a list, leave editing, or deselect"},
+			{"Ctrl+Q", "quit"},
 		}
 		v := view_area(c.w, c.h)
 		ui.help_panel(c, 95, v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12), "Keys", keys[:], &help_scroll)
@@ -1592,7 +1593,7 @@ main :: proc() {
 		force_changed := false
 		quit_after = false
 		prompt_canceled := false
-		if raw.leave && panel.open_id == ID_THING_MENU {   // Esc closes the shelf's menu and nothing more
+		if raw.leave && panel.open_id != 0 {   // Esc closes an open list or menu and nothing more
 			ui.menu_close(&panel)
 			raw.leave = false
 			force_changed = true
@@ -1607,7 +1608,7 @@ main :: proc() {
 		} else if raw.leave && tile_lay > 0 {
 			tile_lay = 0   // Esc stops laying a tile flat
 			force_changed = true
-		} else if raw.quit || (raw.leave && !edit.on && game_view.state == .Off) {
+		} else if raw.quit {   // the window's close button or Ctrl+Q; Esc never quits
 			if unsaved.is_dirty(&s, &history, &save_mark) {
 				confirm_kind = .Quit
 				force_changed = true
@@ -1679,8 +1680,16 @@ main :: proc() {
 			input.backspace = false
 			input.enter = false
 			input.escape = false
-		} else if input.leave {
-			if edit.on do edit_leave()
+		} else if input.leave && game_view.state == .Off {
+			// Esc: leave editing, else close the keys, else let go of the selection
+			switch {
+			case edit.on:      edit_leave()
+			case show_help:    show_help = false
+			case selected != 0:
+				selected = 0
+				status_at = {}
+			}
+			force_changed = true
 		}
 		if input.edit_mode && !paint_active.on {
 			if edit.on {

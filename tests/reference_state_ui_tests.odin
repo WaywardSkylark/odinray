@@ -67,7 +67,7 @@ reference_toggle_layout_fits_above_tray :: proc(t: ^testing.T) {
 		"Reference row ends at or above 302, got %d", panellayout.SHAPE_REFERENCE_LAST_ROW_END)
 	testing.expectf(t, panellayout.SHAPE_REFERENCE_LAST_ROW_END <= panellayout.tray_y(360),
 		"Reference row stays above the tray in a 360 px window")
-	testing.expect_value(t, panellayout.SHAPE_REFERENCE_W, panellayout.CONTENT_W)
+	testing.expect_value(t, panellayout.SHAPE_REFERENCE_W, panellayout.CONTENT_W - panellayout.SHAPE_QUALITY_W - panellayout.SHAPE_QUALITY_GAP)
 	testing.expectf(t, ui.text_width(panellayout.SHAPE_REFERENCE_LABEL) + 2 * ui.PAD + 12 <= panellayout.SHAPE_REFERENCE_W,
 		"Reference label and box fit the row")
 }

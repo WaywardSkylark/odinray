@@ -18,7 +18,7 @@ ROW_Y :: [7]int{DY + 204, DY + 224, DY + 244, DY + 264, DY + 288, DY + 308, DY +
 ROW_H :: 18
 PANEL_BOTTOM :: panellayout.PANEL_BOTTOM
 
-LOOK_W :: 72
-XRAY_W :: 36
+LOOK_W :: 60   // "Focus" (F): "Look at it" left X-ray too narrow for its tick and name
+XRAY_W :: 48
 DONE_W :: 30
 BUTTON_GAP :: 2

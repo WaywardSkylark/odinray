@@ -55,7 +55,7 @@ Input :: struct {
 	grow_pick:     bool,   // + or =: grow the edit picks
 	shrink_pick:   bool,   // -: shrink the edit picks
 	connected_pick: bool,  // L: pick the connected piece
-	leave:         bool,   // Esc when no text field has the keyboard: the program leaves edit mode or quits
+	leave:         bool,   // Esc when no text field has the keyboard: closes a menu, leaves edit mode or deselects
 	shift:         bool,   // a Shift key is held
 	ctrl:          bool,   // a Ctrl key is held
 	axis:          int,    // X, Y or Z was pressed: 1, 2 or 3
@@ -192,6 +192,7 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 				case sdl.K_Y: input.redo = true
 				case sdl.K_S: if shift { input.save_scene_as = true } else { input.save_scene = true }
 				case sdl.K_N: input.new_scene = true
+				case sdl.K_Q: input.quit = true
 				case sdl.K_O: input.open_scene = true
 				case sdl.K_X: input.cut = true
 				case sdl.K_C: input.copy = true

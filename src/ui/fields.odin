@@ -6,7 +6,7 @@ import "core:math"
 import "src:sound"
 
 SLIDER_NAME_W :: 30
-SLIDER_VALUE_W :: 38
+SLIDER_VALUE_W :: 40   // six characters from 2 px in, clear of the 2 px bevel on the right
 SLIDER_VALUE_CHARS :: 6   // what the slider's number field shows whole
 COLOR_FIELD_H :: 76
 COLOR_ROW_Y :: 20

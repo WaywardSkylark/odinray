@@ -88,29 +88,33 @@ PANEL_BOTTOM :: CONTENT_Y + 209
 EXPORT_FOLDER_Y :: PANEL_BOTTOM + 2
 EXPORT_FOLDER_H :: 14
 
-// Round shapes (Sphere, Cylinder, Cone, Torus): the Sides and About target fields share one row
-// below Look at it. They do not fit inside the old PANEL_BOTTOM (267) without shrinking the
+// Round shapes (Sphere, Cylinder, Cone, Torus): the Triangles target takes a row below Look at it,
+// and Sides the right end of the Reference row under it ("Triangles", a six-digit count and Sides
+// do not fit one row). They do not fit inside the old PANEL_BOTTOM (267) without shrinking the
 // standard transform rows, so they sit below Look at it and still above the tray in a 360 px window.
-SHAPE_QUALITY_Y :: LOOK_Y + LOOK_H + 2
+SHAPE_QUALITY_Y :: LOOK_Y + LOOK_H + 2   // the Triangles row
 SHAPE_QUALITY_H :: 14
 SHAPE_QUALITY_W :: 58
 SHAPE_QUALITY_GAP :: 2
-SHAPE_TARGET_W :: CONTENT_W - SHAPE_QUALITY_W - SHAPE_QUALITY_GAP
-SHAPE_TARGET_LABEL_W :: 30
-SHAPE_TARGET_LABEL_X :: CONTENT_X + SHAPE_QUALITY_W + SHAPE_QUALITY_GAP
+SHAPE_TARGET_W :: CONTENT_W
+SHAPE_TARGET_LABEL_W :: 54
+SHAPE_TARGET_LABEL_X :: CONTENT_X
 SHAPE_TARGET_FIELD_GAP :: 2
 SHAPE_TARGET_FIELD_X :: SHAPE_TARGET_LABEL_X + SHAPE_TARGET_LABEL_W + SHAPE_TARGET_FIELD_GAP
 SHAPE_TARGET_FIELD_W :: SHAPE_TARGET_W - SHAPE_TARGET_LABEL_W - SHAPE_TARGET_FIELD_GAP
 SHAPE_QUALITY_LABEL :: "Sides"
-SHAPE_TARGET_LABEL :: "About"
+SHAPE_TARGET_LABEL :: "Triangles"
 SHAPE_QUALITY_TIP :: "Sides of round shapes: more sides look smoother and use more triangles"
 SHAPE_TARGET_TIP :: "Picks the segment counts closest at or under this many triangles; never under the minimum"
 
-// The Shape tab's Reference guide toggle sits on its own row below Sides/About, clear of Look
-// at it above and still above the tray in a 360 px window (ends at 302, tray_y(360) = 316).
+// The Shape tab's Reference guide toggle sits on its own row below Triangles, clear of Look
+// at it above and still above the tray in a 360 px window (ends at 302, tray_y(360) = 316);
+// a round shape's Sides takes its right end.
 SHAPE_REFERENCE_Y :: SHAPE_QUALITY_Y + SHAPE_QUALITY_H + 2
 SHAPE_REFERENCE_H :: 18
-SHAPE_REFERENCE_W :: CONTENT_W
+SHAPE_REFERENCE_W :: CONTENT_W - SHAPE_QUALITY_W - SHAPE_QUALITY_GAP
+SHAPE_SIDES_X :: CONTENT_X + SHAPE_REFERENCE_W + SHAPE_QUALITY_GAP
+SHAPE_SIDES_Y :: SHAPE_REFERENCE_Y + (SHAPE_REFERENCE_H - SHAPE_QUALITY_H) / 2
 SHAPE_REFERENCE_LAST_ROW_END :: SHAPE_REFERENCE_Y + SHAPE_REFERENCE_H
 SHAPE_REFERENCE_LABEL :: "Reference"
 

@@ -43,6 +43,7 @@ Overlay :: struct {
 	tip_active: bool,
 	tip_rect:   Rect,
 	tip_text:   string,
+	tip_beside: int,   // the x the tip starts at, beside its control; -1: above or below it
 }
 
 Context :: struct {
@@ -76,7 +77,8 @@ Context :: struct {
 	text_input:  Text_Input,
 	time:        f32,
 	tooltip_rect: Rect,
-	tooltip_text: string,
+	tooltip_text: string,   // in tooltip_buf: a hint made with the frame's temp memory outlives that frame here
+	tooltip_buf:  [256]u8,
 	tooltip_start: f32,
 	tooltip_seen: bool,   // a tooltip call covered the pointer this frame
 	hue_id:      int,    // the colour field last changed, and its hue: a grey has no hue of its own,
@@ -473,7 +475,14 @@ drag_number :: proc(
 		if snap > 0 && c.pointer.ctrl do v = math.round(v / snap) * snap   // Ctrl held: tidy steps (15 degrees for a turn)
 		out = clamp(v, min_v, max_v)
 	}
-	if !blocked && c.pointer.released && c.active == id do c.active = 0
+	if !blocked && c.pointer.released && c.active == id {
+		// a click on the label without a drag types, as a click on the number does
+		if c.pointer.x == c.drag_x && c.focus_id != id {
+			number_start(c, id, out)
+			c.number_fresh = true
+		}
+		c.active = 0
+	}
 
 	// Raised at rest: the value can be changed. While typing it sinks in, turns white and gets an
 	// orange frame two pixels thick, so the editing state shows without relying on colour alone.
@@ -521,7 +530,7 @@ demo :: proc(fb: []u32, w, h: int) {
 	help := []Help_Pair{
 		{"R", "raytrace the scene"},
 		{"F12", "save a PNG"},
-		{"Esc", "quit"},
+		{"Ctrl+Q", "quit"},
 		{"Drag", "orbit the camera"},
 		{"Wheel", "zoom"},
 	}
@@ -550,14 +559,7 @@ number_typing :: proc(c: ^Context, id: int, value_rect: Rect, value, min_v, max_
 	}
 	if c.pointer.released && c.number_pressed == id {
 		if in_value {
-			if c.focus_id != id {
-				c.focus_id = id
-				text := fmt.bprintf(c.number_buf[:], "%.3g", out)
-				c.number_len = len(text)
-				c.number_focus = true
-				c.text_start_len = 0
-				c.changed = true
-			}
+			if c.focus_id != id do number_start(c, id, out)
 			c.number_fresh = true   // the first key typed replaces the whole number
 		}
 		c.number_pressed = 0
@@ -592,6 +594,17 @@ number_typing :: proc(c: ^Context, id: int, value_rect: Rect, value, min_v, max_
 		}
 	}
 	return out
+}
+
+// Typing starts in number field id, from its value.
+@(private)
+number_start :: proc(c: ^Context, id: int, value: f32) {
+	c.focus_id = id
+	text := fmt.bprintf(c.number_buf[:], "%.3g", value)
+	c.number_len = len(text)
+	c.number_focus = true
+	c.text_start_len = 0
+	c.changed = true
 }
 
 // The typed text, or nothing typed yet (fresh), leaves the value as it was.

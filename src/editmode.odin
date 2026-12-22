@@ -608,8 +608,6 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	n, m := edit_target(s)
 	if n == nil do return false
-	ui.label(c, X, 112, "Editing the shape of")
-	ui.label(c, X, 124, n.name, true)
 	if len(edit.selected) == 0 && c.number_focus do ui.clear_number_focus(c)
 	kind := scene.Mesh_Element(ui.tabs(c, 120, X, CY + 2, W, {"Points", "Edges", "Faces"}, int(edit.kind)))
 	if kind != edit.kind {
@@ -908,7 +906,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	export_folder_line(c, .Model, X, panellayout.EXPORT_FOLDER_Y, W)
 	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP
 	done_x := xray_x + editlayout.XRAY_W + editlayout.BUTTON_GAP
-	if ui.button(c, 141, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Look at it") do request_focus(s, edit.node, c.w, c.h)
+	if ui.button(c, 141, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Focus") do request_focus(s, edit.node, c.w, c.h)
 	ui.tooltip(c, X, editlayout.ROW_Y[6], editlayout.LOOK_W, 18, "Point the camera at the picked parts (F)")
 	new_xray := ui.toggle(c, 142, xray_x, editlayout.ROW_Y[6], editlayout.XRAY_W, 18, "X-ray", edit.xray)
 	if new_xray != edit.xray {
