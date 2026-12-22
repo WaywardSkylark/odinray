@@ -57,12 +57,10 @@ mesh_join_points :: proc(m: ^Mesh, points: []u32) -> int {
 	return new_keep
 }
 
-// Join points that are closer than `distance` in every animation frame. Corners keep their own
-// texture positions; faces that collapse below three seen_count points are removed. Returns the
-// number of points that went away.
-mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
+// Which points mesh_weld would make one: each point's group, named by one of its points (temp memory).
+@(private)
+mesh_weld_groups :: proc(m: ^Mesh, distance: f32) -> []int {
 	n := len(m.positions)
-	if n < 2 || distance <= 0 do return 0
 	parent := make([]int, n, context.temp_allocator)
 	for i in 0 ..< n do parent[i] = i
 	find :: proc(parent: []int, i: int) -> int {
@@ -109,7 +107,7 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 			close := true
 			for pos in frames {
 				d := pos[i] - pos[j]
-				if d.x * d.x + d.y * d.y + d.z * d.z > d2 {
+				if !(d.x * d.x + d.y * d.y + d.z * d.z <= d2) {   // a place that is no number is near nothing
 					close = false
 					break
 				}
@@ -120,11 +118,23 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 		}
 		}
 	}
+	for i in 0 ..< n do parent[i] = find(parent, i)
+	return parent
+}
+
+// Join points that are closer than `distance` in every animation frame. Corners keep their own
+// texture positions; faces that collapse below three seen_count points are removed. Returns the
+// number of points that went away.
+mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
+	n := len(m.positions)
+	if n < 2 || distance <= 0 do return 0
+	group := mesh_weld_groups(m, distance)
+	frames := mesh_all_frames(m)
 	roots := 0
 	new_index := make([]int, n, context.temp_allocator)
 	for &x in new_index do x = -1
 	for i in 0 ..< n {
-		r := find(parent, i)
+		r := group[i]
 		if new_index[r] < 0 {
 			new_index[r] = roots
 			roots += 1
@@ -177,7 +187,7 @@ mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
 		first := len(corners)
 		for k in 0 ..< f.count {
 			c := m.corners[f.first + k]
-			c.vertex = u32(new_index[find(parent, int(c.vertex))])
+			c.vertex = u32(new_index[c.vertex])
 			if len(corners) > first && corners[len(corners) - 1].vertex == c.vertex do continue
 			append(&corners, c)
 		}

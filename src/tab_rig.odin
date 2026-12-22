@@ -296,7 +296,7 @@ rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Histor
 	ui.tooltip(c, X, panellayout.RIG_FRONT_Y, W, panellayout.RIG_BTN_H,
 		"The way the model looks here (+Z unless you turned it). Click to change it if the player walks sideways or backwards in the game")
 
-	if ui.button(c, 259, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_BTN_H, "Export player", nil, why == "") {
+	if ui.button(c, 259, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_BTN_H, "Export player", nil, why == "") && !export_held(s, .Player, selected) {
 		rig_player_for = selected
 		rig_player_status = rig_export_player(s, n, m^)
 	}

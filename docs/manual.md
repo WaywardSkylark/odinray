@@ -215,9 +215,35 @@ The Shape drawer moves, sizes and turns the selected thing.
   and exported with (24 to start with), and **Triangles** takes a number of triangles and picks
   the most sides that stay at or under it. The raytraced render keeps truly round shapes whatever Sides says. Levels
   exported from a scene that never changed Sides come out as before.
+- For a model: **Check** (beside Reference) looks for faults in it: see **Checking a model**.
 - **Reference** turns the thing into a guide: it is drawn dimmer, points still snap to it, clicks
   in the picture pass through it (select it from the shelf), and it is left out of the render,
   the triangle count and exported levels. What it holds is not affected.
+
+### Checking a model
+
+**Check** opens a box that lists what is wrong with the model, how much of it and why it matters:
+
+| Problem | What **Fix** does |
+|---------|-------------------|
+| Broken faces (they name points that aren't there) | takes them out |
+| Points that are nowhere (their place is no number) | puts each in the middle of its neighbours |
+| Doubled points (several at one place) | joins them; pictures stay as they were |
+| Faces with no area | takes them out, without opening a crack |
+| Faces turned backwards | turns them to agree with the faces around them |
+| Edges with three or more faces | nothing: **Select** them and delete the face too many |
+| Open edges (holes) | closes each simple hole with one face |
+
+**Select** opens Edit shape with the places picked. **Leave** drops a problem from the list for this
+model until odinray closes: an open pipe is meant to be open. **Fix all** makes every repair listed.
+Each press is one undo step.
+
+Open edges only count on a surface that nearly closes on itself, so a flag or a leaf isn't
+reported. A model whose faces all look inwards isn't either: it may be a room.
+
+Exporting a model or a player with any of these opens the same box first (doubled points alone
+don't: games don't mind them). **Export anyway** writes it as it is, and **Close** leaves it
+unwritten. Levels carry no models, so exporting one asks nothing.
 
 ## Editing a shape
 

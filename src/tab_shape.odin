@@ -591,6 +591,12 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		}
 		ui.tooltip(c, X, panellayout.LOOK_Y, W, panellayout.LOOK_H, "Point the camera at it (F)")
 	}
+	if n := scene.find_node(s, selected); n != nil {
+		if _, is_mesh := mesh_ref_of(n); is_mesh {   // where a round shape has its Sides
+			if ui.button(c, CHECK_BUTTON_ID, panellayout.SHAPE_SIDES_X, panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Check") do check_open(selected)
+			ui.tooltip(c, panellayout.SHAPE_SIDES_X, panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Look for holes, backward faces and other faults, and mend them")
+		}
+	}
 	shape_reference_toggle(c, s, history, selected)
 	return selected
 }

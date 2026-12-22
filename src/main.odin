@@ -1116,6 +1116,7 @@ keys_box_rect :: proc(w, h: int) -> ui.Rect {
 open_box_rect :: proc(w, h: int) -> ui.Rect {
 	if show_help do return keys_box_rect(w, h)
 	if export_folders_open do return export_box_rect(w, h)
+	if check_box.open do return check_box_rect(w, h)
 	if flat_shown() do return flat_box(w, h)
 	return {}
 }
@@ -1154,6 +1155,9 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	n = shown_node(s, selected)
 	if editing && drawer_open {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
+		c.in_box = !show_help
+		if check_box.open do selected = draw_check_box(c, s, history, selected)   // Save OBJ can open it
+		c.in_box = false
 		ui.overlays(c)
 		return selected
 	}
@@ -1181,8 +1185,10 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
-	c.in_box = !show_help && !export_folders_open
+	c.in_box = !show_help && !export_folders_open && !check_box.open
 	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	c.in_box = !show_help && !export_folders_open
+	if check_box.open do selected = draw_check_box(c, s, history, selected)
 	c.in_box = !show_help
 	if export_folders_open do export_folders_box(c)
 	c.in_box = false
@@ -1720,6 +1726,7 @@ main :: proc() {
 		} else if input.leave && game_view.state == .Off {
 			// Esc: leave editing, else close an open box, else let go of the selection
 			switch {
+			case check_box.open && !show_help && !export_folders_open: check_box = {}
 			case edit.on:      edit_leave()
 			case show_help:    show_help = false   // the topmost box first
 			case export_folders_open: export_folders_open = false
@@ -2235,6 +2242,7 @@ main :: proc() {
 		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
 		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
 		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
+		if check_box.open && ui.inside(check_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := paint_mode_on() || tiles_mode()   // a brush, or tiles
