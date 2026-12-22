@@ -8,18 +8,18 @@ dropdown :: proc(
 	c: ^Context, id, x, y, w, h: int, names: []string, current: int,
 	clip: ^Rect = nil,
 ) -> int {
-	if c.modal_all do return current
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return current
-	if c.pending_id == id {
+	if c.pending_id == id && !c.modal_all {
 		choice := c.pending_choice
 		c.pending_id = 0
 		c.pending_choice = 0
 		return choice
 	}
-	open := c.open_id == id
-	hit := inside(r, c.pointer.x, c.pointer.y)
+	held := c.modal_all   // behind a box that holds everything: drawn with a dim label, taking nothing
+	open := c.open_id == id && !held
+	hit := !held && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if c.pointer.pressed && hit && (open || !c.modal) {   // not through another open list
 		if open {
@@ -34,7 +34,7 @@ dropdown :: proc(
 	}
 	draw_bevel(c, r, r, COLORS.hover if hit else COLORS.button, !(open && c.pointer.down))
 	label := names[current] if current >= 0 && current < len(names) else ""
-	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, label, COLORS.text)
+	text_at(c, r, r.x + PAD, r.y + (r.h - GLYPH_H) / 2, label, COLORS.dim if held else COLORS.text)
 	// A raised arrow button at the right end: the list opens downwards.
 	ab := Rect{r.x + r.w - 14, r.y + 2, 12, r.h - 4}
 	draw_bevel(c, r, ab, COLORS.button, !(open && c.pointer.down))

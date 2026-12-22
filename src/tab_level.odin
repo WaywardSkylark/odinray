@@ -10,6 +10,8 @@ import "src:maths"
 import "src:scene"
 import "src:sound"
 import "src:ui"
+
+LIST_TIP_X :: panellayout.DRAWER_X + panellayout.PANEL_W + ui.PAD   // the lists' tips go past the drawer, off the list above
 import "src:panellayout"
 
 Level_Part :: enum { Things, Export }
@@ -242,7 +244,7 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	// The two lists last, the item list before the group list so the group list opens over it.
 	if len(items) > 0 {
 		level_item = ui.dropdown(c, LEVEL_ITEM_ID, X, panellayout.LEVEL_ITEM_Y, W, H, names[:len(items)], level_item)
-		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name))
+		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name), beside = LIST_TIP_X)
 	}
 	group_names: [len(Item_Group)]string
 	for name, g in ITEM_GROUP_NAMES do group_names[int(g)] = name
@@ -251,7 +253,7 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		level_item_group = Item_Group(group)
 		level_item = 0
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_GROUP_Y, W, H, "Which kind of pickup: health, armour, weapons, ammo or power-ups")
+	ui.tooltip(c, X, panellayout.LEVEL_GROUP_Y, W, H, "Which kind of pickup: health, armour, weapons, ammo or power-ups", beside = LIST_TIP_X)
 	return selected
 }
 
