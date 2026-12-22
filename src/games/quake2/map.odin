@@ -32,7 +32,7 @@ q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game
 		fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WATER, Q2_SURF_WARP)
 	case .Slick:
 		fmt.sbprintf(b, " 0 %d 0\n", Q2_SURF_SLICK)
-	case .Solid, .No_Collision:
+	case .Solid, .No_Collision, .Left_Out:   // (what is left out never gets here)
 		switch {
 		case material < 0:
 			strings.write_string(b, " 0 4 0\n")

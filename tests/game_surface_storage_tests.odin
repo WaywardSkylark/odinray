@@ -13,9 +13,9 @@ import app "src:."
 
 @(test)
 game_surface_names_keys_and_aliases :: proc(t: ^testing.T) {
-	names := [5]string{"Solid", "No collision", "Ladder", "Water", "Slick"}
-	keys := [5]string{"solid", "no_collision", "ladder", "water", "slick"}
-	tags := [5]scene.Game_Surface{.Solid, .No_Collision, .Ladder, .Water, .Slick}
+	names := [6]string{"Solid", "No collision", "Ladder", "Water", "Slick", "Leave out"}
+	keys := [6]string{"solid", "no_collision", "ladder", "water", "slick", "leave_out"}
+	tags := [6]scene.Game_Surface{.Solid, .No_Collision, .Ladder, .Water, .Slick, .Left_Out}
 	for tag, i in tags {
 		testing.expectf(t, scene.game_surface_name(tag) == names[i], "name for %v is %q, got %q", tag, names[i], scene.game_surface_name(tag))
 		testing.expectf(t, scene.game_surface_key(tag) == keys[i], "key for %v is %q, got %q", tag, keys[i], scene.game_surface_key(tag))
@@ -198,7 +198,7 @@ level_surface_row_layout_and_plain_shape_helper :: proc(t: ^testing.T) {
 		testing.expect(t, app.level_surface_shape(&node), "every plain shape can carry a game surface")
 	}
 	mesh_node := scene.Node{kind = scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = 1}))}
-	testing.expect(t, !app.level_surface_shape(&mesh_node), "an imported mesh has no surface row")
+	testing.expect(t, app.level_surface_shape(&mesh_node), "a model goes into levels too")
 	group_node := scene.Node{kind = scene.Node_Kind(scene.Group{})}
 	testing.expect(t, !app.level_surface_shape(&group_node), "a group has no surface row")
 	item_node := scene.Node{kind = scene.Node_Kind(scene.Item{kind = .Health})}

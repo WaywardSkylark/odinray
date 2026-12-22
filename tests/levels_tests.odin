@@ -142,8 +142,8 @@ levels_seal_and_skipped_entities :: proc(t: ^testing.T) {
 	res := quake.build_map(&lvl, "room.wad")
 	defer delete(res.text)
 	testing.expectf(t, res.seal_brushes == 6 && res.brushes == 6 + len(lvl.solids), "every solid and the six seal brushes are exported: %d", res.brushes)
-	testing.expectf(t, lvl.skipped.spheres == 0 && lvl.skipped.tori == 1 && lvl.skipped.booleans == 1 && lvl.skipped.meshes == 1 && lvl.skipped.planes == 0, "skip counts: %v", lvl.skipped)
-	for word in ([3]string{"torus", "boolean", "mesh"}) {
+	testing.expectf(t, lvl.skipped.spheres == 0 && lvl.skipped.tori == 1 && lvl.skipped.booleans == 1 && lvl.skipped.meshes == 0 && lvl.skipped.planes == 0, "skip counts: %v", lvl.skipped)
+	for word in ([2]string{"torus", "boolean"}) {
 		testing.expectf(t, strings.contains(lvl.skipped_message, word), "skip message names %s: %s", word, lvl.skipped_message)
 	}
 	testing.expect(t, !strings.contains(lvl.skipped_message, "sphere"), "skip message no longer names spheres: %s", lvl.skipped_message)
