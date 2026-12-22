@@ -2,7 +2,8 @@
 // Quake I models (.mdl): read and write, every frame kept.
 //
 // The layout is the published Quake alias model: header, one skin, texture positions,
-// triangles and alias frames. Quake is Z-up and odinray Y-up; triangles are reversed.
+// triangles and alias frames (a frame group's poses become frames, marked in Mesh.frame_loops).
+// Quake is Z-up and odinray Y-up; triangles are reversed.
 //
 // The Quake palette is not copied. The writer stores a blank 64x64 skin and normal index 0;
 // the reader skips pixels and normals. This keeps the format code free of game data.
@@ -74,24 +75,45 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		for k in 0 ..< 3 do if tris[tr][k] < 0 || tris[tr][k] >= num_verts do return fail(&m, "a triangle names a point that is not there")
 		at += 16
 	}
+	loops := 0
 	for f in 0 ..< num_frames {
-		if !in_range(&b, at, 4 + 8 + 16) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
-		// shortcut: a frame group (several poses in one entry, e.g. a flickering flame) is refused;
-		// read its poses as frames when such models are wanted.
-		if get_i32(&b, at) != 0 do return fail(&m, fmt.tprintf("frame %d is a frame group, which is not supported", f + 1))
-		at += 4
-		at += 8             // bboxmin/bboxmax: 3 position bytes + normal index each
-		name := get_name(&b, at, 16); at += 16
-		append(&m.frame_names, name)
-		if f > 0 do append(&m.frames, make([dynamic]scene.Vec3))
-		pos := &m.positions if f == 0 else &m.frames[f - 1]
-		for v in 0 ..< num_verts {
-			if !in_range(&b, at, 4) do return fail(&m, fmt.tprintf("frame %d runs past the end", f + 1))
-			q := [3]f32{f32(mdl_get_u8(&b, at)) * scale[0] + origin[0],
-			            f32(mdl_get_u8(&b, at + 1)) * scale[1] + origin[1],
-			            f32(mdl_get_u8(&b, at + 2)) * scale[2] + origin[2]}
-			append(pos, md3_from_quake(q))
-			at += 4
+		if !in_range(&b, at, 4) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+		grouped := get_i32(&b, at) != 0; at += 4
+		poses, times := 1, 0
+		if grouped {
+			// Several poses the game plays round by itself: how many, the bounds of them all, when
+			// each ends (seconds from the start), then each pose as a frame of its own.
+			if !in_range(&b, at, 4 + 8) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+			poses = int(get_i32(&b, at)); at += 4 + 8
+			if poses < 1 || poses > MDL_MAX_FRAMES do return fail(&m, fmt.tprintf("frame %d has a bad number of poses", f + 1))
+			if !in_range(&b, at, poses * 4) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+			times = at; at += poses * 4
+			loops += 1
+		}
+		if len(m.frame_names) + poses > MDL_MAX_FRAMES do return fail(&m, "more than 1024 frames")
+		last := f32(0)
+		for p in 0 ..< poses {
+			if !in_range(&b, at, 8 + 16) do return fail(&m, fmt.tprintf("frame %d is damaged", f + 1))
+			at += 8             // bboxmin/bboxmax: 3 position bytes + normal index each
+			first := len(m.frame_names) == 0
+			append(&m.frame_names, get_name(&b, at, 16)); at += 16
+			if grouped {
+				until := get_f32(&b, times + p * 4)
+				if !(until > last && until < 1e6) do return fail(&m, fmt.tprintf("frame %d has a bad pose time", f + 1))
+				last = until
+				resize(&m.frame_loops, len(m.frame_names))   // single frames before it: no loop
+				m.frame_loops[len(m.frame_loops) - 1] = {u16(loops), until}
+			}
+			if !first do append(&m.frames, make([dynamic]scene.Vec3))
+			pos := &m.positions if first else &m.frames[len(m.frames) - 1]
+			for _ in 0 ..< num_verts {
+				if !in_range(&b, at, 4) do return fail(&m, fmt.tprintf("frame %d runs past the end", f + 1))
+				q := [3]f32{f32(mdl_get_u8(&b, at)) * scale[0] + origin[0],
+				            f32(mdl_get_u8(&b, at + 1)) * scale[1] + origin[1],
+				            f32(mdl_get_u8(&b, at + 2)) * scale[2] + origin[2]}
+				append(pos, md3_from_quake(q))
+				at += 4
+			}
 		}
 	}
 	for tr, ti in tris {
@@ -103,6 +125,17 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	if b.bad do return fail(&m, "the file is shorter than its header says")
 	m.version += 1
 	return m, true, ""
+}
+
+@(private)
+mdl_loop_at :: proc(m: scene.Mesh, f: int) -> u16 { return m.frame_loops[f].loop if f < len(m.frame_loops) else 0 }
+
+// How many frames the entry that starts at frame f holds: a loop's poses, or 1.
+@(private)
+mdl_loop_length :: proc(m: scene.Mesh, f: int) -> int {
+	n := 1
+	if loop := mdl_loop_at(m, f); loop != 0 do for f + n <= len(m.frames) && mdl_loop_at(m, f + n) == loop do n += 1
+	return n
 }
 
 write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, message: string) {
@@ -166,7 +199,9 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	put_f32(&out, radius)
 	for _ in 0 ..< 3 do put_f32(&out, 0)   // eye position
 	put_i32(&out, 1); put_i32(&out, i32(skin_w)); put_i32(&out, i32(skin_h))
-	put_i32(&out, i32(len(keys))); put_i32(&out, i32(len(tris))); put_i32(&out, i32(frames))
+	entries := 0   // a loop's poses are one entry
+	for f := 0; f < frames; f += mdl_loop_length(m, f) do entries += 1
+	put_i32(&out, i32(len(keys))); put_i32(&out, i32(len(tris))); put_i32(&out, i32(entries))
 	put_i32(&out, 0); put_i32(&out, 0); put_f32(&out, 0)
 	put_i32(&out, 0)   // single skin group
 	for _ in 0 ..< skin_w * skin_h do append(&out, 0)
@@ -179,8 +214,19 @@ write_mdl :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		put_i32(&out, 1)   // facesfront
 		for v in tri do put_i32(&out, i32(v))
 	}
+	entry_end := 0
 	for f in 0 ..< frames {
-		put_i32(&out, 0)   // single frame
+		if f == entry_end {
+			entry_end += mdl_loop_length(m, f)
+			if mdl_loop_at(m, f) == 0 {
+				put_i32(&out, 0)   // single frame
+			} else {
+				put_i32(&out, 1)
+				put_i32(&out, i32(entry_end - f))
+				append(&out, 0, 0, 0, 0, 255, 255, 255, 0)
+				for p in f ..< entry_end do put_f32(&out, m.frame_loops[p].until)
+			}
+		}
 		// bboxmin and bboxmax are four-byte mdL_vertex_t values: three positions + normal.
 		append(&out, 0, 0, 0, 0, 255, 255, 255, 0)
 		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)

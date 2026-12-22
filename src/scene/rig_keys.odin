@@ -211,6 +211,7 @@ mesh_bake_keys :: proc(m: Mesh) -> Mesh {
 	clear(&out.frames)
 	for name in out.frame_names do delete(name)
 	clear(&out.frame_names)
+	clear(&out.frame_loops)
 	copy(out.positions[:], baked[0][:])
 	delete(baked[0])
 	for i in 1 ..< len(baked) do append(&out.frames, baked[i])

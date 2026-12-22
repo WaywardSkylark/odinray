@@ -564,6 +564,8 @@ odinray closes.
   III), .md2 (Quake II) or .mdl (Quake). They stand on the ground where the camera looks; Quake
   models are scaled from Quake units (about 32 to a metre). glTF brings in shapes, materials,
   textures and cut-outs, morph targets, and skinned rigs with their animations.
+  A Quake model's frame groups (several poses the game plays round by itself, such as a torch's flame) come
+  in as one frame a pose, and saving the model as `.mdl` writes them back as groups with their timing.
 - A compiled Quake, Quake II or Quake III/OpenArena `.bsp` level, brought in where it was built:
   one mesh per part of the level, one group per texture, its player starts and pickups as
   Player start and Game item things, and its lights as Lamps (a light aimed at a target becomes a
