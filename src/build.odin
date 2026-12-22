@@ -23,7 +23,7 @@ BUILD_PIPE_ROWS_Y :: BUILD_ROWS_Y + BUILD_PAD_H + 2
 BUILD_END_Y :: BUILD_ROWS_Y + 184   // Keep as is, and Done
 BUILD_PAD_SCALE :: 14   // pad pixels per unit
 BUILD_KINDS := [4]scene.Recipe_Kind{.Row, .Circle, .Grid, .Smooth}
-BUILD_KIND_W := [4]int{25, 43, 31, 41}   // with the last one's shadow, the drawer's width
+BUILD_KIND_W := [4]int{27, 39, 29, 47}   // each name, its button's edges and a clear pixel at each side
 BUILD_KIND_TIPS := [4]string{"Copies in a line", "Copies round a circle", "Copies in rows, front to back and side to side", "Round its corners off"}
 BUILD_NEW := [3]string{"Pipe", "Spring", "Stairs"}
 BUILD_NEW_TIPS := [3]string{"A pipe or ribbon along points you draw", "A coiled wire", "A spiral stair: one step, copied round and up"}
