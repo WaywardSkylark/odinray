@@ -447,3 +447,50 @@ ut2_layout_is_the_games_own :: proc(t: ^testing.T) {
 		if wok do check_world(t, &w)
 	}
 }
+
+// A box with No collision, standing on the floor and half inside a solid box.
+@(test)
+ut2_map_no_collision_is_seen_and_walked_through :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	box(&lvl, {0, 0, 0}, {8, 1, 8}, 0)
+	box(&lvl, {2, 1, 2}, {4, 3, 4}, 0)
+	box(&lvl, {5, 1, 5}, {6, 3, 6}, 0)
+	lvl.solids[1].surface = .No_Collision
+	box(&lvl, {3, 1, 2.5}, {5, 2, 3.5}, 0)
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1.75, 1}, forward = {1, 0, 0}})
+	append(&lvl.lights, levels.Point_Light{position = {4, 2.8, 5}, color = {1, 1, 1}, brightness = 2})
+	append(&lvl.materials, levels.Material{color = {0.8, 0.1, 0.1}})
+	data, _ := unreal.write_ut2(&lvl, "DM-Test")
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	world := unreal.find_export(&p, "Model", "Model0")
+	w, wok := read_world(&p, world)
+	testing.expect(t, wok, "the compiled level")
+	check_world(t, &w)
+	m, _ := unreal.read_model(&p, world)
+	m.hulls = w.hulls
+	U :: proc(p: scene.Vec3) -> [3]f32 { return unreal.to_unreal(p, .UT2004) }
+	for q in ([]scene.Vec3{{2.5, 2, 2.2}, {2.05, 1.05, 2.05}, {3.5, 2.9, 3.9}, {3.5, 2.5, 3}}) {
+		zone, solid := unreal.model_point(&m, U(q))
+		testing.expectf(t, zone == 1 && !solid, "air inside the decoration at %v: zone %d", q, zone)
+	}
+	for q in ([]scene.Vec3{{5.5, 2, 5.5}, {3.5, 1.5, 3}, {4.5, 1.5, 3}, {2.5, 0.9, 2.2}}) {
+		_, solid := unreal.model_point(&m, U(q))
+		testing.expectf(t, solid, "solids go on being solid at %v", q)
+	}
+	area := f32(0)   // its four sides and its top; the floor side faces rock
+	for n in m.nodes {
+		if m.surfs[n.surf].flags & unreal.PF_NOT_SOLID == 0 do continue
+		first := scene.Vec3(m.points[m.verts[n.vert_pool]])
+		for k in 1 ..< n.count - 1 {
+			a, b := scene.Vec3(m.points[m.verts[n.vert_pool + k]]), scene.Vec3(m.points[m.verts[n.vert_pool + k + 1]])
+			area += maths.length(maths.cross(a - first, b - first)) / 2
+		}
+	}
+	unit := maths.length(scene.Vec3(U({1, 0, 0}) - U({0, 0, 0})))
+	area /= unit * unit
+	testing.expectf(t, abs(area - (4 * 4 + 4 - 1)) < 0.05, "its faces but for the part in the solid box: %v", area)
+}

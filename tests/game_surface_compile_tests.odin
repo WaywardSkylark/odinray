@@ -117,8 +117,7 @@ game_surface_compile_q2_brushes_and_texinfo :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "Quake II surface level compiles with qbsp/vis/light: %s", msg)
 	defer if msg != "" do delete(msg)
 	if !ok do return
-	testing.expectf(t, strings.contains(msg, "surfaces skipped: no collision"),
-		"Quake II export note names skipped no collision: %q", msg)
+	testing.expectf(t, !strings.contains(msg, "surfaces skipped"), "Quake II takes every surface: %q", msg)
 
 	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
 	testing.expect(t, rerr == nil && len(data) >= 8 + quake2.BSP_LUMP_COUNT * 8, "Quake II BSP has a header")
@@ -146,12 +145,14 @@ game_surface_compile_q2_brushes_and_texinfo :: proc(t: ^testing.T) {
 	brush_ok := testing.expect(t, brush_lump.offset >= 0 && brush_lump.length >= 0 && brush_lump.offset + brush_lump.length <= len(data) && brush_lump.length % 12 == 0,
 		"Quake II brush lump is in range and made of 12-byte entries")
 	if !brush_ok do return
-	ladder_brush, water_brush := false, false
+	ladder_brush, water_brush, mist_brush := false, false, false
 	for at := brush_lump.offset; at + 12 <= brush_lump.offset + brush_lump.length; at += 12 {
 		contents := quake.read_le32(data, at + 8)
 		if contents & u32(0x20000000) != 0 do ladder_brush = true
 		if contents & u32(32) != 0 do water_brush = true
+		if contents & u32(64) != 0 && contents & 1 == 0 do mist_brush = true
 	}
+	testing.expect(t, mist_brush, "Quake II brush has CONTENTS_MIST (64) and isn't solid")
 	testing.expect(t, ladder_brush, "Quake II brush has CONTENTS_LADDER (0x20000000)")
 	testing.expect(t, water_brush, "Quake II brush has CONTENTS_WATER (32)")
 }

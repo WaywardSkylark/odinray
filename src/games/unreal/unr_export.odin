@@ -22,6 +22,7 @@ UNR_MARK :: "odinray_unr"   // a name in maps written here: such a file may be w
 UNR_VERSION :: 68           // as the game's own Entry.unr
 CSG_ADD :: 1
 CSG_SUBTRACT :: 2
+PF_NOT_SOLID :: u32(0x08)   // seen, but nothing touches it
 PF_SEMISOLID :: u32(0x20)   // solid, but cuts no other brush
 ROOM_SLAB :: f64(256)       // Unreal units: thickness of the rock around the room, for the CSG
 
@@ -137,6 +138,7 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 	room_lo := V3{f64(min(a.x, c.x)), f64(min(a.y, c.y)), f64(min(a.z, c.z))}
 	room_hi := V3{f64(max(a.x, c.x)), f64(max(a.y, c.y)), f64(max(a.z, c.z))}
 	brushes := make([dynamic]Csg_Brush, 0, len(lvl.solids) + 6, context.temp_allocator)
+	decors := make([dynamic]Csg_Poly, 0, context.temp_allocator)   // faces seen but not touched: part of no brush that cuts or stops
 	room := box_polys(room_lo, room_hi)
 	// UT2004 shows the room's walls as they are, for they stand for the sky.
 	sky := PF_UNLIT if game == .UT2004 else 0
@@ -164,6 +166,8 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
 		material := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		flags := unr_flags(material, game)
+		decor := solid.surface == .No_Collision
+		if decor do flags = flags &~ PF_SEMISOLID | PF_NOT_SOLID
 		texels := texels_per_unit(scale, game)
 		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
 		append(&u.actors, actor)
@@ -177,6 +181,10 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 			s := &u.surfs[p.surf]
 			s.base, s.u, s.v = unr_metal_axes(p.plane, b.lo, b.hi)
 			s.lumel = LUMEL_TEXELS / f64(texels)
+		}
+		if decor {
+			append(&decors, ..b.polys)
+			continue
 		}
 		append(&brushes, b)
 	}
@@ -202,10 +210,10 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		append(&glass, b)
 	}
 	if len(glass) == 0 {
-		u.tree = bsp_build(kept[:])
-		u.rock = u.tree
+		u.tree = bsp_build(kept[:], nil, decors[:])
+		u.rock = u.tree if len(decors) == 0 else bsp_build(kept[:])
 	} else {
-		u.tree = bsp_build(kept[:], glass[:])
+		u.tree = bsp_build(kept[:], glass[:], decors[:])
 		rock := make([dynamic]Csg_Poly, 0, len(kept), context.temp_allocator)
 		for f in kept do if !f.glass do append(&rock, f)
 		u.rock = bsp_build(rock[:])
@@ -670,7 +678,7 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_f32(o, f32(n.plane.d))
 		w_u32(o, 2)   // zone mask: air
 		w_u32(o, 0)
-		w_u8(o, 0)    // node flags
+		w_u8(o, 1 if n.decor else 0)    // node flags: 1 cuts no space, as the game's maps have
 		w_index(o, pools[i])
 		w_index(o, n.surf)
 		w_index(o, n.back)
@@ -678,7 +686,7 @@ write_world_model :: proc(u: ^Unr, world, world_polys: int) {
 		w_index(o, n.coplanar)
 		w_index(o, n.hull)   // collision hull
 		w_index(o, -1)   // render bound
-		w_u8(o, 0)       // zone behind: rock
+		w_u8(o, 1 if n.decor else 0)   // zone behind: rock, or air
 		w_u8(o, 1)       // zone in front: air
 		w_u8(o, u8(len(n.pts)))
 		w_i32(o, n.leaf[0])

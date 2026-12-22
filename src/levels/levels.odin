@@ -387,6 +387,7 @@ SPAWN_CLEARANCE :: f32(1)   // odinray units kept between a spawn and solid cont
 @(private)
 spawn_blocked :: proc(l: ^Level, p: scene.Vec3) -> bool {
 	for &sol in l.solids {
+		if sol.surface == .No_Collision do continue
 		inside := sol.face_count > 0
 		for f in sol.faces[:sol.face_count] {
 			if linalg.dot(p - f.point, f.normal) >= SPAWN_CLEARANCE {

@@ -212,8 +212,9 @@ Bsp_Node_Out :: struct {
 	front:    int,      // child nodes, -1 for none
 	back:     int,
 	coplanar: int,      // the next node on the same plane, -1 for none
-	leaf:     [2]int,   // the air leaf behind and in front when that side has no child; -1 for rock
+	leaf:     [2]int,   // the air leaf behind and in front when that side has no child; -1 for rock (behind a decor node is air)
 	in_chain: bool,     // a coplanar node, reached only through its chain
+	decor:    bool,     // seen but not touched: air on both sides
 	hull:     int,      // with rock behind: its collision hull's start in Bsp_Tree.hulls; else -1
 }
 
@@ -260,7 +261,7 @@ choose_splitter :: proc(polys: []Csg_Poly) -> int {
 
 // The BSP tree of the faces (temp allocator). Node 0 is the root. glass holds the glass solids the
 // faces came from.
-bsp_build :: proc(polys: []Csg_Poly, glass: []Csg_Brush = nil) -> Bsp_Tree {
+bsp_build :: proc(polys: []Csg_Poly, glass: []Csg_Brush = nil, decor: []Csg_Poly = nil) -> Bsp_Tree {
 	t := Bsp_Tree{nodes = make([dynamic]Bsp_Node_Out, 0, len(polys) * 2, context.temp_allocator)}
 	if len(polys) == 0 do return t
 	Work :: struct {
@@ -317,13 +318,77 @@ bsp_build :: proc(polys: []Csg_Poly, glass: []Csg_Brush = nil) -> Bsp_Tree {
 		if len(back) > 0 do append(&stack, Work{back[:], node, false})
 	}
 	if len(glass) > 0 do bsp_fill_glass(&t, glass)
+	for p in decor do bsp_add_decor(&t, p)
 	for &n in t.nodes {
-		if n.in_chain || n.front >= 0 do continue
-		n.leaf[1] = t.leaves
-		t.leaves += 1
+		if n.in_chain do continue
+		if n.front < 0 {
+			n.leaf[1] = t.leaves
+			t.leaves += 1
+		}
+		if n.decor && n.back < 0 {
+			n.leaf[0] = t.leaves
+			t.leaves += 1
+		}
 	}
 	bsp_hulls(&t)
 	return t
+}
+
+// Hang a face that is seen but not touched into the finished tree, cut by its planes; what lies in
+// rock is dropped. It comes after all rock, so the collision hulls don't know of it.
+@(private)
+bsp_add_decor :: proc(t: ^Bsp_Tree, poly: Csg_Poly) {
+	Work :: struct {
+		pts:  []V3,
+		node: int,
+	}
+	add :: proc(t: ^Bsp_Tree, poly: Csg_Poly, pts: []V3, chain_from: int) -> int {
+		first, last := -1, chain_from
+		for piece in node_pieces(pts) {
+			append(&t.nodes, Bsp_Node_Out{plane = poly.plane, surf = poly.surf, pts = piece, front = -1, back = -1, coplanar = -1, leaf = {-1, -1}, in_chain = last >= 0, hull = -1, decor = true})
+			i := len(t.nodes) - 1
+			if last >= 0 do t.nodes[last].coplanar = i
+			if first < 0 do first = i
+			last = i
+		}
+		return first
+	}
+	if len(t.nodes) == 0 do return
+	stack := make([dynamic]Work, 0, 16, context.temp_allocator)
+	append(&stack, Work{poly.pts, 0})
+	for len(stack) > 0 {
+		w := pop(&stack)
+		side, front, back := split_poly(w.pts, t.nodes[w.node].plane)
+		switch side {
+		case .On:
+			if dot3(poly.plane.n, t.nodes[w.node].plane.n) > 0 {
+				last := w.node
+				for t.nodes[last].coplanar >= 0 do last = t.nodes[last].coplanar
+				add(t, poly, w.pts, last)
+				continue
+			}
+			front, back = nil, w.pts
+		case .Front: front, back = w.pts, nil
+		case .Back:  front, back = nil, w.pts
+		case .Split:
+		}
+		if front != nil && poly_area(front) >= MIN_AREA {
+			if next := t.nodes[w.node].front; next >= 0 {
+				append(&stack, Work{front, next})
+			} else {
+				i := add(t, poly, front, -1)
+				t.nodes[w.node].front = i
+			}
+		}
+		if back != nil && poly_area(back) >= MIN_AREA {
+			if next := t.nodes[w.node].back; next >= 0 {
+				append(&stack, Work{back, next})
+			} else if t.nodes[w.node].decor {
+				i := add(t, poly, back, -1)
+				t.nodes[w.node].back = i
+			}
+		}
+	}
 }
 
 // Where rock's planes cut a pane out whole (one flush with the wall round it), no face of the
@@ -430,6 +495,14 @@ bsp_hulls :: proc(t: ^Bsp_Tree) {
 			t.leaf_box[n.leaf[1]] = {lo, hi}
 		}
 		if n.back >= 0 do continue
+		if n.decor {
+			steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
+			append(&steps, ..path[:])
+			append(&steps, Bsp_Step{v.node, false})
+			_, lo, hi, _ := bsp_region(t, steps[:])
+			t.leaf_box[n.leaf[0]] = {lo, hi}
+			continue
+		}
 		steps := make([dynamic]Bsp_Step, 0, len(path) + 1, context.temp_allocator)
 		append(&steps, ..path[:])
 		append(&steps, Bsp_Step{v.node, false})
@@ -454,7 +527,7 @@ bsp_leaf_at :: proc(t: ^Bsp_Tree, p: V3) -> int {
 		n := &t.nodes[i]
 		front := dot3(n.plane.n, p) - n.plane.d >= 0
 		next := n.front if front else n.back
-		if next < 0 do return n.leaf[1] if front else -1
+		if next < 0 do return n.leaf[1 if front else 0]
 		i = next
 	}
 	return -1

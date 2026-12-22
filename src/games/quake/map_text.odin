@@ -196,9 +196,21 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 			}
 		}
 	}
-	for brush in bld.brushes do write_brush(b, brush, bld.format)
+	decorations := 0
+	for brush in bld.brushes {
+		if brush.surface == .No_Collision && bld.format.decoration_class != "" {
+			decorations += 1
+			continue
+		}
+		write_brush(b, brush, bld.format)
+	}
 	if bld.format.write_worldspawn_extra != nil do bld.format.write_worldspawn_extra(b, bld, bld.format.user_data)
 	strings.write_string(b, "}\n")
+	if decorations > 0 {
+		fmt.sbprintf(b, "{{\n\"classname\" \"%s\"\n", bld.format.decoration_class)
+		for brush in bld.brushes do if brush.surface == .No_Collision do write_brush(b, brush, bld.format)
+		strings.write_string(b, "}\n")
+	}
 	for p in bld.players {
 		write_player_entity(b, bld.format.player_start_class, p)
 		if bld.format.secondary_player_class != "" do write_player_entity(b, bld.format.secondary_player_class, p)

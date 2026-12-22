@@ -6,6 +6,10 @@ import "core:math"
 import "core:math/linalg"
 import "core:strings"
 import "core:testing"
+import "src:games/quake"
+import "src:games/quake2"
+import "src:games/quake3"
+import "src:games/unreal"
 import "src:levels"
 import "src:scene"
 
@@ -52,6 +56,17 @@ a_circle_of_pillars_is_twelve_solids :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, hits > 40 && hits < 90, "twelve pillars stand on the ring: %d of 360", hits)
 	testing.expect(t, l.have_bounds && l.hi.y > 2.99 && l.lo.x < -5.9, "the level reaches round them")
+
+	q1, q2, q3 := quake.build_map(&l, "x.wad"), quake2.build_map(&l), quake3.build_map(&l)
+	defer delete(q1.text)
+	defer delete(q2.text)
+	defer delete(q3.text)
+	for text, i in ([]string{q1.text, q2.text, q3.text}) {
+		testing.expectf(t, strings.count(text, "mat0") == 72, "Quake game %d has the twelve pillars' six sides: %d", i, strings.count(text, "mat0"))
+	}
+	t3d := unreal.write_t3d(&l, .UT99, "")
+	defer delete(t3d)
+	testing.expectf(t, strings.count(t3d, "CsgOper=CSG_Add") == 12, "and the .t3d: %d", strings.count(t3d, "CsgOper=CSG_Add"))
 
 	scene.find_node(&s, node).game_surface = .Left_Out
 	without := levels.describe_scene(&s)

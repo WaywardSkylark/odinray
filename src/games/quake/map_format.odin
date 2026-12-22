@@ -81,6 +81,9 @@ Map_Format :: struct {
 	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
 	worldspawn_class:      string,
+	// The brush entity that is seen but not touched, for No collision; "" keeps those brushes in the
+	// world, for a game whose textures or brushes say it themselves.
+	decoration_class:      string,
 	player_start_class:    string,
 	secondary_player_class: string,   // optional second player class (e.g. Q3 info_player_start)
 	light_class:           string,
