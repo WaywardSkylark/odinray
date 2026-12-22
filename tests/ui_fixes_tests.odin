@@ -3,6 +3,7 @@
 // working view, and the camera going under the ground.
 package tests
 
+import "core:strings"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -56,7 +57,7 @@ shelf_names_fit_or_tip :: proc(t: ^testing.T) {
 		c := ui.Context{framebuffer = fb, w = 200, h = 100}
 		c.pointer = {x = r.x + 5, y = r.y + 5}
 		ui.thing_chip(&c, 1, r, {0, 0, 200, 100}, .None, 0, name, false)
-		return c.tooltip_text
+		return strings.clone(c.tooltip_text, context.temp_allocator)   // the tip's text lives in c
 	}
 	testing.expectf(t, r.w - 7 >= ui.text_width("Ceiling"), "Ceiling fits a %d px row", r.w)
 	testing.expect(t, tip(fb, r, "Ceiling") == "", "a name that fits needs no tooltip")
