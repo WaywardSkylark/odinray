@@ -236,12 +236,13 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		s := u.surfs[n.surf]
 		m := Ut2_Lightmap{page = -1}   // unlit: none
 		if mi := lit.surf_map[n.surf]; mi >= 0 do m = lit.maps[mi]
-		key := [3]int{s.tex, m.page, int(s.flags)}
+		flags := s.flags & PF_UNLIT   // all a section keeps of them
+		key := [3]int{s.tex, m.page, int(flags)}
 		si, have := open[key]
 		if !have || len(sections[si].verts) + len(n.pts) > UT2_SECTION_MAX {
 			si = len(sections)
 			open[key] = si
-			append(&sections, Section{tex = s.tex, page = m.page, flags = s.flags, verts = make([dynamic][10]f32, 0, 256, context.temp_allocator)})
+			append(&sections, Section{tex = s.tex, page = m.page, flags = flags, verts = make([dynamic][10]f32, 0, 256, context.temp_allocator)})
 		}
 		sec := &sections[si]
 		places[i] = {len(verts), si, len(sec.verts)}
@@ -276,7 +277,7 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		w_f32(o, f32(n.plane.d))
 		w_u32(o, 2)   // zone mask: air
 		w_u32(o, 0)
-		w_u8(o, 0)    // node flags
+		w_u8(o, 4 if u.surfs[n.surf].flags & PF_INVISIBLE != 0 else 0)   // node flags, as the game's maps have
 		w_index(o, places[i].pool)
 		w_index(o, n.surf)
 		w_index(o, n.back)

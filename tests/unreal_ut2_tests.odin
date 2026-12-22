@@ -367,6 +367,61 @@ ut2_map_curves_are_lit_on_their_round_surface :: proc(t: ^testing.T) {
 	testing.expect(t, dark >= 6, "the room's six walls are unlit")
 }
 
+// A pane flush in a wall: solid all through, drawn by a Shader whose opacity is a picture with
+// alpha, lit like the walls, and what closes off the space inside it is not drawn.
+@(test)
+ut2_map_glass_is_clear_and_solid :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer levels.destroy_level(&lvl)
+	append(&lvl.materials, levels.Material{color = {0.8, 0.1, 0.1}}, levels.Material{color = {0.2, 0.4, 1}, transmission = 1})
+	box(&lvl, {0, 0, 0}, {8, 1, 8}, 0)
+	box(&lvl, {0, 1, 4}, {3, 3, 4.5}, 0)
+	box(&lvl, {5, 1, 4}, {8, 3, 4.5}, 0)
+	box(&lvl, {3, 1, 4}, {5, 3, 4.5}, 1)
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 3, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}})
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for &c in out do c = {0.5, 0.5, 0.5}
+		return true
+	}
+	data, done := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake})
+	testing.expect(t, done, "written")
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	world := unreal.find_export(&p, "Model", "Model0")
+	w, wok := read_world(&p, world)
+	testing.expect(t, wok, "the compiled level")
+	check_world(t, &w)
+
+	m, _ := unreal.read_model(&p, world)
+	m.hulls = w.hulls
+	for q in ([]scene.Vec3{{4, 2, 4.25}, {3.05, 1.05, 4.05}, {4.95, 2.95, 4.45}}) {
+		_, solid := unreal.model_point(&m, unreal.to_unreal(q, .UT2004))
+		testing.expectf(t, solid, "the pane is solid at %v", q)
+	}
+	for q in ([]scene.Vec3{{4, 2, 3.95}, {4, 2, 4.55}, {4, 3.05, 4.25}}) {
+		_, solid := unreal.model_point(&m, unreal.to_unreal(q, .UT2004))
+		testing.expectf(t, !solid, "and air just off it at %v", q)
+	}
+	clear := 0
+	for n, i in m.nodes {
+		s := m.surfs[n.surf]
+		hidden := s.flags & unreal.PF_INVISIBLE != 0
+		testing.expect(t, (w.nodes[i].lightmap < 0) == (hidden || s.flags & 0x00400000 != 0), "what shows is lit")
+		if hidden || unreal.export_class(&p, unreal.export_of(&p, s.texture)) != "Shader" do continue
+		clear += 1
+		testing.expect(t, s.flags == 0x20, "glass is semisolid")
+		props, _ := unreal.export_props(&p, unreal.export_of(&p, s.texture))
+		pic := unreal.prop_object(props, "Opacity")
+		testing.expect(t, pic > 0 && pic == unreal.prop_object(props, "Diffuse"), "one picture for colour and opacity")
+		got, read := unreal.read_texture(&p, unreal.export_of(&p, pic))
+		testing.expect(t, read && len(got.rgba) == got.w * got.h * 4, "the picture reads")
+		if read do testing.expectf(t, got.rgba[3] == 77 && got.rgba[2] > got.rgba[0], "blue, and 0.3 opaque: %v", got.rgba[:4])
+	}
+	testing.expectf(t, clear >= 3, "the pane's two sides and its top show: %d", clear)
+}
+
 // The game's own smallest map, read by the same reader: skipped without the game.
 @(test)
 ut2_layout_is_the_games_own :: proc(t: ^testing.T) {
