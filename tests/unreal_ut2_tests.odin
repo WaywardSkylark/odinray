@@ -255,15 +255,20 @@ ut2_map_level_layout_and_navigation :: proc(t: ^testing.T) {
 	m, _ := unreal.read_model(&p, unreal.find_export(&p, "Model", "Model0"))
 	testing.expect(t, m.sound, "the nodes point inside their lists")
 
-	// From the LevelInfo along nextNavigationPoint: two starts, the pad, its landing, two teleporters.
+	// From the LevelInfo along nextNavigationPoint: two starts, the pad, its landing, two teleporters
+	// (and the bots' own points between them: unreal_paths_tests.odin).
 	props, _ := unreal.export_props(&p, unreal.find_export(&p, "LevelInfo", "LevelInfo0"))
 	at, steps, starts := unreal.prop_object(props, "NavigationPointList"), 0, 0
-	for at > 0 && steps < 100 {
+	for turns := 0; at > 0 && turns < 1000; turns += 1 {
 		e := &p.exports[at - 1]
-		if unreal.export_class(&p, e) == "PlayerStart" do starts += 1
+		switch unreal.export_class(&p, e) {
+		case "PlayerStart":
+			starts += 1
+			steps += 1
+		case "UTJumppad", "JumpSpot", "Teleporter": steps += 1
+		}
 		next, _ := unreal.export_props(&p, e)
 		at = unreal.prop_object(next, "nextNavigationPoint")
-		steps += 1
 	}
 	testing.expectf(t, steps == 6 && starts == 2, "the navigation chain: %d points, %d starts", steps, starts)
 }

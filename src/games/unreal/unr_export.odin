@@ -91,6 +91,7 @@ Unr :: struct {
 	game:       quake.Item_Game,
 	volume:     int,           // UT2004: the DefaultPhysicsVolume every actor names
 	brushes:    []Csg_Brush,   // the rock round the room and every solid, in the game's units
+	starts, items, pads, landings, tele_in, tele_out: [dynamic]int,   // actors, in the level's order (0: none)
 }
 
 // An empty map for a game: the writer, with the mark that says who wrote it, and the lists.
@@ -102,6 +103,7 @@ unr_begin :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> Unr {
 	u.surfs = make([dynamic]Unr_Surf, 0, 256, context.temp_allocator)
 	u.actors = make([dynamic]int, 0, 64, context.temp_allocator)
 	u.lights = make([dynamic]Unr_Light, 0, len(lvl.lights), context.temp_allocator)
+	for list in ([]^[dynamic]int{&u.starts, &u.items, &u.pads, &u.landings, &u.tele_in, &u.tele_out}) do list^ = make([dynamic]int, context.temp_allocator)
 	u.class_brush = pw_class(w, "Engine", "Brush")
 	u.class_model = pw_class(w, "Engine", "Model")
 	u.class_polys = pw_class(w, "Engine", "Polys")
@@ -255,6 +257,7 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(sp.forward)), 0)
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.starts, actor)
 	}
 	// Jump pads and teleporters as the T3D export writes them (see there).
 	half := player_half_height(game)
@@ -270,9 +273,11 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		put_float(w, o, "CollisionHeight", half)
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.pads, actor)
 		o, actor = unr_actor(&u, "JumpSpot", fmt.tprintf("JumpSpot%d", i), to, "Botpack", fmt.tprintf("odinray_land%d", i))
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.landings, actor)
 	}
 	for t, i in lvl.teleports {
 		o, actor := unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i), to_unreal(t.position, game) + {0, 0, half}, tag = fmt.tprintf("odinray_from%d", i))
@@ -281,24 +286,33 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 		put_float(w, o, "CollisionHeight", half)
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.tele_in, actor)
 		o, actor = unr_actor(&u, "Teleporter", fmt.tprintf("Teleporter%d", 2 * i + 1), to_unreal(t.destination, game), tag = fmt.tprintf("odinray_to%d", i))
 		put_rotator(w, o, "Rotation", 0, int(unreal_yaw(t.forward)), 0)
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.tele_out, actor)
 	}
 	for it, i in lvl.items {
 		class := item_class(game, it.kind)
-		if class == "" do continue
+		if class == "" {
+			append(&u.items, 0)
+			continue
+		}
 		o, actor := unr_actor(&u, class, fmt.tprintf("%s%d", class, i), to_unreal(it.position, game), "Botpack")
 		put_end(w, o)
 		append(&u.actors, actor)
+		append(&u.items, actor)
 	}
+	nav := nav_build(lvl, u.brushes, game)
+	points, first_point := unr_paths(&u, nav)
 
 	o := pw_data(w, u.info)
 	put_state_frame(o, class_info)
 	put_object(w, o, "Summary", summary)
 	put_str(w, o, "Title", title)
 	put_str(w, o, "Author", "odinray")
+	if first_point != 0 do put_object(w, o, "NavigationPointList", first_point)
 	put_object(w, o, "Level", u.info)
 	put_name(w, o, "Tag", "LevelInfo")
 	put_region(w, o, "Region", u.info, -1, 0)
@@ -335,7 +349,16 @@ write_unr :: proc(lvl: ^levels.Level, title: string) -> []u8 {
 	w_i32(o, 7777)
 	w_i32(o, 1)
 	w_index(o, world)
-	w_index(o, 0)   // no paths for bots
+	w_index(o, len(nav.links))   // the paths for bots
+	for l in nav.links {
+		w_i32(o, l.distance)
+		w_index(o, points[l.from])
+		w_index(o, points[l.to])
+		w_i32(o, l.radius)
+		w_i32(o, l.height)
+		w_i32(o, UNR_SPECIAL if l.special else UNR_WALK | UNR_JUMP if l.jump else UNR_WALK)
+		w_u8(o, 0)   // not pruned
+	}
 	w_f32(o, 0)     // approximate time
 	w_index(o, 0)   // first deleted actor
 	for _ in 0 ..< 16 do w_index(o, 0)   // text blocks
