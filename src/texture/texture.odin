@@ -12,6 +12,7 @@ import "core:image/png"
 import "core:math"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "src:scene"
@@ -263,6 +264,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !is_data && file_path != path {
 		if found, has := texture_cache[path]; has do return found, true, ""
 	}
+	if strings.has_prefix(path, PACKAGE_PICTURE) do return package_picture_load(path)
 	data: []u8
 	label := file_path
 	if is_data {
@@ -366,13 +368,17 @@ texture_mark_clean :: proc(tex: ^Texture) {
 }
 
 // The texture as PNG bytes (temp memory), for files that only take PNG or JPEG, such as glTF.
-texture_png :: proc(tex: ^Texture) -> (data: []u8, ok: bool) {
+// quick: about 3 times as fast, for 11% more bytes.
+texture_png :: proc(tex: ^Texture, quick := false) -> (data: []u8, ok: bool) {
 	img := image.Image{width = tex.width, height = tex.height, channels = 4, depth = 8}
-	img.pixels = make([dynamic]byte, len(tex.pixels), context.temp_allocator)
+	img.pixels = make([dynamic]byte, len(tex.pixels))
+	defer delete(img.pixels)
 	copy(img.pixels[:], tex.pixels)
-	out := make([dynamic]u8, context.temp_allocator)
-	if png.save_to_buffer(&out, &img, allocator = context.temp_allocator) != nil do return nil, false
-	return out[:], true
+	out := make([dynamic]u8)
+	defer delete(out)
+	err := png.save_to_buffer(&out, &img, level = .Fastest, filter = .Sub) if quick else png.save_to_buffer(&out, &img)
+	if err != nil do return nil, false
+	return slice.clone(out[:], context.temp_allocator), true
 }
 
 srgb_to_linear :: proc(c: f32) -> f32 {
@@ -502,8 +508,8 @@ resolve_mesh_images :: proc(m: ^scene.Mesh) -> []string {
 	return out
 }
 
-// Resolve and load one group's texture.
-load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool, message: string) {
+// Resolve and load one group's texture; for the view, a package's picture at a small size.
+load_mesh_group :: proc(m: ^scene.Mesh, group: int, view := false) -> (tex: ^Texture, ok: bool, message: string) {
 	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
 	img := m.group_images[group] if group < len(m.group_images) else ""
 	path := resolve_mesh_group_image(m, group)
@@ -511,7 +517,8 @@ load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool,
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 		return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
 	}
-	loaded, lok, lmsg := texture_load(path)
+	load := texture_load_view if view else texture_load
+	loaded, lok, lmsg := load(path)
 	if !lok && path != img {
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 	}

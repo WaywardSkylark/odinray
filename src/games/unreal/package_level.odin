@@ -14,6 +14,7 @@ import "src:games/quake"
 import "src:levels"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 Csg_Oper :: enum u8 {
 	Active   = 0,   // the editor's own builder brush, not part of the level
@@ -117,13 +118,19 @@ build_resolve_textures :: proc(b: ^Build) {
 		i := pending.index
 		s := &b.sources[i]
 		s.resolved = true
-		pic, ok := texture_finder_read(b.finder, s.pkg, s.ref)
+		pic, ok := texture_finder_read(b.finder, s.pkg, s.ref, texture.PACKAGE_VIEW_SIDE)
 		if !ok {
 			b.missing += 1
 			continue
 		}
 		s.size = {f32(pic.width), f32(pic.height)}
 		tex := &b.out.textures[i]
+		if pic.path != "" {
+			tex.image_path = picture_ref(pic)
+			continue
+		}
+		// a texture of the map's own goes into the scene: an export may write over that file
+		if pic.smaller do pic, _ = read_texture(b.p, &b.p.exports[pic.export])
 		if uri := picture_uri(pic); uri != "" do tex.image_path = uri
 	}
 }

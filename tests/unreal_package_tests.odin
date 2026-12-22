@@ -4,10 +4,13 @@ package tests
 
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:games/unreal"
 import "src:levels"
+import "src:meshio"
 import "src:scene"
+import "src:texture"
 
 UP_UT99 :: 69
 UP_UT2004 :: 128
@@ -754,7 +757,7 @@ unreal_textures_are_found_in_the_game_folder :: proc(t: ^testing.T) {
 		testing.expectf(t, ok && message == "", "version %d: %s", version, message)
 		if ok && testing.expect_value(t, len(imp.textures), 1) {
 			testing.expect_value(t, imp.textures[0].name, "Ancient.WallShader" if version == UP_UT2004 else "Ancient.Wall")
-			testing.expect(t, strings.has_prefix(imp.textures[0].image_path, "data:image/png;base64,"))
+			testing.expect(t, strings.has_prefix(imp.textures[0].image_path, texture.PACKAGE_PICTURE))
 			// an 8 x 8 texture on an 8 x 8 face: the mapping runs from 0 to 1
 			for c in imp.models[0].corners do testing.expect(t, c.uv.x >= -1e-5 && c.uv.x <= 1 + 1e-5)
 		}
@@ -779,6 +782,70 @@ unreal_textures_are_found_in_the_game_folder :: proc(t: ^testing.T) {
 		delete(message)
 		levels.destroy_imported_level(&imp)
 	}
+}
+
+// A texture of the game's own package stays there: the view has its small size, a render and a
+// save the full one; without the package they make do with the small one.
+@(test)
+unreal_textures_stay_in_their_package :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	root :: "odinray_test_unreal_stay"
+	_ = os.remove_all(root)
+	defer os.remove_all(root)
+	_ = os.make_directory_all(root + "/Textures")
+	_ = os.make_directory_all(root + "/Maps")
+	map_bytes, _ := up_map_with_outside_texture(UP_UT2004, false)
+	tp := up_new(UP_UT2004)
+	up_texture(&tp, "Wall", 5, {{1024, 512}, {512, 256}, {256, 128}, {128, 64}}, 255)
+	utx :: root + "/Textures/Ancient.utx"
+	testing.expect(t, os.write_entire_file(utx, up_bytes(&tp)) == nil)
+	testing.expect(t, os.write_entire_file(root + "/Maps/DM-Test.ut2", map_bytes) == nil)
+	imp, ok, message := unreal.load_map_level(root + "/Maps/DM-Test.ut2")
+	defer delete(message)
+	defer levels.destroy_imported_level(&imp)
+	if !testing.expectf(t, ok && message == "", "%s", message) do return
+	uri := imp.textures[0].image_path
+	testing.expectf(t, strings.has_prefix(uri, texture.PACKAGE_PICTURE) && len(uri) < 200, "the scene only names it: %d bytes", len(uri))
+	size :: proc(tex: ^texture.Texture) -> [2]int { return {tex.width, tex.height} if tex != nil else {} }
+	small, _, _ := texture.texture_load_view(uri)
+	testing.expect_value(t, size(small), [2]int{256, 128})
+	testing.expect(t, texture.texture_lookup(uri) == nil, "the view has not read the full one")
+
+	// a save has it at full size, and does not keep it
+	m := scene.mesh_box({1, 1, 1})
+	defer scene.mesh_destroy(&m)
+	clear(&m.group_images)
+	for _ in m.groups do append(&m.group_images, strings.clone(uri))
+	saved_side :: proc(t: ^testing.T, m: scene.Mesh) -> [2]int {
+		bytes, wok, why := meshio.write_glb(m)
+		defer delete(bytes)
+		testing.expectf(t, wok, "%s", why)
+		at := strings.index(string(bytes), "\x89PNG")   // width and height are 16 bytes on
+		if !testing.expect(t, at >= 0, "the file has a picture in it") do return {}
+		b := bytes[at + 16:]
+		return {int(b[2]) << 8 | int(b[3]), int(b[6]) << 8 | int(b[7])}
+	}
+	testing.expect_value(t, saved_side(t, m), [2]int{1024, 512})
+	testing.expect(t, texture.texture_lookup(uri) == nil, "nor has the save kept it")
+
+	// the package gone, or another in its place: the small one
+	changed := up_new(UP_UT2004)
+	up_texture(&changed, "Wall", 5, {{64, 64}}, 255)
+	testing.expect(t, os.write_entire_file(utx, up_bytes(&changed)) == nil)
+	other, _, _ := texture.texture_load(uri)
+	testing.expect(t, other == small)
+	testing.expect_value(t, saved_side(t, m), [2]int{256, 128})
+	testing.expect(t, os.write_entire_file(utx, up_bytes(&tp)) == nil)
+
+	// and a render reads it whole
+	full, fok, _ := texture.texture_load(uri)
+	testing.expect(t, fok)
+	testing.expect_value(t, size(full), [2]int{1024, 512})
+	small_still, _, _ := texture.texture_load_view(uri)
+	testing.expect(t, small_still == small, "the view keeps its own")
 }
 
 @(test)
@@ -996,7 +1063,7 @@ unreal_ut2004_map_with_static_meshes :: proc(t: ^testing.T) {
 	}
 	// one texture for the floor, the door and the mesh, found in the mesh package
 	testing.expect_value(t, len(imp.textures), 1)
-	testing.expect(t, strings.has_prefix(imp.textures[0].image_path, "data:image/png;base64,"))
+	testing.expect(t, strings.has_prefix(imp.textures[0].image_path, texture.PACKAGE_PICTURE))
 
 	if testing.expect_value(t, len(imp.items), 3) {
 		testing.expect_value(t, imp.items[0].kind, scene.Item_Kind.Rocket_Launcher)

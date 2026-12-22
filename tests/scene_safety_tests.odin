@@ -10,6 +10,8 @@ import "core:testing"
 import "core:time"
 import app "src:."
 import "src:autosave"
+import "src:games/unreal"
+import "src:levels"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
@@ -147,6 +149,71 @@ a_killed_scene_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 	if testing.expectf(t, ok && message == "", "the scene opens: %s", message) do expect_rich(t, &again, "saved")
 	_, found = autosave.find_left(home, nobody_runs)
 	testing.expect(t, !found, "nothing is offered the next time")
+}
+
+// An imported Unreal map only names its pictures in the game's packages: its autosave, written on
+// a thread, has them at full size, so the map comes back whole even with the game gone.
+@(test)
+an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	home, game := fresh_folder(t, "safety-ut-home"), fresh_folder(t, "safety-ut-game")
+	in_game :: proc(game, name: string) -> string { return strings.concatenate({game, name}, context.temp_allocator) }
+	_ = os.make_directory_all(in_game(game, "/Maps"))
+	_ = os.make_directory_all(in_game(game, "/Textures"))
+	map_bytes, _ := up_map_with_outside_texture(UP_UT2004, false)
+	tp := up_new(UP_UT2004)
+	up_texture(&tp, "Wall", 5, {{1024, 512}, {512, 256}, {256, 128}}, 200)
+	utx := in_game(game, "/Textures/Ancient.utx")
+	testing.expect(t, os.write_entire_file(utx, up_bytes(&tp)) == nil && os.write_entire_file(in_game(game, "/Maps/DM-Test.ut2"), map_bytes) == nil, "a game")
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	imp, iok, note := unreal.load_map_level(in_game(game, "/Maps/DM-Test.ut2"))
+	defer levels.destroy_imported_level(&imp)
+	defer delete(note)
+	if !testing.expectf(t, iok && note == "", "the map opens: %s", note) do return
+	res, aok, why := levels.add_imported_level(&s, &h, &imp)
+	defer levels.destroy_import_result(&res)
+	defer delete(why)
+	if !testing.expectf(t, aok && len(s.meshes) == 1, "and is in the scene: %s", why) do return
+	uri := s.meshes[0].group_images[0]
+	testing.expect(t, strings.has_prefix(uri, texture.PACKAGE_PICTURE), "which only names its picture")
+
+	st := autosave.start(home)
+	st.threaded = true
+	start := time.unix(1_000_000, 0)
+	_ = autosave.tick(&st, &s, &h, true, "", 5, start)
+	outcome := autosave.tick(&st, &s, &h, true, "", 5, time.time_add(start, 5 * time.Minute))
+	for n := 0; outcome == .Nothing && n < 2000; n += 1 {
+		time.sleep(5 * time.Millisecond)
+		outcome = autosave.tick(&st, &s, &h, true, "", 5, time.time_add(start, 5 * time.Minute))
+	}
+	testing.expectf(t, outcome == .Written, "the copy is written: %v", outcome)
+	testing.expect(t, s.meshes[0].source == "" && s.meshes[0].group_images[0] == uri, "the open map is as it was")
+	testing.expect(t, texture.texture_lookup(uri) == nil, "and its full pictures are not kept in memory")
+
+	// it dies here, and the game is taken away too
+	autosave.destroy(&st)
+	texture.texture_cache_clear()
+	testing.expect(t, os.remove(utx) == nil, "the game is gone")
+	left, found := autosave.find_left(home, nobody_runs)
+	defer autosave.left_destroy(&left)
+	if !testing.expect(t, found, "the next start finds the copy") do return
+	back: scene.Scene
+	defer scene.destroy(&back)
+	ok, message := scenefile.load(left.path, &back, keep = true)
+	if !testing.expectf(t, ok && message == "" && len(back.meshes) == 1, "it opens: %s", message) do return
+	testing.expect_value(t, len(back.meshes[0].faces), len(s.meshes[0].faces))
+	tex, tok, tmsg := texture.load_mesh_group(&back.meshes[0], 0)
+	if testing.expectf(t, tok, "its picture reads: %s", tmsg) {
+		testing.expect_value(t, [2]int{tex.width, tex.height}, [2]int{1024, 512})
+		testing.expect_value(t, tex.pixels[0], u8(200))
+	}
 }
 
 // A scene with no file is copied in odinray's folder; a file in the way of a copy is left alone;

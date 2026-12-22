@@ -188,7 +188,9 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		src := resolved if resolved != "" else img
 		data: []u8
 		mime := "image/png"
-		if strings.has_prefix(src, "data:") {
+		if strings.has_prefix(src, texture.PACKAGE_PICTURE) {
+			data = texture.package_picture_png(src) or_continue
+		} else if strings.has_prefix(src, "data:") {
 			comma := strings.index_byte(src, ',')
 			if comma < 0 do continue
 			head := src[:comma]
