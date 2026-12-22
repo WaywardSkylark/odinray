@@ -228,6 +228,40 @@ a_keyed_model_becomes_a_quake3_player :: proc(t: ^testing.T) {
 	testing.expect(t, found && string(cfg_back) == string(entry(entries[:], "models/players/bob/animation.cfg")), "and animation.cfg reads back from it")
 }
 
+// The same person at another size and turned another way comes out the same player.
+@(test)
+a_player_takes_the_height_and_front_asked_for :: proc(t: ^testing.T) {
+	bounds_of :: proc(t: ^testing.T, m: scene.Mesh, height: f32, front: quake3.Player_Front) -> (lo, hi, hand: scene.Vec3) {
+		entries, ok, why := quake3.build_player(m, {1, 1, 1}, "bob", height, front)
+		defer quake3.player_entries_free(&entries)
+		if !testing.expectf(t, ok, "it builds: %s", why) do return
+		lower, _, _ := quake.read_md3(entry(entries[:], "models/players/bob/lower.md3"))
+		defer scene.mesh_destroy(&lower)
+		upper, _, _ := quake.read_md3(entry(entries[:], "models/players/bob/upper.md3"))
+		defer scene.mesh_destroy(&upper)
+		lo, _ = scene.mesh_bounds(lower)
+		_, hi = scene.mesh_bounds(upper)
+		tag := tag_of(upper, "tag_weapon")
+		if testing.expect(t, tag != nil, "there is a weapon tag") do hand = tag.frames[0].origin
+		return
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	m := scene.find_mesh(&s, person_scene(&s))
+	lo, _, hand := bounds_of(t, m^, 56, .Plus_Z)
+	tall_lo, _, tall_hand := bounds_of(t, m^, 84, .Plus_Z)
+	testing.expectf(t, abs(lo.y + 24) < 0.05 && abs(tall_lo.y + 24) < 0.05, "the feet stay at -24: %v %v", lo.y, tall_lo.y)
+	testing.expectf(t, linalg.length(tall_hand - hand * 1.5) < 0.1, "84 is half as big again: %v %v", hand, tall_hand)
+
+	// Turn the person a quarter round at a time, +Z to +X to -Z to -X: the front asked for undoes it.
+	for front in quake3.Player_Front {
+		_, _, turned := bounds_of(t, m^, 56, front)
+		testing.expectf(t, linalg.length(turned - hand) < 0.05, "looking %v, the hand is in the same place: %v %v", front, turned, hand)
+		for &p in m.positions do p = {p.z, p.y, -p.x}
+		for &b in m.bones do b.rest = linalg.matrix4_rotate_f32(math.PI / 2, {0, 1, 0}) * b.rest
+	}
+}
+
 @(test)
 a_player_needs_a_waist_and_a_head :: proc(t: ^testing.T) {
 	s: scene.Scene

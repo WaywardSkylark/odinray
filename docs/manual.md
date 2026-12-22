@@ -416,8 +416,10 @@ The Rig tool poses a model with bones.
   above it (a bone named `hand` holds the weapon); mark where each move starts with **Move** at
   the frame shown (stand, walk, run, jump and so on; a move you leave out borrows the nearest
   one); then **Export player** writes `NAME.pk3` beside the scene (or in `Games/Quake III Arena/Models`, or
-  OpenArena's, inside the odinray folder), 56 units tall. Put it in the
-  game's `baseq3` folder.
+  OpenArena's, inside the odinray folder). Put it in the
+  game's `baseq3` folder. **Height** is how tall the player is in the game, whatever size the model
+  is here: 56 units fills the box the game uses for hits, which stays the same size. **Front** is the way the
+  model looks in the scene, +Z unless you change it. File > Export > Player uses both too.
 
 ## Light
 

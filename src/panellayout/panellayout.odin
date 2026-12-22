@@ -409,13 +409,14 @@ RIG_PLAY_W :: 42   // a toggle: its tick box and "Play"
 RIG_HINT_Y :: CONTENT_Y + 188
 RIG_STATUS_Y :: CONTENT_Y + 198
 
-// Player controls, shown when Player is on: the Frame slider beside Play, the Move button, three
-// lines naming the waist, head and hand bones, then Export player.
+// Player controls, shown when Player is on: the Frame slider beside Play, the Move button, a line
+// naming the waist, head and hand bones, the height and the front, then Export player.
 RIG_PLAYER_FRAME_Y :: CONTENT_Y + 96
 RIG_MOVE_Y :: CONTENT_Y + 116
-RIG_PARTS_Y :: CONTENT_Y + 136
-RIG_LINE_H :: 10
-RIG_EXPORT_Y :: CONTENT_Y + 168
+RIG_PARTS_Y :: CONTENT_Y + 135
+RIG_HEIGHT_Y :: CONTENT_Y + 145
+RIG_FRONT_Y :: CONTENT_Y + 164
+RIG_EXPORT_Y :: CONTENT_Y + 181
 
 
 

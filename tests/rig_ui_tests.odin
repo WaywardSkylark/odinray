@@ -81,6 +81,11 @@ rig_panel_layout_fits_above_panel_bottom :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.RIG_STATUS_Y + ui.GLYPH_H <= panellayout.PANEL_BOTTOM,
 		"the status line stays inside the panel bottom")
 
+	// The Player rows.
+	testing.expect(t, panellayout.RIG_PARTS_Y >= panellayout.RIG_MOVE_Y + panellayout.RIG_BTN_H && panellayout.RIG_HEIGHT_Y >= panellayout.RIG_PARTS_Y + ui.GLYPH_H &&
+		panellayout.RIG_FRONT_Y >= panellayout.RIG_HEIGHT_Y + panellayout.RIG_SLIDER_H && panellayout.RIG_EXPORT_Y >= panellayout.RIG_FRONT_Y + panellayout.RIG_BTN_H &&
+		panellayout.RIG_STATUS_Y >= panellayout.RIG_EXPORT_Y + panellayout.RIG_BTN_H, "the Player rows clear each other and the status line")
+
 	inner := panellayout.PANEL_W - 8
 	half := (inner - panellayout.RIG_BTN_GAP) / 2
 	testing.expectf(t, half >= ui.text_width("Delete"), "Delete fits its half-width button")
