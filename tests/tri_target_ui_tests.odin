@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Shape tab's Sides field and About triangle-target field for round shapes: one undo
+// The Shape tab's Sides field and Triangles target field for round shapes: one undo
 // step edits, typed and current text, invalid input, and layout clearances that keep the
 // box/cylinder size row and the rest of the Shape tab where the interface expects them.
 package tests
@@ -70,18 +70,20 @@ tri_target_ui_layout_fits_shape_tab :: proc(t: ^testing.T) {
 		"standard Scale row clears the size row")
 
 	// The two controls share the row side by side and fit the drawer's inner width.
-	testing.expectf(t, panellayout.SHAPE_QUALITY_W + panellayout.SHAPE_QUALITY_GAP + panellayout.SHAPE_TARGET_W == panellayout.CONTENT_W,
-		"Sides and About split the content width")
-	testing.expectf(t, panellayout.SHAPE_TARGET_LABEL_X == panellayout.CONTENT_X + panellayout.SHAPE_QUALITY_W + panellayout.SHAPE_QUALITY_GAP,
-		"the About label starts beside Sides")
+	// Triangles has its row; Sides shares the Reference row's right end, inside the drawer.
+	testing.expectf(t, panellayout.SHAPE_TARGET_W == panellayout.CONTENT_W && panellayout.SHAPE_TARGET_LABEL_X == panellayout.CONTENT_X,
+		"Triangles takes the whole row")
+	testing.expectf(t, panellayout.SHAPE_REFERENCE_W + panellayout.SHAPE_QUALITY_GAP + panellayout.SHAPE_QUALITY_W == panellayout.CONTENT_W &&
+		panellayout.SHAPE_SIDES_X + panellayout.SHAPE_QUALITY_W == panellayout.CONTENT_X + panellayout.CONTENT_W,
+		"Reference and Sides split the row below")
 	testing.expectf(t, panellayout.SHAPE_TARGET_FIELD_X + panellayout.SHAPE_TARGET_FIELD_W == panellayout.CONTENT_X + panellayout.CONTENT_W,
-		"the About field ends at the drawer's content edge")
+		"the Triangles field ends at the drawer's content edge")
 	testing.expectf(t, panellayout.SHAPE_QUALITY_W >= ui.text_width(panellayout.SHAPE_QUALITY_LABEL) + ui.text_width("512") + 2 * ui.PAD,
 		"the Sides field fits its label and a three-digit count")
 	testing.expectf(t, panellayout.SHAPE_TARGET_LABEL_W >= ui.text_width(panellayout.SHAPE_TARGET_LABEL),
-		"the About label fits its width")
+		"the Triangles label fits its width")
 	testing.expectf(t, panellayout.SHAPE_TARGET_FIELD_W >= ui.text_width("123456") + 2 * ui.PAD,
-		"the About field fits a six-digit triangle count")
+		"the Triangles field fits a six-digit triangle count")
 
 	// Existing rows and the bottom of the tab stay put.
 	testing.expectf(t, panellayout.CONTENT_Y + 96 + 18 <= panellayout.CONTENT_Y + 115, "the size row clears Turn/Tilt")
@@ -89,15 +91,15 @@ tri_target_ui_layout_fits_shape_tab :: proc(t: ^testing.T) {
 	testing.expectf(t, panellayout.CONTENT_Y + 136 + 18 <= panellayout.CONTENT_Y + 158, "Delete clears the combine row")
 	testing.expectf(t, panellayout.LOOK_Y == panellayout.CONTENT_Y + 196 && panellayout.LOOK_Y + panellayout.LOOK_H <= panellayout.PANEL_BOTTOM,
 		"Look at it stays where it was and inside the panel")
-	// Sides/About do not fit inside the old PANEL_BOTTOM (267) without shrinking rows, so they sit
+	// Sides/Triangles do not fit inside the old PANEL_BOTTOM (267) without shrinking rows, so they sit
 	// on a new row below Look at it, still above the tray in a 360 px window.
 	testing.expectf(t, panellayout.SHAPE_QUALITY_Y >= panellayout.LOOK_Y + panellayout.LOOK_H,
-		"Sides/About sit below Look at it")
+		"Sides/Triangles sit below Look at it")
 	testing.expectf(t, panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H <= panellayout.tray_y(360),
-		"Sides/About stay above the tray in a 360 px window")
+		"Sides/Triangles stay above the tray in a 360 px window")
 
 	testing.expect_value(t, panellayout.SHAPE_QUALITY_LABEL, "Sides")
-	testing.expect_value(t, panellayout.SHAPE_TARGET_LABEL, "About")
+	testing.expect_value(t, panellayout.SHAPE_TARGET_LABEL, "Triangles")
 	testing.expect(t, strings.contains(panellayout.SHAPE_TARGET_TIP, "never under the minimum"),
 		"the target tooltip explains the minimum")
 }
@@ -120,7 +122,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 	initial_segments := scene.shape_detail_segments(scene.find_node(&s, sphere).detail)
 	testing.expect_value(t, app.shape_target_text(&c), fmt.tprintf("%d", initial_count))
 
-	// Focus the About field and type "100": the field shows the typed text while focused and
+	// Focus the Triangles field and type "100": the field shows the typed text while focused and
 	// nothing changes until Enter.
 	tri_ui_click(&c, &s, &h, sphere, tri_ui_target_x(), tri_ui_target_y())
 	testing.expect_value(t, c.focus_id, app.TRI_TARGET_FIELD_ID)
@@ -138,7 +140,7 @@ tri_target_ui_target_field_fits_and_undoes :: proc(t: ^testing.T) {
 	testing.expect_value(t, c.focus_id, 0)
 	cur := scene.find_node(&s, sphere)
 	testing.expectf(t, scene.shape_detail_segments(cur.detail) == want_segments,
-		"About 100 sets %d segments, got %d", want_segments, scene.shape_detail_segments(cur.detail))
+		"Triangles 100 sets %d segments, got %d", want_segments, scene.shape_detail_segments(cur.detail))
 	testing.expectf(t, scene.node_triangle_count(&s, sphere) == want_triangles,
 		"About 100 gives %d triangles, got %d", want_triangles, scene.node_triangle_count(&s, sphere))
 	testing.expect_value(t, h.at, 1)
@@ -209,8 +211,8 @@ tri_target_ui_sides_field_typed_and_dragged_undoes_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, scene.shape_detail_segments(scene.find_node(&s, sphere).detail), scene.SHAPE_DETAIL_DEFAULT_SEGMENTS)
 
 	// Type 12 into Sides: Enter commits one undo step.
-	sx := panellayout.CONTENT_X + panellayout.SHAPE_QUALITY_W - 12
-	sy := panellayout.SHAPE_QUALITY_Y + panellayout.SHAPE_QUALITY_H / 2
+	sx := panellayout.SHAPE_SIDES_X + panellayout.SHAPE_QUALITY_W - 12
+	sy := panellayout.SHAPE_SIDES_Y + panellayout.SHAPE_QUALITY_H / 2
 	tri_ui_click(&c, &s, &h, sphere, sx, sy)
 	testing.expect_value(t, c.focus_id, app.SHAPE_SIDES_FIELD_ID)
 	c.text_input.bytes = transmute([]u8)string("12")
@@ -228,7 +230,7 @@ tri_target_ui_sides_field_typed_and_dragged_undoes_once :: proc(t: ^testing.T) {
 	testing.expect_value(t, h.at, 0)
 
 	// Dragging the Sides label by 6 px changes the count once on release, not every frame.
-	drag_x := panellayout.CONTENT_X + 8
+	drag_x := panellayout.SHAPE_SIDES_X + 8
 	c.pointer = ui.Pointer{x = drag_x, y = sy, down = true, pressed = true}
 	tri_ui_frame(&c, &s, &h, sphere)
 	testing.expect_value(t, h.at, 0)
@@ -266,13 +268,13 @@ tri_target_ui_round_rows_keep_box_and_size_clicks :: proc(t: ^testing.T) {
 	third := W / 3
 	size_y := CY + 96 + 9
 
-	// A sphere's size row still does nothing (the new row sits above it, out of the click).
+	// A sphere's size row is its Radius; the round rows below leave it be.
 	before := scene.find_node(&s, ball)^
-	tri_ui_type_into(&c, &s, &h, ball, X + 20, size_y, "3")
+	tri_ui_type_into(&c, &s, &h, ball, X + 55, size_y, "3")
 	after := scene.find_node(&s, ball)
-	testing.expectf(t, after.kind.(scene.Shape).(scene.Sphere) == before.kind.(scene.Shape).(scene.Sphere) &&
+	testing.expectf(t, abs(after.kind.(scene.Shape).(scene.Sphere).radius - 3) < 1e-5 &&
 		after.xform == before.xform && after.detail == before.detail,
-		"the sphere keeps its form, transform and detail when its empty size row is clicked")
+		"the sphere's Radius sets its radius and nothing else: %v", after.kind)
 
 	// A sphere keeps the standard X and Scale rows too.
 	tri_ui_type_into(&c, &s, &h, ball, X + W - 20, CY + 20 + 9, "2.5")

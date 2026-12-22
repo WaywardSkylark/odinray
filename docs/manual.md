@@ -93,11 +93,12 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Ctrl+N, Ctrl+O, Ctrl+S, Ctrl+Shift+S | new scene, open, save, save as |
 | F12 | save what you see as `odinray-001.png`, `-002` and so on (the next number not taken), beside the scene file or in the **Pictures** folder (see **Export folders**); a render is saved at its full **Picture size** |
 | F1 | show or hide the list of keys |
-| Esc | leave edit mode; back from Game! (or stop its compile); otherwise quit |
+| Esc | close an open list or menu; leave edit mode; back from Game! (or stop its compile); otherwise close the keys list or deselect |
+| Ctrl+Q | quit (as the window's close button) |
 
 Edit mode adds its own keys; they are listed under **Editing a shape** below.
 
-Closing the window or pressing Esc with unsaved changes asks first: **Save**, **Don't save** or
+Closing the window or pressing Ctrl+Q with unsaved changes asks first: **Save**, **Don't save** or
 **Cancel**. Turning the camera does not count as a change.
 
 ## File menu
@@ -176,18 +177,20 @@ The Shape drawer moves, sizes and turns the selected thing.
 - Clicking one part of a group, such as the Level room, selects the whole group. **Take apart**
   splits it into its parts.
 - **X**, **Y**, **Z**: drag left or right on the letter to move the thing along that axis; or click
-  the number, type a new one and press Enter (Esc keeps the old one).
+  the letter or the number, type a new one and press Enter (Esc keeps the old one).
 - **Scale**: drag on the word to make it smaller or larger. **Turn** and **Tilt**: spin it about the upright
   axis, or lean it.
+- Under Scale, the size as it shows: **W**, **H**, **D** for a box, **Radius** and **Height** for a
+  tube or cone, **Radius** for a sphere.
 - **Delete**: remove it (Ctrl+Z brings it back).
-- **Edit shape** (or Tab): edit its points, edges and faces. A sphere, box, cylinder, cone or
+- **Edit shape** (or Tab): edit its points, edges and faces. A sphere, box, tube, cone or
   torus first becomes a mesh of the same form (one undo step).
-- **With**, then **Join**, **Cut** or **Overlap**: make a boolean from the selected thing and the
+- **Combine**: choose another thing in its list, then **Join**, **Cut** or **Overlap** make a boolean from the selected thing and the
   one chosen in the list: both as one, the second cut out of the first, or only where they
   overlap. Ctrl+Z takes it apart. Clicking a boolean that is already selected selects the part
   under the pointer; click again for the whole boolean. **Take apart** frees the shapes inside a
   boolean, where they are.
-- For a model: **With**, then **Join into this one** makes two models one: the other's faces move
+- For a model: **Combine**, then **Join into this one** makes two models one: the other's faces move
   into this model where they are now (they take this model's material), and the other goes from
   the shelf.
 - For a model with animation frames (a Quake model, say): drag **Frame** to look at one, or turn
@@ -201,9 +204,9 @@ The Shape drawer moves, sizes and turns the selected thing.
   the angle from the middle of its cone to the edge. A spot points straight down; **Turn** and
   **Tilt** aim it, and the view draws its cone. Drag the bulb in the view to move it sideways.
 - **Look at it** (or F): turn the camera onto the selected thing.
-- For a sphere, cylinder, cone or torus: **Sides** sets how many sides it is drawn and exported
-  with (24 to start with), and **About** takes a number of triangles and picks the most sides that
-  stay at or under it. The raytraced render keeps truly round shapes whatever Sides says. Levels
+- For a sphere, tube, cone or ring: **Sides** (beside Reference) sets how many sides it is drawn
+  and exported with (24 to start with), and **Triangles** takes a number of triangles and picks
+  the most sides that stay at or under it. The raytraced render keeps truly round shapes whatever Sides says. Levels
   exported from a scene that never changed Sides come out as before.
 - **Reference** turns the thing into a guide: it is drawn dimmer, points still snap to it, clicks
   in the picture pass through it (select it from the shelf), and it is left out of the render,
@@ -228,7 +231,7 @@ goes back.
 | + (or =) and - | grow the picks by one step, or shrink them |
 | L | pick the whole connected piece under the pointer (Shift+L adds it) |
 | G, or **X-ray** | see through the shape, so hidden parts show; Shift+drag then picks hidden parts too |
-| F, or **Look at it** | turn the camera onto the picked parts (the whole shape when none are picked) |
+| F, or **Focus** | turn the camera onto the picked parts (the whole shape when none are picked) |
 | Delete | picked faces: as **Delete**; picked edges: as **Dissolve**; picked points: nothing |
 
 With parts picked, the **X**, **Y**, **Z** fields show where the middle of the picked points is:

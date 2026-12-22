@@ -26,9 +26,10 @@ SHAPE_SIDES_TIP :: "Sides change how smooth round shapes look while you work, ho
 
 // Shape tab controls for the selected thing's Reference guide flag. 260 is unused elsewhere.
 REFERENCE_TOGGLE_ID :: 260
+COMBINE_LIST_X :: 46   // the list of things to combine with, past its "Combine" heading
 SHAPE_REFERENCE_TIP :: "A guide to snap to: not picked by clicks, not rendered or exported"
 
-// Per-window state for the round-shape controls: the About target text buffer and the Sides
+// Per-window state for the round-shape controls: the Triangles target text buffer and the Sides
 // drag. Kept per ui.Context so two windows/tests never share typing or dragging state.
 Round_Ui_State :: struct {
 	buf:                [16]u8,
@@ -45,7 +46,7 @@ round_ui_state :: proc(c: ^ui.Context) -> ^Round_Ui_State {
 	return &round_ui_state_var
 }
 
-// What the About field currently holds (the typed target while focused, else the live count).
+// What the Triangles field currently holds (the typed target while focused, else the live count).
 shape_target_text :: proc(c: ^ui.Context) -> string {
 	st := round_ui_state(c)
 	return string(st.buf[:st.len])
@@ -75,8 +76,8 @@ parse_shape_target :: proc(text: string) -> (triangles: int, ok: bool) {
 	return n, true
 }
 
-// The two side-by-side tessellation controls on a round shape's row: Sides on the left and the
-// About triangle target on the right. A typed Sides value commits on Enter or focus loss, a
+// The two tessellation controls of a round shape: the Triangles target on its own row, and Sides
+// at the right end of the Reference row below. A typed Sides value commits on Enter or focus loss, a
 // drag commits once on release, and the target field fits the shape to the typed triangle count
 // as one undo step.
 shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) {
@@ -94,9 +95,9 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	target_len := &ui_state.len
 	current := scene.shape_detail_segments(n.detail)
 	shown := ui_state.quality_drag_value if ui_state.quality_drag_active else current
-	sides_x := X
+	sides_x, sides_y := panellayout.SHAPE_SIDES_X, panellayout.SHAPE_SIDES_Y
 	sides_w := panellayout.SHAPE_QUALITY_W
-	now := ui.drag_number(c, SHAPE_SIDES_FIELD_ID, sides_x, y, sides_w, h,
+	now := ui.drag_number(c, SHAPE_SIDES_FIELD_ID, sides_x, sides_y, sides_w, h,
 		panellayout.SHAPE_QUALITY_LABEL, f32(shown),
 		f32(scene.SHAPE_DETAIL_MIN_SEGMENTS), f32(scene.SHAPE_DETAIL_MAX_SEGMENTS), 1)
 	value := clamp(int(math.round(now)), scene.SHAPE_DETAIL_MIN_SEGMENTS, scene.SHAPE_DETAIL_MAX_SEGMENTS)
@@ -111,7 +112,7 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	} else if now != f32(current) {
 		_ = scene.set_shape_segments(s, history, selected, value)
 	}
-	ui.tooltip(c, sides_x, y, sides_w, h, SHAPE_SIDES_TIP)
+	ui.tooltip(c, sides_x, sides_y, sides_w, h, SHAPE_SIDES_TIP)
 
 	label_x := panellayout.SHAPE_TARGET_LABEL_X
 	ui.label(c, label_x, y + (h - ui.GLYPH_H) / 2, panellayout.SHAPE_TARGET_LABEL, true)
@@ -540,11 +541,11 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					}
 				}
 				if len(others) > 0 {
-					ui.label(c, X, CY + 163, "With")
+					ui.label(c, X, CY + 163, "Combine")
 					combine_with = clamp(combine_with, 0, len(others) - 1)
 					if ui.button(c, 44, X, CY + 178, W, 18, "Join into this one") do attach_nodes(s, history, selected, other_ids[combine_with])
 					ui.tooltip(c, X, CY + 178, W, 18, "Make the two one model (animated ones need the same frames)")
-					combine_with = ui.dropdown(c, 90, X + 34, CY + 158, W - 34, 18, others[:], combine_with)   // last, so its list opens over the button
+					combine_with = ui.dropdown(c, 90, X + COMBINE_LIST_X, CY + 158, W - COMBINE_LIST_X, 18, others[:], combine_with)   // last, so its list opens over the button
 				}
 			}
 		} else if !is_item && n.parent == 0 && can_combine(n) {
@@ -556,19 +557,19 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				append(&other_ids, o.id)
 			}
 			if len(others) > 0 {
-				ui.label(c, X, CY + 163, "With")   // the whole tab has to fit a 360-pixel-high window
+				ui.label(c, X, CY + 163, "Combine")   // a heading over its buttons; the whole tab has to fit a 360-pixel-high window
 				combine_with = clamp(combine_with, 0, len(others) - 1)
-				third := W / 3
+				third := 44   // Join and Cut; Overlap takes the rest, its name being the longest
 				Op :: struct { label, name: string, op: scene.CSG_Op }
 				for o, i in ([3]Op{{"Join", "Joined", .Union}, {"Cut", "Cut", .Difference}, {"Overlap", "Overlap", .Intersection}}) {
-					if ui.button(c, 44 + i, X + i * third, CY + 178, third, 18, o.label) {
+					if ui.button(c, 44 + i, X + i * third, CY + 178, third if i < 2 else W - 2 * third, 18, o.label) {
 						if made := scene.combine(s, history, selected, other_ids[combine_with], o.op, o.name); made != 0 do selected = made
 					}
 				}
 				ui.tooltip(c, X, CY + 178, third, 18, "Make the two one object")
 				ui.tooltip(c, X + third, CY + 178, third, 18, "Remove the other from this one")
-				ui.tooltip(c, X + 2 * third, CY + 178, third, 18, "Keep only where they overlap")
-				combine_with = ui.dropdown(c, 90, X + 34, CY + 158, W - 34, 18, others[:], combine_with)   // last, so its list opens over the buttons
+				ui.tooltip(c, X + 2 * third, CY + 178, W - 2 * third, 18, "Keep only where they overlap")
+				combine_with = ui.dropdown(c, 90, X + COMBINE_LIST_X, CY + 158, W - COMBINE_LIST_X, 18, others[:], combine_with)   // last, so its list opens over the buttons
 			}
 		}
 	}
@@ -602,7 +603,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 }
 
 // The size row under Scale: Width, Height and Depth for a box, Radius and Height for a tube or
-// cone; nothing for other things. The numbers are the size as shown, the
+// cone, Radius for a sphere; nothing for other things. The numbers are the size as shown, the
 // shape's own size times its scale, so they match what the picture shows.
 shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
 	X :: panellayout.CONTENT_X
@@ -627,7 +628,9 @@ shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
 	case scene.Cone:
 		field(c, 243, X, y, half, "Radius", &k.radius, sc.x)
 		field(c, 244, X + half, y, W - half, "Height", &k.height, sc.y)
-	}   // a sphere keeps Scale alone
+	case scene.Sphere:
+		field(c, 243, X, y, half, "Radius", &k.radius, sc.x)
+	}
 	v.kind = scene.Node_Kind(shape)
 }
 

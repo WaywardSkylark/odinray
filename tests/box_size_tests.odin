@@ -86,11 +86,11 @@ box_size_fields_in_the_shape_drawer :: proc(t: ^testing.T) {
 	cyl := scene.find_node(&s, tube).kind.(scene.Shape).(scene.Cylinder)
 	testing.expectf(t, abs(cyl.radius - 0.25) < 1e-5 && abs(cyl.height - 5) < 1e-5, "tube radius 0.25 height 5, got %v", cyl)
 
-	// A sphere keeps Scale alone: the size row does nothing.
+	// A sphere: Radius.
 	before := scene.find_node(&s, ball)^
-	type_into(&c, &s, &h, ball, X + 20, size_y, "3")
+	type_into(&c, &s, &h, ball, X + 55, size_y, "3")
 	after := scene.find_node(&s, ball)
-	testing.expect(t, after.kind.(scene.Shape).(scene.Sphere) == before.kind.(scene.Shape).(scene.Sphere) && after.xform == before.xform, "the sphere has no size fields")
+	testing.expectf(t, abs(after.kind.(scene.Shape).(scene.Sphere).radius - 3) < 1e-5 && after.xform == before.xform, "sphere radius 3, got %v", after.kind)
 }
 
 // A flat box, 4 wide, 0.5 high and 2 deep, at the origin.

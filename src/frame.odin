@@ -344,7 +344,7 @@ draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
 			else do show_tool(panellayout.TAB_SHAPE if editing else i)
 		}
 		tip := fmt.tprintf("%s: click again to fold the drawer away for a bigger picture", name) if chosen && drawer_open else fmt.tprintf("Open the drawer on %s", name)
-		ui.tooltip(c, r.x, r.y, r.w, r.h, tip)
+		ui.tooltip(c, r.x, r.y, r.w, r.h, tip, beside = panellayout.DRAWER_X + (panellayout.PANEL_W if drawer_open else 0) + ui.PAD)
 	}
 }
 
@@ -501,7 +501,7 @@ Add_Stamp :: struct { icon: ui.Icon, label, node_name, hint: string }
 ADD_STAMPS := [7]Add_Stamp{
 	{.Sphere,   "Sphere", "Sphere",   "A round ball"},
 	{.Box,      "Box",    "Box",      "A box"},
-	{.Cylinder, "Tube",   "Cylinder", "A cylinder: a round tube with flat ends"},
+	{.Cylinder, "Tube",   "Tube",     "A tube: round, with flat ends"},
 	{.Torus,    "Ring",   "Torus",    "A torus: a ring like a doughnut"},
 	{.Cone,     "Cone",   "Cone",     "A cone"},
 	{.Mesh,     "Mesh",   "Mesh",     "A box made of faces you can edit point by point (Tab)"},
