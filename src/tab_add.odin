@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Add tab: imported models, a lamp and the lathe (shapes are the tray's stamps; level markers
+// The Add tab: imported models, a lamp, the lathe and Build (shapes are the tray's stamps; level markers
 // and game items are in the Level tab).
 package main
 
@@ -63,5 +63,8 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	y += panellayout.ADD_ROW_STEP
 	if ui.button(c, ID_LATHE + 7, X, y, W, panellayout.ADD_BUTTON_H, "Lathe...") do lathe_open(s)
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Draw an outline and spin it round into a vase, a goblet or a chess piece")
+	y += panellayout.ADD_ROW_STEP
+	if ui.button(c, ID_BUILD + 17, X, y, W, panellayout.ADD_BUTTON_H, "Build...") do build_open()
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Copies in a row, a circle or a grid, smooth shapes, pipes, springs and stairs")
 	return selected
 }

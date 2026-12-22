@@ -4,6 +4,7 @@
 // are worked out from the faces), materials (the scene's materials are used), curves.
 package meshio
 
+import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -89,8 +90,13 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 	}
 	rest := text
 	line_no := 0
+	recipe := ""
 	for line in strings.split_lines_iterator(&rest) {
 		line_no += 1
+		if strings.has_prefix(line, OBJ_RECIPE) {
+			recipe = line[len(OBJ_RECIPE):]
+			continue
+		}
 		f := strings.fields(line, context.temp_allocator)
 		if len(f) == 0 || strings.has_prefix(f[0], "#") do continue
 		switch f[0] {
@@ -159,6 +165,11 @@ read_obj :: proc(text: string, base_dir: string = "") -> (m: scene.Mesh, ok: boo
 		}
 	}
 	if len(m.faces) == 0 do return fail(&m, line_no, "no faces found")
+	if recipe != "" {
+		if note, err := json.parse_string(recipe, allocator = context.temp_allocator); err == .None {
+			if o, is_obj := gltf_obj(note); is_obj do recipe_from_json(&m, o)
+		}
+	}
 	return m, true, ""
 }
 
@@ -178,6 +189,7 @@ obj_material_name :: proc(m: scene.Mesh, group: int) -> string {
 write_obj :: proc(m: scene.Mesh, mtl_name: string = "") -> string {
 	b := strings.builder_make()
 	strings.write_string(&b, "# odinray mesh\n")
+	if recipe := recipe_json(m); recipe != "" do fmt.sbprintf(&b, "%s%s\n", OBJ_RECIPE, recipe)
 	if mtl_name != "" do fmt.sbprintf(&b, "mtllib %s\n", mtl_name)
 	number := make([]u32, len(m.positions), context.temp_allocator)   // a point's number in the file; 0 is unused
 	for f in m.faces do for i in f.first ..< f.first + f.count do number[m.corners[i].vertex] = 1

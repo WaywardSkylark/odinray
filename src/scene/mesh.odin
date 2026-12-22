@@ -94,6 +94,7 @@ Mesh :: struct {
 	moves:        [dynamic]Move_Mark,  // named moves on the key timeline, see rig_moves.odin
 	loop:         bool,                // the keys play round: after the last key the pose blends back to the first
 	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
+	recipe:       Recipe,              // the numbers it was made from, see recipe.odin
 }
 
 // The points of the frame on show.
@@ -148,6 +149,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.keys)
 	delete(m.moves)
 	delete(m.posed)
+	recipe_destroy(&m.recipe)
 	m^ = {}
 }
 
@@ -195,6 +197,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.keys, ..m.keys[:])
 	append(&out.moves, ..m.moves[:])
 	append(&out.posed, ..m.posed[:])
+	out.recipe = recipe_clone(m.recipe)
 	return out
 }
 

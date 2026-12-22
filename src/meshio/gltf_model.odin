@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // What glTF has no place for and a model saved with its scene must not lose: the first frame's
 // name, runs of frames that play by themselves, attachment points, groups that glow and cut-outs
-// turned inside out. They ride in the file's extras, as "odinray_model"; other programs skip them.
+// turned inside out, and the recipe it was made from (recipe_file.odin). They ride in the file's extras, as "odinray_model"; other programs skip them.
 package meshio
 
 import "core:encoding/json"
@@ -38,7 +38,9 @@ gltf_write_odinray_model :: proc(b: ^strings.Builder, m: scene.Mesh, groups: []i
 		glow := m.group_emission[g] if g < len(m.group_emission) else {}
 		numbers(b, glow.x, glow.y, glow.z, 1 if g < len(m.group_alpha_invert) && m.group_alpha_invert[g] else 0)
 	}
-	strings.write_string(b, "]}")
+	strings.write_string(b, "]")
+	if recipe := recipe_json(m); recipe != "" do fmt.sbprintf(b, ",\"recipe\":%s", recipe)
+	strings.write_byte(b, '}')
 }
 
 // Fill `out` from a JSON list of exactly that many numbers.
@@ -103,4 +105,5 @@ gltf_read_odinray_model :: proc(m: ^scene.Mesh, own: json.Object) {
 			}
 		}
 	}
+	if recipe, ok := gltf_field_obj(own, "recipe"); ok do recipe_from_json(m, recipe)
 }

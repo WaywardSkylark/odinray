@@ -146,6 +146,7 @@ edit_enter :: proc(s: ^scene.Scene, id: scene.Node_ID) {
 		if ref, is_mesh := mesh_ref_of(n); is_mesh {
 			scene.mesh_show_frame(s, ref.mesh, 0)
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
+				if scene.recipe_live(m) do edit_message = fmt.bprintf(edit_message_buf[:], "Changing its points by hand fixes its Build numbers; undo brings them back.")
 				// A posed mesh shows its rest shape while its weights and points are edited.
 				if len(m.bones) > 0 || scene.mesh_is_posed(m^) {
 					m.shown = -1
