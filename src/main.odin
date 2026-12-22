@@ -1094,6 +1094,21 @@ draw_quit_dialog :: proc(c: ^ui.Context) -> Quit_Choice {
 // The whole interface over the picture: the title bar, tool column, drawer, Things shelf and
 // tray. `hint` is what the helper says. Returns the selection, which the shelf, the tools and
 // the stamps can change.
+// Where the keys box (F1) sits: at the top left of the picture.
+keys_box_rect :: proc(w, h: int) -> ui.Rect {
+	v := view_area(w, h)
+	return {v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12)}
+}
+
+// The box open over the picture, the topmost when several are (the order they are drawn in);
+// none is a zero rect.
+open_box_rect :: proc(w, h: int) -> ui.Rect {
+	if show_help do return keys_box_rect(w, h)
+	if export_folders_open do return export_box_rect(w, h)
+	if flat_shown() do return flat_box(w, h)
+	return {}
+}
+
 draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false, game: Game_View_State = .Off) -> scene.Node_ID {
 	selected := selected
 	X :: panellayout.CONTENT_X
@@ -1154,8 +1169,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 2, "Click a thing in the", true)
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
+	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
+	c.in_box = !show_help && !export_folders_open
 	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	c.in_box = !show_help
 	if export_folders_open do export_folders_box(c)
+	c.in_box = false
 	if show_help {
 		keys := [?]ui.Help_Pair{
 			{"Drag", "empty space: turn the camera"},
@@ -1192,7 +1211,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Ctrl+Q", "quit"},
 		}
 		v := view_area(c.w, c.h)
-		ui.help_panel(c, 95, v.x + 8, v.y + 6, min(330, v.w - 16), min(327, v.h - 12), "Keys", keys[:], &help_scroll)
+		k := keys_box_rect(c.w, c.h)
+		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Keys", keys[:], &help_scroll)
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == panellayout.TAB_SHAPE && n != nil) {
@@ -1687,10 +1707,12 @@ main :: proc() {
 			input.enter = false
 			input.escape = false
 		} else if input.leave && game_view.state == .Off {
-			// Esc: leave editing, else close the keys, else let go of the selection
+			// Esc: leave editing, else close an open box, else let go of the selection
 			switch {
 			case edit.on:      edit_leave()
-			case show_help:    show_help = false
+			case show_help:    show_help = false   // the topmost box first
+			case export_folders_open: export_folders_open = false
+			case flat_shown(): flat.open = false
 			case selected != 0:
 				selected = 0
 				status_at = {}
@@ -2197,9 +2219,7 @@ main :: proc() {
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
 		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h) || app_menu_open(&panel)
 		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
-			v := view_area(w, h)
-			hx, hy := int(input.mouse_x) - (v.x + 8), int(input.mouse_y) - (v.y + 6)
-			if hx >= 0 && hy >= 0 && hx < min(330, v.w - 16) && hy < min(327, v.h - 12) do over_panel = true
+			if ui.inside(keys_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		}
 		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
 		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
@@ -2936,6 +2956,7 @@ main :: proc() {
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2, raw.other_pressed == 3}
 			panel.modal = confirm_kind != .None || ui.color_picker_open(&panel)   // an open colour picker owns the pointer
 			panel.modal_all = confirm_kind != .None
+			panel.tip_avoid = open_box_rect(w, h)
 			panel.over_text = false   // draw_panel sets it again under the pointer
 			was := selected
 			tab_before := panel_tab

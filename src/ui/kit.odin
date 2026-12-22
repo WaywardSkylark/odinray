@@ -44,6 +44,7 @@ Overlay :: struct {
 	tip_rect:   Rect,
 	tip_text:   string,
 	tip_beside: int,   // the x the tip starts at, beside its control; -1: above or below it
+	tip_in_box: bool,  // its control is one of the open box's own
 }
 
 Context :: struct {
@@ -79,6 +80,8 @@ Context :: struct {
 	tooltip_rect: Rect,
 	tooltip_text: string,   // in tooltip_buf: a hint made with the frame's temp memory outlives that frame here
 	tooltip_buf:  [256]u8,
+	tip_avoid:    Rect,   // an open box (Settings, Keys...): no tip shows for what lies under it, none is laid over it
+	in_box:       bool,   // the caller is drawing that box's own controls, whose tips do show
 	tooltip_start: f32,
 	tooltip_seen: bool,   // a tooltip call covered the pointer this frame
 	hue_id:      int,    // the colour field last changed, and its hue: a grey has no hue of its own,

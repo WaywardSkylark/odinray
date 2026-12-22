@@ -119,3 +119,42 @@ edit_panel_labels_fit :: proc(t: ^testing.T) {
 	_ = app.edit_panel(&c, &s, &h, panellayout.CONTENT_X, panellayout.CONTENT_W)
 	testing.expectf(t, c.labels_cut == 0, "%q is cut", c.label_cut)
 }
+
+// With a box open, a control under it shows no tip, and a tip of a control beside it is laid
+// clear of the box when there is room.
+@(test)
+tooltip_keeps_off_an_open_box :: proc(t: ^testing.T) {
+	fb := make([]u32, 640 * 360)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 640, h = 360}
+	c.tip_avoid = {200, 30, 300, 110}
+	c.pointer = {x = 250, y = 60}
+	ui.tooltip(&c, 240, 50, 40, 20, "under the box")
+	testing.expect(t, c.tooltip_text == "", "a control under the box shows no tip")
+	c.in_box = true   // the box's own control
+	ui.tooltip(&c, 240, 50, 40, 20, "on the box")
+	c.in_box = false
+	testing.expect(t, c.tooltip_text == "on the box", "a control of the box itself keeps its tip")
+	// A drawer button at the box's left: the hint above would run over the box, so it goes elsewhere.
+	r := ui.Rect{100, 100, 90, 18}
+	box := ui.tooltip_box(&c, r, "Export the level, its game folder, and play it")
+	overlaps := box.x < c.tip_avoid.x + c.tip_avoid.w && c.tip_avoid.x < box.x + box.w && box.y < c.tip_avoid.y + c.tip_avoid.h && c.tip_avoid.y < box.y + box.h
+	testing.expectf(t, !overlaps, "the tip %v keeps off the box %v", box, c.tip_avoid)
+	testing.expectf(t, box.w == 0 || box.y >= c.tip_avoid.y + c.tip_avoid.h || box.y + box.h <= c.tip_avoid.y || box.x + box.w <= c.tip_avoid.x,
+		"it is clear of the box, or not shown: %v", box)
+}
+
+// Behind the close-confirm box (which holds everything) a dropdown still draws, dimmed, and takes
+// no click.
+@(test)
+dropdown_behind_a_holding_box_draws_dimmed :: proc(t: ^testing.T) {
+	fb := make([]u32, 200 * 100)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 200, h = 100, modal_all = true, modal = true}
+	c.pointer = {x = 20, y = 15, pressed = true, down = true}
+	got := ui.dropdown(&c, 9, 10, 10, 120, 18, []string{"Quake", "UT99"}, 1)
+	testing.expect(t, got == 1 && c.open_id == 0, "it keeps its choice and does not open")
+	drawn := false
+	for v in fb[15 * 200 + 12:][:100] do if v != 0 do drawn = true
+	testing.expect(t, drawn, "it is drawn, not gone")
+}
