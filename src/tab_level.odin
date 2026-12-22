@@ -1,12 +1,24 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Level tab: pick a game, choose its palette folder, export off the UI thread and play the
-// result with an installed (or chosen) engine.
+// The Level tab: pick a game; under it, Things (player starts, rooms, jump pads, teleporters, the
+// game's items and a shape's surface) or Export (choose its palette folder, export off the UI
+// thread and play the result with an installed or chosen engine).
 package main
 
+import "core:fmt"
 import "core:path/filepath"
+import "src:maths"
 import "src:scene"
+import "src:sound"
 import "src:ui"
 import "src:panellayout"
+
+Level_Part :: enum { Things, Export }
+level_part: Level_Part              // which part of the Level drawer shows under Game
+level_item_group: Item_Group        // the Game items group chosen
+level_item: int                     // the item chosen in that group, an index into game_items
+LEVEL_PART_IDS := [Level_Part]int{.Things = 219, .Export = 69}
+LEVEL_GROUP_ID :: 60
+LEVEL_ITEM_ID :: 58
 
 // Whether the selected node is a plain shape that can carry a game surface: any Shape other
 // than an imported mesh model.
@@ -27,9 +39,28 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_GAME_LABEL_Y, "Game")
 	// The game and Light with odinray are saved with the scene; changing them is one undo step.
 	level := s.level
+	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
+	GAME_TIP :: "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and a .t3d for UnrealEd, UT2004 a .t3d"
+
+	// Things or Export, two halves of one row under the game.
+	half_part := (W - 2) / 2
+	for part in Level_Part {
+		px := X + int(part) * (half_part + 2)
+		pw := half_part if part == .Things else W - half_part - 2
+		face := ui.COLORS.accent if level_part == part else ui.COLORS.button
+		if ui.block_button(c, LEVEL_PART_IDS[part], {px, panellayout.LEVEL_PART_Y, pw, panellayout.LEVEL_PART_H}, "Things" if part == .Things else "Export", face) do level_part = part
+		ui.tooltip(c, px, panellayout.LEVEL_PART_Y, pw, panellayout.LEVEL_PART_H,
+			"Player starts, rooms, jump pads, teleporters and this game's items" if part == .Things else "Export the level, its game folder, and play it")
+	}
+	if level_part == .Things {
+		selected = level_things(c, s, history, selected, n, level.game)
+		level.game = ui.dropdown(c, 210, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_NAMES[:], level.game)   // last: its list opens over the rest
+		ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_TIP)
+		scene.set_level_settings(s, history, level)
+		return selected
+	}
 	// Under the game: preview glass as that game shows it, or with the full look.
 	// Under it, Game light: an imported level in its own baked light. One of the two at a time.
-	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
 	mode := s.render_mode
 	if game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, W, 18, "Game look", mode == .Game); game_look != (mode == .Game) {
 		mode = .Game if game_look else .Artistic
@@ -42,7 +73,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	scene.set_render_mode(s, history, mode)
 	// Drawn after Game look, so its list opens over it.
 	level.game = ui.dropdown(c, 210, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_NAMES[:], level.game)
-	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, "Which game to export this level for; UT99 is Unreal Tournament; UT99 gives a .unr map to play and a .t3d for UnrealEd, UT2004 a .t3d")
+	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_TIP)
 
 	// The game folder: the button, and beside it the folder chosen.
 	folder_w := panellayout.LEVEL_FOLDER_BTN_W
@@ -104,24 +135,6 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)
 	if hint_full != "" do ui.tooltip(c, X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H, hint_full)
 
-	// Game surface for the selected plain shape; models and marker nodes have none.
-	if level_surface_shape(n) {
-		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, panellayout.LEVEL_SURFACE_LABEL)
-		surface_x := X + panellayout.LEVEL_SURFACE_LABEL_W
-		surface_w := W - panellayout.LEVEL_SURFACE_LABEL_W
-		current := int(n.game_surface)
-		choice := ui.dropdown(c, 254, surface_x, panellayout.LEVEL_SURFACE_Y, surface_w,
-			panellayout.LEVEL_SURFACE_H, scene.GAME_SURFACE_NAMES[:], current)
-		if choice != current {
-			scene.set_game_surface(s, history, selected, scene.Game_Surface(choice))
-		}
-		ui.tooltip(c, X, panellayout.LEVEL_SURFACE_Y, W, panellayout.LEVEL_SURFACE_H,
-			"Game surface for this shape in exported levels: solid, no collision, ladder, water or slick. Each game exports what it has.")
-	} else {
-		surface_clip := ui.Rect{X, panellayout.LEVEL_SURFACE_LABEL_Y, W, ui.GLYPH_H}
-		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, "Surface: select a shape", true, &surface_clip)
-	}
-
 	half := (W - 2) / 2
 	can_play := job_state == .Done && !game_is_unreal(level.game)
 	if ui.button(c, 214, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, "Play", nil, can_play) {
@@ -145,6 +158,107 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_PLAY_MESSAGE_Y, level_play_status, true, &play_clip)
 
 	return selected
+}
+
+// The Things part: player start, level room, jump pad and teleporter, the selected shape's game
+// surface, and the chosen game's items by group. While one of its lists is open, the rows under
+// it take no clicks and show no hints.
+level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, game: int) -> scene.Node_ID {
+	selected := selected
+	X :: panellayout.CONTENT_X
+	W :: panellayout.CONTENT_W
+	H :: panellayout.LEVEL_ROW_H
+	if c.open_id == LEVEL_GROUP_ID || c.open_id == LEVEL_ITEM_ID || c.open_id == 254 do c.modal = true
+	game_name := game_display_name(game_code_for_index(game))
+
+	if ui.button(c, 63, X, panellayout.LEVEL_START_Y, W, H, "Player start") {
+		// A player start origin sits 0.75 odinray units above the floor.
+		at := maths.Vec3{s.camera.target.x, 0.75, s.camera.target.z}
+		selected = scene.add_node_step(s, history, "Player start", scene.Node_Kind(scene.Player_Start{}), at, marker_material(s))
+		sound.play(.Add)
+	}
+	ui.tooltip(c, X, panellayout.LEVEL_START_Y, W, H, "Where the player starts, at the floor where the camera looks")
+	if ui.button(c, 64, X, panellayout.LEVEL_ROOM_Y, W, H, "Level room") {
+		// A sealed starter room with its own light and player start, placed under the camera target,
+		// with its own plain wall material so it never picks up a glass or mirror look.
+		material := scene.add_material(s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
+		selected = scene.add_room_node(s, history, {s.camera.target.x, 0, s.camera.target.z}, material)
+		sound.play(.Add)
+		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
+	}
+	ui.tooltip(c, X, panellayout.LEVEL_ROOM_Y, W, H, "A sealed room with a light and a player start")
+	// A jump pad or teleporter on the floor where the camera looks, its arrival a little further on.
+	half := (W - 2) / 2
+	for teleporter, i in ([2]bool{false, true}) {
+		bx := X + i * (half + 2)
+		bw := half if i == 0 else W - half - 2
+		if ui.button(c, 56 + i, bx, panellayout.LEVEL_LINKS_Y, bw, H, "Teleporter" if teleporter else "Jump pad") {
+			forward := s.camera.target - scene.camera_eye(s.camera)
+			forward.y = 0
+			forward = maths.normalize(forward) if maths.length(forward) > 1e-4 else maths.Vec3{1, 0, 0}
+			selected = scene.add_link_pair(s, history, teleporter, s.camera.target, forward, marker_material(s))
+			sound.play(.Add)
+		}
+		ui.tooltip(c, bx, panellayout.LEVEL_LINKS_Y, bw, H,
+			"A teleporter, and where it sends the player" if teleporter else "A jump pad, and where it lands the player")
+	}
+
+	// Game items: a group, then that game's pickups in it under the game's own names.
+	ui.label(c, X, panellayout.LEVEL_ITEMS_LABEL_Y, "Game items", true)
+	buf: [len(scene.Item_Kind)]Game_Item
+	items := game_items(game, level_item_group, buf[:])
+	level_item = clamp(level_item, 0, max(len(items) - 1, 0))
+	names: [len(scene.Item_Kind)]string
+	for it, i in items do names[i] = it.name
+	if ui.button(c, 65, X, panellayout.LEVEL_ITEM_ADD_Y, W, H, "Add item", nil, len(items) > 0) {
+		it := items[level_item]
+		selected = add_game_item(s, history, it.kind, {s.camera.target.x, 0.5, s.camera.target.z}, it.name)
+		sound.play(.Add)
+	}
+	ui.tooltip(c, X, panellayout.LEVEL_ITEM_ADD_Y, W, H, fmt.tprintf("Add the chosen %s pickup where the camera looks", game_name))
+	if len(items) == 0 {
+		clip := ui.Rect{X, panellayout.LEVEL_ITEM_Y + 5, W, ui.GLYPH_H}
+		ui.label(c, X, panellayout.LEVEL_ITEM_Y + 5, fmt.tprintf("%s has none of these", game_name), true, &clip)
+	}
+
+	// The selected shape's game surface, under the items so their lists open over it.
+	if level_surface_shape(n) {
+		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, panellayout.LEVEL_SURFACE_LABEL)
+		surface_x := X + panellayout.LEVEL_SURFACE_LABEL_W
+		surface_w := W - panellayout.LEVEL_SURFACE_LABEL_W
+		current := int(n.game_surface)
+		choice := ui.dropdown(c, 254, surface_x, panellayout.LEVEL_SURFACE_Y, surface_w,
+			panellayout.LEVEL_SURFACE_H, scene.GAME_SURFACE_NAMES[:], current)
+		if choice != current {
+			scene.set_game_surface(s, history, selected, scene.Game_Surface(choice))
+		}
+		ui.tooltip(c, X, panellayout.LEVEL_SURFACE_Y, W, panellayout.LEVEL_SURFACE_H,
+			"Game surface for this shape in exported levels: solid, no collision, ladder, water or slick. Each game exports what it has.")
+	} else {
+		surface_clip := ui.Rect{X, panellayout.LEVEL_SURFACE_LABEL_Y, W, ui.GLYPH_H}
+		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, "Surface: select a shape", true, &surface_clip)
+	}
+
+	// The two lists last, the item list before the group list so the group list opens over it.
+	if len(items) > 0 {
+		level_item = ui.dropdown(c, LEVEL_ITEM_ID, X, panellayout.LEVEL_ITEM_Y, W, H, names[:len(items)], level_item)
+		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name))
+	}
+	group_names: [len(Item_Group)]string
+	for name, g in ITEM_GROUP_NAMES do group_names[int(g)] = name
+	group := ui.dropdown(c, LEVEL_GROUP_ID, X, panellayout.LEVEL_GROUP_Y, W, H, group_names[:], int(level_item_group))
+	if group != int(level_item_group) {
+		level_item_group = Item_Group(group)
+		level_item = 0
+	}
+	ui.tooltip(c, X, panellayout.LEVEL_GROUP_Y, W, H, "Which kind of pickup: health, armour, weapons, ammo or power-ups")
+	return selected
+}
+
+// The material a new marker uses: the scene's first, or a plain grey for an empty scene.
+marker_material :: proc(s: ^scene.Scene) -> scene.Material_ID {
+	if len(s.materials) > 0 do return 0
+	return scene.add_material(s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 1})
 }
 
 // game_folder_hint, worked out again only when the game or the folder changes.

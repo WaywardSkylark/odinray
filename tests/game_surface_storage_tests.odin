@@ -165,10 +165,10 @@ level_surface_row_layout_and_plain_shape_helper :: proc(t: ^testing.T) {
 		"Export clears the status line")
 	testing.expectf(t, panellayout.LEVEL_STATUS_Y + ui.GLYPH_H <= panellayout.LEVEL_DETAIL_Y,
 		"the status line clears the detail line")
-	testing.expectf(t, panellayout.LEVEL_DETAIL_Y + ui.GLYPH_H <= panellayout.LEVEL_SURFACE_Y,
-		"the detail line clears the Surface row")
-	testing.expectf(t, panellayout.LEVEL_SURFACE_Y + panellayout.LEVEL_SURFACE_H <= panellayout.LEVEL_PLAY_Y,
-		"the Surface row clears Play/Engine")
+	testing.expectf(t, panellayout.LEVEL_ITEM_ADD_Y + panellayout.LEVEL_ROW_H <= panellayout.LEVEL_SURFACE_Y,
+		"in Things, Add item clears the Surface row")
+	testing.expectf(t, panellayout.LEVEL_SURFACE_Y + panellayout.LEVEL_SURFACE_H <= panellayout.PANEL_BOTTOM && panellayout.LEVEL_DETAIL_Y + ui.GLYPH_H <= panellayout.LEVEL_PLAY_Y,
+		"Surface stays in the panel; in Export, the detail line clears Play/Engine")
 	testing.expectf(t, panellayout.LEVEL_PLAY_Y + panellayout.LEVEL_PLAY_H <= panellayout.LEVEL_ENGINE_PATH_Y,
 		"Play/Engine clear the engine path")
 	testing.expectf(t, panellayout.LEVEL_ENGINE_PATH_Y + ui.GLYPH_H <= panellayout.LEVEL_PLAY_MESSAGE_Y,

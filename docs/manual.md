@@ -144,17 +144,8 @@ The drawer has:
 - **Import whole player**: shown when the file chosen last is a Quake III player's lower.md3,
   upper.md3 or head.md3: brings in all three joined, so playing the legs carries the body and
   head. Choosing one of those files in Import... already does this.
-- **Player start**: where the player begins in an exported level, placed on the ground where the
-  camera is looking. Its Turn in the Shape drawer is the way it faces.
-- **Game item**: a pickup for the level, of the kind chosen in the list beside it (health,
-  armor, a weapon or ammo). Its Kind can be changed later in the Shape drawer.
-- **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a glowing
-  ball for light and a player start, grouped so it moves as one: a quick start for a level. One undo step.
-- **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
-  its arrival a few steps ahead (**Landing** for a jump pad, **Destination** for a teleporter).
-  Move the arrival anywhere: the jump pad throws the player in an arc that lands there, shown in
-  the view, and the teleporter sends the player there, facing the way the arrival is turned.
-  Deleting a pad or teleporter takes its arrival with it. Exported for all four games.
+
+Player starts, game items, the level room, jump pads and teleporters are in the **Level** drawer.
 - **Lamp**: a light two units above where the camera is looking, shown in the view as a wire bulb
   in its colour. It lights the render with soft shadows and the view too, and becomes a light in
   exported levels. Click the bulb to select it and drag to move it; set it up in the Shape drawer.
@@ -441,6 +432,31 @@ The Level drawer exports the scene as a game level. See **Quake levels** and **U
 below for what goes in it.
 
 - **Game** chooses Quake, Quake II, Quake III Arena, OpenArena, UT99 (Unreal Tournament) or UT2004. The game and **Light with odinray** are saved with the scene.
+- Under it, **Things** and **Export** switch between the drawer's two parts.
+
+**Things**:
+
+- **Player start**: where the player begins in an exported level, placed on the ground where the
+  camera is looking. Its Turn in the Shape drawer is the way it faces.
+- **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a glowing
+  ball for light and a player start, grouped so it moves as one: a quick start for a level. One undo step.
+- **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
+  its arrival a few steps ahead (**Landing** for a jump pad, **Destination** for a teleporter).
+  Move the arrival anywhere: the jump pad throws the player in an arc that lands there, shown in
+  the view, and the teleporter sends the player there, facing the way the arrival is turned.
+  Deleting a pad or teleporter takes its arrival with it. Exported for every game.
+- **Game items**: first a group (Health, Armour, Weapons, Ammo or Power-ups), then one of the
+  chosen game's own pickups in it, under the game's own name (the Flak Cannon in UT99, the
+  Thunderbolt in Quake, the 50 Health in Quake III Arena). **Add item** puts it where the camera
+  is looking, named so. A game lists each pickup it has once, and none it lacks. The item keeps
+  its kind if you change the game later, and each game exports its closest pickup.
+- **Surface**, for a selected plain shape: **Solid**, **No collision** (seen, but walked
+  through), **Ladder**, **Water** or **Slick**. Each game takes the ones it has: Quake has water;
+  Quake II ladder, water and slick; Quake III Arena and OpenArena water, slick and no collision.
+  The export says which it left out.
+
+**Export**:
+
 - **Game look** (under Game, saved with the scene) changes how glass looks in the view. Off, the
   default: glass bends what is behind it, takes the material's tint and reflects the sky toward
   its edges. On: glass looks as the chosen game shows it: flat and see-through for Quake III Arena
@@ -458,10 +474,6 @@ below for what goes in it.
   III Arena and OpenArena need none. It is also where imported levels find their texture
   pictures. The folder is remembered on this computer.
 - **Light with odinray** (Quake III Arena and OpenArena): see below.
-- **Surface**, for a selected plain shape: **Solid**, **No collision** (seen, but walked
-  through), **Ladder**, **Water** or **Slick**. Each game takes the ones it has: Quake has water;
-  Quake II ladder, water and slick; Quake III Arena and OpenArena water, slick and no collision.
-  The export says which it left out.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
   folder for a scene that has not been saved, or in `Games/<game>/Maps` inside the odinray folder:
   see **Export folders**) while you keep working. The drawer shows each step;
@@ -536,7 +548,7 @@ Each import is one undo step.
 
 ## Quake levels
 
-- Add a Player start from the Add drawer; without one, the point the camera looks at is used.
+- Add a Player start from the Level drawer's Things; without one, the point the camera looks at is used.
   Its Turn is the way the player faces.
 - Jump pads and teleporters are exported for every game, each with the arrival it points at. A
   Quake level you import does not bring its pads and teleporters back (an Unreal map does).
