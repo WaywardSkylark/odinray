@@ -98,6 +98,7 @@ file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
 
 export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 	n := scene.find_node(s, selected)
+	if (row == .Model_OBJ || row == .Model_GLTF || row == .Player) && export_held(s, row, selected) do return
 	switch row {
 	case .Model_OBJ, .Model_GLTF:
 		if n == nil do return
@@ -108,7 +109,10 @@ export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 	case .Player:
 		ref, is_mesh := mesh_ref_of(n)
 		if !is_mesh do return
-		if m := scene.find_mesh(s, ref.mesh); m != nil do edit_message = rig_export_player(s, n, m^)
+		if m := scene.find_mesh(s, ref.mesh); m != nil {
+			edit_message = rig_export_player(s, n, m^)
+			rig_player_for, rig_player_status = selected, edit_message   // Rig's own line says it too
+		}
 	case .Picture: want_save_picture = true
 	case .Level:   want_export = true
 	}

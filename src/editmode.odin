@@ -901,7 +901,7 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 		clear(&edit.selected)
 	}
 	ui.tooltip(c, X, editlayout.ROW_Y[4], half_w, 18, "Round the whole shape off (four times the faces)")
-	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") do edit_message = export_mesh(m, n.name)
+	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") && !export_held(s, .Model_OBJ, edit.node) do edit_message = export_mesh(m, n.name)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
 	export_folder_line(c, .Model, X, panellayout.EXPORT_FOLDER_Y, W)
 	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP
