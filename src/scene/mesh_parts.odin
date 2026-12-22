@@ -58,6 +58,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	}
 	for g in m.groups do append(&part.groups, strings.clone(g))
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
+	append(&part.frame_loops, ..m.frame_loops[:])
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
 	for g in m.group_texture_paths do append(&part.group_texture_paths, strings.clone(g))
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])

@@ -56,6 +56,12 @@ Mesh_Tag :: struct {
 
 Mesh_Tag_Frame :: struct { origin: Vec3, axis: [3]Vec3 }
 
+// A frame that is one pose of a run the game plays round by itself (a torch's flame).
+Frame_Loop :: struct {
+	loop:  u16,   // which run: frames next to each other with the same number; 0 for none
+	until: f32,   // seconds from the run's start to where this pose ends
+}
+
 Mesh :: struct {
 	source:    string,   // the file it was read from, as given; the scene file refers to it
 	positions: [dynamic]Vec3,
@@ -68,6 +74,7 @@ Mesh :: struct {
 	// shown and edited; `frames` holds frames 1 and on, each as long as `positions`.
 	frames:       [dynamic][dynamic]Vec3,
 	frame_names:  [dynamic]string,   // one per frame, frame 0 first; may be empty
+	frame_loops:  [dynamic]Frame_Loop,   // one per frame, frame 0 first; may be shorter: the rest stand alone
 	group_images: [dynamic]string,   // per group: the image name the file stores, "" for none
 	group_texture_paths: [dynamic]string,   // per group: load-time resolved plain image path, "" when unknown
 	group_alpha_cutoff: [dynamic]f32,   // per group: alpha below this is invisible; 0 means opaque
@@ -118,6 +125,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.frames)
 	for n in m.frame_names do delete(n)
 	delete(m.frame_names)
+	delete(m.frame_loops)
 	for g in m.group_images do delete(g)
 	delete(m.group_images)
 	for g in m.group_texture_paths do delete(g)
@@ -164,6 +172,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 		append(&out.frames, c)
 	}
 	for n in m.frame_names do append(&out.frame_names, strings.clone(n))
+	append(&out.frame_loops, ..m.frame_loops[:])
 	for g in m.group_images do append(&out.group_images, strings.clone(g))
 	for g in m.group_texture_paths do append(&out.group_texture_paths, strings.clone(g))
 	append(&out.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
