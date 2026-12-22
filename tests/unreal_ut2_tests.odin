@@ -1,0 +1,389 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// The UT2004 map writer (.ut2), checked by reading its maps back: no game data. The reader of the
+// compiled level's UT2004 half lives here; it is also run over the game's own smallest map when
+// ODINRAY_UT2004_DIR names the game's folder, so the writer and the game agree on the layout.
+package tests
+
+import "core:math"
+import "core:os"
+import "core:strings"
+import "core:testing"
+import "src:games/unreal"
+import "src:levels"
+import "src:maths"
+import "src:scene"
+
+@(private = "file")
+box :: proc(lvl: ^levels.Level, lo, hi: scene.Vec3, material := -1) {
+	s := levels.Solid{face_count = 6, material = material}
+	s.faces[0] = {normal = {-1, 0, 0}, point = lo}
+	s.faces[1] = {normal = {1, 0, 0}, point = hi}
+	s.faces[2] = {normal = {0, -1, 0}, point = lo}
+	s.faces[3] = {normal = {0, 1, 0}, point = hi}
+	s.faces[4] = {normal = {0, 0, -1}, point = lo}
+	s.faces[5] = {normal = {0, 0, 1}, point = hi}
+	append(&lvl.solids, s)
+}
+
+// A floor of one material and a cube of another, with one of everything a map can hold.
+@(private = "file")
+level :: proc() -> levels.Level {
+	lvl: levels.Level
+	append(&lvl.materials, levels.Material{color = {0.8, 0.1, 0.1}}, levels.Material{color = {0.1, 0.1, 0.8}})
+	box(&lvl, {0, 0, 0}, {8, 1, 8}, 0)
+	box(&lvl, {3, 1, 3}, {4, 2, 4}, 1)
+	lvl.lo, lvl.hi, lvl.have_bounds = {0, 0, 0}, {8, 2, 8}, true
+	append(&lvl.spawns, levels.Spawn{position = {1, 1, 1}, forward = {1, 0, 0}}, levels.Spawn{position = {7, 1, 7}, forward = {-1, 0, 0}})
+	append(&lvl.lights, levels.Point_Light{position = {2, 1.8, 3}, color = {1, 1, 1}, brightness = 1})
+	append(&lvl.items, levels.Level_Item{kind = .Health, position = {6, 1.2, 1}}, levels.Level_Item{kind = .Shotgun, position = {6, 1.2, 2}})
+	append(&lvl.jumps, levels.Jump{position = {0.5, 1, 3.5}, landing = {0.5, 1, 0.5}})
+	append(&lvl.teleports, levels.Teleport{position = {0.5, 1, 6}, destination = {2.5, 1.5, 3.5}, forward = {0, 0, 1}})
+	lvl.sun, lvl.have_sun = levels.Sun{dir = {0, 1, 0}, color = {1, 0.9, 0.8}}, true
+	return lvl
+}
+
+@(private = "file") Node :: struct { vert_pool, surf, count, bound, section, first, lightmap: int, children: bool }
+@(private = "file") Section :: struct { verts: [][10]f32, nodes, page: int, flags: u32 }
+@(private = "file") Lightmap :: struct { page, surf, x, y, w, h: int, m: [16]f32, corner, dx, dy: [3]f32 }
+@(private = "file") Page :: struct { maps: []int, blocks: [2][]u8, format: u8, size: [2]int }
+@(private = "file")
+World :: struct {
+	points, vectors: [][3]f32,
+	nodes:    []Node,
+	normals:  []int,   // each surface's
+	verts:    []int,
+	leaves:   int,
+	hulls:    []i32,
+	sections: []Section,
+	maps:     []Lightmap,
+	pages:    []Page,
+	skips:    bool,   // every "skip to here" in the pages points just past its bytes
+	left:     int,    // bytes after all of it: 0 when the layout is right
+}
+
+// The whole compiled level of a UT2004 map, to its last byte.
+@(private = "file")
+read_world :: proc(p: ^unreal.Package, e: ^unreal.Export) -> (w: World, ok: bool) {
+	R :: ^unreal.Reader
+	list :: proc(r: R, $T: typeid) -> []T {
+		n := unreal.r_index(r)
+		if r.bad || n < 0 || n > len(r.data) - r.at do r.bad = true
+		return make([]T, 0 if r.bad else n, context.temp_allocator)
+	}
+	_, reader := unreal.export_props(p, e)
+	r := &reader
+	unreal.r_take(r, 41)
+	w.vectors = list(r, [3]f32)
+	for &v in w.vectors do v = unreal.r_vec(r)
+	w.points = list(r, [3]f32)
+	for &v in w.points do v = unreal.r_vec(r)
+	w.nodes = list(r, Node)
+	for &n in w.nodes {
+		unreal.r_take(r, 16 + 8 + 1)
+		n.vert_pool, n.surf = unreal.r_index(r), unreal.r_index(r)
+		back, front := unreal.r_index(r), unreal.r_index(r)
+		n.children = back >= 0 || front >= 0
+		unreal.r_index(r)
+		unreal.r_index(r)
+		n.bound = unreal.r_index(r)
+		unreal.r_take(r, 16)
+		unreal.r_index(r)
+		unreal.r_index(r)
+		n.count = int(unreal.r_u8(r))
+		unreal.r_take(r, 8)
+		n.section, n.first, n.lightmap = unreal.r_i32(r), unreal.r_i32(r), unreal.r_i32(r)
+	}
+	w.normals = list(r, int)
+	for &s in w.normals {
+		unreal.r_index(r)
+		unreal.r_u32(r)
+		unreal.r_index(r)
+		s = unreal.r_index(r)
+		for _ in 0 ..< 4 do unreal.r_index(r)
+		unreal.r_take(r, 20)
+	}
+	w.verts = list(r, int)
+	for &v in w.verts {
+		v = unreal.r_index(r)
+		unreal.r_index(r)
+	}
+	unreal.r_i32(r)
+	zones := unreal.r_i32(r)   // read once: a loop's end is worked out again each time round
+	for _ in 0 ..< zones {
+		unreal.r_index(r)
+		unreal.r_take(r, 20)
+	}
+	unreal.r_index(r)   // Polys
+	unreal.r_take(r, len(list(r, u8)) * 25)   // bounds
+	w.hulls = list(r, i32)
+	for &h in w.hulls do h = i32(unreal.r_i32(r))
+	w.leaves = unreal.r_index(r)
+	for _ in 0 ..< w.leaves {
+		for _ in 0 ..< 3 do unreal.r_index(r)
+		unreal.r_take(r, 8)
+	}
+	lights := unreal.r_index(r)
+	for _ in 0 ..< lights do unreal.r_index(r)
+	unreal.r_take(r, 8)
+	w.sections = list(r, Section)
+	for &s in w.sections {
+		s.verts = list(r, [10]f32)
+		for &v in s.verts do for &c in v do c = unreal.r_f32(r)
+		s.nodes = unreal.r_i32(r)
+		unreal.r_index(r)
+		unreal.r_i32(r)
+		s.flags = unreal.r_u32(r)
+		s.page = unreal.r_i32(r)
+	}
+	w.maps = list(r, Lightmap)
+	for &m in w.maps {
+		m.page, m.surf = unreal.r_index(r), unreal.r_index(r)
+		unreal.r_index(r)   // zone
+		m.x, m.y, m.w, m.h = unreal.r_index(r), unreal.r_index(r), unreal.r_index(r), unreal.r_index(r)
+		for &c in m.m do c = unreal.r_f32(r)
+		m.corner, m.dx, m.dy = unreal.r_vec(r), unreal.r_vec(r), unreal.r_vec(r)
+		shadows := unreal.r_index(r)   // bits by light
+		for _ in 0 ..< shadows {
+			unreal.r_index(r)
+			unreal.r_take(r, unreal.r_index(r))
+			unreal.r_take(r, 28)
+		}
+		unreal.r_index(r)
+		unreal.r_i32(r)
+	}
+	w.pages = list(r, Page)
+	w.skips = true
+	for &g in w.pages {
+		unreal.r_index(r)
+		g.maps = list(r, int)
+		for &i in g.maps do i = unreal.r_i32(r)
+		unreal.r_take(r, 12)
+		for &b in g.blocks {
+			end := int(unreal.r_u32(r))
+			b = unreal.r_take(r, unreal.r_index(r))
+			if end != r.at do w.skips = false
+		}
+		g.format = unreal.r_u8(r)
+		g.size = {unreal.r_i32(r), unreal.r_i32(r)}
+		unreal.r_i32(r)
+	}
+	w.left = e.offset + e.size - r.at
+	return w, !r.bad
+}
+
+// What holds in every UT2004 map, the game's and ours: sections, lightmaps and pages agree with
+// the nodes that name them.
+@(private = "file")
+check_world :: proc(t: ^testing.T, w: ^World) {
+	testing.expectf(t, w.left == 0 && w.skips, "the level is read to its last byte: %d left, skips right %v", w.left, w.skips)
+	in_section := make([]int, len(w.sections), context.temp_allocator)
+	for n in w.nodes {
+		testing.expect(t, (n.bound >= 0) == n.children, "a node has a box when it has children")
+		if n.section < 0 do continue
+		if n.section >= len(w.sections) || n.first + n.count > len(w.sections[n.section].verts) {
+			testing.expect(t, false, "a node's section holds its points")
+			return
+		}
+		s := w.sections[n.section]
+		in_section[n.section] += 1
+		if n.lightmap < 0 do continue
+		m := w.maps[n.lightmap]
+		testing.expect(t, m.surf == n.surf && m.page == s.page, "a node, its surface's lightmap and its section's page agree")
+		for v, k in s.verts[n.first:][:n.count] {
+			at := w.points[w.verts[n.vert_pool + k]]
+			testing.expectf(t, maths.length(scene.Vec3{v[0], v[1], v[2]} - at) < 0.5, "a section's point is the node's: %v and %v", v, at)
+			// The matrix puts the point inside the surface's own lumels, where the page place says.
+			for c, i in ([2]f32{f32(m.x), f32(m.y)}) {
+				q := v[0] * m.m[i] + v[1] * m.m[4 + i] + v[2] * m.m[8 + i] + m.m[12 + i]
+				testing.expectf(t, abs((c + q) / 512 - v[5 + i]) < 1e-4, "a point's place on the page: %v, says %v", (c + q) / 512, v[5 + i])
+				testing.expectf(t, q > 0 && q < f32(m.w if i == 0 else m.h), "inside its lightmap: %v", q)
+			}
+		}
+	}
+	for s, i in w.sections do testing.expect(t, s.nodes == in_section[i], "a section counts its nodes")
+	for g in w.pages do testing.expect(t, g.size == {512, 512} && (g.format == 3 || g.format == 7), "a page is a 512 x 512 DXT picture")
+	for m, i in w.maps {
+		testing.expect(t, m.x + m.w <= 512 && m.y + m.h <= 512 && m.x % 8 == 0 && m.y % 8 == 0, "a lightmap lies on its page")
+		listed := false
+		for j in w.pages[m.page].maps do if i == j do listed = true
+		testing.expect(t, listed, "its page lists it")
+	}
+}
+
+@(private = "file")
+open_map :: proc(t: ^testing.T, data: []u8) -> (p: unreal.Package, ok: bool) {
+	message: string
+	p, ok, message = unreal.read_package(data)
+	testing.expectf(t, ok, "the package reads: %s", message)
+	delete(message)
+	return
+}
+
+@(test)
+ut2_map_reads_back_as_the_level :: proc(t: ^testing.T) {
+	lvl := level()
+	defer levels.destroy_level(&lvl)
+	data, done := unreal.write_ut2(&lvl, "DM-Test")
+	testing.expect(t, done, "written")
+	out, ok, message := unreal.read_map_level(data)
+	defer levels.destroy_imported_level(&out)
+	defer delete(message)
+	testing.expectf(t, ok, "the map reads: %s", message)
+	near :: proc(a, b: scene.Vec3) -> bool { return maths.length(a - b) < 1e-3 }
+	testing.expectf(t, len(out.spawns) == 2 && near(out.spawns[0].position, {1, 1 + 44.0 / 60, 1}) && near(out.spawns[0].forward, {1, 0, 0}), "the starts: %v", out.spawns[:])
+	testing.expectf(t, len(out.items) == 2 && out.items[0].kind == .Health && out.items[1].kind == .Shotgun, "the pickups: %v", out.items[:])
+	testing.expectf(t, len(out.jumps) == 1 && near(out.jumps[0].position, {0.5, 1, 3.5}) && near(out.jumps[0].landing, {0.5, 1, 0.5}), "the jump pad and its landing: %v", out.jumps[:])
+	testing.expectf(t, len(out.teleports) == 1 && near(out.teleports[0].position, {0.5, 1, 6}) && near(out.teleports[0].destination, {2.5, 1.5, 3.5}), "the teleporter: %v", out.teleports[:])
+	testing.expect(t, len(out.lights) >= 1, "the lamp")
+}
+
+@(test)
+ut2_map_level_layout_and_navigation :: proc(t: ^testing.T) {
+	lvl := level()
+	defer levels.destroy_level(&lvl)
+	data, _ := unreal.write_ut2(&lvl, "DM-Test")
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	testing.expectf(t, p.version == 127, "a UT2004 package: %d", p.version)
+	world, wok := read_world(&p, unreal.find_export(&p, "Model", "Model0"))
+	testing.expect(t, wok && len(world.nodes) > 0 && len(world.hulls) > 0 && len(world.maps) > 0, "a compiled level, with hulls to stand on and lightmaps")
+	check_world(t, &world)
+
+	// Every brush, for UnrealEd: the builder, the room and the two solids.
+	testing.expect_value(t, len(unreal.read_brushes(&p)), 4)
+	m, _ := unreal.read_model(&p, unreal.find_export(&p, "Model", "Model0"))
+	testing.expect(t, m.sound, "the nodes point inside their lists")
+
+	// From the LevelInfo along nextNavigationPoint: two starts, the pad, its landing, two teleporters.
+	props, _ := unreal.export_props(&p, unreal.find_export(&p, "LevelInfo", "LevelInfo0"))
+	at, steps, starts := unreal.prop_object(props, "NavigationPointList"), 0, 0
+	for at > 0 && steps < 100 {
+		e := &p.exports[at - 1]
+		if unreal.export_class(&p, e) == "PlayerStart" do starts += 1
+		next, _ := unreal.export_props(&p, e)
+		at = unreal.prop_object(next, "nextNavigationPoint")
+		steps += 1
+	}
+	testing.expectf(t, steps == 6 && starts == 2, "the navigation chain: %d points, %d starts", steps, starts)
+}
+
+// Lit where the baker says: the colour of a point on the wall is the colour of its lumel.
+@(test)
+ut2_map_pages_hold_the_bakers_light :: proc(t: ^testing.T) {
+	lvl := level()
+	defer levels.destroy_level(&lvl)
+	// Bright where x is under 4 on the floor, dark elsewhere.
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for q, i in points do out[i] = {1, 0.5, 0.25} if normals[i].y > 0.9 && q.x < 4 else {}
+		return true
+	}
+	data, done := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake})
+	testing.expect(t, done, "written")
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	w, wok := read_world(&p, unreal.find_export(&p, "Model", "Model0"))
+	testing.expect(t, wok, "the compiled level")
+	want := levels.lightmap_rgb({1, 0.5, 0.25})
+	seen := 0
+	for m in w.maps {
+		up := w.vectors[w.normals[m.surf]].z > 0.99
+		if !up || abs(m.corner.z - 60) > 0.5 do continue   // the floor's top, 1 unit up
+		pic := unreal.decode_pixels(.DXT1, 512, 512, w.pages[m.page].blocks[0])
+		for at in ([2][3]f32{{2 * 60, 6 * 60, 60}, {6 * 60, 6 * 60, 60}}) {
+			x := m.x + int(math.floor(at.x * m.m[0] + at.y * m.m[4] + at.z * m.m[8] + m.m[12]))
+			y := m.y + int(math.floor(at.x * m.m[1] + at.y * m.m[5] + at.z * m.m[9] + m.m[13]))
+			c := pic[(y * 512 + x) * 4:][:3]
+			lit := at.x < 4 * 60
+			for k in 0 ..< 3 do testing.expectf(t, abs(int(c[k]) - (int(want[k]) if lit else 0)) <= 5, "the floor at %v is %v, want %v", at, c, want if lit else [3]u8{})
+			seen += 1
+		}
+	}
+	testing.expectf(t, seen == 2, "the floor has a lightmap: %d", seen)
+
+	stop :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool { return false }
+	_, done = unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = stop})
+	testing.expect(t, !done, "a stopped bake writes nothing")
+}
+
+@(test)
+ut2_export_file_beside_the_t3d_and_never_over_a_stranger :: proc(t: ^testing.T) {
+	lvl := level()
+	defer levels.destroy_level(&lvl)
+	dir := test_temp_path(t)
+	path := strings.concatenate({dir, "/DM-Room.ut2"}, context.temp_allocator)
+	ok, message := unreal.export_level(&lvl, path, .UT2004)
+	testing.expectf(t, ok && os.exists(path) && os.exists(strings.concatenate({dir, "/DM-Room.t3d"}, context.temp_allocator)), "OUT.ut2 and OUT.t3d: %s", message)
+	delete(message)
+	ok, message = unreal.export_level(&lvl, path, .UT2004)
+	testing.expect(t, ok, "writes over its own map")
+	delete(message)
+	_ = os.write_entire_file(path, transmute([]u8)string("someone's map"))
+	ok, message = unreal.export_level(&lvl, path, .UT2004)
+	testing.expect(t, !ok && strings.contains(message, ".ut2 was not written by odinray"), "a .ut2 made elsewhere is left alone")
+	delete(message)
+}
+
+// A cylinder is flat-sided in the map and round in odinray: its light is taken on the round
+// surface, or the middle of each side would be baked from inside it, black. The room's own walls
+// stand for the sky and have no lightmap.
+@(test)
+ut2_map_curves_are_lit_on_their_round_surface :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	for &n in s.nodes do delete(n.name)
+	clear(&s.nodes)
+	append(&s.nodes, scene.Node{id = 1, kind = scene.Shape(scene.Cylinder{radius = 0.5, height = 4}), xform = {position = {1, 2, 1}, rotation = 1, scale = {1, 1, 2}}})
+	append(&s.nodes, scene.Node{id = 2, kind = scene.Player_Start{}, xform = {position = {4, 1, 4}, rotation = 1, scale = {1, 1, 1}}})
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	Seen :: struct { side: int, off: f32, facing: f32 }
+	seen := Seen{facing = 1}
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		seen := (^Seen)(user)
+		for p, i in points do if abs(normals[i].y) < 0.1 {
+			q := scene.Vec3{p.x - 1, 0, (p.z - 1) / 2}
+			seen.side += 1
+			seen.off = max(seen.off, abs(maths.length(q) - 0.5))
+			seen.facing = min(seen.facing, maths.dot(normals[i], maths.normalize(scene.Vec3{q.x, 0, q.z / 2})))
+		}
+		return true
+	}
+	data, done := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake, user = &seen})
+	testing.expect(t, done, "written")
+	testing.expectf(t, seen.side > 100 && seen.off < 1e-3 && seen.facing > 0.999, "%d points on the side, at most %v off it, facing %v", seen.side, seen.off, seen.facing)
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	w, wok := read_world(&p, unreal.find_export(&p, "Model", "Model0"))
+	testing.expect(t, wok, "the compiled level")
+	check_world(t, &w)
+	dark := 0
+	for n in w.nodes do if n.lightmap < 0 {
+		dark += 1
+		testing.expect(t, w.sections[n.section].page == -1 && w.sections[n.section].flags == 0x00400000, "the sky's section is unlit")
+	}
+	testing.expect(t, dark >= 6, "the room's six walls are unlit")
+}
+
+// The game's own smallest map, read by the same reader: skipped without the game.
+@(test)
+ut2_layout_is_the_games_own :: proc(t: ^testing.T) {
+	dir := os.get_env("ODINRAY_UT2004_DIR", context.temp_allocator)
+	if dir == "" do return
+	for name in ([]string{"Entry", "DM-1on1-Trite"}) {
+		data, err := os.read_entire_file(strings.concatenate({dir, "/Maps/", name, ".ut2"}, context.temp_allocator), context.allocator)
+		testing.expectf(t, err == nil, "%s.ut2 opens", name)
+		if err != nil do continue
+		defer delete(data)
+		p, ok := open_map(t, data)
+		defer unreal.destroy_package(&p)
+		if !ok do continue
+		best := -1
+		for &e, i in p.exports do if unreal.export_class(&p, &e) == "Model" && (best < 0 || e.size > p.exports[best].size) do best = i
+		w, wok := read_world(&p, &p.exports[best])
+		testing.expectf(t, wok, "%s's compiled level reads", name)
+		if wok do check_world(t, &w)
+	}
+}

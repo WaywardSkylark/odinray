@@ -8,7 +8,9 @@ package levels
 import "core:encoding/base64"
 import "core:image"
 import "core:image/png"
+import "core:math"
 import "core:strings"
+import "src:scene"
 
 LIGHTMAP_ATLAS_W :: 1024
 
@@ -95,4 +97,31 @@ lightmap_atlas_uri :: proc(a: ^Lightmap_Atlas) -> string {
 	defer delete(b64)
 	if berr != nil do return ""
 	return strings.concatenate({"data:image/png;base64,", b64})
+}
+
+// Light for a game's own lightmaps ---------------------------------------------------------
+
+// Gives each point its light: one colour per point, linear, what a white matte surface there
+// would show. False stops the bake.
+Lightmap_Bake_Proc :: #type proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool
+
+Lightmap_Baker :: struct {
+	bake: Lightmap_Bake_Proc,
+	user: rawptr,
+}
+
+// How a baked colour is stored. The engine doubles lightmap values (its overbright shift), and a
+// texture is already in sRGB, so storing half the sRGB of the light makes texture x lightmap x 2
+// come out as the sRGB of colour x light: odinray's own picture. Light brighter than the byte can
+// hold is scaled down as a whole, keeping its colour, as q3map2 does.
+lightmap_rgb :: proc(c: scene.Vec3) -> [3]u8 {
+	enc :: proc(v: f32) -> f32 {
+		c := max(v, 0)
+		s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
+		return s * 0.5 * 255
+	}
+	v := [3]f32{enc(c.x), enc(c.y), enc(c.z)}
+	top := max(v[0], v[1], v[2])
+	if top > 255 do v *= 255 / top
+	return {u8(v[0] + 0.5), u8(v[1] + 0.5), u8(v[2] + 0.5)}
 }

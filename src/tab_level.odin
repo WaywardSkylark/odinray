@@ -43,7 +43,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	// The game and Light with odinray are saved with the scene; changing them is one undo step.
 	level := s.level
 	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
-	GAME_TIP :: "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and a .t3d for UnrealEd, UT2004 a .t3d"
+	GAME_TIP :: "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and UT2004 a .ut2, each with a .t3d for UnrealEd"
 
 	// Things or Export, two halves of one row under the game.
 	half_part := (W - 2) / 2
@@ -114,7 +114,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		if ui.button(c, 212, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, "Export level") {
 			want_export = true
 		}
-		tip := "Write this scene as a .t3d map beside the scene file (open it in UnrealEd with File > Import); UT99 also gets a .unr map to play" if game_is_unreal(level.game) else "Compile this scene to a game level beside the scene file"
+		tip := "Write this scene as a .t3d map beside the scene file (open it in UnrealEd with File > Import), and as a .unr or .ut2 map to play" if game_is_unreal(level.game) else "Compile this scene to a game level beside the scene file"
 		ui.tooltip(c, X, panellayout.LEVEL_EXPORT_Y, W, panellayout.LEVEL_EXPORT_H, tip)
 	}
 	export_folder_line(c, .Level, X, panellayout.EXPORT_FOLDER_Y, W, game_display_name(game_code_for_index(level.game)))

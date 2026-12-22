@@ -58,7 +58,7 @@ read_file_temp :: proc(path: string) -> ([]u8, bool) {
 // .bsp and into the .pk3. On success message may list skipped objects or a missing/failed bspc;
 // on failure it is a short plain error. Either message is owned by the caller when not "".
 // With a baker, the lightmaps q3map2 lit are lit again by the baker (odinray's raytracer).
-export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3, progress: quake.Progress_Proc = nil, baker := Lightmap_Baker{}) -> (ok: bool, message: string) {
+export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = "", game := Game.Quake3, progress: quake.Progress_Proc = nil, baker := levels.Lightmap_Baker{}) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)

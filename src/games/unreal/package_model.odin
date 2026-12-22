@@ -11,6 +11,7 @@ PF_INVISIBLE     :: u32(0x00000001)
 PF_MASKED        :: u32(0x00000002)
 PF_TRANSLUCENT   :: u32(0x00000004)
 PF_FAKE_BACKDROP :: u32(0x00000080)   // the sky shows through
+PF_UNLIT         :: u32(0x00400000)
 PF_PORTAL        :: u32(0x04000000)
 
 // One polygon of a brush, in the brush's own space.

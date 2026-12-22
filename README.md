@@ -21,8 +21,8 @@ If it suits what you want to make, enjoy it.
   OpenArena, with player starts, weapons and pickups, curved surfaces, glass, bots for Quake III and
   OpenArena, and lighting baked by odinray's own raytracer if you want it.
 - **Unreal Tournament maps:** opens Unreal Tournament and UT2004 maps to look at, light and render,
-  writes a scene as a `.t3d` map for either game's editor, and for Unreal Tournament as a `.unr`
-  that plays as it is, lit and textured.
+  writes a scene as a `.t3d` map for either game's editor, and as a `.unr` or `.ut2` map that
+  plays as it is, lit and textured.
 - **Friendly to start with:** picture buttons, a helper that says what to do next, and a late-90s
   look of its own.
 

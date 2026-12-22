@@ -64,7 +64,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel colours for this run: sky (the default) or mint
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
-  --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), for ut99 also OUT.unr (ready to play), and exit
+  --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), and OUT.unr or OUT.ut2 (ready to play), and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
@@ -253,14 +253,14 @@ game_snapshot_load :: proc(out: ^scene.Scene, s: ^scene.Scene, bsp_path: string)
 // on the export worker for the Level tab. The caller owns message when not "".
 export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, baker: ^trace.Baker = nil) -> (ok: bool, message: string) {
 	glue := Bake_Glue{baker = baker, progress = progress}
-	lm := quake3.Lightmap_Baker{bake = bake_glue, user = &glue} if baker != nil else {}
+	lm := levels.Lightmap_Baker{bake = bake_glue, user = &glue} if baker != nil else {}
 	switch game {
 	case "q1": return quake.export_level(lvl, out_path, game_dir, progress)
 	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
 	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress, lm)
 	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress, lm)
 	case "ut99": return unreal.export_level(lvl, out_path, .UT99)
-	case "ut2004": return unreal.export_level(lvl, out_path, .UT2004)
+	case "ut2004": return unreal.export_level(lvl, out_path, .UT2004, lm)
 	}
 	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa, ut99, ut2004)", game)
 }
@@ -312,13 +312,19 @@ marker_blocks_free :: proc(blocks: []scene.Marker_Block) {
 	delete(blocks)
 }
 
+// Whether odinray's raytracer lights a level of this game: when asked for one with a light stage
+// of its own, and always for UT2004, whose map has no other.
+bakes_light :: proc(game: string, asked: bool) -> bool {
+	return game == "ut2004" || (asked && (game == "q3" || game == "oa"))
+}
+
 // Export the scene as a level of the named game. The caller owns message when not "".
-// bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer.
+// bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer; a UT2004 map's always are.
 export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false) -> (ok: bool, message: string) {
 	lvl := levels.describe_scene(s)
 	defer levels.destroy_level(&lvl)
 	baker: ^trace.Baker
-	if bake && (game == "q3" || game == "oa") do baker = trace.bake_prepare(s)
+	if bakes_light(game, bake) do baker = trace.bake_prepare(s)
 	defer trace.bake_free(baker)
 	ok, message = export_level_description(&lvl, game, out_path, game_dir, progress, baker)
 	if ok {
@@ -1431,9 +1437,9 @@ main :: proc() {
 			fmt.printf("%s\n", lmsg)
 			delete(lmsg)
 		} else if level_game == "ut99" || level_game == "ut2004" {
-			// an Unreal level is a .t3d (and for UT99 a .unr) beside the name given, not a .bsp
+			// an Unreal level is a .t3d and a .unr or .ut2 beside the name given, not a .bsp
 			stem := strings.trim_suffix(level_out, ".bsp")
-			fmt.printf("wrote %s.t3d%s\n", stem, fmt.tprintf(" and %s.unr", stem) if level_game == "ut99" else "")
+			fmt.printf("wrote %s.t3d and %s.%s\n", stem, stem, "unr" if level_game == "ut99" else "ut2")
 		} else {
 			fmt.printf("wrote %s\n", level_out)
 		}

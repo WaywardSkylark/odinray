@@ -37,14 +37,14 @@ unreal_light :: proc(brightness: f32, game: quake.Item_Game) -> (bright, radius:
 	return
 }
 
-// Export a level as <stem>.t3d beside out_path (a .bsp, .t3d or .unr path), and for UT99 also as
-// <stem>.unr, a map the game plays without UnrealEd. On success message lists what was left out
+// Export a level as <stem>.t3d beside out_path (a .bsp, .t3d, .unr or .ut2 path), and as a map the
+// game plays without UnrealEd: <stem>.unr, or <stem>.ut2 lit by baker. On success message lists what was left out
 // ("" when nothing); either way the caller owns it.
-export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game) -> (ok: bool, message: string) {
+export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game, baker := levels.Lightmap_Baker{}) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	base := out_path
 	lower := strings.to_lower(base, context.temp_allocator)
-	if strings.has_suffix(lower, ".t3d") || strings.has_suffix(lower, ".unr") do base = base[:len(base) - 4]
+	if strings.has_suffix(lower, ".t3d") || strings.has_suffix(lower, ".unr") || strings.has_suffix(lower, ".ut2") do base = base[:len(base) - 4]
 	out_dir, stem, out_ok, out_msg := quake.level_output(base)
 	if !out_ok do return false, out_msg
 	path, _ := filepath.join({out_dir, strings.concatenate({stem, ".t3d"}, context.temp_allocator)}, context.temp_allocator)
@@ -58,14 +58,22 @@ export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game
 			return false, fmt.aprintf("%s.t3d was not written by odinray: save the scene under another name, or move that file", stem)
 		}
 	}
-	unr := unr_path(out_dir, stem)
-	if game == .UT99 && os.exists(unr) && !unr_written_here(unr) {
-		return false, fmt.aprintf("%s.unr was not written by odinray: save the scene under another name, or move that file", stem)
+	ext := ".ut2" if game == .UT2004 else ".unr"
+	playable := unr_path(out_dir, stem, ext)
+	if os.exists(playable) && !unr_written_here(playable) {
+		return false, fmt.aprintf("%s%s was not written by odinray: save the scene under another name, or move that file", stem, ext)
+	}
+	data: []u8
+	if game == .UT2004 {
+		done: bool
+		if data, done = write_ut2(lvl, stem, baker); !done do return false, fmt.aprintf("export canceled")
+	} else {
+		data = write_unr(lvl, stem)
 	}
 	text := write_t3d(lvl, game, levels.asset_dir_for_stem(stem))
 	defer delete(text)
 	if os.write_entire_file(path, transmute([]u8)text) != nil do return false, fmt.aprintf("could not write %s", path)
-	if game == .UT99 && os.write_entire_file(unr, write_unr(lvl, stem)) != nil do return false, fmt.aprintf("could not write %s", unr)
+	if os.write_entire_file(playable, data) != nil do return false, fmt.aprintf("could not write %s", playable)
 	return true, export_note(lvl, game)
 }
 
@@ -193,7 +201,7 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> string {
 	for it in lvl.items do if item_class(game, it.kind) == "" do none += 1
 	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))
 	if lvl.have_sun && game == .UT99 do append(&parts, "the sun becomes the .unr's even light, without its shadows; the .t3d leaves it out")
-	else if lvl.have_sun do append(&parts, "the sun is left out: add lights in UnrealEd")
+	else if lvl.have_sun do append(&parts, "the sun's light is in the .ut2; the .t3d leaves it out")
 	if len(parts) == 0 do return ""
 	return strings.join(parts[:], "; ")
 }

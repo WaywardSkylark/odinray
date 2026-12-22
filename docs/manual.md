@@ -645,8 +645,8 @@ Each import is one undo step.
 ## Unreal maps
 
 UT99 (Unreal Tournament) and UT2004 levels go both ways as `.t3d` text maps, the kind UnrealEd
-exports and imports. For UT99 odinray also writes the map itself (`.unr`), ready to play; a UT2004
-map is still built in UnrealEd. odinray does not play them: that happens in the game.
+exports and imports. odinray also writes the map itself, ready to play: `.unr` for UT99, `.ut2` for
+UT2004. odinray does not play them: that happens in the game.
 
 - **Export level** with UT99 or UT2004 chosen, or `./odinray scene.odinray --level ut99 out.bsp`
   (or `ut2004`), writes `<name>.t3d` beside the scene. In UnrealEd, open it with File > Import,
@@ -660,6 +660,13 @@ map is still built in UnrealEd. odinray does not play them: that happens in the 
   shines: UT99 can't make walls reflect cheaply, so its texture is a painted reflection, which
   stays put as you walk past. It has no
   paths for bots; for those, open it in UnrealEd.
+- For UT2004 the export also writes `<name>.ut2`, to put in the game's `Maps` folder. Its walls
+  carry light baked by odinray's own raytracer: lamps, sun, sky, glowing materials and one bounce,
+  with their shadows. That takes a while for a big level; the Level tab shows how far it is. The
+  lamps and the sun are also lights of the map, for players and pickups. The
+  room round the level shows the sky's colour, unlit. Glass is not seen through yet. Its textures are kept
+  inside the map as in the `.unr`, and it has no paths for bots either. Name it `DM-` and
+  something for the game to list it under deathmatch.
 - An Unreal level starts as solid rock. The export first carves a room around the whole level,
   with a margin of 2 odinray units, then adds each odinray solid back into it as a brush, the
   same solids the Quake games get. The builder brush (UnrealEd's red brush) comes first, as
@@ -669,9 +676,9 @@ map is still built in UnrealEd. odinray does not play them: that happens in the 
   shotgun is the flak cannon, the railgun the shock rifle and the BFG the redeemer. In UT2004 the
   link gun stands for lightning and plasma, and adrenaline for regeneration and invisibility.
   Haste, the hand teleporter (and flight in UT2004) have none and are left out; the helper says
-  so. The sun has no Unreal light: in the UT99 `.unr` it becomes an even light over the whole map
-  (with some of the sky's colour), so a sunlit scene is not black, but it casts no shadows. The
-  `.t3d` leaves the sun out.
+  so. In the UT99 `.unr` the sun becomes an even light over the whole map (with some of the
+  sky's colour), so a sunlit scene is not black, but it casts no shadows; in the UT2004 `.ut2` it
+  is baked into the walls with its shadows. The `.t3d` leaves the sun out.
 - A jump pad becomes a Kicker in UT99 and a UTJumpPad aimed at a JumpSpot in UT2004. Either way it throws
   the player on the same arc the Quake games use, to land at the pad's landing. A teleporter
   becomes a pair of Teleporters: the one on the pad sends the player to the one at the
