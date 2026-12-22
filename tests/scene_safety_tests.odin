@@ -2,6 +2,7 @@
 // Work that can't be lost: autosaves and bringing them back, damaged files, older versions.
 package tests
 
+import "base:runtime"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -155,6 +156,7 @@ a_killed_scene_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 // a thread, has them at full size, so the map comes back whole even with the game gone.
 @(test)
 an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()   // the copy is made on another thread, which can't use the test's
 	sync.mutex_lock(&TEXTURE_TEST_LOCK)
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
@@ -169,7 +171,7 @@ an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 	utx := in_game(game, "/Textures/Ancient.utx")
 	testing.expect(t, os.write_entire_file(utx, up_bytes(&tp)) == nil && os.write_entire_file(in_game(game, "/Maps/DM-Test.ut2"), map_bytes) == nil, "a game")
 
-	s: scene.Scene
+	s := scene.default_scene()
 	defer scene.destroy(&s)
 	h: scene.History
 	defer scene.history_destroy(&h)
@@ -181,7 +183,7 @@ an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 	defer levels.destroy_import_result(&res)
 	defer delete(why)
 	if !testing.expectf(t, aok && len(s.meshes) == 1, "and is in the scene: %s", why) do return
-	uri := s.meshes[0].group_images[0]
+	uri := texture.resolve_mesh_group_image(&s.meshes[0], 0)
 	testing.expect(t, strings.has_prefix(uri, texture.PACKAGE_PICTURE), "which only names its picture")
 
 	st := autosave.start(home)
@@ -194,7 +196,7 @@ an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 		outcome = autosave.tick(&st, &s, &h, true, "", 5, time.time_add(start, 5 * time.Minute))
 	}
 	testing.expectf(t, outcome == .Written, "the copy is written: %v", outcome)
-	testing.expect(t, s.meshes[0].source == "" && s.meshes[0].group_images[0] == uri, "the open map is as it was")
+	testing.expect(t, s.meshes[0].source == "" && texture.resolve_mesh_group_image(&s.meshes[0], 0) == uri, "the open map is as it was")
 	testing.expect(t, texture.texture_lookup(uri) == nil, "and its full pictures are not kept in memory")
 
 	// it dies here, and the game is taken away too
@@ -208,7 +210,7 @@ an_imported_unreal_map_comes_back_from_its_autosave :: proc(t: ^testing.T) {
 	defer scene.destroy(&back)
 	ok, message := scenefile.load(left.path, &back, keep = true)
 	if !testing.expectf(t, ok && message == "" && len(back.meshes) == 1, "it opens: %s", message) do return
-	testing.expect_value(t, len(back.meshes[0].faces), len(s.meshes[0].faces))
+	testing.expect_value(t, len(back.meshes[0].faces), 2)   // its square as triangles
 	tex, tok, tmsg := texture.load_mesh_group(&back.meshes[0], 0)
 	if testing.expectf(t, tok, "its picture reads: %s", tmsg) {
 		testing.expect_value(t, [2]int{tex.width, tex.height}, [2]int{1024, 512})

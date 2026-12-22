@@ -22,6 +22,7 @@ small_key :: proc(uri: string) -> string { return strings.concatenate({"small ",
 // Keep the size of a package's picture that the view shows (rgba is copied). whole: the package
 // has no bigger one.
 package_picture_keep :: proc(uri: string, w, h: int, rgba: []u8, whole: bool) {
+	context.allocator = cache_allocator()
 	key := small_key(uri)
 	if texture_lookup(key) != nil do return
 	tex := new(Texture)
