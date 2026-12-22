@@ -327,8 +327,8 @@ library_picture_read :: proc(item: ^Library_Item) -> bool {
 library_picture_make :: proc(item: ^Library_Item) {
 	item.state = .None
 	if item.size > LIBRARY_DRAW_MAX do return
-	before := texture.texture_cache_names()
-	defer texture.texture_cache_drop_since(before)
+	texture.texture_borrow_begin()
+	defer texture.texture_borrow_end()
 	out := new(Library_Picture)
 	ok := library_draw_picture(item.path, out) if item.kind == .Picture else library_draw_things(item^, out)
 	if !ok {

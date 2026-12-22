@@ -3,6 +3,7 @@
 // that remembers its file, and adding to the library never writes over anything.
 package tests
 
+import "base:runtime"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
@@ -16,6 +17,7 @@ import "src:panellayout"
 import "src:scene"
 import "src:scenefile"
 import "src:sound"
+import "src:texture"
 import "src:ui"
 
 @(private = "file")
@@ -276,4 +278,27 @@ library_drawer_picks_adds_and_fits :: proc(t: ^testing.T) {
 	app.panel_tab = panellayout.TAB_SHAPE
 	step(&c, &s, &h, &sel, 0, 0, false, false, false)
 	testing.expect(t, !app.library.on, "another tool closes it")
+}
+
+@(test)
+library_pictures_let_go_of_what_they_loaded :: proc(t: ^testing.T) {
+	root := test_temp_path(t, "libborrow")
+	_ = os.make_directory_all(root)
+	names: [3]string
+	for &n, i in names {
+		n = fmt.tprintf("%s/p%d.png", root, i)
+		testing.expect(t, app.save_png(n, {0xFF0000, 0xFF00, 0xFF, 0xFFFFFF}, 2, 2), "a picture")
+	}
+	context.allocator = runtime.heap_allocator()   // the cache outlives this test, and so must what is put in it
+	mine, _, _ := texture.texture_load(names[0])
+	texture.texture_borrow_begin()
+	again, _, _ := texture.texture_load(names[0])
+	texture.texture_load(names[1])
+	shared, _, _ := texture.texture_load(names[2])
+	other := fmt.tprintf("%s/other", root)
+	texture.texture_alias(other, shared)
+	texture.texture_borrow_end()
+	testing.expect(t, again == mine && texture.texture_lookup(names[0]) == mine, "one held before stays")
+	testing.expect(t, texture.texture_lookup(names[1]) == nil, "one loaded for the thumbnail goes")
+	testing.expect(t, texture.texture_lookup(names[2]) == nil && texture.texture_lookup(other) == shared && shared.width == 2, "one with another name stays under that")
 }

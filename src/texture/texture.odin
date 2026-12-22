@@ -100,30 +100,38 @@ texture_cache_clear :: proc() {
 	sync.mutex_unlock(&texture_lock)
 }
 
-// The names of every picture held now, for texture_cache_drop_since (temp memory).
-texture_cache_names :: proc() -> map[string]bool {
-	sync.mutex_lock(&texture_lock)
-	defer sync.mutex_unlock(&texture_lock)
-	out := make(map[string]bool, context.temp_allocator)
-	for key in texture_cache do out[key] = true
-	return out
-}
+// While a thumbnail is drawn: the names this thread puts in the cache, to let go of after. Only this
+// thread's, since another one may be using what it loads.
+@(private, thread_local)
+borrowing: bool
+@(private, thread_local)
+borrowed: [dynamic]string
 
-// Let go of the pictures loaded since `before` was taken: they were only needed for a thumbnail.
-// Not while another thread draws: it could be reading one of them.
-texture_cache_drop_since :: proc(before: map[string]bool) {
+texture_borrow_begin :: proc() { borrowing = true }
+
+// Take the pictures loaded since texture_borrow_begin out of the cache again. One that has another
+// name, or that is painted on, stays. Not while a render runs: its workers hold pictures.
+texture_borrow_end :: proc() {
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
-	fresh := make([dynamic]string, context.temp_allocator)
-	for key, tex in texture_cache do if key not_in before && !tex.painted do append(&fresh, key)
-	for key in fresh {
-		tex := texture_cache[key]
-		delete_key(&texture_cache, key)
+	borrowing = false
+	for name in borrowed {
+		defer delete(name, runtime.heap_allocator())
+		tex, has := texture_cache[name]
+		if !has || tex.painted do continue
+		key, _ := delete_key(&texture_cache, name)
 		delete(key)
-		delete(tex.pixels)
-		free(tex)
+		held := false
+		for _, other in texture_cache do if other == tex do held = true
+		for old in texture_retired do if old == tex do held = true
+		if !held {
+			delete(tex.pixels)
+			free(tex)
+		}
+		texture_generation += 1   // remembered pointers must look again
 	}
-	if len(fresh) > 0 do texture_generation += 1   // remembered pointers must look again
+	delete(borrowed)
+	borrowed = nil
 }
 
 // A token that changes whenever the cache is cleared, so renderers can drop any pointers or
@@ -344,6 +352,10 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !dok do return nil, false, dmsg
 	decoded_tex = share_same(decoded_tex)
 	texture_cache[strings.clone(key)] = decoded_tex
+	if borrowing {
+		if borrowed == nil do borrowed = make([dynamic]string, runtime.heap_allocator())
+		append(&borrowed, strings.clone(key, runtime.heap_allocator()))
+	}
 	return decoded_tex, true, ""
 }
 
