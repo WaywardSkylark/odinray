@@ -318,6 +318,14 @@ build_drawer_makes_changes_and_draws :: proc(t: ^testing.T) {
 	testing.expect(t, app.BUILD_END_Y + 18 <= 360 - panellayout.TRAY_H, "the drawer fits the smallest window")
 	testing.expect(t, app.BUILD_PIPE_ROWS_Y + 4 * app.BUILD_ROW <= app.BUILD_END_Y, "a pipe's rows clear the last one")
 
+	wide := 0
+	for kind, i in app.BUILD_KINDS {
+		name, _ := fmt.enum_value_to_string(kind)
+		testing.expectf(t, ui.display_width(name) <= app.BUILD_KIND_W[i] - 6, "%s stands clear of its button's edges: %d in %d", name, ui.display_width(name), app.BUILD_KIND_W[i])
+		wide += app.BUILD_KIND_W[i]
+	}
+	testing.expect_value(t, wide, W)
+
 	// From Shape: a plain box becomes a ring of boxes in one undo step.
 	app.panel_tab = panellayout.TAB_SHAPE
 	sel := press(&c, &s, &h, box, X + W - 10, panellayout.LOOK_Y + 6)
