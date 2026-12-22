@@ -5,6 +5,7 @@ package texture
 import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
+import "core:hash/xxhash"
 import "core:image"
 @(require) import "core:image/bmp"
 @(require) import "core:image/jpeg"
@@ -33,6 +34,7 @@ Texture :: struct {
 	paint_dirty: bool,   // pixels changed since the last scene save
 	owner_scene: ^scene.Scene,   // where a painted texture bump should mark its mesh changed
 	owner_mesh:  scene.Mesh_ID,
+	content:     u128,   // of a picture read in: what is in it, so that the same picture is held once
 }
 
 @(private)
@@ -251,24 +253,47 @@ texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, m
 	return tex, true, ""
 }
 
-// Load an image file (or a data: image URI) into RGBA8, cached by resolved path.
+// The cache's name for a picture (temp memory): a file's whole path, or for a data: URI, which can be
+// megabytes long, a short name made from what is in it.
+@(private)
+cache_key :: proc(path: string) -> string {
+	if strings.has_prefix(path, PACKAGE_PICTURE) do return path
+	if strings.has_prefix(path, "data:") {
+		return fmt.tprintf("embedded %d %x", len(path), u128(xxhash.XXH3_128(transmute([]u8)path)))
+	}
+	native := texture_native_path(path)
+	abs, err := filepath.abs(native, context.temp_allocator)
+	return abs if err == nil else strings.clone(native, context.temp_allocator)
+}
+
+// The picture already held with the same pixels, in place of `tex`, which is then freed; or tex. One that
+// is painted on is not shared: it changes.
+@(private)
+share_same :: proc(tex: ^Texture) -> ^Texture {
+	tex.content = u128(xxhash.XXH3_128(tex.pixels))
+	for _, held in texture_cache {
+		if held.painted || held.content != tex.content || held.width != tex.width || held.height != tex.height do continue
+		if !slice.equal(held.pixels, tex.pixels) do continue
+		delete(tex.pixels)
+		free(tex)
+		return held
+	}
+	return tex
+}
+
+// Load an image file (or a data: image URI) into RGBA8, cached by resolved path; the same picture
+// under two names is held once.
 // The returned texture stays owned by the cache until texture_cache_clear.
 texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string) {
 	context.allocator = cache_allocator()
 	is_data := strings.has_prefix(path, "data:")
 	file_path := path if is_data else texture_native_path(path)
-	key: string
-	if is_data {
-		key = path   // (megabytes long: not copied to look it up)
-	} else {
-		abs, aerr := filepath.abs(file_path, context.temp_allocator)
-		key = abs if aerr == nil else strings.clone(file_path, context.temp_allocator)
-	}
+	key := cache_key(path)
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
 	if found, has := texture_cache[key]; has do return found, true, ""
-	if found, has := texture_cache[file_path]; has do return found, true, ""
+	if !is_data do if found, has := texture_cache[file_path]; has do return found, true, ""
 	if !is_data && file_path != path {
 		if found, has := texture_cache[path]; has do return found, true, ""
 	}
@@ -291,6 +316,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	decoded_tex, dok, dmsg := texture_decode(data, label)
 	if !is_data do delete(data)
 	if !dok do return nil, false, dmsg
+	decoded_tex = share_same(decoded_tex)
 	texture_cache[strings.clone(key)] = decoded_tex
 	return decoded_tex, true, ""
 }
@@ -309,9 +335,13 @@ texture_register_painted :: proc(name: string, width, height: int, pixels: []u8)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
 	if old, has := texture_cache[name]; has {
-		texture_generation += 1   // the old one is freed: remembered pointers must look again
-		delete(old.pixels)
-		free(old)
+		texture_generation += 1   // the old one may be freed: remembered pointers must look again
+		shared := false
+		for other, held in texture_cache do if held == old && other != name do shared = true
+		if !shared {
+			delete(old.pixels)
+			free(old)
+		}
 	}
 	tex := new(Texture)
 	tex.width, tex.height, tex.pixels = width, height, pixels
@@ -369,9 +399,23 @@ texture_alias :: proc(name: string, tex: ^Texture) {
 }
 
 // Load a picture whose file is about to go, as if it had just been painted: the next save writes it.
+// It is no longer shared with other names of the same picture, as it may be painted on.
 texture_keep :: proc(path: string) -> bool {
 	tex, ok, _ := texture_load(path)
 	if !ok do return false
+	context.allocator = cache_allocator()
+	key := cache_key(path)
+	sync.mutex_lock(&texture_lock)
+	defer sync.mutex_unlock(&texture_lock)
+	if key in texture_cache && texture_cache[key] == tex do for other, held in texture_cache {
+		if held != tex || other == key do continue
+		own := new_clone(tex^)
+		own.pixels = slice.clone(tex.pixels)
+		texture_cache[key] = own
+		texture_generation += 1
+		tex = own
+		break
+	}
 	tex.painted, tex.paint_dirty = true, true
 	return true
 }
