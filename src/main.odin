@@ -1266,7 +1266,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		c.in_box = true
 		if check_box.open do selected = draw_check_box(c, s, history, selected)   // Save OBJ can open it
 		c.in_box = false
-		ui.overlays(c)
+		panel_overlays(c)
 		return selected
 	}
 	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
@@ -1361,7 +1361,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	// The edit panel's X/Y/Z fields (170-172) go when edit mode or its tab does; the Shape tab's own fields stay.
 	if c.number_focus && c.focus_id >= 170 && c.focus_id <= 172 && (!edit.on || panel_tab != panellayout.TAB_SHAPE || n == nil) do ui.clear_number_focus(c)
-	ui.overlays(c)   // open lists draw over everything else
+	panel_overlays(c)   // open lists draw over everything else
 	return selected
 }
 
@@ -1542,7 +1542,7 @@ main :: proc() {
 
 	s: scene.Scene
 	start_notice: string   // what the scene file on the command line opened without
-	start_notice_buf: [160]u8
+	start_notice_buf: [1024]u8
 	if scene_path != "" {
 		if len(scene_path) > len(path_buf) - len(".odinray") - 1 {
 			fmt.eprintf("odinray: %s: path too long\n", scene_path)
@@ -1727,8 +1727,8 @@ main :: proc() {
 	quit_ctx := ui.Context{w = w, h = h}
 	dialog_path_buf: [PATH_CAP + 1]u8   // one more than fits, so a longer path is seen and refused
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
-	notice_buf: [160]u8
-	notice_until: time.Time
+	notice_buf: [1024]u8
+	notice_until, logged_until: time.Time
 	if start_notice != "" do notice, notice_until = start_notice, time.time_add(time.now(), 15 * time.Second)
 	selected: scene.Node_ID      // 0 is nothing
 	marker_watch: Marker_Watch   // the selected marker and where it was last checked
@@ -2350,8 +2350,8 @@ main :: proc() {
 				if edit.on do edit_leave()
 				if message := game_compile_start(&s); message != "" {
 					game_view_finish(&game_view, false, message, game_key(&history))
-					notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", message)
-					notice_until = time.time_add(time.now(), 12 * time.Second)
+					notice = game_failure(message)
+					notice_until = time.time_add(time.now(), 4 * time.Second)
 					sound.play(.Error)
 				}
 			} else if was == .Compiling {
@@ -2366,7 +2366,7 @@ main :: proc() {
 		want_game_press = false   // a press under a dialog is dropped
 		if game_view.state == .Compiling && export_job_current_state(&game_job) != .Running {
 			state := export_job_current_state(&game_job)
-			message_buf: [256]u8
+			message_buf: [1024]u8
 			path_buf: [PATH_CAP]u8
 			message := export_job_message_copy(&game_job, message_buf[:])
 			ok := state == .Done
@@ -2379,9 +2379,9 @@ main :: proc() {
 			}
 			game_view_finish(&game_view, ok, message, game_key(&history))
 			if game_view.state == .Showing do rendering = false
-			if game_view.error_len > 0 {   // the compiler's own words, in the helper for a while
-				notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", game_view_error(&game_view))
-				notice_until = time.time_add(time.now(), 12 * time.Second)
+			if game_view.error_len > 0 {   // keep the full diagnostic in the log
+				notice = game_failure(message)
+				notice_until = time.time_add(time.now(), 4 * time.Second)
 				sound.play(.Error)
 			}
 			game_drawn = false
@@ -3072,6 +3072,9 @@ main :: proc() {
 			notice_until = time.time_add(time.now(), 4 * time.Second)
 			status_at = {}
 		}
+		if notice == GAME_FAILED && panel_tab != feedback.game_tab {
+			notice_until, notice, status_at = {}, "", {}
+		}
 		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || hand_on || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
 			status_at = time.now()
 			mode: string
@@ -3084,6 +3087,10 @@ main :: proc() {
 			game_text := game_view_text(&game_view, game_key(&history), export_job_status_text(&game_job, game_job_buf[:]), game_text_buf[:])
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+				if notice_until != logged_until && notice != GAME_FAILED {
+					remember_message(&feedback, notice)
+					logged_until = notice_until
+				}
 			} else if hand_on && (grab_moved || other_grab != 0 || hand.typed_len > 0) {
 				status = hand_status(&hand, status_buf[:])
 			} else if game_text != "" {

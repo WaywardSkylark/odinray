@@ -62,7 +62,7 @@ tooltip_lines :: proc(text: string, width: int) -> []string {
 	return lines[:]
 }
 
-draw_tooltip :: proc(c: ^Context) {
+draw_tooltip :: proc(c: ^Context, dock := false) {
 	// The control under the pointer went away (a button that removed itself): so does its hint.
 	if !c.tooltip_seen {
 		c.overlay.tip_active = false
@@ -75,6 +75,7 @@ draw_tooltip :: proc(c: ^Context) {
 		c.overlay.tip_active = false
 		return
 	}
+	if dock do return   // the helper paints the validated tip after the overlay pass
 	in_box := c.in_box
 	c.in_box = c.overlay.tip_in_box
 	box := tooltip_box(c, c.overlay.tip_rect, c.overlay.tip_text, c.overlay.tip_beside)

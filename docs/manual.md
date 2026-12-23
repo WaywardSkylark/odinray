@@ -33,7 +33,7 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   what a group or boolean holds sits indented under it, and the arrow at a row's left folds it
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
-  parents.
+  parents. A long name keeps its beginning and end. Rest the pointer on it to read the whole name below.
 
   Right-click a thing on the shelf for its menu; it acts on that thing, or on all of a Ctrl+click
   selection when you right-click one of them. Each item shows its key, and items that do not
@@ -57,10 +57,13 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   colours in Surface, render quality in Render) and the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
-  and `^` on the strip brings it back.
+  and `^` on the strip brings it back. Hints still show on that strip.
+- **Log** beside the helper opens the last eight notices in place of the stamps. Use **Older**
+  and **Newer** to move through them, including the last hover hint at the newest end. The
+  page buttons show the rest of a long message. **Done** brings the stamps back.
 - The picture grows into the room a folded panel leaves. odinray remembers which panels were
   folded and starts that way next time.
-- Rest the pointer on a button and a short hint says what it does.
+- Rest the pointer on a button to read its hint at the bottom of the window.
 - Every slider's number is a box too: click it, type a value and press Enter (Esc keeps the old one).
   A colour's swatch opens a picker: drag in the square or the rainbow, or click a ready colour.
 
@@ -703,7 +706,7 @@ temporary folder: the level beside your scene file is left alone, and the folder
 odinray closes.
 
 - While it compiles you can keep working. The helper shows each step, and the button reads
-  **Cancel** (Esc does the same). If a compiler fails, the helper says what it reported.
+  **Cancel** (Esc does the same). If preview fails, open **Log** for the compiler report. The short warning clears after four seconds or when you change tools.
 - While the compiled level shows, you can turn and zoom the camera, but editing waits: the
   drawer, the shelf, the stamps, File, Undo and Redo do nothing, and a click in the picture picks
   nothing.

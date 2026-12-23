@@ -427,7 +427,8 @@ tool_rect :: proc(index: int) -> ui.Rect {
 }
 
 // The tray's top edge in a window h pixels high.
-tray_y :: proc(h: int) -> int { return h - TRAY_H }
+helper_below :: proc(h: int) -> bool { return h >= MIN_H + 36 }
+tray_y :: proc(h: int) -> int { return h - TRAY_H - (36 if helper_below(h) else 0) }
 
 // The shelf's width as drawn, open or folded.
 shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W }
@@ -442,7 +443,7 @@ view_rect :: proc(w, h: int, shelf_open: bool, drawer_open := true, tray_open :=
 TRAY_FOLDED_H :: 12   // the folded tray: a strip with the button that brings it back
 
 // The tray's top, open or folded.
-tray_top :: proc(h: int, open: bool) -> int { return h - (TRAY_H if open else TRAY_FOLDED_H) }
+tray_top :: proc(h: int, open: bool) -> int { return tray_y(h) if open else h - TRAY_FOLDED_H }
 
 // The x of stamp `i` in the tray.
 stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }

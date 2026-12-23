@@ -172,10 +172,10 @@ menu_close :: proc(c: ^Context) {
 	c.overlay.active = false
 }
 
-overlays :: proc(c: ^Context) {
+overlays :: proc(c: ^Context, dock_tip := false) {
 	draw_dropdown_overlay(c)
 	draw_color_picker(c)
-	draw_tooltip(c)
+	draw_tooltip(c, dock_tip)
 	if !c.pointer.down do c.click_taken = false
 }
 

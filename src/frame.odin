@@ -429,7 +429,10 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 			rename_shown = true
 			continue
 		}
-		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), n.name, chosen) {
+		reserve := SHELF_REFERENCE_DX if r.reference else (SHELF_ANIMATED_DX if r.animated else 0)
+		label := shelf_label(n.name, chip.w-7-reserve)
+		if label != n.name do ui.tooltip(c, chip.x, chip.y, chip.w, chip.h, n.name, &list)
+		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), label, chosen) {
 			if c.pointer.ctrl && selected != 0 && n.id != selected {
 				// Ctrl+click adds the thing to the selection, or takes it out again.
 				if selected_also_for != selected do clear(&selected_also)
@@ -542,10 +545,16 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	fold := ui.Rect{c.w - 18, ty + 1, 14, 10} if !tray_open else ui.Rect{c.w - 18, ty + 3, 14, 12}
 	if ui.block_button(c, ID_TRAY_FOLD, fold, "^" if !tray_open else "v") do set_folds(drawer = drawer_open, tray = !tray_open, shelf = shelf_open)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Show the tray" if !tray_open else "Fold the tray away for a bigger picture")
-	if !tray_open do return selected
-	room := panellayout.stamp_room(c.w)
-	used := 0
-	used_x := 0   // where the paint swatches end, which are narrower than stamps
+	if !tray_open {
+		feedback.open = false
+		draw_feedback(c,shown_hint)
+		return selected
+	}
+	if feedback.open {
+		draw_log(c,&feedback,ty)
+		return selected
+	}
+	room := min(9, panellayout.stamp_room(c.w))
 	stamp :: proc(i, ty: int) -> ui.Rect { return {panellayout.stamp_x(i), ty + panellayout.STAMP_Y_IN, panellayout.STAMP_W, panellayout.STAMP_H} }
 	if !editing {
 		switch panel_tab {
@@ -560,7 +569,6 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					}
 				}
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, st.hint)
-				used = i + 1
 			}
 		case panellayout.TAB_SURFACE:
 			if surface_part != .Material {
@@ -572,7 +580,6 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					col := paint_swatch(i)
 					chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
 					if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
-					used_x = sx + panellayout.PAINT_SWATCH_STEP
 				}
 			} else if n != nil && int(n.material) < len(s.materials) {
 				for p, i in TRAY_PRESETS {
@@ -583,7 +590,6 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 						scene.set_material(s, history, n.material, m)
 					}
 					ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, fmt.tprintf("Make it %s", MATERIAL_PRESET_NAMES[p.preset + 1]))
-					used = i + 1
 				}
 			}
 		case panellayout.TAB_RENDER:
@@ -594,13 +600,17 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				sr := stamp(i, ty)
 				if ui.picture_button(c, ID_STAMP + i, sr, icons[i], name, int(quality) == i) do quality = trace.Quality(i)
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
-				used = i + 1
 			}
 		}
 	}
-	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
-	if used_x > 0 do bx = used_x + 4
-	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 22, panellayout.TRAY_H - 9}, shown_hint)
+	draw_feedback(c, shown_hint)
+	box := helper_rect(c.w,c.h,true)
+	log := ui.Rect{c.w-59,c.h-28,53,18} if panellayout.helper_below(c.h) else ui.Rect{box.x,c.h-19,27,15}
+	if ui.block_button(c, ID_LOG, log, "Log", enabled = feedback.count > 0 || feedback.tip.n > 0) {
+		feedback.open = true
+		feedback.index = 0 if feedback.count > 0 else -1
+		feedback.page = 0
+	}
 	return selected
 }
 
