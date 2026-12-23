@@ -106,8 +106,14 @@ tool_and_stamp_names_fit :: proc(t: ^testing.T) {
 
 @(test)
 palettes_are_named_and_kept_in_the_settings_file :: proc(t: ^testing.T) {
-	old := ui.COLORS
-	defer ui.COLORS = old
+	old := ui.current_palette()
+	defer ui.set_palette(old)
+	for l, i in ui.LOOKS {
+		ui.set_palette(i)
+		testing.expect_value(t, ui.current_palette(), i)
+		testing.expect_value(t, ui.current_look().key, l.key)
+		testing.expect(t, ui.COLORS == ui.look_colors(l), "the colours follow the active look")
+	}
 	testing.expect_value(t, ui.palette_index("sky"), 0)
 	testing.expect_value(t, ui.palette_index("Mint"), 0)
 	testing.expect_value(t, ui.palette_index("grape"), -1)

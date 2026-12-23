@@ -44,16 +44,17 @@ palette_index :: proc(key: string) -> int {
 	return -1
 }
 
+active_look: int
+
 set_palette :: proc(index: int) {
-	if index >= 0 && index < len(LOOKS) do COLORS = look_colors(LOOKS[index])
+	if index < 0 || index >= len(LOOKS) do return
+	active_look = index
+	COLORS = look_colors(LOOKS[index])
 }
 
-current_palette :: proc() -> int {
-	for l, i in LOOKS do if COLORS == look_colors(l) do return i
-	return 0
-}
+current_palette :: proc() -> int { return active_look }
 
-current_look :: proc() -> Look { return LOOKS[current_palette()] }
+current_look :: proc() -> ^Look { return &LOOKS[active_look] }
 
 // A small repeating pattern only on exposed rails. No extra framebuffer or texture.
 backdrop :: proc(c: ^Context, area: Rect) {
