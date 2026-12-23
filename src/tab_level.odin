@@ -37,7 +37,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	CY :: panellayout.CONTENT_Y
 
 	ui.label(c, X, panellayout.LEVEL_GAME_LABEL_Y, "Game")
-	// The game and Light with odinray are saved with the scene; changing them is one undo step.
+	// The game, Light with odinray and Pattern per shape are saved with the scene; changing them is one undo step.
 	level := s.level
 	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
 	GAME_TIP :: "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and UT2004 a .ut2, each with a .t3d for UnrealEd"
@@ -62,15 +62,17 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	// Under the game: preview glass as that game shows it, or with the full look.
 	// Under it, Game light: an imported level in its own baked light. One of the two at a time.
 	mode := s.render_mode
-	if game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, W, 18, "Game look", mode == .Game); game_look != (mode == .Game) {
+	if game_look := ui.toggle(c, 217, X, panellayout.LEVEL_LOOK_Y, W, panellayout.LEVEL_SWITCH_H, "Game look", mode == .Game); game_look != (mode == .Game) {
 		mode = .Game if game_look else .Artistic
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_LOOK_Y, W, 18, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
-	if game_light := ui.toggle(c, 218, X, panellayout.LEVEL_LIGHT_Y, W, 18, "Game light", mode == .Game_Light); game_light != (mode == .Game_Light) {
+	ui.tooltip(c, X, panellayout.LEVEL_LOOK_Y, W, panellayout.LEVEL_SWITCH_H, "Show glass as this game can (flat see-through, or solid in Quake); off: real bending glass")
+	if game_light := ui.toggle(c, 218, X, panellayout.LEVEL_LIGHT_Y, W, panellayout.LEVEL_SWITCH_H, "Game light", mode == .Game_Light); game_light != (mode == .Game_Light) {
 		mode = .Game_Light if game_light else .Artistic
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_LIGHT_Y, W, 18, "Show imported levels in the light baked into them, as the game draws it (no sun or lamps); others as usual")
+	ui.tooltip(c, X, panellayout.LEVEL_LIGHT_Y, W, panellayout.LEVEL_SWITCH_H, "Show imported levels in the light baked into them, as the game draws it (no sun or lamps); others as usual")
 	scene.set_render_mode(s, history, mode)
+	level.shape_patterns = ui.toggle(c, 116, X, panellayout.LEVEL_PATTERN_Y, W, panellayout.LEVEL_SWITCH_H, "Pattern per shape", level.shape_patterns)
+	ui.tooltip(c, X, panellayout.LEVEL_PATTERN_Y, W, panellayout.LEVEL_SWITCH_H, "In the exported level, start patterns and pictures at each shape's own middle; off: they go on from one wall to the next")
 	// Drawn after Game look, so its list opens over it.
 	level.game = ui.dropdown(c, 210, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_NAMES[:], level.game)
 	ui.tooltip(c, X + GAME_X, panellayout.LEVEL_GAME_Y, W - GAME_X, 18, GAME_TIP)

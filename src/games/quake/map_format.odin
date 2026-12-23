@@ -32,6 +32,7 @@ Map_Brush :: struct {
 	detail:        bool,   // solid, but the compiler's search for what sees what goes past it
 	texture:       string,     // a texture of the game's own in place of the material's
 	texture_shift: [2]f32,     // face texel offset for a patterned material; 0 is plain
+	start:         scene.Vec3, // the point that offset is for
 	texture_scale: [2]f32,     // face texel scale; 0 means the default 1
 	transmission:  f32,   // the material's see-through share, for games that show glass
 }

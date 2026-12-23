@@ -300,6 +300,7 @@ Camera :: struct {
 Level_Settings :: struct {
 	game: int,
 	bake: bool,
+	shape_patterns: bool,   // in the exported level a pattern starts at each shape's middle, not the scene's
 }
 
 LEVEL_GAME_KEYS :: [6]string{"q1", "q2", "q3", "oa", "ut99", "ut2004"}   // as in the scene file and --level

@@ -44,6 +44,7 @@ Solid :: struct {
 	face_count: int,
 	material:   int,   // index into Level.materials, or -1 for a solid with no material
 	surface:    scene.Game_Surface,   // game collision/surface type, applied to every face
+	start:      scene.Vec3,   // where its material's pattern starts, a tile's middle there
 	detail:     bool,   // part of a model: solid, but not worth a game's working out what can be seen past it
 }
 
@@ -143,6 +144,7 @@ Prop :: struct {
 	why:      string,   // "Tree (it isn't closed: 14 open edges)"
 	mesh:     scene.Mesh,
 	middle:   scene.Vec3,
+	start:    scene.Vec3,   // as a solid's
 	material: int,
 	surface:  scene.Game_Surface,
 	pictures: [dynamic]u32,      // by its faces' group: 0 for the material (the first), else a picture of its own
@@ -553,6 +555,11 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		}
 		if under_boolean(s, &n) do continue
 		xf := scene.node_world_xform(s, &n)
+		first_solid, first_prop := len(l.solids), len(l.props)
+		defer if s.level.shape_patterns {
+			for &solid in l.solids[first_solid:] do solid.start = xf.position
+			for &prop in l.props[first_prop:] do prop.start = xf.position
+		}
 		kind := n.kind
 		switch k in kind {
 		case scene.Shape:
@@ -689,7 +696,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		include_point(&l, t.position)
 		include_point(&l, t.destination)
 	}
-	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
+	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content, s.level.shape_patterns)
 	if len(l.spawns) == 0 {
 		at, found := start_place(&l, s.camera.target)
 		if !found {

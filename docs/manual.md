@@ -630,7 +630,7 @@ a render at any point.
 The Level drawer exports the scene as a game level. See **Quake levels** and **Unreal maps**
 below for what goes in it.
 
-- **Game** chooses Quake, Quake II, Quake III Arena, OpenArena, UT99 (Unreal Tournament) or UT2004. The game and **Light with odinray** are saved with the scene.
+- **Game** chooses Quake, Quake II, Quake III Arena, OpenArena, UT99 (Unreal Tournament) or UT2004. The game, **Light with odinray** and **Pattern per shape** are saved with the scene.
 - Under it, **Things** and **Export** switch between the drawer's two parts.
 
 **Things**:
@@ -681,6 +681,9 @@ below for what goes in it.
   button. Quake and Quake II use it for their texture colours, or a grey ramp without it; Quake
   III Arena and OpenArena need none. It is also where imported levels find their texture
   pictures. The folder is remembered on this computer.
+- **Pattern per shape**: patterns and pictures in the exported level start at each shape's own middle. Off,
+  they start at the scene's middle and go on from one wall to the next. A curved wall in Quake III Arena
+  and OpenArena, and a model's own pictures, lie the same either way.
 - **Light with odinray** (Quake III Arena and OpenArena): see below.
 - **Export level** writes the level beside the scene file (or as `level.bsp` in the current
   folder for a scene that has not been saved, or in `Games/<game>/Maps` inside the odinray folder:
@@ -854,8 +857,8 @@ UT2004. odinray does not play them: that happens in the game.
 - For UT99 the export also writes `<name>.unr`, a map the game plays as it is, without UnrealEd:
   its walls are lit by the level's lamps, with their shadows worked out by odinray, and each
   material's picture, pattern or colour is a texture kept inside the map, so it needs no other
-  file. The textures have the names, size and placing the `.t3d` gives its walls. Patterns start at
-  the scene's middle, so they go on from one wall to the next. Glass is seen
+  file. The textures have the names, size and placing the `.t3d` gives its walls. Patterns go
+  on from one wall to the next, unless **Pattern per shape** is on. Glass is seen
   through and lets lamp light pass, but is solid to players and shots. Metal without a pattern
   shines: UT99 can't make walls reflect cheaply, so its texture is a painted reflection, which
   stays put as you walk past.

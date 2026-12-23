@@ -69,7 +69,7 @@ plane_include_curve :: proc(lo, hi: ^scene.Vec3, have: ^bool, curve: Curve) {
 // x/z covering the projected content bounds plus a margin (or a small default square around the
 // plane origin when there is no other content).
 @(private)
-add_plane_slabs :: proc(l: ^Level, planes: []Plane_Info, content_lo, content_hi: scene.Vec3, have_content: bool) {
+add_plane_slabs :: proc(l: ^Level, planes: []Plane_Info, content_lo, content_hi: scene.Vec3, have_content: bool, shape_patterns: bool) {
 	for plane in planes {
 		s := plane.xf.scale
 		if abs(s.x) < PLANE_SCALE_EPS || abs(s.y) < PLANE_SCALE_EPS || abs(s.z) < PLANE_SCALE_EPS do continue
@@ -125,6 +125,8 @@ add_plane_slabs :: proc(l: ^Level, planes: []Plane_Info, content_lo, content_hi:
 			rotation = plane.xf.rotation,
 			scale = plane.xf.scale,
 		}
+		first := len(l.solids)
 		add_box(l, slab_xf, scene.Vec3{width, PLANE_THICKNESS, depth}, plane.material, plane.surface)
+		if shape_patterns do for &s in l.solids[first:] do s.start = plane.xf.position
 	}
 }
