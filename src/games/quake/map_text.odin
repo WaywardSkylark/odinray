@@ -241,7 +241,9 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 		wvec3(b, l.origin)
 		strings.write_string(b, "\"\n\"light\" \"")
 		wfloat(b, l.brightness)
-		strings.write_string(b, "\"\n\"_color\" \"")
+		// delay 2: fades with the square of the distance, as in the render; without it the light ends after
+		// `light` units. wait: a little faster, so a room is as bright as in Quake III and the render.
+		strings.write_string(b, "\"\n\"delay\" \"2\"\n\"wait\" \"1.083\"\n\"_color\" \"")
 		fmt.sbprintf(b, "%d %d %d", int(clamp(l.color.x / mx, 0, 1) * 255 + 0.5), int(clamp(l.color.y / mx, 0, 1) * 255 + 0.5), int(clamp(l.color.z / mx, 0, 1) * 255 + 0.5))
 		strings.write_string(b, "\"\n}\n")
 	}
