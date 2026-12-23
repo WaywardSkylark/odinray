@@ -26,7 +26,7 @@ q3_props :: proc(lvl: ^levels.Level) -> (files: []Prop_File, entities: string, l
 	left := make([dynamic]string, context.temp_allocator)
 	b := strings.builder_make(context.temp_allocator)
 	dir := levels.asset_dir(lvl)
-	for p in lvl.props {
+	for &p in lvl.props {
 		if len(p.mesh.faces) == 0 {
 			append(&left, p.why)
 			continue
@@ -34,6 +34,7 @@ q3_props :: proc(lvl: ^levels.Level) -> (files: []Prop_File, entities: string, l
 		m := p.mesh   // the lists it doesn't share are temporary
 		m.positions = make([dynamic][3]f32, 0, len(p.mesh.positions), context.temp_allocator)
 		for v in p.mesh.positions do append(&m.positions, v * quake.Q1_SCALE)
+		m.corners = levels.prop_corners(&p, lvl.materials[p.material] if p.material >= 0 && p.material < len(lvl.materials) else {}, true)
 		m.frames, m.frame_names, m.tags = nil, nil, nil
 		m.group_images = make([dynamic]string, context.temp_allocator)
 		append(&m.group_images, q3_material_surface_shader_name(dir, p.material, p.surface))

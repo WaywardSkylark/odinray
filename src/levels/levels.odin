@@ -139,6 +139,7 @@ Prop :: struct {
 	middle:   scene.Vec3,
 	material: int,
 	surface:  scene.Game_Surface,
+	skinned:  []bool,   // the faces with a picture of the model's own: they keep its places
 }
 
 destroy_level :: proc(l: ^Level) {
@@ -155,6 +156,7 @@ destroy_level :: proc(l: ^Level) {
 	for &p in l.props {
 		scene.mesh_destroy(&p.mesh)
 		delete(p.why)
+		delete(p.skinned)
 	}
 	delete(l.props)
 }

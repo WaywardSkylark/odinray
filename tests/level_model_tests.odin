@@ -187,3 +187,81 @@ models_that_bend_inwards_are_cut_into_solids :: proc(t: ^testing.T) {
 	testing.expect(t, l.skipped_message == "" && len(l.solids) > 1, "a dented box too")
 	testing.expect(t, solid_at(&l, {5.7, 0.7, -0.3}) && !solid_at(&l, {6.3, 1.3, 0.3}), "with its dent free")
 }
+
+// A model kept whole (Quake III, UT2004) has its material's pattern laid as a wall beside it has; a
+// part with a picture of its own keeps that picture's places.
+@(test)
+a_models_pattern_lies_as_on_walls :: proc(t: ^testing.T) {
+	for skinned in ([]bool{false, true}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		scene.add_material(&s, {color = {1, 1, 0}, roughness = 1, pattern = {kind = .Checker, color_b = {0, 0, 1}, scale = 0.3}})
+		scene.add_node(&s, "Block", scene.Shape(scene.Box{size = {1, 2, 3}}), {5, 1, 0}, 0)
+		open := scene.mesh_box({1, 2, 3})
+		for f, i in open.faces do if scene.mesh_face_normal(open, i).y < -0.5 {
+			_ = f
+			ordered_remove(&open.faces, i)
+			break
+		}
+		for &c, i in open.corners do c.uv = {f32(i % 7) / 7, 0.25}
+		if skinned {
+			clear(&open.group_images)
+			append(&open.group_images, strings.clone("skin.png"))
+		}
+		add_model_node(&s, "Open", open, {0.3, 1.1, 0.2})
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		testing.expect_value(t, len(l.props), 1)
+
+		// Quake III: its compiler lays a 64 texel picture along the world's axes, moved by half of it
+		files, _, _ := quake3.q3_props(&l)
+		if !testing.expect_value(t, len(files), 1) do return
+		m, ok, _ := quake.read_md3(files[0].bytes)
+		defer scene.mesh_destroy(&m)
+		testing.expect(t, ok && len(m.faces) == 10, "the MD3 reads")
+		for f, i in m.faces {
+			n := quake.to_quake_dir(scene.mesh_face_normal(m, i))
+			across, down := [3]f32{1, 0, 0}, [3]f32{0, 0, -1}
+			if abs(n.z) > 0.9 do down = {0, -1, 0}
+			else if abs(n.x) > 0.9 do across = {0, 1, 0}
+			for c in m.corners[f.first:][:f.count] {
+				if skinned {
+					testing.expect(t, abs(c.uv.y - 0.25) < 1e-5, "its own places")
+					continue
+				}
+				at := quake.to_quake(m.positions[c.vertex] / quake.Q1_SCALE + l.props[0].middle)
+				want := [2]f32{linalg.dot(at, across) / 0.3 + 32, linalg.dot(at, down) / 0.3 + 32} / 64
+				testing.expectf(t, linalg.length(c.uv - want) < 0.02, "Quake III: %v, a wall has %v", c.uv, want)
+			}
+		}
+
+		// UT2004: as the faces of the block, a brush, which start at a corner of their own
+		data, _ := unreal.write_ut2(&l, "DM-Test")
+		p, read, message := unreal.read_package(data)
+		defer unreal.destroy_package(&p)
+		defer delete(message)
+		if !testing.expect(t, read, "the map reads") do return
+		block: []unreal.Poly
+		for b in unreal.read_brushes(&p) do if b.name == "Brush2" do block = b.polys
+		mesh, mok := unreal.read_static_mesh(&p, unreal.find_export(&p, "StaticMesh", "OdinMesh0"))
+		testing.expect(t, mok && len(block) == 6 && len(mesh.indices) == 30, "the block and the mesh")
+		for k := 0; k + 3 <= len(mesh.indices); k += 3 {
+			a := int(mesh.indices[k])
+			if skinned {
+				testing.expect(t, abs(mesh.uvs[a].y - 0.25) < 1e-5, "its own places")
+				continue
+			}
+			found := false
+			for po in block do if linalg.dot(po.normal, mesh.normals[a]) > 0.99 {
+				found = true
+				for j in 1 ..< 3 {
+					b := int(mesh.indices[k + j])
+					way := mesh.positions[b] - mesh.positions[a]
+					want := [2]f32{linalg.dot(way, po.texture_u), linalg.dot(way, po.texture_v)} / 64
+					testing.expectf(t, linalg.length(mesh.uvs[b] - mesh.uvs[a] - want) < 1e-3, "UT2004: %v, a wall has %v", mesh.uvs[b] - mesh.uvs[a], want)
+				}
+			}
+			testing.expect(t, found, "a face of the block looks the same way")
+		}
+	}
+}

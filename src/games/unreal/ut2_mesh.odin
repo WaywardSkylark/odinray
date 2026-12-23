@@ -37,7 +37,7 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 	w := &u.w
 	left := make([dynamic]string, context.temp_allocator)
 	for &p, i in lvl.props {
-		verts, tris := prop_triangles(&p)
+		verts, tris := prop_triangles(&p, lvl.materials[p.material] if p.material >= 0 && p.material < len(lvl.materials) else {})
 		if len(tris) == 0 {
 			append(&left, p.why)
 			continue
@@ -67,8 +67,9 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 
 // The prop's triangles and their corners: a flat face has its own, smooth ones share theirs.
 @(private = "file")
-prop_triangles :: proc(p: ^levels.Prop) -> (verts: []Mesh_Vertex, tris: [][3]int) {
+prop_triangles :: proc(p: ^levels.Prop, material: levels.Material) -> (verts: []Mesh_Vertex, tris: [][3]int) {
 	m := &p.mesh
+	corners := levels.prop_corners(p, material, false)
 	Key :: struct { vertex: u32, uv: [2]f32, face: int }
 	index := make(map[Key]int, context.temp_allocator)
 	out := make([dynamic]Mesh_Vertex, context.temp_allocator)
@@ -88,7 +89,7 @@ prop_triangles :: proc(p: ^levels.Prop) -> (verts: []Mesh_Vertex, tris: [][3]int
 		for t in 0 ..< scene.mesh_face_triangles(m^, m.positions[:], f, buf) {
 			tri: [3]int
 			for k in 0 ..< 3 {
-				c := m.corners[buf[t * 3 + k]]
+				c := corners[buf[t * 3 + k]]
 				key := Key{c.vertex, c.uv, -1 if f.smooth else face}
 				at, had := index[key]
 				if !had {
