@@ -12,7 +12,7 @@ If it suits what you want to make, enjoy it.
 ## What it is good at
 
 - **Building with simple shapes:** spheres, boxes, tubes, cones, rings, booleans and sculpted hills,
-  dropped in from a stamp tray and changed by dragging.
+  dropped in with a click and changed by dragging.
 - **Rendering on any computer:** the raytracer runs on the processor and gets cleaner the longer it
   runs, with soft shadows, glowing lamps, glass, metal and a painted sky.
 - **Models:** edit the shape of a mesh, paint straight onto it, give it bones and pose it. Opens and
