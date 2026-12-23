@@ -321,6 +321,10 @@ open_model_compiles_as_q3_misc_model :: proc(t: ^testing.T) {
 		version, lumps, hok := quake3.read_bsp_header(data)
 		testing.expect(t, rerr == nil && hok && version == quake3.BSP_VERSION, "a level")
 		drawn[i], brushes[i] = lumps[11].length / 4, lumps[8].length / 12   // triangle corners, brushes
+		// a surface without a lightmap shows at full light in the game, as the shaders ask for one
+		for at := lumps[13].offset; at < lumps[13].offset + lumps[13].length; at += 104 {
+			testing.expectf(t, i32(quake.read_le32(data, at + 28)) >= 0, "%v: every surface has a lightmap", surface)
+		}
 	}
 	testing.expectf(t, drawn[1] > drawn[0] && drawn[2] > drawn[0], "it is drawn: %v", drawn)
 	testing.expectf(t, brushes[2] > brushes[1] && brushes[1] == brushes[0], "and stops players only when solid: %v", brushes)

@@ -108,7 +108,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
 	bsp_rel := strings.concatenate({"maps/", bsp_file}, context.temp_allocator)
-	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress, 1 if baker.bake != nil else 0)
+	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress, 1 if baker.bake != nil else 0, len(props) > 0)
 	if !built do return false, build_msg
 	defer delete(bsp_data)
 	version, _, header_ok := read_bsp_header(bsp_data)
