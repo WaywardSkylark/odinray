@@ -8,7 +8,7 @@ import "src:levels"
 
 Q1_MIPTEX_SIZE :: 64
 Q1_WAD_MIPTEX_NAME :: 16
-Q1_TILES :: levels.Tile_Rule{max = 256}
+Q1_TILES :: levels.Tile_Rule{max = 256, dense = 2}
 
 WAD2_Header :: struct {
 	lumps:      int,

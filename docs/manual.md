@@ -719,6 +719,9 @@ it covers, and the export's message says how many pictures were scaled down. A s
 picture covers the same part of the wall at any size; a bigger one is only finer. A pattern without a picture
 is a 64 x 64 texture. A material made of nodes gets the size of its finest picture.
 
+In Quake and Quake II a side is also at most 128 times the picture's **Size** (128 at 1, 256 from 2 up),
+because these games cut their walls and store their light by the texel: finer ones make a big level more than they can load.
+
 | Game | Its own textures | What it takes | The most odinray writes |
 |---|---|---|---|
 | Quake | 256 fixed colours | Sides that are multiples of 16 | 256 x 256 |

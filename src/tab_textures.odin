@@ -133,11 +133,11 @@ GAME_TEXTURES := [len(GAME_NAMES)]Game_Textures{
 }
 
 // The picture's size, and what the level's game will show of it.
-picture_size_lines :: proc(c: ^ui.Context, game: int, picture: u32, x, y, w: int) {
-	pw, ph := scene.picture_size(picture)
+picture_size_lines :: proc(c: ^ui.Context, game: int, p: scene.Pattern, x, y, w: int) {
+	pw, ph := scene.picture_size(p.picture)
 	if pw <= 0 || ph <= 0 || game < 0 || game >= len(GAME_TEXTURES) do return
 	g := GAME_TEXTURES[game]
-	size := levels.picture_tile_size(pw, ph, g.tiles)
+	size := levels.picture_tile_size(pw, ph, g.tiles, levels.tile_scale(p))
 	ui.label(c, x, y, fmt.tprintf("%d x %d pixels", pw, ph))
 	shrinks := pw > size.x || ph > size.y
 	ui.label(c, x, y + 10, fmt.tprintf("%s: %d x %d", g.name, size.x, size.y), !shrinks)
@@ -173,7 +173,7 @@ material_picture_rows :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.H
 		// Size: one copy of the picture every two units at 1; it repeats across each face.
 		m.pattern.scale = ui.slider(c, 326, X, y + 22, W, 18, "Size", m.pattern.scale, 0.05, 4)
 		ui.tooltip(c, X, y + 22, W, 18, "How big the picture shows; it repeats across bigger faces")
-		picture_size_lines(c, s.level.game, m.pattern.picture, X, y + 44, W)
+		picture_size_lines(c, s.level.game, m.pattern, X, y + 44, W)
 	}
 	scene.set_material(s, history, n.material, m, dragging = (c.pointer.down && !c.pointer.pressed) && !draw_new)   // one drag, one undo step
 	if draw_new do flat_open_material(s, int(n.material))

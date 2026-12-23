@@ -27,7 +27,7 @@ pictures_get_the_sides_each_game_takes :: proc(t: ^testing.T) {
 		{{255, 65}, {{240, 64}, {240, 64}, {128, 64}, {128, 64}, {128, 64}, {128, 64}}},
 		{{16, 0}, {{64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}}},
 	}) {
-		for g, i in app.GAME_TEXTURES do testing.expectf(t, levels.picture_tile_size(c.from.x, c.from.y, g.tiles) == c.want[i], "%v in %s: %v", c.from, g.name, levels.picture_tile_size(c.from.x, c.from.y, g.tiles))
+		for g, i in app.GAME_TEXTURES do testing.expectf(t, levels.picture_tile_size(c.from.x, c.from.y, g.tiles, 2) == c.want[i], "%v in %s: %v", c.from, g.name, levels.picture_tile_size(c.from.x, c.from.y, g.tiles, 2))
 	}
 }
 
@@ -38,6 +38,17 @@ quarters :: proc(name: string, w, h: int) -> u32 {
 	for y in 0 ..< h do for x in 0 ..< w do (^[4]u8)(&pix[(y * w + x) * 4])^ = {u8(x * 255 / (w - 1)), u8(y * 255 / (h - 1)), 40, 255}
 	texture.texture_register_painted(name, w, h, pix)
 	return scene.picture_intern(name)
+}
+
+// Quake and Quake II cut faces and lay light by the texel: at most two on a unit of wall.
+@(test)
+quake_pictures_are_as_fine_as_their_scale_allows :: proc(t: ^testing.T) {
+	for want in ([][2]f32{{0.25, 64}, {0.5, 64}, {0.8, 96}, {1, 128}, {1.5, 192}, {2, 256}, {4, 256}}) {
+		for g, i in app.GAME_TEXTURES {
+			side := int(want[1]) if i == app.GAME_Q1 || i == app.GAME_Q2 else g.tiles.max
+			testing.expectf(t, levels.picture_tile_size(1024, 1024, g.tiles, want[0]) == {side, side}, "%s at scale %v: %v", g.name, want[0], levels.picture_tile_size(1024, 1024, g.tiles, want[0]))
+		}
+	}
 }
 
 @(private = "file")
@@ -85,7 +96,7 @@ a_bigger_picture_is_finer_at_the_same_place :: proc(t: ^testing.T) {
 		sizes[2][i] = {int(tga[12]) | int(tga[13]) << 8, int(tga[14]) | int(tga[15]) << 8}
 		testing.expect(t, len(tga) == 18 + sizes[2][i].x * sizes[2][i].y * 3, "Quake III: all of it")
 	}
-	testing.expect_value(t, sizes, [3][2][2]int{{{64, 64}, {256, 256}}, {{64, 64}, {256, 256}}, {{64, 64}, {1024, 512}}})
+	testing.expect_value(t, sizes, [3][2][2]int{{{64, 64}, {192, 192}}, {{64, 64}, {192, 192}}, {{64, 64}, {1024, 512}}})
 	maps := [3][2]quake.Map_Result{{quake.build_map(&small, "x.wad"), quake.build_map(&big, "x.wad")}, {quake2.build_map(&small), quake2.build_map(&big)}, {quake3.build_map(&small), quake3.build_map(&big)}}
 	defer for pair in maps do for r in pair do delete(r.text)
 	for pair, g in maps do for r, i in pair {

@@ -13,6 +13,8 @@ MATERIAL_TILE_SIZE :: 64
 Tile_Rule :: struct {
 	max:    int,
 	powers: bool,   // powers of two; else multiples of 16
+	dense:  f32,    // the most texels on a unit of wall, 0 for any: Quake and Quake II cut their faces
+	                // and lay their light by the texel, so a big level with finer ones is over their limits
 }
 
 // The side a picture's side gets: its own when the game takes that, else the next below. A small
@@ -27,8 +29,12 @@ tile_side :: proc(side: int, rule: Tile_Rule) -> int {
 	return p
 }
 
-// The size a game gets a picture of w x h in.
-picture_tile_size :: proc(w, h: int, rule: Tile_Rule) -> [2]int { return {tile_side(w, rule), tile_side(h, rule)} }
+// The size a game gets a picture of w x h in, on a material of that scale.
+picture_tile_size :: proc(w, h: int, rule: Tile_Rule, scale: f32) -> [2]int {
+	rule := rule
+	if rule.dense > 0 do rule.max = int(min(f32(rule.max), rule.dense * MATERIAL_TILE_SIZE * scale))
+	return {tile_side(w, rule), tile_side(h, rule)}
+}
 
 // The size of a material's texture. Whatever it is, it covers the same place on a wall.
 tile_size :: proc(m: Material, rule: Tile_Rule) -> [2]int {
@@ -42,10 +48,11 @@ tile_size :: proc(m: Material, rule: Tile_Rule) -> [2]int {
 			pw, ph := scene.picture_size(n.pattern.picture)
 			w, h = max(w, int(f32(pw) * times)), max(h, int(f32(ph) * times))
 		}
-		return picture_tile_size(w, h, rule)
+		return picture_tile_size(w, h, rule, material_texture_scale(m))
 	}
 	if m.own.name != "" || m.pattern.kind != .Picture do return MATERIAL_TILE_SIZE
-	return picture_tile_size(scene.picture_size(m.pattern.picture), rule)
+	w, h := scene.picture_size(m.pattern.picture)
+	return picture_tile_size(w, h, rule, tile_scale(m.pattern))
 }
 
 MATERIAL_TILE_SPAN_CELLS :: f32(2)   // tile covers two pattern cells in each axis

@@ -12,7 +12,7 @@ import "src:games/quake"
 Q2_WAL_WIDTH :: 64
 Q2_WAL_HEADER_SIZE :: 100
 Q2_WAL_SIZE :: 5540   // of one 64 x 64
-Q2_TILES :: levels.Tile_Rule{max = 256}   // its OpenGL renderer shows no more
+Q2_TILES :: levels.Tile_Rule{max = 256, dense = 2}   // its OpenGL renderer shows no more
 Q2_SURF_SKY :: u32(4)
 Q2_SURF_NODRAW :: u32(0x80)
 

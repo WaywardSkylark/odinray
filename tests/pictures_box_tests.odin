@@ -116,6 +116,23 @@ moved_pictures_are_listed_and_found_again :: proc(t: ^testing.T) {
 }
 
 @(test)
+a_picture_knows_its_sizes_on_materials :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	texture.texture_register_painted("sized.png", 1, 1, make([]u8, 4))
+	s: scene.Scene
+	defer scene.destroy(&s)
+	for scale in ([]f32{2, 0.5, 1}) {
+		mat := scene.add_material(&s, scene.Material{pattern = {kind = .Picture, picture = scene.picture_intern("sized.png"), scale = scale}})
+		scene.add_node(&s, "Box", scene.Shape(scene.Box{size = 1}), 0, mat)
+	}
+	list := texture.scene_pictures(&s)
+	testing.expect(t, len(list) == 1 && list[0].material && list[0].scales == {0.5, 2}, "the smallest and the biggest")
+}
+
+@(test)
 the_pictures_box_fits_and_warns :: proc(t: ^testing.T) {
 	sync.mutex_lock(&TEXTURE_TEST_LOCK)
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
@@ -158,6 +175,10 @@ the_pictures_box_fits_and_warns :: proc(t: ^testing.T) {
 	testing.expect_value(t, app.picture_warning(big, app.GAME_Q3), "")
 	big.w, big.h = 2048, 1024
 	testing.expect_value(t, app.picture_warning(big, app.GAME_Q3), "Scaled down to 1024 x 1024 for Quake III")
+	big.scales = 1
+	testing.expect_value(t, app.picture_warning(big, app.GAME_Q1), "Scaled down to 128 x 128 for Quake")
+	big.scales = {1, 2}   // on two materials
+	testing.expect_value(t, app.picture_warning(big, app.GAME_Q1), "Scaled down to at most 256 x 256 for Quake")
 	big.material, big.w = false, 512
 	testing.expect(t, app.picture_warning(big, app.GAME_Q2) != "" && app.picture_warning(big, app.GAME_UT2004) == "")
 	for game in 0 ..< len(app.GAME_TEXTURES) {
