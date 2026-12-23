@@ -493,9 +493,19 @@ texture_png :: proc(tex: ^Texture, quick := false) -> (data: []u8, ok: bool) {
 	return slice.clone(out[:], context.temp_allocator), true
 }
 
-srgb_to_linear :: proc(c: f32) -> f32 {
+srgb_to_linear :: proc "contextless" (c: f32) -> f32 {
 	x := clamp(c, 0, 1)
 	return x / 12.92 if x <= 0.04045 else math.pow((x + 0.055) / 1.055, 2.4)
+}
+
+// srgb_to_linear of each byte: a pow() per colour is slow over a whole picture. Filled before main
+// runs, then only read, so any thread may use it.
+@(private = "file")
+linear_of: [256]f32
+
+@(init, private = "file")
+fill_linear_of :: proc "contextless" () {
+	for &v, i in linear_of do v = srgb_to_linear(f32(i) / 255)
 }
 
 @(private)
@@ -505,9 +515,9 @@ texture_texel_linear :: proc(tex: ^Texture, x, y: int) -> [4]f32 {
 	yy := ((y % h) + h) % h
 	i := (yy * w + xx) * 4
 	return {
-		srgb_to_linear(f32(tex.pixels[i]) / 255),
-		srgb_to_linear(f32(tex.pixels[i + 1]) / 255),
-		srgb_to_linear(f32(tex.pixels[i + 2]) / 255),
+		linear_of[tex.pixels[i]],
+		linear_of[tex.pixels[i + 1]],
+		linear_of[tex.pixels[i + 2]],
 		f32(tex.pixels[i + 3]) / 255,
 	}
 }

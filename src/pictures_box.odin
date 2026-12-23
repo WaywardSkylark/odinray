@@ -97,8 +97,8 @@ picture_warning :: proc(p: texture.Scene_Picture, game: int) -> string {
 	if p.tex == nil do return "It can't be read: the file is gone, moved or damaged"
 	if game < 0 || game >= len(GAME_TEXTURES) do return ""
 	name := GAME_TEXTURES[game].name
-	SIDE :: levels.MATERIAL_TILE_SIZE
-	if p.material && max(p.w, p.h) > SIDE do return fmt.tprintf("Too big for %s: scaled down to %d x %d", name, SIDE, SIDE)
+	size := levels.picture_tile_size(p.w, p.h, GAME_TEXTURES[game].tiles)
+	if p.material && (p.w > size.x || p.h > size.y) do return fmt.tprintf("Scaled down to %d x %d for %s", size.x, size.y, name)
 	if game == GAME_Q2 && max(p.w, p.h) > 256 do return "Quake II shows no more than 256 a side"
 	return ""
 }

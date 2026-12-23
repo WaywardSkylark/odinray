@@ -169,23 +169,26 @@ curve_point :: proc(c: ^levels.Curve, p, n: scene.Vec3) -> (at, normal: scene.Ve
 	return xf.position + linalg.quaternion_mul_vector3(xf.rotation, q * xf.scale), linalg.normalize0(linalg.quaternion_mul_vector3(xf.rotation, out / xf.scale))
 }
 
-// A picture (size x size RGB, size a multiple of 4) as DXT1 blocks (temp allocator). A block's two
-// colours are its darkest and its lightest texel: light mostly varies in strength, not in hue.
+// A picture (w x h, `channels` bytes a texel, red first) as DXT1 blocks (temp allocator). A block's
+// two colours are the two of its texels furthest from each other. One narrower than a block is
+// drawn out to its size.
 @(private)
-dxt1_encode :: proc(rgb: []u8, size: int) -> []u8 {
+dxt1_encode :: proc(pixels: []u8, w, h: int, channels := 3) -> []u8 {
 	pack :: proc(c: [3]int) -> u16 { return u16((c.r * 31 + 127) / 255) << 11 | u16((c.g * 63 + 127) / 255) << 5 | u16((c.b * 31 + 127) / 255) }
-	out := make([dynamic]u8, 0, size * size / 2, context.temp_allocator)
-	for by := 0; by < size; by += 4 do for bx := 0; bx < size; bx += 4 {
+	out := make([dynamic]u8, 0, max(w, 4) * max(h, 4) / 2, context.temp_allocator)
+	for by := 0; by < h; by += 4 do for bx := 0; bx < w; bx += 4 {
 		texels: [16][3]int
-		dark, light := 0, 0
-		weight :: proc(c: [3]int) -> int { return c.r * 2 + c.g * 4 + c.b }
+		ends: [2][3]int
+		far := -1
 		for &t, i in texels {
-			at := ((by + i / 4) * size + bx + i % 4) * 3
-			t = {int(rgb[at]), int(rgb[at + 1]), int(rgb[at + 2])}
-			if weight(t) < weight(texels[dark]) do dark = i
-			if weight(t) > weight(texels[light]) do light = i
+			at := (min(by + i / 4, h - 1) * w + min(bx + i % 4, w - 1)) * channels
+			t = {int(pixels[at]), int(pixels[at + 1]), int(pixels[at + 2])}
+			for other in texels[:i + 1] {
+				d := t - other
+				if e := d.r * d.r + d.g * d.g + d.b * d.b; e > far do far, ends = e, {t, other}
+			}
 		}
-		c0, c1 := pack(texels[light]), pack(texels[dark])
+		c0, c1 := pack(ends[0]), pack(ends[1])
 		if c0 < c1 do c0, c1 = c1, c0   // the larger first: four colours, none see-through
 		w_u16(&out, c0)
 		w_u16(&out, c1)

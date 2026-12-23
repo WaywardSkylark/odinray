@@ -68,6 +68,7 @@ q1_write_worldspawn_keys :: proc(b: ^strings.Builder, wad_name: string) {
 
 q1_map_format :: proc() -> Map_Format {
 	return Map_Format{
+		tiles = Q1_TILES,
 		write_texture_name = q1_write_texture_name,
 		write_face_tail = q1_write_face_tail,
 		write_worldspawn_keys = q1_write_worldspawn_keys,

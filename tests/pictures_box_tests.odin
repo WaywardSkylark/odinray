@@ -155,7 +155,9 @@ the_pictures_box_fits_and_warns :: proc(t: ^testing.T) {
 	big := texture.scene_pictures(&s)[0]
 	testing.expect_value(t, app.picture_warning(big, app.GAME_Q3), "")
 	big.material = true
-	testing.expect(t, app.picture_warning(big, app.GAME_Q3) != "", "a material's is scaled down")
+	testing.expect_value(t, app.picture_warning(big, app.GAME_Q3), "")
+	big.w, big.h = 2048, 1024
+	testing.expect_value(t, app.picture_warning(big, app.GAME_Q3), "Scaled down to 1024 x 1024 for Quake III")
 	big.material, big.w = false, 512
 	testing.expect(t, app.picture_warning(big, app.GAME_Q2) != "" && app.picture_warning(big, app.GAME_UT2004) == "")
 	for game in 0 ..< len(app.GAME_TEXTURES) {

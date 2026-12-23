@@ -713,21 +713,22 @@ odinray closes.
 
 ### Picture sizes in the games
 
-odinray draws a picture at its own size, whatever that is. A game gets each material's pattern or picture as
-a 64 x 64 texture: a bigger picture is scaled down to that, each pixel the average of what it covers, and
-the export's message says how many were. For a picture that has to look the same in the game, draw it at
-64 x 64 (**Draw...** makes one that size).
+odinray draws a picture at its own size, whatever that is. A game gets a material's picture at that size too,
+when it can: a side the game can't take becomes the next smaller one it can, each pixel the average of what
+it covers, and the export's message says how many pictures were scaled down. A side under 64 becomes 64. The
+picture covers the same part of the wall at any size; a bigger one is only finer. A pattern without a picture
+is a 64 x 64 texture. A material made of nodes gets the size of its finest picture.
 
-| Game | Its own textures | What it takes |
-|---|---|---|
-| Quake | 256 fixed colours | Sides that are multiples of 16 |
-| Quake II | 256 fixed colours | Sides that are multiples of 16; its OpenGL renderer shows no more than 256 a side |
-| Quake III Arena, OpenArena | Full colour | Powers of two (64, 128, 256 and so on); others are resized, and so is one bigger than the graphics card takes |
-| UT99 | 256 colours chosen for each texture; most are 64 to 256 a side, the biggest 2048 | Powers of two |
-| UT2004 | Mostly compressed full colour; most are 256 to 1024 a side, the biggest 2048 | Powers of two |
+| Game | Its own textures | What it takes | The most odinray writes |
+|---|---|---|---|
+| Quake | 256 fixed colours | Sides that are multiples of 16 | 256 x 256 |
+| Quake II | 256 fixed colours | Sides that are multiples of 16; its OpenGL renderer shows no more than 256 a side | 256 x 256 |
+| Quake III Arena, OpenArena | Full colour | Powers of two (64, 128, 256 and so on); others are resized, and so is one bigger than the graphics card takes | 1024 x 1024 |
+| UT99 | 256 colours chosen for each texture; most are 64 to 256 a side, the biggest 2048 | Powers of two | 256 x 256 |
+| UT2004 | Mostly compressed full colour; most are 256 to 1024 a side, the biggest 2048 | Powers of two | 1024 x 1024 |
 
 A UT2004 `.ut2` carries its textures. Its `.t3d` only names them: to use that one, import the pictures
-in UnrealEd, at any size the game takes.
+in UnrealEd at the size the Picture part shows for the game, or they come out bigger or smaller on the wall.
 
 Levels opened from UT99 and UT2004 show their textures at up to 256 a side in the view. The full
 size is read from the game's files when you render, and when you save, which puts it in the scene's
@@ -785,7 +786,7 @@ Each import is one undo step.
   writes `<name>.map` and runs the level compilers to make `<name>.bsp`. To get the compilers
   (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on
   Linux, or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` on Windows.
-- Quake also writes `<name>.wad`. Quake II writes one 64 x 64 `.wal` picture per material, and
+- Quake also writes `<name>.wad`. Quake II writes one `.wal` picture per material, and
   one for the sky, under `textures/odinray_<name>/` beside the map.
 - Quake III Arena and OpenArena write true-colour textures, a shader file with the sky, and
   skybox pictures, and pack them with the compiled map into a ready-to-use `<name>.pk3` for
@@ -833,7 +834,7 @@ UT2004. odinray does not play them: that happens in the game.
   are for the Quake games only.
 - For UT99 the export also writes `<name>.unr`, a map the game plays as it is, without UnrealEd:
   its walls are lit by the level's lamps, with their shadows worked out by odinray, and each
-  material's pattern or colour is a 64 x 64 texture kept inside the map, so it needs no other
+  material's picture, pattern or colour is a texture kept inside the map, so it needs no other
   file. The textures have the names, size and placing the `.t3d` gives its walls. Glass is seen
   through and lets lamp light pass, but is solid to players and shots. Metal without a pattern
   shines: UT99 can't make walls reflect cheaply, so its texture is a painted reflection, which

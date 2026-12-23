@@ -364,11 +364,11 @@ games_get_the_nodes_as_a_tile :: proc(t: ^testing.T) {
 	red := [3]u8{u8(maths.to_srgb8(RED.x)), u8(maths.to_srgb8(RED.y)), u8(maths.to_srgb8(RED.z))}
 	testing.expectf(t, at(tile, 16, 30) == {} && at(tile, 48, 30) == red, "black and red: %v %v", at(tile, 16, 30), at(tile, 48, 30))
 	testing.expect(t, len(lvl.lights) > 0, "its glow lights the level")
-	note := levels.graph_note(&lvl, context.temp_allocator)
+	note := levels.graph_note(&lvl, {}, context.temp_allocator)
 	testing.expectf(t, strings.contains(note, "1 material of nodes") && strings.contains(note, "bumps and roughness are left out"), "and says so: %s", note)
 
 	s.materials[1].graph = {}
 	plain := levels.describe_scene(&s)
 	defer levels.destroy_level(&plain)
-	testing.expect(t, levels.graph_note(&plain, context.temp_allocator) == "" && !levels.patterned(plain.materials[1]) && plain.materials[1].color == s.materials[1].color, "without nodes as before")
+	testing.expect(t, levels.graph_note(&plain, {}, context.temp_allocator) == "" && !levels.patterned(plain.materials[1]) && plain.materials[1].color == s.materials[1].color, "without nodes as before")
 }

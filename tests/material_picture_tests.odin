@@ -248,9 +248,9 @@ a_bigger_picture_is_scaled_down_for_the_game_and_said :: proc(t: ^testing.T) {
 	lvl: levels.Level
 	defer delete(lvl.materials)
 	append(&lvl.materials, own)
-	testing.expect_value(t, levels.picture_note(&lvl, context.temp_allocator), "")
+	testing.expect_value(t, levels.picture_note(&lvl, {max = 256}, context.temp_allocator), "")
 	append(&lvl.materials, big)
-	testing.expect_value(t, levels.picture_note(&lvl, context.temp_allocator), "1 picture scaled down to 64 x 64")
+	testing.expect_value(t, levels.picture_note(&lvl, {max = 256}, context.temp_allocator), "1 picture scaled down to 256 x 256")
 }
 
 @(test)
@@ -261,7 +261,7 @@ picture_part_says_what_the_game_shows :: proc(t: ^testing.T) {
 	defer texture.texture_cache_clear()
 	for g, i in app.GAME_TEXTURES {
 		testing.expectf(t, g.name != "" && g.about != "", "game %d is explained", i)
-		line := strings.concatenate({g.name, ": 64 x 64"}, context.temp_allocator)
+		line := strings.concatenate({g.name, ": 1024 x 1024"}, context.temp_allocator)
 		testing.expectf(t, ui.text_width(line) <= panellayout.CONTENT_W, "%q fits the drawer", line)
 	}
 	fb := make([]u32, 1200 * 760)

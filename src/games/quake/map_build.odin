@@ -164,14 +164,14 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 			m := lvl.materials[s.material]
 			brush.transmission = m.transmission
 			if levels.patterned(m) {
-				brush.texture_shift = levels.material_texture_shift(m)
-				brush.texture_scale = levels.material_texture_scale(m)
+				size := levels.tile_size(m, format.tiles)
 				if format.names_own_textures && m.own.name != "" {
-					size := [2]f32{f32(max(m.own.size.x, 1)), f32(max(m.own.size.y, 1))}
 					brush.texture = m.own.name
-					brush.texture_shift = size / 2
-					brush.texture_scale *= levels.MATERIAL_TILE_SIZE / size
+					size = {max(m.own.size.x, 1), max(m.own.size.y, 1)}
 				}
+				// Half a tile over, the pattern's middle is at the world's; a finer tile covers as much.
+				brush.texture_shift = {f32(size.x), f32(size.y)} / 2
+				brush.texture_scale = levels.material_texture_scale(m) * levels.MATERIAL_TILE_SIZE / [2]f32{f32(size.x), f32(size.y)}
 			}
 		}
 		for fi in 0 ..< s.face_count {
