@@ -246,9 +246,9 @@ in its files too. The settings file can hold a folder for each game at once, in 
   the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
   model's place; saving keeps the name.
 - A model you edit becomes the scene's own and is saved with it. Its pictures still stay in the game.
-- A level never holds a game's pictures. Exported for the same game it uses the game's own texture
-  (not in Quake, whose levels hold their textures); for any other the material's colour is used, and
-  the export says so. Nodes with such a picture in them count as another game's.
+- A level for the same game uses the game's own texture by name (Quake's levels hold their textures,
+  so there it is packed). For another game the picture is packed into the level at that game's size
+  and colours, and the export says which pictures come from which game.
 
 The small pictures are drawn when they first come into view and kept beside odinray's settings
 file. A changed file gets a new one. Files over 32 MB get none.

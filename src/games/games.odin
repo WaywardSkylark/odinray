@@ -155,48 +155,58 @@ ref_text :: proc(name: string) -> string {
 	return fmt.tprintf("%s: %s", CORES[at].name, path)
 }
 
-// The one place that says what becomes of a game's pictures in a level: a level of the same game
-// names the game's own texture; for any other the picture is left out and the material's colour
-// stays. Nothing of a game's is ever copied. The note (temp memory) says what was left out, or "".
+// The one place that says what becomes of a game's pictures in a level. A level of the same game names
+// the game's own texture where it can; otherwise the picture is packed into the level, at that game's
+// size and colours, as any picture is. One that can't be read leaves the material's colour. The note
+// (temp memory) names the pictures from other games and those that were missing, or is "".
 level_pictures :: proc(lvl: ^levels.Level, game: string) -> (note: string) {
-	left_out: map[string]int
-	left_out.allocator = context.temp_allocator
+	context.allocator = context.temp_allocator
+	from: [len(CORES)][dynamic]string
+	missing: [dynamic]string
+	add :: proc(list: ^[dynamic]string, name: string) {
+		for have in list do if have == name do return
+		append(list, name)
+	}
 	for &m in lvl.materials {
-		if m.graph.count > 0 {   // nodes are drawn into one picture, so with a game's in it that would be a copy
+		if m.graph.count > 0 {
 			for &n in m.graph.nodes[:m.graph.count] do if n.kind == .Picture && is_ref(scene.picture_name(n.pattern.picture)) {
-				left_out[ref_game(scene.picture_name(n.pattern.picture))] += 1
-				m.graph, m.pattern = {}, {}
-				break
+				name := scene.picture_name(n.pattern.picture)
+				at, _, known := ref_parts(name)
+				w, _ := scene.picture_size(n.pattern.picture)
+				if !known || w == 0 do add(&missing, ref_text(name))
+				else if CORES[at].code != game do add(&from[at], ref_name(name))
 			}
 			continue
 		}
 		if m.pattern.kind != .Picture do continue
 		name := scene.picture_name(m.pattern.picture)
-		at, path, known := ref_parts(name)
 		if !is_ref(name) do continue
-		scale, picture := levels.tile_scale(m.pattern), m.pattern.picture
-		m.pattern = {}
-		if known && CORES[at].code == game {
-			w, h := scene.picture_size(picture)
-			if own := level_name(at, path); own != "" && w > 0 {
-				m.own = {own, {w, h}, scale}
-				continue
-			}
+		at, path, known := ref_parts(name)
+		w, h := scene.picture_size(m.pattern.picture)
+		if !known || w == 0 {
+			add(&missing, ref_text(name))
+			m.pattern = {}
+		} else if CORES[at].code != game {
+			add(&from[at], ref_name(name))
+		} else if own := level_name(at, path); own != "" {
+			m.own = {own, {w, h}, levels.tile_scale(m.pattern)}
+			m.pattern = {}
 		}
-		left_out[ref_game(name)] += 1
 	}
-	b := strings.builder_make(context.temp_allocator)
-	for from, n in left_out {
-		if strings.builder_len(b) > 0 do strings.write_string(&b, "; ")
-		fmt.sbprintf(&b, "%d picture%s of %s left out, the material's colour used", n, "" if n == 1 else "s", from)
-	}
+	b := strings.builder_make()
+	for names, at in from do note_names(&b, fmt.tprintf("pictures from %s in the level", CORES[at].name), names[:])
+	note_names(&b, "pictures that could not be read, left out", missing[:])
 	return strings.to_string(b)
 }
 
+// "what: a, b and 3 more", after what is there already.
 @(private = "file")
-ref_game :: proc(name: string) -> string {
-	at, _, known := ref_parts(name)
-	return CORES[at].name if known else "an unknown game"
+note_names :: proc(b: ^strings.Builder, what: string, names: []string) {
+	SHOWN :: 8
+	if len(names) == 0 do return
+	if strings.builder_len(b^) > 0 do strings.write_string(b, "; ")
+	fmt.sbprintf(b, "%s: %s", what, strings.join(names[:min(len(names), SHOWN)], ", ", context.temp_allocator))
+	if len(names) > SHOWN do fmt.sbprintf(b, " and %d more", len(names) - SHOWN)
 }
 
 // Kept for the run, as picture names are.

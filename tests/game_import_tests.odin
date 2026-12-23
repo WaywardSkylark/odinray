@@ -376,34 +376,55 @@ the_library_shows_a_set_game :: proc(t: ^testing.T) {
 	app.library.search_len = 0
 }
 
+// The same game's texture is named; another game's picture is packed, and the note says whose it is.
 @(test)
-a_level_never_carries_a_games_pictures :: proc(t: ^testing.T) {
+a_level_names_its_games_pictures_and_packs_others :: proc(t: ^testing.T) {
 	root := gi_begin(t, "levels")
 	defer gi_end()
 	refs := [?][2]string{
 		{"q1", "gfx/walls.wad#mat0"}, {"q2", "textures/e1u1/box.wal"}, {"q3", "textures/red.tga"}, {"ut99", "Textures/Walls.utx#Brick"}, {"ut2004", "Textures/Walls.utx#Brick"},
 	}
-	names := [?]string{"", "e1u1/box", "textures/red.tga", "Walls.Brick", "Walls.Brick"}
+	names := [?]string{"", "e1u1/box", "textures/red.tga", "Walls.Brick", "Walls.Brick"}   // a Quake level holds its textures
 	for r in refs do gi_set(t, root, r[0])
 	for r, i in refs do for game in ([]string{"q1", "q2", "q3", "oa", "ut99", "ut2004"}) {
 		name := games.ref(r[0], r[1])
 		defer delete(name)
 		lvl: levels.Level
 		defer delete(lvl.materials)
-		append(&lvl.materials, levels.Material{color = {0, 0, 1}, pattern = {kind = .Picture, scale = 2, picture = scene.picture_intern(name)}})
+		append(&lvl.materials, levels.Material{color = {1, 1, 1}, pattern = {kind = .Picture, scale = 2, picture = scene.picture_intern(name)}})
 		note := games.level_pictures(&lvl, game)
 		m := lvl.materials[0]
-		testing.expectf(t, m.pattern == {}, "%s in a %s level", r[0], game)
 		if game == r[0] && names[i] != "" {
-			testing.expectf(t, m.own.name == names[i] && m.own.scale == 2 && note == "", "%s names %s (%s)", game, m.own.name, note)
+			testing.expectf(t, m.own.name == names[i] && m.own.scale == 2 && m.pattern == {}, "%s names %s", game, m.own.name)
 		} else {
-			testing.expectf(t, m.own.name == "" && strings.contains(note, "1 picture of"), "%s in %s: %s", r[0], game, note)
+			testing.expectf(t, m.own.name == "" && m.pattern.kind == .Picture, "%s is packed in a %s level", r[0], game)
 		}
+		want := "" if game == r[0] else fmt.tprintf("pictures from %s in the level: %s", games.CORES[games.index_of(r[0])].name, games.ref_name(name))
+		testing.expect_value(t, note, want)
 	}
-	// a picture of the user's own is left alone
+	// packed as the other game needs it: Quake III's red picture is red in a Quake II texture
+	red := games.ref("q3", "textures/red.tga")
+	defer delete(red)
 	lvl: levels.Level
 	defer delete(lvl.materials)
-	append(&lvl.materials, levels.Material{pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern("mine.png")}})
+	append(&lvl.materials, levels.Material{color = {1, 1, 1}, pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern(red)}})
+	games.level_pictures(&lvl, "q2")
+	pal: quake.Palette
+	for i in 0 ..< 256 do pal[i] = {u8(i), u8(255 - i), 7}
+	wal := quake2.build_wal_material("mat0", lvl.materials[0], pal)
+	defer delete(wal)
+	header, ok := quake2.read_wal_header(wal)
+	pixels, pok := quake2.read_wal_mip(wal, 0)
+	testing.expect(t, ok && pok && header.width == 64 && header.height == 64)
+	for p in pixels do if !testing.expectf(t, p == 255, "palette number %d", p) do break
+
+	// the game is gone: the colour, and the note says which picture
+	games.set_folder(games.index_of("q3"), "")
+	texture.texture_cache_clear()
+	testing.expect_value(t, games.level_pictures(&lvl, "q2"), "pictures that could not be read, left out: Quake III Arena: textures/red.tga")
+	testing.expect(t, lvl.materials[0].pattern == {})
+	// a picture of the user's own is left alone
+	lvl.materials[0].pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern("mine.png")}
 	testing.expect(t, games.level_pictures(&lvl, "q3") == "" && lvl.materials[0].pattern.kind == .Picture)
 }
 
