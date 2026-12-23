@@ -59,7 +59,6 @@ Library_Dir :: struct { path, category: string }   // category "": a library fol
 Library :: struct {
 	on:          bool,
 	tab:         int,    // the tool it was opened from: another one leaves it
-	folders:     bool,   // the list of folders shows in place of the things
 	items:       [dynamic]Library_Item,
 	categories:  [dynamic]string,   // "All" first
 	category:    int,
@@ -139,8 +138,10 @@ library_folder :: proc(i: int) -> string {
 // the settings file when there is one.
 set_library_folder :: proc(path: string, at := 0) -> (ok: bool, message: string) {
 	at := at
+	if path != "" do for i in 0 ..< LIBRARY_FOLDERS do if i != at || at == 0 {
+		if library_folder(i) == path do return false, "That folder is in the library already."
+	}
 	if at == 0 {
-		for i in 0 ..< LIBRARY_FOLDERS do if library_folder(i) == path do return false, "That folder is in the library already."
 		for i := LIBRARY_FOLDERS - 1; i > 0; i -= 1 do if library_folder(i) == "" do at = i
 		if at == 0 do return false, "The library is full: take a folder out first."
 	}
@@ -710,17 +711,13 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 		return selected
 	}
 	ui.tooltip(c, RIGHT_X, row2, RIGHT_W, 18, "Close the library")
-	if library.folders {
-		library_folders_list(c)
-		return selected
-	}
 
 	// The search box and its hint.
 	if ui.text_field(c, ID_LIBRARY, X, Y, W, 18, library.search[:], &library.search_len) do library.scroll = 0
 	if library.search_len == 0 && c.focus_id != ID_LIBRARY do ui.label(c, X + 5, Y + 5, "Search", true)
 	ui.tooltip(c, X, Y, W, 18, "Type part of a name or a folder's name")
-	if ui.button(c, ID_LIBRARY + 1, RIGHT_X, Y + 21, RIGHT_W, 18, "Folders") do library.folders = true
-	ui.tooltip(c, RIGHT_X, Y + 21, RIGHT_W, 18, "Choose which folders the library looks in")
+	if ui.button(c, ID_LIBRARY + 1, RIGHT_X, Y + 21, RIGHT_W, 18, "Folders") do settings_open_at(.Library)
+	ui.tooltip(c, RIGHT_X, Y + 21, RIGHT_W, 18, "Choose which folders the library looks in (in the settings)")
 
 	grid := ui.Rect{X, LIBRARY_GRID_Y, W, row1 - 4 - LIBRARY_GRID_Y}
 	if library.missing_count > 0 {
@@ -858,38 +855,4 @@ library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	id, ok := library_add(s, history, item^, at, on)
 	sound.play(.Add if ok else .Error)
 	return id if ok else selected
-}
-
-@(private = "file")
-library_folders_list :: proc(c: ^ui.Context) {
-	X :: panellayout.CONTENT_X
-	W :: panellayout.CONTENT_W
-	y := panellayout.CONTENT_Y
-	ui.label(c, X, y + 2, "The library looks in", true)
-	y += 14
-	free := false
-	for i in 0 ..< LIBRARY_FOLDERS {
-		path := library_folder(i)
-		if path == "" {
-			if i > 0 do free = true
-			else {
-				ui.label(c, X, y + 5, "No odinray folder", true)
-				ui.tooltip(c, X, y, W, 18, "File > Settings... chooses the odinray folder")
-				y += 21
-			}
-			continue
-		}
-		w := W if i == 0 else W - 20
-		ui.label(c, X, y + 5, middle_cut(path, w), !os.is_dir(path))
-		ui.tooltip(c, X, y, w, 18, fmt.tprintf("%s%s", path, "" if os.is_dir(path) else ": this folder is missing"))
-		if i > 0 {
-			if ui.button(c, ID_LIBRARY + 10 + i, X + W - 18, y, 18, 18, "x") do set_library_folder("", i)
-			ui.tooltip(c, X + W - 18, y, 18, 18, "Take it out of the library; the folder itself stays")
-		}
-		y += 21
-	}
-	if ui.button(c, ID_LIBRARY + 8, X, y, W, 18, "Add a folder...", enabled = free) do request_file_dialog(.Library_Folder, "")
-	ui.tooltip(c, X, y, W, 18, "Another folder of models, pictures or scenes" if free else "The library is full: take a folder out first")
-	if ui.button(c, ID_LIBRARY + 9, X, y + 21, W, 18, "Back") do library.folders = false
-	ui.tooltip(c, X, y + 21, W, 18, "Back to the things")
 }
