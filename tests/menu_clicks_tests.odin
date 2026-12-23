@@ -260,3 +260,26 @@ a_dropdown_is_drawn_when_its_choice_arrives :: proc(t: ^testing.T) {
 	testing.expect(t, p.choice > 0, "the choice arrives")
 	testing.expect(t, fb[14 * W + 60] != 0, "and the drop-down is there")
 }
+
+// Opened at the bottom edge of a list that scrolls: the page brings it into view a frame later.
+@(test)
+a_dropdown_without_room_yet_stays_open :: proc(t: ^testing.T) {
+	fb := make([]u32, W * H)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = W, h = H}
+	clip := ui.Rect{0, 0, W, 100}
+	names := []string{"One", "Two", "Three"}
+	c.pointer = {x = 20, y = 95, down = true, pressed = true}
+	ui.dropdown(&c, 7, 5, 82, 120, 18, names, 0, &clip)
+	ui.overlays(&c)
+	testing.expect_value(t, c.open_id, 7)
+	c.pointer = {x = 20, y = 95}
+	ui.dropdown(&c, 7, 5, 40, 120, 18, names, 0, &clip)   // scrolled up
+	ui.overlays(&c)
+	testing.expect(t, c.open_id == 7 && fb[(40 + 18 + 5) * W + 20] != 0, "its list shows")
+	for _ in 0 ..< 2 {   // scrolled out again: it shuts and lets the pointer go
+		ui.dropdown(&c, 7, 5, 82, 120, 18, names, 0, &clip)
+		ui.overlays(&c)
+	}
+	testing.expect(t, c.open_id == 0 && !ui.menu_held(&c), "shut")
+}

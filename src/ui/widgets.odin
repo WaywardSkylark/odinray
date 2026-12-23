@@ -83,7 +83,7 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 	row_h := ROW_H
 	list := dropdown_list_rect(c, o)
 	if list.w <= 0 || list.h <= 0 {   // nothing to see, so nothing to hold the pointer
-		menu_close(c)
+		if !opened do menu_close(c)   // just opened: its page may scroll it into view for the next frame
 		return
 	}
 	draw_bevel(c, list, list, COLORS.field, false)
