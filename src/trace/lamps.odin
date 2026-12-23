@@ -274,6 +274,10 @@ emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Fl
 	// The scene BVH/CSG test knows every occluder. If the nearest hit is the emitter itself,
 	// it is not an occluder; compare its distance with a direct emitter hit.
 	count_ray(.Shadow)
+	if !fs.has_csg {   // anything before the emitter's own surface
+		eh, eok := hit_flat(emitter, Ray{o, d}, 1e-4)
+		return blocked(fs, Ray{o, d}, (min(distance, eh.t) if eok else distance) - 1e-4)
+	}
 	h, ok := hit_copy(fs, Ray{o, d}, 1e-4)
 	if !ok || h.t >= distance - 1e-4 do return false
 	eh, eok := hit_flat(emitter, Ray{o, d}, 1e-4)
@@ -434,6 +438,10 @@ direct_lamps :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng) -> Vec3 {
 lamp_vis :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32) -> Vec3 {
 	vis := Vec3{1, 1, 1}
 	if fs.no_shadows do return vis
+	if !fs.has_glass {
+		count_ray(.Shadow)
+		return {} if blocked(fs, Ray{o, d}, distance - 1e-4) else vis
+	}
 	from, left := o, distance
 	for _ in 0 ..< 4 {
 		count_ray(.Shadow)

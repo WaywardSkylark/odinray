@@ -52,43 +52,6 @@ mesh_tri_bounds :: proc(t: Mesh_Tri) -> AABB {
 }
 
 @(private)
-mesh_bvh_build :: proc(tris: []Mesh_Tri, order: []int, start, end: int, out: ^[dynamic]BVH_Node) -> int {
-	lo := Vec3{1e30, 1e30, 1e30}
-	hi := Vec3{-1e30, -1e30, -1e30}
-	for k in start ..< end {
-		b := mesh_tri_bounds(tris[order[k]])
-		lo = {min(lo.x, b.min.x), min(lo.y, b.min.y), min(lo.z, b.min.z)}
-		hi = {max(hi.x, b.max.x), max(hi.y, b.max.y), max(hi.z, b.max.z)}
-	}
-	self := len(out^)
-	append(out, BVH_Node{min = lo, max = hi, left = -1, right = -1, start = start, count = end - start})
-	if end - start <= 8 do return self
-	axis := 0
-	size := hi - lo
-	if size.y > size.x do axis = 1
-	if size.z > size[axis] do axis = 2
-	split := (lo[axis] + hi[axis]) * 0.5
-	left_i, right_i := start, end - 1
-	for left_i <= right_i {
-		a := tris[order[left_i]]
-		ca := (a.v0[axis] + a.v1[axis] + a.v2[axis]) / 3
-		if ca < split {
-			left_i += 1
-		} else {
-			order[left_i], order[right_i] = order[right_i], order[left_i]
-			right_i -= 1
-		}
-	}
-	mid := left_i
-	if mid == start || mid == end do mid = (start + end) / 2
-	left := mesh_bvh_build(tris, order, start, mid, out)
-	right := mesh_bvh_build(tris, order, mid, end, out)
-	out^[self].left = left
-	out^[self].right = right
-	return self
-}
-
-@(private)
 build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g := new(Mesh_Geometry)
 	pts := scene.mesh_points(m^)   // the animation frame on show
@@ -153,7 +116,10 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	delete(smooth)
 	if len(g.tris) > 0 {
 		bvh_dyn: [dynamic]BVH_Node
-		_ = mesh_bvh_build(g.tris, g.order, 0, len(g.tris), &bvh_dyn)
+		boxes := make([]AABB, len(g.tris))
+		defer delete(boxes)
+		for &t, i in g.tris do boxes[i] = mesh_tri_bounds(t)
+		_ = build_tree(boxes, g.order, 0, len(g.tris), 8, &bvh_dyn)
 		g.bvh = bvh_dyn[:]
 		for t in g.tris {
 			b := mesh_tri_bounds(t)
@@ -227,24 +193,19 @@ own_meshes :: proc(fs: ^Flat_Scene, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cach
 }
 
 
+// The nearest triangle a ray (in the model's own space) meets from t_min on and before t_max, and
+// where on it; -1 for none. With `any` the first one found will do.
 @(private)
-hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	g := sh.mesh
-	if g == nil || len(g.tris) == 0 do return {}, false
-	lr := to_local(sh, r)
-	best := f32(1e30)
-	best_tri := -1
-	bu, bv := f32(0), f32(0)
-	stack: [64]int
-	sp := 0
-	if len(g.bvh) > 0 { stack[0] = 0; sp = 1 }
-	for sp > 0 {
-		sp -= 1
-		node := g.bvh[stack[sp]]
-		if !aabb_hit(AABB{node.min, node.max}, lr, best) do continue
+mesh_walk :: proc(g: ^Mesh_Geometry, lr: Ray, t_min, t_max: f32, any := false) -> (best: f32, best_tri: int, bu, bv: f32) {
+	best, best_tri = t_max, -1
+	b := box_ray(lr)
+	walk: Walk = ---
+	walk_start(&walk, g.bvh, b, best)
+	for {
+		node := &g.bvh[walk_next(&walk, best) or_break]
 		if node.left < 0 {
 			for k in node.start ..< node.start + node.count {
-				tri := g.tris[g.order[k]]
+				tri := &g.tris[g.order[k]]
 				e1 := tri.v1 - tri.v0; e2 := tri.v2 - tri.v0
 				pv := maths.cross(lr.dir, e2)
 				det := dot(e1, pv)
@@ -267,13 +228,22 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 						if (alpha >= g.cutoffs[grp]) if above else (alpha < g.cutoffs[grp]) do continue
 					}
 					best = t; best_tri = g.order[k]; bu = u; bv = v
+					if any do return
 				}
 			}
-		} else if sp + 2 <= len(stack) {
-			stack[sp] = node.left; sp += 1
-			stack[sp] = node.right; sp += 1
+		} else {
+			walk_into(&walk, g.bvh, node, b, best)
 		}
 	}
+	return
+}
+
+@(private)
+hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	g := sh.mesh
+	if g == nil || len(g.tris) == 0 do return {}, false
+	lr := to_local(sh, r)
+	best, best_tri, bu, bv := mesh_walk(g, lr, t_min, 1e30)
 	if best_tri < 0 do return {}, false
 	tri := g.tris[best_tri]
 	w := 1 - bu - bv
