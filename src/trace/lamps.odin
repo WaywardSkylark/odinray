@@ -53,6 +53,7 @@ direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: 
 		d := math.sqrt(d2)
 		axis := to / d
 		cos_alpha := math.sqrt(max(0, 1 - (radius * radius) / d2))
+		maths.rng_pair(rng)
 		u := maths.rng_f32(rng)
 		phi := 2 * math.PI * maths.rng_f32(rng)
 		cos_theta := 1 - u * (1 - cos_alpha)
@@ -96,7 +97,9 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		side_half := math.PI * R * h
 		// `area` is one over the chance of picking a point, so it is the area of everything that
 		// can be picked, whichever part this sample landed on.
-		if maths.rng_f32(rng) * (cap_area + side_half) < cap_area {
+		in_cap := maths.rng_f32(rng) * (cap_area + side_half) < cap_area
+		maths.rng_pair(rng)
+		if in_cap {
 			a := maths.rng_f32(rng) * 2 * math.PI
 			rr := R * math.sqrt(maths.rng_f32(rng))
 			local = Vec3{rr * math.cos(a), up * half, rr * math.sin(a)}
@@ -152,6 +155,10 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 				(maths.rng_f32(rng) * 2 - 1) * h.y,
 				(maths.rng_f32(rng) * 2 - 1) * h.z,
 			}
+			if rng.spread {   // the two that count from one pair
+				maths.rng_pair(rng)
+				for k in 1 ..= 2 do local[(axis + k) % 3] = (maths.rng_f32(rng) * 2 - 1) * h[(axis + k) % 3]
+			}
 			local[axis] = h[axis] * sign
 			normal[axis] = sign
 			area = visible_area
@@ -164,6 +171,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 	// Further out to the side the slope shows too, and the general sampler below handles it.
 	if sh.kind == .Cone && lp.y <= -half && lp.x * lp.x + lp.z * lp.z <= math.pow(sh.params.x * (half - lp.y) / sh.params.y, 2) {
 		R := sh.params.x
+		maths.rng_pair(rng)
 		a := maths.rng_f32(rng) * 2 * math.PI
 		rr := R * math.sqrt(maths.rng_f32(rng))
 		local = Vec3{rr * math.cos(a), -half, rr * math.sin(a)}
@@ -199,12 +207,15 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		h := sh.params.y
 		side := 2 * math.PI * r * h
 		caps := 2 * math.PI * r * r
-		if maths.rng_f32(rng) * (side + caps) < side {
+		on_side := maths.rng_f32(rng) * (side + caps) < side
+		if on_side {
+			maths.rng_pair(rng)
 			a := maths.rng_f32(rng) * 2 * math.PI
 			local = Vec3{r * math.cos(a), (maths.rng_f32(rng) - 0.5) * h, r * math.sin(a)}
 			normal = Vec3{math.cos(a), 0, math.sin(a)}
 		} else {
 			up := 1 if maths.rng_f32(rng) < 0.5 else -1
+			maths.rng_pair(rng)
 			a := maths.rng_f32(rng) * 2 * math.PI
 			rr := r * math.sqrt(maths.rng_f32(rng))
 			local = Vec3{rr * math.cos(a), f32(up) * h * 0.5, rr * math.sin(a)}
@@ -217,7 +228,9 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		slant := math.sqrt(R * R + h * h)
 		side := math.PI * R * slant
 		base := math.PI * R * R
-		if maths.rng_f32(rng) * (side + base) < side {
+		on_side := maths.rng_f32(rng) * (side + base) < side
+		maths.rng_pair(rng)
+		if on_side {
 			// Area-uniform on the side: radius grows as sqrt(u).
 			u := math.sqrt(maths.rng_f32(rng))
 			a := maths.rng_f32(rng) * 2 * math.PI
@@ -233,6 +246,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 	case .Torus:
 		R := sh.params.x
 		r := sh.params.y
+		maths.rng_pair(rng)
 		a := maths.rng_f32(rng) * 2 * math.PI
 		v := (maths.rng_f32(rng) * 2 - 1) * math.PI
 		// Rejection makes the u,v samples area-uniform on the tube.

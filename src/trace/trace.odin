@@ -209,6 +209,7 @@ PassJob :: struct {
 	live:  ^u64,   // the renderer's current token; workers load it atomically
 	pass:  int,
 	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
+	pixel_seed: u64,   // the same in every full pass: a pixel's passes are spread together
 	sample: int,  // full-sample index, for the low-discrepancy sun disk
 	block: int,
 	total: int,

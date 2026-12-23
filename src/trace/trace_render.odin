@@ -83,6 +83,7 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job.pass = index
 	job.block = block
 	job.seed = hash3(r.seed, u64(index), 0) if block > 1 else hash3(r.seed, u64(r.full_samples), 1)
+	job.pixel_seed = hash3(r.seed, 0, 2)
 	job.sample = index if block > 1 else r.full_samples
 	job.total = tx * ty
 	job.refs = 1
@@ -138,7 +139,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 		for y in y0 ..< y1 {
 			if sync.atomic_load(job.live) != job.token do return
 			for x in x0 ..< x1 {
-				rng := maths.rng_seed(hash3(job.seed, u64(x), u64(y)))
+				rng := maths.rng_spread(hash3(job.pixel_seed, u64(x), u64(y)), u32(job.sample))
 				jx := f32(x) + maths.rng_f32(&rng)
 				jy := f32(y) + maths.rng_f32(&rng)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)

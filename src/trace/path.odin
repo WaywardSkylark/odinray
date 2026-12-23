@@ -108,7 +108,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	// four-way cosine version; the one object bounce is taken only if still allowed.
 	lit := Vec3{}
 	if fs.has_sun && dot(n, fs.sun_dir) > 0 {
-		sun := sun_sample(fs, sample)
+		sun := sun_sample(fs, sample, rng)
 		nl := dot(n, sun)
 		if nl > 0 {
 			vis := shadow_vis(fs, h.point, sn, eps, sun)
@@ -128,6 +128,10 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		// still walks the hemisphere in a low-discrepancy order.
 		u1 = u1 * 0.75 + maths.rng_f32(rng) * 0.25
 		u2 = u2 * 0.75 + maths.rng_f32(rng) * 0.25
+		if rng.spread {
+			maths.rng_pair(rng)
+			u1, u2 = maths.rng_f32(rng), maths.rng_f32(rng)
+		}
 		bounce := cosine_dir(n, u1, u2)
 		out += h.color * trace_path(fs, Ray{h.point + n * eps, bounce}, rng, sample, depth + 1, false)
 	}
@@ -169,7 +173,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 			// The cartoon look: the same lights as below, added up first and then cut into steps.
 			lit := Vec3{}
 			if fs.has_sun && dot(n, fs.sun_dir) > 0 {
-				sun := sun_sample(fs, sample)
+				sun := sun_sample(fs, sample, rng)
 				if nl := dot(n, sun); nl > 0 do lit += fs.sun_color * nl * shadow_vis(fs, h.point, sn, eps, sun)
 			}
 			lit += sky_diffuse(fs, n)
@@ -185,7 +189,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 			break
 		}
 		if fs.has_sun && h.transmission <= 0 && h.metal <= 0 && dot(n, fs.sun_dir) > 0 {
-			sun := sun_sample(fs, sample)
+			sun := sun_sample(fs, sample, rng)
 			nl := dot(n, sun)
 			if nl > 0 {
 				vis := shadow_vis(fs, h.point, sn, eps, sun)

@@ -17,10 +17,16 @@ length    :: proc(a: Vec3) -> f32     { return linalg.length(a) }
 normalize :: proc(a: Vec3) -> Vec3    { return linalg.normalize(a) }
 
 // One of these per worker thread: a shared random state costs most of the speed.
-Rng :: struct { state: u64 }
+Rng :: struct {
+	state:  u64,
+	spread: bool,   // evenly spread over the passes instead of white noise: see spread.odin
+	half:   bool,   // second is still to be given
+	index:  u32,
+	second: f32,
+}
 
 rng_seed :: proc(seed: u64) -> Rng {
-	r := Rng{seed * 0x9E3779B97F4A7C15 + 0xD1B54A32D192ED03}
+	r := Rng{state = seed * 0x9E3779B97F4A7C15 + 0xD1B54A32D192ED03}
 	_ = rng_u32(&r)
 	return r
 }
@@ -35,7 +41,7 @@ rng_u32 :: proc(r: ^Rng) -> u32 {   // xorshift64*
 }
 
 // In [0, 1).
-rng_f32 :: proc(r: ^Rng) -> f32 { return f32(rng_u32(r) >> 8) / f32(1 << 24) }
+rng_f32 :: proc(r: ^Rng) -> f32 { return spread_f32(r) if r.spread else f32(rng_u32(r) >> 8) / f32(1 << 24) }
 
 // Linear light to an sRGB byte.
 to_srgb8 :: proc "contextless" (v: f32) -> u32 {
