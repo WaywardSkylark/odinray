@@ -160,6 +160,84 @@ light_bake_level_room_bakes_and_reads_back :: proc(t: ^testing.T) {
 	testing.expect(t, os.exists(strings.concatenate({root, "/baked-a/room/lightmap_0000.tga"}, context.temp_allocator)), "q3map2 wrote lightmap_0000.tga from the baked BSP")
 }
 
+// Boxes whose sides q3map2 rounds into them, by 0.05 of a unit, are lit all over in a baked level; and the
+// bots' .aas belongs to the finished .bsp: the game compares its checksum.
+@(test)
+baked_quake3_level_has_no_black_walls_and_keeps_its_bots :: proc(t: ^testing.T) {
+	if quake.find_q3map2_bin() == "" do return
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	for &n in s.nodes do n.hidden = true
+	h: scene.History
+	defer scene.history_destroy(&h)
+	white := scene.add_material(&s, scene.Material{color = {0.8, 0.8, 0.8}, roughness = 0.85})
+	_ = scene.add_room_node(&s, &h, {0, 0, 0}, white)
+	for at in ([]scene.Vec3{{-1.2, 0.8, 0.5}, {1.2, 0.8, -0.5}}) do scene.add_node(&s, "Box", scene.Shape(scene.Box{size = {1.2, 1.2, 1.2}}), at, white)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	root := test_temp_path(t, "odinray-black-walls")
+	b := Bake_Test{baker = trace.bake_prepare(&s, 8)}
+	defer trace.bake_free(b.baker)
+	out := strings.concatenate({root, "/room.bsp"}, context.temp_allocator)
+	ok, msg := quake3.export_level(&lvl, out, "", .Quake3, nil, {bake = bake_with_tracer, user = &b})
+	testing.expectf(t, ok, "baked export: %s", msg)
+	delete(msg)
+	data, err := os.read_entire_file(out, context.temp_allocator)
+	if !testing.expect(t, err == nil, "the level") do return
+	texels, _, found, why := quake3.lightmap_texels(data)
+	defer delete(texels)
+	testing.expectf(t, found, "%s", why)
+	light := lightmap_lump(out)
+	sides, black := 0, 0
+	for x in texels {
+		p := x.point
+		if !x.inside || abs(x.normal.y) > 0.5 || abs(p.y - 0.8) > 0.55 || max(abs(p.x), abs(p.z)) > 1.9 do continue   // the boxes' sides
+		sides += 1
+		at := (x.page * 128 * 128 + x.y * 128 + x.x) * 3
+		if light[at] == 0 && light[at + 1] == 0 && light[at + 2] == 0 do black += 1
+	}
+	testing.expectf(t, sides > 20 && black == 0, "%d of %d texels on the boxes' sides are black", black, sides)
+
+	aas, aas_err := os.read_entire_file(strings.concatenate({root, "/room.aas"}, context.temp_allocator), context.temp_allocator)
+	if aas_err != nil do return   // no bspc here
+	stored: u32
+	for k in 0 ..< 4 do stored |= u32(aas[8 + k] ~ u8(k * 119)) << uint(8 * k)   // the header is scrambled from here on
+	testing.expect_value(t, stored, block_checksum(data))
+}
+
+// Quake III's checksum of a file: its MD4 (RFC 1320), the four words folded into one.
+@(private = "file")
+block_checksum :: proc(data: []u8) -> u32 {
+	padded := make([dynamic]u8, 0, len(data) + 72, context.temp_allocator)
+	append(&padded, ..data)
+	append(&padded, 0x80)
+	for len(padded) % 64 != 56 do append(&padded, 0)
+	for k in 0 ..< 8 do append(&padded, u8(u64(len(data)) * 8 >> uint(8 * k)))
+	h := [4]u32{0x67452301, 0xefcdab89, 0x98badcfe, 0x10325476}
+	order := [3][16]int{
+		{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15},
+		{0, 4, 8, 12, 1, 5, 9, 13, 2, 6, 10, 14, 3, 7, 11, 15},
+		{0, 8, 4, 12, 2, 10, 6, 14, 1, 9, 5, 13, 3, 11, 7, 15},
+	}
+	turns := [3][4]uint{{3, 7, 11, 19}, {3, 5, 9, 13}, {3, 9, 11, 15}}
+	adds := [3]u32{0, 0x5a827999, 0x6ed9eba1}
+	for at := 0; at < len(padded); at += 64 {
+		a, b, c, d := h[0], h[1], h[2], h[3]
+		for r in 0 ..< 3 do for i in 0 ..< 16 {
+			f := (b & c) | (~b & d)
+			if r == 1 do f = (b & c) | (b & d) | (c & d)
+			if r == 2 do f = b ~ c ~ d
+			w: u32
+			for k in 0 ..< 4 do w |= u32(padded[at + order[r][i] * 4 + k]) << uint(8 * k)
+			sum := a + f + w + adds[r]
+			turn := turns[r][i % 4]
+			a, b, c, d = d, sum << turn | sum >> (32 - turn), b, c
+		}
+		h += {a, b, c, d}
+	}
+	return h[0] ~ h[1] ~ h[2] ~ h[3]
+}
+
 // A lamp's Quake light follows its glowing area as well as its emission, as the raytracer's light does.
 @(test)
 lamp_light_follows_glowing_area :: proc(t: ^testing.T) {

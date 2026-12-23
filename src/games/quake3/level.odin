@@ -118,6 +118,9 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if baker.bake != nil {
 		if progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
 		if baked, why := bake_lightmaps(bsp_data, baker); !baked do return false, why
+		// bspc puts the checksum of the level it reads into the .aas; the game wants the finished level's
+		stage_bsp, _ := filepath.join({stage, bsp_rel}, context.temp_allocator)
+		if os.write_entire_file(stage_bsp, bsp_data) != nil do return false, fmt.aprintf("could not write %s", stage_bsp)
 	}
 	bsp_out, _ := filepath.join({out_dir, bsp_file}, context.temp_allocator)
 	if os.write_entire_file(bsp_out, bsp_data) != nil {

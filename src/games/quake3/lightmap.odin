@@ -13,6 +13,7 @@ import "src:scene"
 LIGHTMAP_SIZE :: 128
 LIGHTMAP_LUMP :: 14
 @(private = "file") LIGHTMAP_BYTES :: LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3
+@(private = "file") OFF_WALL :: f32(0.125)   // Quake units: q3map2 rounds corners to 1/8, which moves a wall up to 0.11 into its shape, where no light comes
 @(private = "file") PATCH_LM_SEGMENTS :: 8   // per 3x3 block of a curved patch
 
 // One lightmap texel to bake: which page and pixel, and the point and normal it shows, in odinray
@@ -171,7 +172,7 @@ bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, m
 	defer delete(normals)
 	defer delete(colors)
 	for t, i in texels {
-		points[i] = t.point
+		points[i] = t.point + t.normal * (OFF_WALL / quake.Q1_SCALE)
 		normals[i] = t.normal
 	}
 	if !baker.bake(baker.user, points, normals, colors) do return false, fmt.aprintf("export canceled")
