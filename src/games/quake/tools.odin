@@ -279,7 +279,7 @@ find_bspc_bin :: proc() -> string {
 // Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
 // under root/<baseq3 or baseoa>/; map_rel and bsp_rel are relative to root. The returned BSP
 // data is owned by the caller. On failure message is a short plain error, also owned by the caller.
-compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil, extra_steps := 0, model_lightmaps := false) -> (bsp: []u8, ok: bool, message: string) {
+compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil, model_lightmaps := false, bake := false) -> (bsp: []u8, ok: bool, message: string) {
 	q3map2 := find_q3map2_bin()
 	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
@@ -297,7 +297,7 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 	for step, k in steps {
 		if progress != nil {
 			labels := [3]string{"qbsp", "vis", "light"}
-			if !progress(k + 1, len(steps) + extra_steps, labels[k]) do return nil, false, fmt.aprintf("export canceled")
+			if !progress(k + 1, len(steps) + int(bake), labels[k]) do return nil, false, fmt.aprintf("export canceled")
 		}
 		args := make([dynamic]string, context.temp_allocator)
 		append(&args, ..common[:])
@@ -310,6 +310,8 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 			// Its Q3 point-light unit is a little dimmer than the shared light value's odinray
 			// brightness, so scale point lights to land a lit room on the Normal render's level.
 			append(&args, "-pointscale", "1.05")
+			// Else evenly lit surfaces share one texel, whichever way they face, and it can hold the light of one only.
+			if bake do append(&args, "-nocollapse")
 		}
 		append(&args, step.target)
 		if tool_ok, tool_msg := run_tool(q3map2, "q3map2", args[:], root); !tool_ok do return nil, false, tool_msg

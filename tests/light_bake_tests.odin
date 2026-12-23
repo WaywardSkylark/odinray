@@ -2,7 +2,9 @@
 // Lightmaps baked by odinray's raytracer for Quake III Arena and OpenArena levels.
 package tests
 
+import "core:fmt"
 import "core:math"
+import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -205,4 +207,72 @@ light_bake_stops_when_the_export_is_canceled :: proc(t: ^testing.T) {
 	ok := app.bake_glue(&glue, points, normals, out)
 	testing.expect(t, !ok, "the bake reports it was stopped")
 	testing.expectf(t, time.tick_since(start) < 3 * time.Second, "and stops within a moment: %v", time.tick_since(start))
+}
+
+// Baked light is a surface's own: q3map2 lets evenly lit surfaces share one texel, also when they face
+// different ways, which would then all show the light of one of them.
+@(test)
+baked_surfaces_do_not_share_their_light :: proc(t: ^testing.T) {
+	if quake.find_q3map2_bin() == "" {
+		fmt.println("note: q3map2 not found in tools/bin; skipping the shared light test")
+		return
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {12, 0.5, 12}}), {0, -0.25, 0}, mat)
+	scene.add_node(&s, "Box 1", scene.Shape(scene.Box{size = {1, 2, 1}}), {-2.5, 1, 0}, mat)
+	scene.add_node(&s, "Box 2", scene.Shape(scene.Box{size = {1, 2, 1}}), {2.5, 1, 1}, mat)
+	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {0, 0.75, 4}, mat)
+	SUN :: scene.Vec3{0.6, 0.8, 0}
+	append(&s.lights, scene.Light{dir = SUN, color = {1, 1, 1}})
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	light :: proc(n: scene.Vec3) -> scene.Vec3 { return scene.Vec3(0.05 + 0.5 * max(linalg.dot(n, SUN), 0)) }
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for n, i in normals do out[i] = light(n)
+		return true
+	}
+	root := test_temp_path(t)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	path := strings.concatenate({root, "/shared.bsp"}, context.temp_allocator)
+	ok, message := quake3.export_level(&lvl, path, "", .Quake3, nil, levels.Lightmap_Baker{bake = bake})
+	defer delete(message)
+	if !testing.expectf(t, ok, "%s", message) do return
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	_, lumps, header := quake3.read_bsp_header(data)
+	if !testing.expect(t, err == nil && header, "a level") do return
+
+	number :: proc(data: []u8, at: int) -> f32 { return transmute(f32)quake.read_le32(data, at) }
+	Plane_Of :: struct { normal: scene.Vec3, distance: f32 }
+	owners := make(map[[3]int]Plane_Of, context.temp_allocator)
+	toward, away := 0, 0
+	for at := lumps[13].offset; at < lumps[13].offset + lumps[13].length; at += 104 {
+		first, count, page := int(quake.read_le32(data, at + 12)), int(quake.read_le32(data, at + 16)), int(i32(quake.read_le32(data, at + 28)))
+		if page < 0 || quake.read_le32(data, at + 8) != 1 do continue
+		lo, hi: [2]f32 = SIZE, 0
+		plane: Plane_Of
+		for v in first ..< first + count {
+			p := lumps[10].offset + v * 44
+			st := [2]f32{number(data, p + 20), number(data, p + 24)} * SIZE
+			lo, hi = linalg.min(lo, st), linalg.max(hi, st)
+			plane.normal = {number(data, p + 28), number(data, p + 32), number(data, p + 36)}
+			plane.distance = linalg.dot(plane.normal, scene.Vec3{number(data, p), number(data, p + 4), number(data, p + 8)})
+		}
+		testing.expectf(t, hi.x - lo.x > 0.5 && hi.y - lo.y > 0.5, "a surface has texels of its own: %v to %v", lo, hi)
+		for y in int(lo.y) ..= int(hi.y) do for x in int(lo.x) ..= int(hi.x) {
+			other, had := owners[{page, x, y}]
+			if had do testing.expectf(t, linalg.dot(other.normal, plane.normal) > 0.999 && abs(other.distance - plane.distance) < 0.1, "a texel of two planes: %v and %v", other, plane)
+			owners[{page, x, y}] = plane
+		}
+		facing := quake.from_quake_dir(plane.normal)
+		want := levels.lightmap_rgb(light(facing))
+		mid := (lo + hi) / 2
+		got := data[lumps[14].offset + page * SIZE * SIZE * 3 + (int(mid.y) * SIZE + int(mid.x)) * 3]
+		testing.expectf(t, abs(int(got) - int(want.x)) <= 2, "facing %v it has the light of that way: %d, want %d", facing, got, want.x)
+		if facing.x > 0.9 do toward += 1
+		if facing.x < -0.9 do away += 1
+	}
+	testing.expectf(t, toward >= 2 && away >= 2, "both boxes' sides are there: %d to the sun, %d from it", toward, away)
 }
