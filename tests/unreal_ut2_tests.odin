@@ -5,6 +5,7 @@
 package tests
 
 import "core:math"
+import "core:math/linalg"
 import "core:os"
 import "core:strings"
 import "core:testing"
@@ -493,4 +494,125 @@ ut2_map_no_collision_is_seen_and_walked_through :: proc(t: ^testing.T) {
 	unit := maths.length(scene.Vec3(U({1, 0, 0}) - U({0, 0, 0})))
 	area /= unit * unit
 	testing.expectf(t, abs(area - (4 * 4 + 4 - 1)) < 0.05, "its faces but for the part in the solid box: %v", area)
+}
+
+// A model that can't be made of brushes is a mesh in the map: it reads back in its place, every triangle
+// is in one leaf of the collision tree inside its boxes, and its corners have the baker's light.
+@(test)
+ut2_map_keeps_an_open_model_as_a_mesh :: proc(t: ^testing.T) {
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for &c in out do c = {1, 0.5, 0.25}
+		return true
+	}
+	for solid in ([]bool{true, false}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		scene.add_material(&s, {color = {0.7, 0.2, 0.2}, roughness = 1})
+		_ = scene.add_node(&s, "Floor", scene.Shape(scene.Box{{8, 0.5, 8}}), {0, -0.5, 0}, 0)
+		pipe: scene.Mesh   // open at both ends
+		append(&pipe.groups, strings.clone("part"))
+		SIDES :: 24
+		for i in 0 ..< SIDES {
+			angle := f32(i) * math.TAU / SIDES
+			append(&pipe.positions, scene.Vec3{math.cos(angle), -1, math.sin(angle)}, scene.Vec3{math.cos(angle), 1, math.sin(angle)})
+		}
+		for i in u32(0) ..< SIDES {
+			j := (i + 1) % SIDES
+			_ = scene.mesh_add_face(&pipe, {2 * i, 2 * i + 1, 2 * j + 1, 2 * j}, nil, 0, true)
+		}
+		id := scene.add_node(&s, "Pipe", scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, pipe)}), {2, 1, 3}, 0)
+		if !solid do scene.find_node(&s, id).game_surface = .No_Collision
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		testing.expectf(t, strings.contains(lvl.skipped_message, "Pipe"), "a game without meshes names it: %s", lvl.skipped_message)
+		data, done := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake})
+		testing.expect(t, done && lvl.props_written == 1 && lvl.skipped_message == "", "UT2004 has it")
+
+		out, read, message := unreal.read_map_level(data)
+		defer levels.destroy_imported_level(&out)
+		defer delete(message)
+		testing.expectf(t, read, "%s", message)
+		found := false
+		for m in out.models do if m.name == "OdinMesh0" {
+			found = true
+			lo, hi := scene.Vec3(1e9), scene.Vec3(-1e9)
+			for v in m.positions do lo, hi = linalg.min(lo, v), linalg.max(hi, v)
+			testing.expectf(t, linalg.length(lo - {1, 0, 2}) < 0.02 && linalg.length(hi - {3, 2, 4}) < 0.02, "in its place: %v %v", lo, hi)
+			for f in m.faces {
+				a, b, c := m.positions[m.corners[f.first].vertex], m.positions[m.corners[f.first + 1].vertex], m.positions[m.corners[f.first + 2].vertex]
+				n, mid := linalg.cross(b - a, c - a), (a + b + c) / 3 - {2, 1, 3}
+				if !testing.expect(t, linalg.dot(n, scene.Vec3{mid.x, 0, mid.z}) > 0, "its faces look outwards") do break
+			}
+		}
+		testing.expect(t, found, "the mesh reads back")
+
+		p, ok := open_map(t, data)
+		defer unreal.destroy_package(&p)
+		if !ok do return
+		e := unreal.find_export(&p, "StaticMesh", "OdinMesh0")
+		mesh, mok := unreal.read_static_mesh(&p, e)
+		testing.expect(t, mok && len(mesh.indices) == 48 * 3, "its triangles")
+		points, tris := len(mesh.positions), len(mesh.indices) / 3
+		// what follows the triangles, counted from the end: unknown, name, physics, format; the editor's
+		// triangles; then the collision triangles and the boxes
+		r := unreal.Reader{data = p.data[:e.offset + e.size], at = e.offset + e.size - 10 - tris * 84 - len_index(tris) - 4}
+		testing.expect_value(t, int(unreal.r_u32(&r)), e.offset + e.size - 10)
+		testing.expect_value(t, unreal.r_index(&r), tris)
+		r.at -= len_index(tris) + 4 + tris * 8
+		corners := make([][3]int, tris, context.temp_allocator)
+		for &c in corners {
+			c = {int(unreal.r_u16(&r)), int(unreal.r_u16(&r)), int(unreal.r_u16(&r))}
+			testing.expect(t, unreal.r_u16(&r) == 0 && max(c.x, c.y, c.z) < points, "a triangle of the mesh")
+		}
+		boxes := 31   // 48 triangles, halved until 5 or fewer: 16 leaves
+		r.at = e.offset + e.size - 10 - tris * 84 - len_index(tris) - 4 - tris * 8 - len_index(tris) - boxes * 32 - 1
+		testing.expect_value(t, unreal.r_index(&r), boxes)
+		Box :: struct { lo, hi: [3]f32, leaf: bool, a, b: int }
+		tree := make([]Box, boxes, context.temp_allocator)
+		for &b in tree do b = {unreal.r_vec(&r), unreal.r_vec(&r), unreal.r_u32(&r) == 1, int(unreal.r_u16(&r)), int(unreal.r_u16(&r))}
+		in_leaves := make([]int, tris, context.temp_allocator)
+		inside :: proc(lo, hi: [3]f32, b: Box) -> bool { return linalg.min(lo, b.lo) == b.lo && linalg.max(hi, b.hi) == b.hi }
+		for b, i in tree {
+			if !b.leaf {
+				if !testing.expect(t, b.a > i && b.b == b.a + 1 && b.b < boxes, "two boxes after their parent") do return
+				testing.expect(t, inside(tree[b.a].lo, tree[b.a].hi, b) && inside(tree[b.b].lo, tree[b.b].hi, b), "inside it")
+				continue
+			}
+			if !testing.expect(t, b.a >= 1 && b.a <= 5 && b.b + b.a <= tris, "a leaf of one to five") do return
+			for k in b.b ..< b.b + b.a {
+				in_leaves[k] += 1
+				for v in corners[k] do testing.expect(t, inside(mesh.positions[v], mesh.positions[v], b), "its triangle inside its box")
+			}
+		}
+		for n in in_leaves do testing.expect_value(t, n, 1)
+
+		_, lr := unreal.export_props(&p, unreal.find_export(&p, "StaticMeshInstance", "StaticMeshInstance0"))
+		testing.expect_value(t, unreal.r_index(&lr), points)
+		want := levels.lightmap_rgb({1, 0.5, 0.25})
+		testing.expect(t, unreal.r_u8(&lr) == want.r && unreal.r_u8(&lr) == want.g && unreal.r_u8(&lr) == want.b, "the baker's light")
+		actor, _ := unreal.export_props(&p, unreal.find_export(&p, "StaticMeshActor", "StaticMeshActor0"))
+		testing.expect(t, (unreal.prop_find(actor, "bCollideActors") == nil) == solid, "No collision is told to the game")
+	}
+}
+
+@(private = "file")
+len_index :: proc(v: int) -> int { return 1 if v < 0x40 else 2 }
+
+// A model with no file, and one no game can place, are named, not written.
+@(test)
+ut2_map_names_the_models_it_has_not :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	scene.add_material(&s, {color = {0.7, 0.2, 0.2}, roughness = 1})
+	_ = scene.add_node(&s, "Floor", scene.Shape(scene.Box{{8, 0.5, 8}}), {0, -0.5, 0}, 0)
+	broken := scene.mesh_box({1, 1, 1})
+	broken.positions[0].x = math.nan_f32()
+	_ = scene.add_node(&s, "Broken", scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, broken)}), {2, 1, 3}, 0)
+	_ = scene.add_node(&s, "Gone", scene.Shape(scene.Mesh_Ref{mesh = 99}), {2, 1, 3}, 0)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	_, done := unreal.write_ut2(&lvl, "DM-Test")
+	testing.expect(t, done && lvl.props_written == 0, "written without them")
+	for part in ([]string{"Broken (it has a broken point)", "Gone (its model is missing)"}) do testing.expectf(t, strings.contains(lvl.skipped_message, part), "%q is in %q", part, lvl.skipped_message)
+	testing.expect(t, lvl.have_bounds && lvl.hi.x < 100, "and without them in its size")
 }

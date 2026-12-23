@@ -647,9 +647,10 @@ below for what goes in it.
   Arena and OpenArena water and slick. The export says which it left out.
 - **Models** go into every game's level as walls. Each loose piece of a model has to be closed (no
   holes in its skin), with its faces looking outwards. A piece that bends inwards is cut into convex
-  parts, up to 64, and a model has up to 256 parts of up to 64 sides each. Quake III Arena
-  and OpenArena take a model that doesn't fit as it is, with its triangles stopping players; the
-  other games leave it out, and the export names it and says why. A model's walls take its material's colour, not its own pictures.
+  parts, up to 64, and a model has up to 256 parts of up to 64 sides each. Quake III Arena,
+  OpenArena and UT2004 (its `.ut2`, not its `.t3d`) take a model that doesn't fit as it is, with its
+  triangles stopping players; the other games leave it out, and the export names it and says why. A model's walls take its material's colour or
+  pattern, laid as on walls, not its own pictures.
 
 **Export**:
 

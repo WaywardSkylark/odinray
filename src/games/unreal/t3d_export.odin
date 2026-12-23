@@ -238,6 +238,7 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game, starts, arrivals:
 	if none > 0 do append(&parts, fmt.tprintf("%d item%s this game has no pickup for", none, "" if none == 1 else "s"))
 	if lvl.have_sun && game == .UT99 do append(&parts, "the sun becomes the .unr's even light, without its shadows; the .t3d leaves it out")
 	else if lvl.have_sun do append(&parts, "the sun's light is in the .ut2; the .t3d leaves it out")
+	if n := lvl.props_written; n > 0 do append(&parts, fmt.tprintf("%d model%s in the .ut2 as a mesh; the .t3d leaves %s out", n, "" if n == 1 else "s", "it" if n == 1 else "them"))
 	if len(parts) == 0 do return ""
 	return strings.join(parts[:], "; ")
 }

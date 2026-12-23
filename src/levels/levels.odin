@@ -125,6 +125,7 @@ Level :: struct {
 	skipped:         Skipped_Counts,
 	skipped_message: string,
 	props:           [dynamic]Prop,
+	props_written:   int,   // of them, how many the export kept as they are
 	models_left_out: string,   // the part of it about models, for a game with a message of its own
 	terrain_prisms:  int,
 	asset_dir:       string,   // set by an export from the level's file name; see asset_dir()
@@ -138,6 +139,7 @@ Prop :: struct {
 	middle:   scene.Vec3,
 	material: int,
 	surface:  scene.Game_Surface,
+	skinned:  []bool,   // the faces with a picture of the model's own: they keep its places
 }
 
 destroy_level :: proc(l: ^Level) {
@@ -154,6 +156,7 @@ destroy_level :: proc(l: ^Level) {
 	for &p in l.props {
 		scene.mesh_destroy(&p.mesh)
 		delete(p.why)
+		delete(p.skinned)
 	}
 	delete(l.props)
 }
@@ -458,6 +461,14 @@ models_message :: proc(left_out: []string) -> string {
 	return fmt.aprintf("models left out: %s and %d more", names, len(left_out) - SHOWN)
 }
 
+// Name the models a game leaves out after all, in place of the ones that can't be solids.
+name_models_left_out :: proc(l: ^Level, left_out: []string) {
+	delete(l.models_left_out)
+	delete(l.skipped_message)
+	l.models_left_out = models_message(left_out)
+	l.skipped_message = skipped_message(l.skipped, l.models_left_out)
+}
+
 @(private)
 skipped_message :: proc(sk: Skipped_Counts, models := "") -> string {
 	parts: [dynamic]string
@@ -578,7 +589,13 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 					l.skipped.meshes += 1
 					why = fmt.tprintf("%s (%s)", n.name, why)
 					append(&left_out, why)
-					if model != nil do append(&l.props, make_prop(xf, model, mi, surface, why))
+					if model == nil {
+						append(&l.props, Prop{why = strings.clone(why)})
+					} else {
+						append(&l.props, make_prop(xf, model, mi, surface, why))
+						prop := &l.props[len(l.props) - 1]
+						for v in prop.mesh.positions do include_point(&l, prop.middle + v)
+					}
 				}
 				// a light inside its own solid would light nothing: over the model then
 				if emits {
