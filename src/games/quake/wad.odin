@@ -65,7 +65,7 @@ copy_lump_name :: proc(dst: []u8, name: string) {
 }
 
 @(private)
-append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: string, color: scene.Vec3, pal: Palette) {
+append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: string, color: scene.Vec3, pal: Palette, shades := 256) {
 	start := len(out)
 	name_buf: [Q1_WAD_MIPTEX_NAME]u8
 	copy_lump_name(name_buf[:], name)
@@ -81,7 +81,7 @@ append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: str
 		off += u32(size * size)
 	}
 	for o in offs do append_le32(out, o)
-	pixel := palette_index(color, pal)
+	pixel := palette_index(color, pal, shades)
 	for level in 0 ..< 4 {
 		size := Q1_MIPTEX_SIZE >> uint(level)
 		for _ in 0 ..< size * size do append(out, pixel)
@@ -91,7 +91,7 @@ append_miptex :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: str
 }
 
 @(private)
-append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: string, material: levels.Material, pal: Palette) {
+append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name: string, material: levels.Material, pal: Palette, shades: int) {
 	start := len(out)
 	name_buf: [Q1_WAD_MIPTEX_NAME]u8
 	copy_lump_name(name_buf[:], name)
@@ -110,7 +110,7 @@ append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name
 		size := [2]int{full.x >> uint(level), full.y >> uint(level)}
 		tile := levels.render_material_tile(material, size)
 		for i in 0 ..< size.x * size.y {
-			append(out, palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal))
+			append(out, palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal, shades))
 		}
 		delete(tile)
 	}
@@ -130,10 +130,11 @@ build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	append_le32(&out, 0)
 	for m, i in lvl.materials {
 		name := fmt.tprintf("mat%d", i)
+		shades := 256 if m.glows else Q1_FULLBRIGHT
 		if !levels.patterned(m) {
-			append_miptex(&out, &entries, name, m.color, pal)
+			append_miptex(&out, &entries, name, m.color, pal, shades)
 		} else {
-			append_miptex_tile(&out, &entries, name, m, pal)
+			append_miptex_tile(&out, &entries, name, m, pal, shades)
 		}
 	}
 	// The hollow sky seal needs its special "sky" texture present, not just named.

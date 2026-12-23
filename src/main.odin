@@ -348,8 +348,12 @@ export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, pr
 	if ok {
 		warning := export_marker_note(s, context.allocator)
 		rule: levels.Tile_Rule
-		for key, i in scene.LEVEL_GAME_KEYS do if key == game do rule = GAME_TEXTURES[i].tiles
-		for note in ([]string{levels.picture_note(&lvl, rule, context.temp_allocator), levels.graph_note(&lvl, rule, context.temp_allocator)}) do if note != "" {
+		colours := ""
+		for key, i in scene.LEVEL_GAME_KEYS do if key == game {
+			rule = GAME_TEXTURES[i].tiles
+			if hint, _ := game_folder_hint(i, game_dir); hint != "" do colours = fmt.tprintf("%s (--quake FOLDER): without its palette the colours are wrong in the game", hint)
+		}
+		for note in ([]string{colours, levels.picture_note(&lvl, rule, context.temp_allocator), levels.graph_note(&lvl, rule, context.temp_allocator)}) do if note != "" {
 			both := combine_export_message(note, warning, context.temp_allocator)
 			delete(warning)
 			warning = strings.clone(both)

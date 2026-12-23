@@ -77,7 +77,7 @@ prop_materials :: proc(l: ^Level, p: ^Prop) -> []int {
 picture_material :: proc(l: ^Level, material: int, id: u32) -> int {
 	base := l.materials[material] if material >= 0 && material < len(l.materials) else Material{color = {1, 1, 1}}
 	// a pattern the material has isn't seen through the picture
-	want := Material{color = base.color, transmission = base.transmission, metal = base.metal,
+	want := Material{color = base.color, transmission = base.transmission, metal = base.metal, glows = base.glows,
 		pattern = {kind = .Picture, picture = id, scale = 1}, model = true}
 	at, had := slice.linear_search(l.materials[:], want)
 	if !had {
