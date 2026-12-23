@@ -32,7 +32,8 @@ put_file :: proc(t: ^testing.T, path, text: string) {
 // A library in a folder of the test's own; take it down with library_test_end.
 @(private = "file")
 library_test_begin :: proc(t: ^testing.T, name: string) -> (root: string) {
-	sync.mutex_lock(&PANEL_TEST_LOCK)
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)   // other tests empty the picture cache
+	sync.mutex_lock(&PANEL_TEST_LOCK)     // always taken after it
 	root = test_temp_path(t, name)
 	_ = os.make_directory_all(root)
 	app.folds_settings_path = fmt.tprintf("%s/settings/settings.txt", root)
@@ -48,6 +49,7 @@ library_test_end :: proc() {
 	app.export_folder_lens = {}
 	app.folds_settings_path = ""
 	sync.mutex_unlock(&PANEL_TEST_LOCK)
+	sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 }
 @(private = "file")
 list_all :: proc() { for !app.library.listed do app.library_list() }
@@ -300,6 +302,8 @@ library_drawer_picks_adds_and_fits :: proc(t: ^testing.T) {
 
 @(test)
 library_pictures_let_go_of_what_they_loaded :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	root := test_temp_path(t, "libborrow")
 	_ = os.make_directory_all(root)
 	names: [3]string
