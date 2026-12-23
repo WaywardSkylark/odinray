@@ -73,7 +73,7 @@ shade :: proc(color: u32, by: f32) -> u32 {
 // and fired (released on it).
 @(private)
 click :: proc(c: ^Context, id: int, r: Rect, enabled := true) -> (hit, pressed, fired: bool) {
-	blocked := c.modal || !enabled
+	blocked := pointer_held(c) || !enabled
 	hit = !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if !blocked && c.pointer.pressed && hit {

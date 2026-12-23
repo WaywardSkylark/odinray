@@ -9,8 +9,8 @@ text_field :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return false
-	blocked := c.modal
-	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
+	blocked := menu_held(c)
+	hit := !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over, c.over_text = true, true
 	if !blocked && c.pointer.pressed {
 		if hit {

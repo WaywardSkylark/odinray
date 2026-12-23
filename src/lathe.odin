@@ -139,7 +139,7 @@ lathe_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.tooltip(c, pad.x, pad.y, pad.w, pad.h, "Click to add a point, drag a point to move it; the dotted line is the axis it spins round")
 
 	// A press picks the point under it, or adds one at the end; holding drags the picked point.
-	if c.pointer.pressed && !c.modal && ui.inside(pad, c.pointer.x, c.pointer.y) {
+	if c.pointer.pressed && !ui.pointer_held(c) && ui.inside(pad, c.pointer.x, c.pointer.y) {
 		near, best := -1, LATHE_GRAB * LATHE_GRAB + 1
 		for p, i in lathe.points {
 			x, y := lathe_to_pad(pad, p)

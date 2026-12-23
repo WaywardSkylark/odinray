@@ -784,7 +784,7 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		return
 	}
 	content := (len(shown) + 1) / 2 * LIBRARY_STEP_Y
-	inside := !c.modal && ui.inside(grid, c.pointer.x, c.pointer.y)
+	inside := !ui.pointer_held(c) && ui.inside(grid, c.pointer.x, c.pointer.y)
 	if inside do library.scroll -= c.pointer.wheel * LIBRARY_STEP_Y / 2
 	library.scroll = clamp(library.scroll, 0, max(content - grid.h, 0))
 	if content > grid.h {   // where in the list this is
@@ -844,7 +844,7 @@ library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		if library.dragging do library_blit(c, ui.viewport(c), x - LIBRARY_PIC_W / 2, y - LIBRARY_PIC_H / 2, item^)
 		return selected
 	}
-	dropped := library.dragging && c.pointer.released && item != nil && !c.modal && !ui_covers(x, y, c.w, c.h)
+	dropped := library.dragging && c.pointer.released && item != nil && !ui.pointer_held(c) && !ui_covers(x, y, c.w, c.h)
 	library.pressed, library.dragging = false, false
 	if !dropped do return selected
 	ray := scene.camera_ray(s.camera, f32(x) / f32(c.w), f32(y) / f32(c.h), f32(c.w) / f32(c.h))

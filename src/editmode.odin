@@ -603,8 +603,10 @@ edit_delete_picks :: proc(s: ^scene.Scene, history: ^scene.History) {
 
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	CY :: panellayout.CONTENT_Y
-	if edit.pointer_x != c.pointer.x || edit.pointer_y != c.pointer.y {
-		edit.pointer_x, edit.pointer_y = c.pointer.x, c.pointer.y
+	px, py := c.pointer.x, c.pointer.y
+	if ui.pointer_held(c) do px, py = -1, -1   // a menu or box over the view: nothing under it lights up
+	if edit.pointer_x != px || edit.pointer_y != py {
+		edit.pointer_x, edit.pointer_y = px, py
 		edit.changed = true
 	}
 	n, m := edit_target(s)

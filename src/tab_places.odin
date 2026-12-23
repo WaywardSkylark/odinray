@@ -113,7 +113,7 @@ places_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n
 
 	// Drag on the view: the places follow, in whole grid steps; the drag is one undo step.
 	at := [2]f32{f32(c.pointer.x - view.x) / f32(view.w), f32(c.pointer.y - view.y) / f32(view.h)}
-	if !c.modal && ui.inside(view, c.pointer.x, c.pointer.y) {
+	if !ui.pointer_held(c) && ui.inside(view, c.pointer.x, c.pointer.y) {
 		c.over = true
 		if c.pointer.pressed && len(faces) > 0 do places_drag = {on = true, mesh = mesh, from = at}
 	}

@@ -139,7 +139,7 @@ sun_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 
 	// The dome handle: press, drag (clamped to the rectangle) and release.
 	dome_r := ui.Rect{X, panellayout.SKY_DOME_Y, W, panellayout.SKY_DOME_H}
-	blocked := c.modal
+	blocked := ui.pointer_held(c)
 	dome_hit := !blocked && ui.inside(dome_r, c.pointer.x, c.pointer.y)
 	if dome_hit do c.over = true
 	if !blocked && c.pointer.pressed && dome_hit {

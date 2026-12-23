@@ -61,9 +61,6 @@ settings_rows :: proc() -> []Settings_Row {
 draw_settings_page :: proc(c: ^ui.Context) {
 	r := settings_page_rect(c.w, c.h)
 	view := ui.viewport(c)
-	held := c.modal
-	defer c.modal = held
-	if c.open_id >= ID_SETTINGS && c.open_id < ID_SETTINGS_ROW + 2 * (len(SETTINGS) + LIBRARY_FOLDERS) do c.modal = true   // an open list here owns the clicks
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, view, r, ui.COLORS.background, true)   // the drawers' colour, so the dark text reads
 	ui.text_at(c, view, r.x + 6, r.y + 6, "SETTINGS", ui.COLORS.text)
@@ -102,7 +99,7 @@ settings_list :: proc(c: ^ui.Context, list: ui.Rect) {
 		content += row_h(row)
 	}
 	if last := len(SETTINGS[rows[len(rows) - 1].setting].choices); last > 0 do content += last * ui.ROW_H   // room for its list
-	inside := !c.modal && ui.inside(list, c.pointer.x, c.pointer.y)
+	inside := !ui.pointer_held(c) && ui.inside(list, c.pointer.x, c.pointer.y)
 	if inside do settings_page.scroll -= c.pointer.wheel * SETTINGS_ROW_H
 	settings_page.scroll = clamp(settings_page.scroll, 0, max(content - list.h, 0))
 	if content > list.h {   // where in the list this is

@@ -151,7 +151,7 @@ build_pipe :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, id:
 	append(&points, ..r.points[:])
 	changed := false
 	if build.picked >= len(points) do build.picked, build.moving = -1, false   // an undo took it away
-	if c.pointer.pressed && !c.modal && ui.inside(pad, c.pointer.x, c.pointer.y) {
+	if c.pointer.pressed && !ui.pointer_held(c) && ui.inside(pad, c.pointer.x, c.pointer.y) {
 		near, best := -1, LATHE_GRAB * LATHE_GRAB + 1
 		for p, i in points {
 			x, y := build_to_pad(pad, p)
