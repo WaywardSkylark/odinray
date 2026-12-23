@@ -15,7 +15,7 @@ import "src:meshio"
 import "src:scene"
 import "src:terrain"
 
-VERSION :: 1
+VERSION :: 2   // 2 has material graphs
 HEADER :: "odinray scene "
 MAX_WARNINGS :: 50   // more are only counted
 
@@ -25,7 +25,9 @@ Migration :: proc(lines: []string)
 
 // MIGRATIONS[n - 1] turns version n into version n + 1. When the format changes in a way older
 // files don't fit: raise VERSION, add the step here, and a file of the old version to the tests.
-MIGRATIONS := [VERSION - 1]Migration{}
+MIGRATIONS := [VERSION - 1]Migration{
+	proc(lines: []string) {},   // 2 only added the graph lines
+}
 
 migrate :: proc(lines: []string, from: int, steps: []Migration) {
 	for n in from ..= len(steps) do steps[n - 1](lines)
@@ -129,12 +131,119 @@ write_order :: proc(s: ^scene.Scene) -> []int {
 	return order[:]
 }
 
+// The materials' lines: the materials, then their patterns and graphs by the material's number.
+@(private)
+write_materials :: proc(w: Writer, materials: []scene.Material) {
+	for m in materials {
+		wkey(w, "material color")
+		wvec3(w, m.color)
+		wstr(w, " roughness ")
+		wfloat(w, m.roughness)
+		wstr(w, " metal ")
+		wfloat(w, m.metal)
+		wstr(w, " ior ")
+		wfloat(w, m.ior)
+		wstr(w, " transmission ")
+		wfloat(w, m.transmission)
+		wstr(w, " emission ")
+		wvec3(w, m.emission)
+		wline(w)
+	}
+	for m, i in materials {   // patterns follow the materials they belong to, by number
+		p := m.pattern
+		if p.kind == .None do continue
+		wstr(w, fmt.tprintf("pattern %d ", i))
+		write_pattern(w, p)
+		wline(w)
+	}
+	// graph M at X Y KIND ... for each node in order, then graph M out NAME K for each it feeds.
+	// An input is a number or a colour, or the node it takes from as @K.
+	input :: proc(w: Writer, k: scene.Graph_Input, number := false) {
+		if k.node > 0 do wstr(w, fmt.tprintf("@%d", k.node))
+		else if number do wfloat(w, k.value.x)
+		else do wvec3(w, k.value)
+	}
+	for &m, i in materials {
+		for &n in m.graph.nodes[:m.graph.count] {
+			wstr(w, fmt.tprintf("graph %d at ", i))
+			wfloat(w, n.at.x)
+			wbyte(w, ' ')
+			wfloat(w, n.at.y)
+			wbyte(w, ' ')
+			switch n.kind {
+			case .Colour:
+				wstr(w, "colour ")
+				input(w, n.inputs[0])
+			case .Number:
+				wstr(w, "number ")
+				input(w, n.inputs[0], true)
+			case .Picture:
+				write_pattern(w, n.pattern)
+			case .Pattern:
+				wstr(w, "pattern on ")
+				input(w, n.inputs[0])
+				wbyte(w, ' ')
+				write_pattern(w, n.pattern)
+			case .Mix, .Multiply, .Add:
+				wstr(w, "mix a " if n.kind == .Mix else "multiply a " if n.kind == .Multiply else "add a ")
+				input(w, n.inputs[0])
+				wstr(w, " b ")
+				input(w, n.inputs[1])
+				if n.kind == .Mix {
+					wstr(w, " by ")
+					input(w, n.inputs[2], true)
+				}
+			}
+			wline(w)
+		}
+		for from, out in m.graph.out do if from > 0 {
+			wstr(w, fmt.tprintf("graph %d out %s %d", i, GRAPH_OUT_KEYS[out], from))
+			wline(w)
+		}
+	}
+}
+
+@(private)
+GRAPH_OUT_KEYS := [scene.Graph_Out]string{.Colour = "colour", .Metal = "metal", .Roughness = "roughness", .Bumps = "bumps", .Glow = "glow"}
+
+// A pattern from its kind on, as pattern and graph lines have it.
+@(private)
+write_pattern :: proc(w: Writer, p: scene.Pattern) {
+	if p.kind == .Picture {
+		// pattern M picture "file" scale S: the picture is saved beside the scene first
+		wstr(w, "picture \"")
+		write_escaped(w, path_from(w.base, scene.picture_name(p.picture)))
+		wstr(w, "\" scale ")
+		wfloat(w, p.scale if p.scale > 0 else 1)
+	} else if p.kind == .Terrain {
+		wstr(w, "terrain rock ")
+		wvec3(w, p.color_b)
+		wstr(w, " snow ")
+		wvec3(w, p.color_c)
+		wstr(w, " low ")
+		wfloat(w, p.low)
+		wstr(w, " high ")
+		wfloat(w, p.high)
+		wstr(w, " slope ")
+		wfloat(w, p.slope)
+	} else {
+		wstr(w, PATTERN_NAMES[p.kind])
+		wstr(w, " color ")
+		wvec3(w, p.color_b)
+		wstr(w, " scale ")
+		wfloat(w, p.scale)
+	}
+}
+
 write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", stem := "") -> string {
 	b := strings.builder_make(allocator)
 	w := Writer{b = &b, stem = stem}
 	if base_dir != "" do w.base, _ = filepath.abs(base_dir, context.temp_allocator)
 	if w.stem == "" do w.stem = "scene"
-	wstr(w, fmt.tprintf("%s%d", HEADER, VERSION))
+	// A scene without graphs is written as version 1, which older odinrays open too.
+	version := 1
+	for &m in s.materials do if m.graph.count > 0 do version = VERSION
+	wstr(w, fmt.tprintf("%s%d", HEADER, version))
 	wline(w)
 	wkey(w, "camera target")
 	wvec3(w, s.camera.target)
@@ -207,51 +316,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wvec3(w, l.color)
 		wline(w)
 	}
-	for m in s.materials {
-		wkey(w, "material color")
-		wvec3(w, m.color)
-		wstr(w, " roughness ")
-		wfloat(w, m.roughness)
-		wstr(w, " metal ")
-		wfloat(w, m.metal)
-		wstr(w, " ior ")
-		wfloat(w, m.ior)
-		wstr(w, " transmission ")
-		wfloat(w, m.transmission)
-		wstr(w, " emission ")
-		wvec3(w, m.emission)
-		wline(w)
-	}
-	for m, i in s.materials {   // patterns follow the materials they belong to, by number
-		p := m.pattern
-		if p.kind == .None do continue
-		wstr(w, fmt.tprintf("pattern %d ", i))
-		if p.kind == .Picture {
-			// pattern M picture "file" scale S: the picture is saved beside the scene first
-			wstr(w, "picture \"")
-			write_escaped(w, path_from(w.base, scene.picture_name(p.picture)))
-			wstr(w, "\" scale ")
-			wfloat(w, p.scale if p.scale > 0 else 1)
-		} else if p.kind == .Terrain {
-			wstr(w, "terrain rock ")
-			wvec3(w, p.color_b)
-			wstr(w, " snow ")
-			wvec3(w, p.color_c)
-			wstr(w, " low ")
-			wfloat(w, p.low)
-			wstr(w, " high ")
-			wfloat(w, p.high)
-			wstr(w, " slope ")
-			wfloat(w, p.slope)
-		} else {
-			wstr(w, PATTERN_NAMES[p.kind])
-			wstr(w, " color ")
-			wvec3(w, p.color_b)
-			wstr(w, " scale ")
-			wfloat(w, p.scale)
-		}
-		wline(w)
-	}
+	write_materials(w, s.materials[:])
 	// A skipped node has no written number; its children must point at 0. Numbered first, since a
 	// jump pad or teleporter names its arrival, which is written after it.
 	// Nodes go out in their order, except that a parent is written before its children (a group
@@ -931,20 +996,29 @@ read_pattern :: proc(r: ^Reader, s: ^scene.Scene) {
 		fail(r, fmt.tprintf("pattern names material %d, which is not defined above it", m))
 		return
 	}
-	p: scene.Pattern
-	if r.fields[2] == "picture" {
-		at := strings.index(r.rest, "picture")
-		if at < 0 {
+	if p, ok := parse_pattern(r, 2); ok do s.materials[m].pattern = p
+}
+
+// A pattern whose kind is field `at`.
+@(private)
+parse_pattern :: proc(r: ^Reader, at: int) -> (p: scene.Pattern, ok: bool) {
+	if at >= len(r.fields) {
+		fail(r, "a pattern needs a kind")
+		return
+	}
+	if r.fields[at] == "picture" {
+		start := strings.index(r.rest, "picture")
+		if start < 0 {
 			fail(r, "pattern picture needs a quoted file name")
 			return
 		}
-		path, next, path_ok := read_name(r.rest[at:], len("picture"))
+		path, next, path_ok := read_name(r.rest[start:], len("picture"))
 		if !path_ok {
 			fail(r, "pattern picture needs a quoted file name")
 			return
 		}
 		defer delete(path)
-		rest := strings.fields(r.rest[at + next:], context.temp_allocator)
+		rest := strings.fields(r.rest[start + next:], context.temp_allocator)
 		scale, sok := f32(0), false
 		if len(rest) == 2 && rest[0] == "scale" do scale, sok = strconv.parse_f32(rest[1])
 		if !sok || !(scale > 0) || scale > 1000 {
@@ -953,31 +1027,124 @@ read_pattern :: proc(r: ^Reader, s: ^scene.Scene) {
 		}
 		full := path
 		if r.base != "" && !filepath.is_abs(path) do full, _ = filepath.join({r.base, path}, context.temp_allocator)
-		s.materials[m].pattern = {kind = .Picture, scale = scale, picture = scene.picture_intern(full)}
-		return
+		return {kind = .Picture, scale = scale, picture = scene.picture_intern(full)}, true
 	}
-	switch r.fields[2] {
+	switch r.fields[at] {
 	case "checker": p.kind = .Checker
 	case "stripes": p.kind = .Stripes
 	case "noise":   p.kind = .Noise
 	case "zigzag":  p.kind = .Zigzag
 	case "terrain": p.kind = .Terrain
 	case:
-		fail(r, fmt.tprintf("unknown pattern \"%s\"", r.fields[2]))
+		fail(r, fmt.tprintf("unknown pattern \"%s\"", r.fields[at]))
 		return
 	}
 	if p.kind == .Terrain {
-		if !need(r, 17) || !words(r, 3, "rock") || !words(r, 7, "snow") || !words(r, 11, "low") || !words(r, 13, "high") || !words(r, 15, "slope") do return
-		p.color_b = vec3(r, 4)
-		p.color_c = vec3(r, 8)
-		p.low, p.high, p.slope = num(r, 12), num(r, 14), num(r, 16)
+		if !need(r, at + 15) || !words(r, at + 1, "rock") || !words(r, at + 5, "snow") || !words(r, at + 9, "low") || !words(r, at + 11, "high") || !words(r, at + 13, "slope") do return
+		p.color_b = vec3(r, at + 2)
+		p.color_c = vec3(r, at + 6)
+		p.low, p.high, p.slope = num(r, at + 10), num(r, at + 12), num(r, at + 14)
 	} else {
-		if !need(r, 9) || !words(r, 3, "color") || !words(r, 7, "scale") do return
-		p.color_b = vec3(r, 4)
-		p.scale = num(r, 8)
+		if !need(r, at + 7) || !words(r, at + 1, "color") || !words(r, at + 5, "scale") do return
+		p.color_b = vec3(r, at + 2)
+		p.scale = num(r, at + 6)
 		valid_positive(r, p.scale, "pattern scale")
 	}
-	if r.err == "" do s.materials[m].pattern = p
+	return p, r.err == ""
+}
+
+// A line of a material's graph (see write_materials).
+read_graph :: proc(r: ^Reader, s: ^scene.Scene) {
+	if len(r.fields) < 5 {
+		fail(r, "graph needs a material number and a node or an output")
+		return
+	}
+	mi := integer(r, 1)
+	if r.err != "" do return
+	if mi < 0 || mi >= len(s.materials) {
+		fail(r, fmt.tprintf("graph names material %d, which is not defined above it", mi))
+		return
+	}
+	g := &s.materials[mi].graph
+	source :: proc(r: ^Reader, text: string, count: int) -> u8 {   // "@3", or "3" of an output
+		k, ok := strconv.parse_int(text, 10)
+		if !ok || k < 1 || k > count {
+			fail(r, fmt.tprintf("graph takes from node %s, which is not above it", text))
+			return 0
+		}
+		return u8(k)
+	}
+	if r.fields[2] == "out" {
+		if !need(r, 5) do return
+		for key, out in GRAPH_OUT_KEYS do if key == r.fields[3] {
+			g.out[out] = source(r, r.fields[4], g.count)
+			return
+		}
+		fail(r, fmt.tprintf("unknown graph output \"%s\"", r.fields[3]))
+		return
+	}
+	if !words(r, 2, "at") || len(r.fields) < 6 {
+		if r.err == "" do fail(r, "a graph node needs at X Y and a kind")
+		return
+	}
+	if g.count >= scene.GRAPH_MAX {
+		fail(r, fmt.tprintf("more than %d nodes in a graph", scene.GRAPH_MAX))
+		return
+	}
+	n := scene.Graph_Node{at = {num(r, 3), num(r, 4)}}
+	i := 6
+	take :: proc(r: ^Reader, i: ^int, count: int, number := false) -> (input: scene.Graph_Input) {
+		if i^ < len(r.fields) && strings.has_prefix(r.fields[i^], "@") {
+			input.node = source(r, r.fields[i^][1:], count)
+			i^ += 1
+		} else if i^ + (1 if number else 3) > len(r.fields) {
+			fail(r, "a graph node is cut short")
+		} else if number {
+			input.value = num(r, i^)   // the same in all three
+			i^ += 1
+		} else {
+			input.value = vec3(r, i^)
+			i^ += 3
+		}
+		return
+	}
+	whole := false   // the line was read to its end by parse_pattern
+	switch r.fields[5] {
+	case "colour":
+		n.kind = .Colour
+		n.inputs[0] = take(r, &i, g.count)
+	case "number":
+		n.kind = .Number
+		n.inputs[0] = take(r, &i, g.count, true)
+	case "picture":
+		n.kind = .Picture
+		n.pattern, whole = parse_pattern(r, 5)
+	case "pattern":
+		n.kind = .Pattern
+		if !words(r, i, "on") do return
+		i += 1
+		n.inputs[0] = take(r, &i, g.count)
+		if r.err == "" do n.pattern, whole = parse_pattern(r, i)
+	case "mix", "multiply", "add":
+		n.kind = .Mix if r.fields[5] == "mix" else .Multiply if r.fields[5] == "multiply" else .Add
+		if !words(r, i, "a") do return
+		i += 1
+		n.inputs[0] = take(r, &i, g.count)
+		if !words(r, i, "b") do return
+		i += 1
+		n.inputs[1] = take(r, &i, g.count)
+		if n.kind == .Mix {
+			if !words(r, i, "by") do return
+			i += 1
+			n.inputs[2] = take(r, &i, g.count, true)
+		}
+	case:
+		fail(r, fmt.tprintf("unknown graph node \"%s\"", r.fields[5]))
+	}
+	if r.err == "" && !whole && i != len(r.fields) do fail(r, "a graph node has too many values")
+	if r.err != "" do return
+	g.nodes[g.count] = n
+	g.count += 1
 }
 
 read_light :: proc(r: ^Reader, s: ^scene.Scene) {
@@ -1210,6 +1377,9 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "", keep := false) -> (o
 		case "pattern":
 			r.rest = line   // a picture's quoted file name needs the raw line
 			read_pattern(&r, &tmp)
+		case "graph":
+			r.rest = line   // so does a graph's
+			read_graph(&r, &tmp)
 		case "material":
 			read_material(&r, &tmp)
 		case "node":

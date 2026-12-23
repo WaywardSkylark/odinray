@@ -4,6 +4,7 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:sync"
 import "core:testing"
 import "src:scene"
 import editor "../src"
@@ -329,6 +330,8 @@ rig_skin_separate_and_attach :: proc(t: ^testing.T) {
 
 @(test)
 edit_mode_edits_rest_and_leaving_restores_pose :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // edit mode is program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	m := scene.mesh_box({2, 2, 2})

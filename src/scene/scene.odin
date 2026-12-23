@@ -239,6 +239,7 @@ Material :: struct {
 	roughness, metal, ior, transmission: f32,
 	emission: Vec3,
 	pattern:  Pattern,
+	graph:    Graph,   // what its nodes work out in place of the settings above; none by default
 }
 
 // How see-through materials are shown. Artistic is the full physical look; Game previews what

@@ -72,6 +72,7 @@ collect_point_lights :: proc(s: ^scene.Scene) -> Point_Lights {
 		}
 		i := int(n.material)
 		if i < 0 || i >= len(s.materials) do continue
+		if s.materials[i].graph.out[.Glow] > 0 do continue   // as in the raytracer: seen, but no lamp
 		e := s.materials[i].emission
 		if maths.length(e) < 1e-6 do continue
 		xf := scene.node_world_xform(s, &n)
@@ -101,8 +102,8 @@ shade_node :: proc(s: ^scene.Scene, n: ^scene.Node, normal: maths.Vec3, point: m
 shade_node_lit :: proc(s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point: maths.Vec3) -> maths.Vec3 {
 	i := int(n.material)
 	if i >= 0 && i < len(s.materials) {
-		m := s.materials[i]
-		if m.pattern.kind == .None && m.metal == 0 && maths.length(m.emission) < 1e-6 {
+		m := &s.materials[i]
+		if m.pattern.kind == .None && m.graph.count == 0 && m.metal == 0 && maths.length(m.emission) < 1e-6 {
 			return shade_point_lit(s, lights, m.color, normal, point)
 		}
 	}
@@ -117,14 +118,21 @@ shade_node_local :: proc(
 }
 
 shade_node_local_lit :: proc(
-	s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3,
+	s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3, tint := maths.Vec3{1, 1, 1},
 ) -> maths.Vec3 {
 	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
-	m := s.materials[i]
-	if maths.length(m.emission) > 1e-6 do return m.emission
-	base := m.color
-	if m.pattern.kind != .None do base = pattern_color(m.color, m.pattern, local, normal)
+	m := &s.materials[i]
+	base, glow, metal := m.color, m.emission, m.metal
+	if m.graph.count > 0 {
+		over := f32(0)
+		if hf, is_hf := scene.as_heightfield(n^); is_hf do over = max(hf.size.x, hf.size.z)
+		f := scene.material_surface(m, local, normal, over)
+		base, glow, metal = f.color * tint, f.glow, f.metal
+	} else if m.pattern.kind != .None {
+		base = pattern_color(m.color, m.pattern, local, normal)
+	}
+	if maths.length(glow) > 1e-6 do return glow
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -146,23 +154,32 @@ shade_node_local_lit :: proc(
 	}
 	out := base * (ambient + light_col * d)
 	for pi in 0 ..< lights.count do out += base * lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
-	if m.metal > 0 {
+	if metal > 0 {
 		eye := maths.normalize(scene.camera_eye(s.camera) - point)
 		half := maths.normalize(light + eye)
-		spec := math.pow(max(maths.dot(normal, half), 0), 8) * m.metal
+		spec := math.pow(max(maths.dot(normal, half), 0), 8) * metal
 		out += light_col * (spec * 0.8)
 	}
 	return out
 }
 
+// Whether a material changes too finely across a surface for the colours at its corners to do.
+shown_by_pixel :: proc(m: ^scene.Material) -> bool {
+	if m.graph.count > 0 do return true
+	#partial switch m.pattern.kind {
+	case .Checker, .Stripes, .Noise, .Zigzag, .Picture: return true
+	}
+	return false
+}
+
 material_pattern :: proc(s: ^scene.Scene, id: scene.Material_ID) -> (pattern: scene.Pattern, base: maths.Vec3, pixel: bool) {
 	base = {0.8, 0.8, 0.8}
 	if int(id) >= 0 && int(id) < len(s.materials) {
-		m := s.materials[int(id)]
+		m := &s.materials[int(id)]
 		pattern = m.pattern
 		base = m.color
+		pixel = shown_by_pixel(m)
 	}
-	pixel = pattern.kind == .Checker || pattern.kind == .Stripes || pattern.kind == .Noise || pattern.kind == .Zigzag || pattern.kind == .Picture
 	return
 }
 

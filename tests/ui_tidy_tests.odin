@@ -3,6 +3,7 @@
 // moved beside the things they belong to.
 package tests
 
+import "core:sync"
 import "core:testing"
 import "src:panellayout"
 import "src:scene"
@@ -11,6 +12,8 @@ import app "src:."
 
 @(test)
 delete_in_edit_mode_removes_the_picks_as_one_step :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // edit mode is program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History

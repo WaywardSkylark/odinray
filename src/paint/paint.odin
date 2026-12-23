@@ -554,17 +554,19 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false
 		}
 	}
 	// Materials' painted pictures, the same way: NAME-pictureM.png, pointed at by the material.
-	for &mat, mi in s.materials {
-		p := mat.pattern
+	// One in the material's graph is NAME-pictureM-nK.png.
+	for &mat, mi in s.materials do for p in scene.material_pictures(&mat) {
 		img := scene.picture_name(p.picture)
-		if p.kind != .Picture || img == "" || !texture.texture_is_painted(img) do continue
+		if img == "" || !texture.texture_is_painted(img) do continue
 		tex := texture.texture_lookup(img)
 		if tex == nil || (copy_only && !tex.paint_dirty && os.exists(img)) do continue
-		candidate := fmt.aprintf("%s-picture%d.png", base, mi + 1, allocator = context.temp_allocator)
+		stem := fmt.tprintf("%s-picture%d", base, mi + 1)
+		for &n, k in mat.graph.nodes[:mat.graph.count] do if p == &n.pattern do stem = fmt.tprintf("%s-n%d", stem, k + 1)
+		candidate := strings.concatenate({stem, ".png"}, context.temp_allocator)
 		for suffix := 1; os.exists(candidate); suffix += 1 {
 			old, rerr := os.read_entire_file(candidate, context.temp_allocator)
 			if rerr == nil && paint_png_is_ours(old) do break
-			candidate = fmt.aprintf("%s-picture%d-%d.png", base, mi + 1, suffix, allocator = context.temp_allocator)
+			candidate = fmt.aprintf("%s-%d.png", stem, suffix, allocator = context.temp_allocator)
 		}
 		abs, aerr := filepath.abs(candidate, context.temp_allocator)
 		saved_path := abs if aerr == nil else candidate
@@ -576,7 +578,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false
 		}
 		if !copy_only do texture.texture_mark_clean(tex)
 		texture.texture_alias(saved_path, tex)
-		mat.pattern.picture = scene.picture_intern(saved_path)
+		p.picture = scene.picture_intern(saved_path)
 		scene.touch(s)
 	}
 	return all_ok

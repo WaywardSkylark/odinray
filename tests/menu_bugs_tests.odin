@@ -5,6 +5,7 @@
 package tests
 
 import "core:fmt"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -105,6 +106,8 @@ sphere_has_a_radius_field :: proc(t: ^testing.T) {
 // The edit panel's labels fit (X-ray among them) with nothing over its first lines.
 @(test)
 edit_panel_labels_fit :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // edit mode is program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	h: scene.History

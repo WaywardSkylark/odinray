@@ -4,6 +4,7 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:raster"
@@ -254,6 +255,8 @@ trace_snapshots_leave_reference_nodes_out_but_keep_their_children :: proc(t: ^te
 
 @(test)
 reference_mesh_points_edges_and_faces_remain_pickable :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // edit mode is program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))

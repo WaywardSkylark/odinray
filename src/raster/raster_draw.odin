@@ -36,7 +36,7 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	node := &s.nodes[0]
 	placed_node: scene.Node
-	if tri.pattern.kind != .None {
+	if tri.pattern.kind != .None || tri.pattern_pixel {
 		for &n in s.nodes {
 			if n.id == scene.Node_ID(tri.node) {
 				if n.parent != 0 {
@@ -251,9 +251,15 @@ draw_projected :: proc(
 							}
 						}
 					}
-					pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
-					if node_ptr.reference do pcol *= REFERENCE_DIM
-					t.color[i] = maths.pack_rgb(shade_point_lit(s, lights, pcol, normal, point))
+					if mi := int(node_ptr.material); mi >= 0 && mi < len(s.materials) && s.materials[mi].graph.count > 0 {
+						c := shade_node_local_lit(s, lights, node_ptr, normal, point, local, tex_col)
+						if node_ptr.reference do c *= REFERENCE_DIM
+						t.color[i] = maths.pack_rgb(c)
+					} else {
+						pcol := pattern_color(pattern_base * tex_col, pattern, local, normal)
+						if node_ptr.reference do pcol *= REFERENCE_DIM
+						t.color[i] = maths.pack_rgb(shade_point_lit(s, lights, pcol, normal, point))
+					}
 				} else if flat_col {
 					t.color[i] = col0
 				} else {
