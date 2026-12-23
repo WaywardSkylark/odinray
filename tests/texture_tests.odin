@@ -498,3 +498,41 @@ texture_cache_clear_invalidates_disposed_viewport_pictures :: proc(t: ^testing.T
 	expected := maths.pack_rgb(scene.Vec3{0.5, 0.5, 0.5} * 1.16 * blue)
 	testing.expectf(t, got != old && got == expected, "after cache clear the target redraws blue: old %08x got %08x want %08x", old, got, expected)
 }
+
+// The same picture in two files and embedded in a model is held once; when one of them is to be
+// painted on, it gets its own.
+@(test)
+the_same_picture_is_held_once :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	dir := test_temp_path(t)
+	pixels := make([]u8, 8 * 4 * 4, context.temp_allocator)
+	for &p, i in pixels do p = u8(i * 7) | 1
+	made := texture.Texture{width = 8, height = 4, pixels = pixels}
+	png, pok := texture.texture_png(&made)
+	pixels[0] ~= 2
+	other_png, ook := texture.texture_png(&made)
+	testing.expect(t, pok && ook)
+	at :: proc(dir, name: string) -> string { return strings.concatenate({dir, "/", name}, context.temp_allocator) }
+	testing.expect(t, os.write_entire_file(at(dir, "one.png"), png) == nil && os.write_entire_file(at(dir, "two.png"), png) == nil && os.write_entire_file(at(dir, "other.png"), other_png) == nil)
+	b64, _ := base64.encode(png, base64.ENC_TABLE, context.temp_allocator)
+
+	one, _, _ := texture.texture_load(at(dir, "one.png"))
+	two, _, _ := texture.texture_load(at(dir, "two.png"))
+	inside, _, _ := texture.texture_load(strings.concatenate({"data:image/png;base64,", b64}, context.temp_allocator))
+	other, _, _ := texture.texture_load(at(dir, "other.png"))
+	if !testing.expect(t, one != nil && other != nil) do return
+	testing.expect(t, one == two && one == inside, "one picture")
+	testing.expect(t, other != one, "a pixel apart is another")
+
+	testing.expect(t, texture.texture_keep(at(dir, "two.png")))
+	two, _, _ = texture.texture_load(at(dir, "two.png"))
+	again, _, _ := texture.texture_load(at(dir, "one.png"))
+	testing.expect(t, two != one && two.painted && again == one && !one.painted, "the one to paint on is its own")
+	// painting over a name leaves a picture others share
+	texture.texture_load(at(dir, "one.png"))
+	texture.texture_register_painted("embedded over", 1, 1, make([]u8, 4))
+	testing.expect_value(t, one.pixels[1], u8(7))
+}

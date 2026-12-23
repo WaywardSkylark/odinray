@@ -452,6 +452,12 @@ before Places, Edit flat or Tiles (a picture on its material needs nothing).
   the material's game texture. Under Size are the picture's own size and the size the Level drawer's
   game gets it at (see **Picture sizes in the games**). A picture can be up to 8192 pixels a side.
   Each change or Size drag is one undo step.
+- **All pictures...** lists every picture in the scene, the biggest first: what each takes in memory
+  (with the view's own copy of it), its size, and how many things show it. The same picture in several files is
+  held once. **!** marks one that the Level drawer's game will show smaller; click it to see why. The line at the
+  bottom is everything held, also for undo and for scenes opened before, and warns past half of this machine's
+  memory. A picture that can't be read is **MISSING**; the box opens by itself when a scene has one.
+  **Find...** points at where it is now, and takes the other missing ones from the same folder too (one undo step).
 - **Places...** (on a model) shows the model's picture with the outlines of its faces on it:
   the faces picked in edit mode, or all of them; **Done** closes it. Drag to move them, in steps of the **Grid**;
   **Turn**, **Flip H**, **Flip V**, **Bigger** and **Smaller** do the rest.

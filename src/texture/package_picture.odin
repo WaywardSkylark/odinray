@@ -50,6 +50,7 @@ package_picture_load :: proc(uri: string) -> (tex: ^Texture, ok: bool, message: 
 		if w, h, rgba, rok := package_picture_read(uri); rok {
 			tex = new(Texture)
 			tex.width, tex.height, tex.pixels = w, h, rgba
+			tex = share_same(tex)
 			texture_cache[strings.clone(uri)] = tex
 			return tex, true, ""
 		}
