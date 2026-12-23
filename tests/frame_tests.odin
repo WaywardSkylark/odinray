@@ -93,8 +93,11 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	// Ctrl+click on the shelf chooses several things; Group puts them under one plain parent,
 	// each staying where it is.
 	defer {
-		clear(&app.selected_also)
-		clear(&app.shelf_unfolded)
+		// given back, not only emptied: they grew in this test's memory, which the next test gets
+		delete(app.selected_also)
+		app.selected_also = nil
+		delete(app.shelf_unfolded)
+		app.shelf_unfolded = nil
 		app.shelf_query_len = 0
 	}
 	ball_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_H / 2

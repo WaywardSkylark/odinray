@@ -117,6 +117,7 @@ parallel_sky :: proc(t: ^Target, s: ^scene.Scene, cf: Camera_Frame) {
 		y1 := t.h * (i + 1) / THREADS
 		jobs[i] = {t, s, cf, y0, y1, image}
 		threads[i] = thread.create_and_start_with_data(&jobs[i], sky_worker)
+		if threads[i] == nil do sky_worker(&jobs[i])   // no thread to be had: here then
 	}
 	for i in 0 ..< THREADS do if threads[i] != nil do thread.destroy(threads[i])
 }
@@ -143,6 +144,7 @@ parallel_haze :: proc(t: ^Target, haze: f32, horizon: maths.Vec3) {
 	for i in 0 ..< THREADS {
 		jobs[i] = {t, haze, horizon, t.h * i / THREADS, t.h * (i + 1) / THREADS}
 		threads[i] = thread.create_and_start_with_data(&jobs[i], haze_worker)
+		if threads[i] == nil do haze_worker(&jobs[i])   // no thread to be had: here then
 	}
 	for i in 0 ..< THREADS do if threads[i] != nil do thread.destroy(threads[i])
 }

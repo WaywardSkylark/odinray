@@ -3,6 +3,7 @@
 // changed again) give the same picture as doing all the work.
 package tests
 
+import "core:fmt"
 import "core:math"
 import "core:strings"
 import "core:sync"
@@ -40,10 +41,19 @@ fill_scene :: proc() -> scene.Scene {
 	return s
 }
 
+// The first pixel that differs is printed: its row tells a strip of the fill (12 rows) or a band of
+// the sky (thirds) from anything else.
 @(private = "file")
 same_picture :: proc(a, b: ^raster.Target) -> bool {
-	for c, i in a.color do if c != b.color[i] || a.ids[i] != b.ids[i] || a.depth[i] != b.depth[i] do return false
-	return true
+	first, wrong := -1, 0
+	for c, i in a.color do if c != b.color[i] || a.ids[i] != b.ids[i] || a.depth[i] != b.depth[i] {
+		if first < 0 do first = i
+		wrong += 1
+	}
+	if first < 0 do return true
+	fmt.eprintfln("%d pixels differ, the first at %d, %d: colour %x and %x, thing %d and %d, depth %v and %v, sky %x and %x", wrong, first % a.w, first / a.w,
+		a.color[first], b.color[first], a.ids[first], b.ids[first], a.depth[first], b.depth[first], a.sky[first], b.sky[first])
+	return false
 }
 
 @(test)
