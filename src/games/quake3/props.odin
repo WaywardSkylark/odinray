@@ -36,8 +36,12 @@ q3_props :: proc(lvl: ^levels.Level) -> (files: []Prop_File, entities: string, l
 		for v in p.mesh.positions do append(&m.positions, v * quake.Q1_SCALE)
 		m.corners = levels.prop_corners(&p, lvl.materials[p.material] if p.material >= 0 && p.material < len(lvl.materials) else {}, true)
 		m.frames, m.frame_names, m.tags = nil, nil, nil
+		m.groups = make([dynamic]string, context.temp_allocator)
 		m.group_images = make([dynamic]string, context.temp_allocator)
-		append(&m.group_images, q3_material_surface_shader_name(dir, p.material, p.surface))
+		for material, g in levels.prop_materials(lvl, &p) {
+			append(&m.groups, fmt.tprintf("part%d", g))
+			append(&m.group_images, q3_material_surface_shader_name(dir, material, p.surface))
+		}
 		name := fmt.tprintf("models/%s/model%d.md3", dir, len(out))
 		bytes, ok, why := quake.write_md3(m, name)
 		if !ok {

@@ -4,14 +4,18 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:os"
 import "core:strings"
 import "core:testing"
+import app "src:."
 import "src:games/quake"
 import "src:games/quake2"
 import "src:games/quake3"
 import "src:games/unreal"
 import "src:levels"
+import "src:maths"
 import "src:scene"
+import "src:texture"
 
 @(private = "file")
 add_model_node :: proc(s: ^scene.Scene, name: string, m: scene.Mesh, at: scene.Vec3) -> scene.Node_ID {
@@ -207,7 +211,9 @@ a_models_pattern_lies_as_on_walls :: proc(t: ^testing.T) {
 		for &c, i in open.corners do c.uv = {f32(i % 7) / 7, 0.25}
 		if skinned {
 			clear(&open.group_images)
-			append(&open.group_images, strings.clone("skin.png"))
+			skin := strings.concatenate({test_temp_path(t), "/skin.png"}, context.temp_allocator)
+			testing.expect(t, app.save_png(skin, {0xFF0000, 0xFF00, 0xFF, 0xFFFFFF}, 2, 2), "a picture")
+			append(&open.group_images, strings.clone(skin))
 		}
 		add_model_node(&s, "Open", open, {0.3, 1.1, 0.2})
 		l := levels.describe_scene(&s)
@@ -353,5 +359,97 @@ unreal_walls_side_by_side_match :: proc(t: ^testing.T) {
 			}
 		}
 		testing.expect_value(t, corners, 4)
+	}
+}
+
+// A model kept whole shows its own pictures: each is a material of the level once, on the parts that have
+// it, tinted by the model's colour, and the right way up. One that can't be read is named and its part has the material.
+@(test)
+a_model_kept_whole_has_its_pictures :: proc(t: ^testing.T) {
+	good := strings.concatenate({test_temp_path(t), "/good.png"}, context.temp_allocator)
+	pixels := make([]u32, 64 * 64, context.temp_allocator)
+	QUARTERS := [4]u32{0xFF4020, 0x20FF40, 0x4020FF, 0xFFFFFF}
+	for &c, i in pixels do c = QUARTERS[i / 64 / 32 * 2 + i % 64 / 32]
+	testing.expect(t, app.save_png(good, pixels, 64, 64), "a picture with four different corners")
+	TINT :: scene.Vec3{1, 0.5, 0.25}
+	// a corner's place on the picture goes by where it is on the model: the left of it to the left, the top to the top
+	place :: proc(p: scene.Vec3) -> [2]f32 { return {0.25 if p.x < 0 else 0.75, 0.25 if p.y > 0 else 0.75} }
+	// what the renderer shows at a point of the model
+	shown :: proc(path: string, p: scene.Vec3) -> [3]u8 {
+		tex, _, _ := texture.texture_load(path)
+		c := texture.sample(tex, place(p))
+		return {u8(maths.to_srgb8(c.x * TINT.x)), u8(maths.to_srgb8(c.y * TINT.y)), u8(maths.to_srgb8(c.z * TINT.z))}
+	}
+	check :: proc(t: ^testing.T, game: string, rgba: []u8, w, h: int, uv: [2]f32, want: [3]u8) {
+		at := (int(uv.y * f32(h)) * w + int(uv.x * f32(w))) * 4
+		for k in 0 ..< 3 do testing.expectf(t, abs(int(rgba[at + k]) - int(want[k])) <= 9, "%s: at %v the texture is %v, the render %v", game, uv, rgba[at:][:3], want)
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	scene.add_material(&s, {color = TINT, roughness = 1})
+	for k in 0 ..< 2 {
+		open := scene.mesh_box({1, 2, 3})
+		ordered_remove(&open.faces, 2)
+		clear(&open.group_images)
+		append(&open.group_images, strings.clone(good), strings.clone("nowhere/gone.png"), strings.clone(good), strings.clone(""))
+		for name in ([]string{"b", "c", "d"}) do append(&open.groups, strings.clone(name))
+		for &f, i in open.faces do f.group = u16(i % 4)   // five faces: two and one of the picture, one lost, one plain
+		for &c in open.corners do c.uv = place(open.positions[c.vertex])
+		add_model_node(&s, "Open", open, {f32(k) * 4, 1, 0})
+	}
+	for game in ([]string{"q3", "ut2004"}) {
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		testing.expect_value(t, len(l.props), 2)
+		testing.expect_value(t, len(l.materials), 1)   // games that leave the models out get no pictures of them
+		if game == "q3" {
+			files, _, left := quake3.q3_props(&l)
+			testing.expect(t, len(files) == 2 && len(left) == 0, "both models")
+			levels.name_models_left_out(&l, left)
+			tga := quake3.build_material_tga(l.materials[1])
+			defer delete(tga)
+			path := strings.concatenate({test_temp_path(t), "/mat1.tga"}, context.temp_allocator)
+			testing.expect(t, os.write_entire_file(path, tga) == nil, "the texture")
+			tex, tok, _ := texture.texture_load(path)
+			if !testing.expect(t, tok, "it reads") do return
+			for file in files {
+				m, ok, _ := quake.read_md3(file.bytes)
+				defer scene.mesh_destroy(&m)
+				if !testing.expect(t, ok && len(m.group_images) == 2, "a part for the material and one for the picture") do return
+				testing.expect(t, m.group_images[0] != m.group_images[1], "two shaders")
+				counts: [2]int
+				for f in m.faces do counts[f.group] += 1
+				testing.expectf(t, counts == {4, 6}, "two sides have the material and three the picture: %v", counts)
+				for f in m.faces do if f.group == 1 do for c in m.corners[f.first:][:f.count] {
+					testing.expect(t, linalg.length(c.uv - place(m.positions[c.vertex])) < 1e-5, "in its own places")
+					check(t, game, tex.pixels, tex.width, tex.height, c.uv, shown(good, m.positions[c.vertex]))
+				}
+			}
+		} else {
+			data, done := unreal.write_ut2(&l, "DM-Test")
+			p, read, message := unreal.read_package(data)
+			defer unreal.destroy_package(&p)
+			defer delete(message)
+			if !testing.expect(t, done && read, "the map reads") do return
+			first: int
+			for name in ([]string{"OdinMesh0", "OdinMesh1"}) {
+				mesh, ok := unreal.read_static_mesh(&p, unreal.find_export(&p, "StaticMesh", name))
+				if !testing.expect(t, ok && len(mesh.sections) == 2 && len(mesh.indices) == 30, "two sections") do return
+				a, b := mesh.sections[0], mesh.sections[1]
+				testing.expectf(t, a.first_index == 0 && a.triangles == 4 && b.first_index == 12 && b.triangles == 6, "one after the other: %v", mesh.sections)
+				testing.expect(t, a.material != b.material && unreal.ref_name(&p, b.material) == "odinray_dm_test_m1", "each with its texture")
+				if first == 0 do first = b.material
+				testing.expect(t, b.material == first, "the same for both models")
+				pic, pok := unreal.read_texture(&p, unreal.export_of(&p, b.material))
+				if !testing.expect(t, pok, "the texture reads") do return
+				for i in mesh.indices[b.first_index:][:b.triangles * 3] {
+					at := unreal.from_unreal(mesh.positions[i], .UT2004)
+					testing.expect(t, linalg.length(mesh.uvs[i] - place(at)) < 1e-5, "in its own places")
+					check(t, game, pic.rgba, pic.w, pic.h, mesh.uvs[i], shown(good, at))
+				}
+			}
+		}
+		testing.expect_value(t, len(l.materials), 2)
+		testing.expectf(t, strings.count(l.skipped_message, "gone.png") == 1, "the lost one is named once: %s", l.skipped_message)
 	}
 }

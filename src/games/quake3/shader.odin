@@ -108,11 +108,11 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		if curve.material >= 0 && curve.material < len(lvl.materials) do m = lvl.materials[curve.material]
 		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m)
 	}
-	for p in lvl.props {
-		key, ok := q3_surface_variant_key(p.material, p.surface)
+	for &p in lvl.props do for material in levels.prop_materials(lvl, &p) {
+		key, ok := q3_surface_variant_key(material, p.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
-		if p.material < len(lvl.materials) do write_surface_variant_shader(&b, dir, p.material, p.surface, lvl.materials[p.material])
+		if material < len(lvl.materials) do write_surface_variant_shader(&b, dir, material, p.surface, lvl.materials[material])
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")

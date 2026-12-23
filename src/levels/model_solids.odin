@@ -73,12 +73,8 @@ make_prop :: proc(xf: scene.Transform, m: ^scene.Mesh, material: int, surface: s
 	}
 	for &v in p.mesh.positions do v -= p.middle
 	mirrored := xf.scale.x * xf.scale.y * xf.scale.z < 0
-	p.skinned = make([]bool, len(p.mesh.faces))
-	for &f, i in p.mesh.faces {
-		p.skinned[i] = int(f.group) < len(m.group_images) && m.group_images[f.group] != ""
-		f.group = 0
-		if mirrored do slice.reverse(p.mesh.corners[f.first:][:f.count])
-	}
+	if mirrored do for f in p.mesh.faces do slice.reverse(p.mesh.corners[f.first:][:f.count])
+	take_pictures(&p, m)
 	return p
 }
 
@@ -89,8 +85,8 @@ prop_corners :: proc(p: ^Prop, m: Material, quake: bool) -> [dynamic]scene.Mesh_
 	out := make([dynamic]scene.Mesh_Corner, len(p.mesh.corners), context.temp_allocator)
 	copy(out[:], p.mesh.corners[:])
 	tile := MATERIAL_TILE_SPAN_CELLS * material_texture_scale(m)
-	for f, i in p.mesh.faces {
-		if p.skinned[i] do continue
+	for f in p.mesh.faces {
+		if f.group != 0 do continue   // a picture of its own keeps its places
 		n := scene.mesh_face_direction(p.mesh, p.mesh.positions[:], f)
 		x, y, z := abs(n.x), abs(n.y), abs(n.z)
 		for &c in out[f.first:][:f.count] {

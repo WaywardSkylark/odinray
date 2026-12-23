@@ -22,6 +22,7 @@ Material :: struct {
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
 	own:          Own_Texture,   // in place of a pattern: a texture the game has already
+	model:        bool,   // its picture is a model's own: tinted by the colour, as the renderer does
 }
 
 // A texture that stays in the game's files: a level only says its name.
@@ -140,7 +141,8 @@ Prop :: struct {
 	middle:   scene.Vec3,
 	material: int,
 	surface:  scene.Game_Surface,
-	skinned:  []bool,   // the faces with a picture of the model's own: they keep its places
+	pictures: [dynamic]u32,      // by its faces' group: 0 for the material (the first), else a picture of its own
+	unread:   [dynamic]string,   // its pictures that can't be read
 }
 
 destroy_level :: proc(l: ^Level) {
@@ -157,7 +159,9 @@ destroy_level :: proc(l: ^Level) {
 	for &p in l.props {
 		scene.mesh_destroy(&p.mesh)
 		delete(p.why)
-		delete(p.skinned)
+		delete(p.pictures)
+		for name in p.unread do delete(name)
+		delete(p.unread)
 	}
 	delete(l.props)
 }
@@ -467,6 +471,11 @@ name_models_left_out :: proc(l: ^Level, left_out: []string) {
 	delete(l.models_left_out)
 	delete(l.skipped_message)
 	l.models_left_out = models_message(left_out)
+	if unread := unread_message(l); unread != "" {
+		models := l.models_left_out
+		l.models_left_out = strings.join({models, unread} if models != "" else {unread}, "; ")
+		delete(models)
+	}
 	l.skipped_message = skipped_message(l.skipped, l.models_left_out)
 }
 
