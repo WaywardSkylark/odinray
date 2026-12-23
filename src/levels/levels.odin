@@ -21,6 +21,14 @@ Material :: struct {
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
+	own:          Own_Texture,   // in place of a pattern: a texture the game has already
+}
+
+// A texture that stays in the game's files: a level only says its name.
+Own_Texture :: struct {
+	name:  string,    // as a level of that game writes it; kept for the run
+	size:  [2]int,    // texels
+	scale: f32,       // it covers twice this many odinray units, as a pattern's tile does
 }
 
 Face :: struct {
@@ -563,12 +571,14 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			case scene.Mesh_Ref:
 				before := len(l.solids)
 				why := "its model is missing"
-				if m := scene.find_mesh(s, sh.mesh); m != nil do why = add_model(&l, xf, m, mi, surface)
+				model := scene.find_mesh(s, sh.mesh)
+				if model != nil && model.stand_in && model.version == model.saved do model = nil   // changed by hand, it is the scene's own
+				if model != nil do why = add_model(&l, xf, model, mi, surface)
 				if why != "" {
 					l.skipped.meshes += 1
 					why = fmt.tprintf("%s (%s)", n.name, why)
 					append(&left_out, why)
-					if m := scene.find_mesh(s, sh.mesh); m != nil do append(&l.props, make_prop(xf, m, mi, surface, why))
+					if model != nil do append(&l.props, make_prop(xf, model, mi, surface, why))
 				}
 				// a light inside its own solid would light nothing: over the model then
 				if emits {

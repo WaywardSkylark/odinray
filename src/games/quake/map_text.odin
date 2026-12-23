@@ -126,17 +126,18 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 		strings.write_byte(b, ' ')
 		wpoint(b, p3)
 		strings.write_byte(b, ' ')
-		format.write_texture_name(brush.material, brush.surface, format.texture_dir, b)
+		if brush.texture != "" do strings.write_string(b, brush.texture)
+		else do format.write_texture_name(brush.material, brush.surface, format.texture_dir, b)
 		tex_shift := brush.texture_shift
-		tex_scale := brush.texture_scale if brush.texture_scale > 0 else 1
+		tex_scale := brush.texture_scale if brush.texture_scale.x > 0 else 1
 		strings.write_byte(b, ' ')
-		wfloat(b, tex_shift)
+		wfloat(b, tex_shift.x)
 		strings.write_byte(b, ' ')
-		wfloat(b, tex_shift)
+		wfloat(b, tex_shift.y)
 		strings.write_string(b, " 0 ")
-		wfloat(b, tex_scale)
+		wfloat(b, tex_scale.x)
 		strings.write_byte(b, ' ')
-		wfloat(b, tex_scale)
+		wfloat(b, tex_scale.y)
 		format.write_face_tail(brush.material, brush.transmission, brush.surface, brush.detail, b)
 	}
 	strings.write_string(b, "}\n")

@@ -144,11 +144,10 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		for f, i in solid.faces[:solid.face_count] {
 			faces[i] = {normal = maths.normalize(to_unreal_dir(f.normal)), point = to_unreal(f.point, game)}
 		}
-		scale := f32(1)
-		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
+		m := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		brushes += 1
 		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
-		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
+		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, m.own.name if m.own.name != "" else tex_name(tex_base, solid.material, game), material_texels(m, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
 		strings.write_string(w, "End Actor\n")
 	}
 
@@ -256,6 +255,19 @@ texels_per_unit :: proc(scale: f32, game: quake.Item_Game) -> f32 {
 	return f32(levels.MATERIAL_TILE_SIZE) / (2 * scale * unreal_scale(game))
 }
 
+// The same along each side of a material's texture, which may be one of the game's own.
+@(private)
+material_texels :: proc(m: levels.Material, game: quake.Item_Game) -> [2]f32 {
+	size := own_size(m)
+	return texels_per_unit(levels.material_texture_scale(m), game) * [2]f32{f32(size.x), f32(size.y)} / levels.MATERIAL_TILE_SIZE
+}
+
+@(private)
+own_size :: proc(m: levels.Material) -> [2]int {
+	if m.own.name == "" do return levels.MATERIAL_TILE_SIZE
+	return {max(m.own.size.x, 1), max(m.own.size.y, 1)}
+}
+
 // Hue and saturation (0..255) of a colour whose largest part is 1; Unreal's 255 is white.
 @(private)
 light_hue :: proc(color: scene.Vec3) -> (hue, sat: int) {
@@ -286,7 +298,7 @@ box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
 // A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
 // so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
 @(private)
-write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32, flags := u32(0)) {
+write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: [2]f32, flags := u32(0)) {
 	if flags != 0 do fmt.sbprintf(w, "    PolyFlags=%d\n", flags)
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
@@ -302,8 +314,8 @@ write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces:
 		strings.write_byte(w, '\n')
 		write_vector(w, "Origin  ", poly[0])
 		write_vector(w, "Normal  ", f.normal)
-		write_vector(w, "TextureU", u * texels)
-		write_vector(w, "TextureV", v * texels)
+		write_vector(w, "TextureU", u * texels.x)
+		write_vector(w, "TextureV", v * texels.y)
 		for p in poly do write_vector(w, "Vertex  ", p)
 		strings.write_string(w, "          End Polygon\n")
 	}

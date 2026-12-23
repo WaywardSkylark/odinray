@@ -25,6 +25,33 @@ mdl_get_u8 :: proc(b: ^Bytes, at: int) -> u8 {
 	return b.data[at]
 }
 
+// One skin entry: where its pixels are and where the next entry starts. A group holds several
+// pictures shown in turn; the first stands for it.
+@(private = "file")
+mdl_skin_at :: proc(b: ^Bytes, at, size: int) -> (pixels, next: int, ok: bool) {
+	if !in_range(b, at, 8) do return
+	if get_i32(b, at) == 0 do return at + 4, at + 4 + size, in_range(b, at + 4, size)
+	count := int(get_i32(b, at + 4))
+	if count < 1 || count > 1024 do return
+	first := at + 8 + count * 4
+	return first, first + count * size, in_range(b, first, count * size)
+}
+
+// Skin number `index` of a model: palette numbers, a slice of data.
+mdl_skin :: proc(data: []u8, index: int) -> (w, h: int, pixels: []u8, ok: bool) {
+	b := Bytes{data = data}
+	if len(data) < MDL_HEADER || string(data[:4]) != "IDPO" do return
+	w, h = int(get_i32(&b, 52)), int(get_i32(&b, 56))
+	if index < 0 || index >= int(get_i32(&b, 48)) || w <= 0 || h <= 0 || w > 4096 || h > 4096 do return
+	at := MDL_HEADER
+	for i in 0 ..= index {
+		first, next := mdl_skin_at(&b, at, w * h) or_return
+		if i == index do return w, h, data[first:][:w * h], true
+		at = next
+	}
+	return
+}
+
 read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	b := Bytes{data = data}
 	fail :: proc(m: ^scene.Mesh, what: string) -> (scene.Mesh, bool, string) {
@@ -42,15 +69,11 @@ read_mdl :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	   num_tris < 0 || num_tris > 65535 || num_skins < 0 || num_skins > 1024 || skin_w < 0 || skin_h < 0 {
 		return fail(&m, "the model's counts are out of range")
 	}
-	skin_bytes := skin_w * skin_h
-	if skin_w != 0 && skin_bytes / skin_w != skin_h do return fail(&m, "the skin size overflows")
 	at := MDL_HEADER
 	for _ in 0 ..< num_skins {
-		if !in_range(&b, at, 4) do return fail(&m, "the skin is damaged")
-		group := get_i32(&b, at); at += 4
-		if group != 0 do return fail(&m, "grouped MDL skins are not supported")
-		if !in_range(&b, at, skin_bytes) do return fail(&m, "the skin is damaged")
-		at += skin_bytes
+		_, next, skin_ok := mdl_skin_at(&b, at, skin_w * skin_h)
+		if !skin_ok do return fail(&m, "the skin is damaged")
+		at = next
 	}
 	append(&m.groups, strings.clone("skin"))
 	append(&m.group_images, strings.clone(""))

@@ -6,6 +6,7 @@
 package main
 
 import "core:fmt"
+import "src:games"
 import "src:games/quake"
 import "src:sound"
 import "src:trace"
@@ -32,6 +33,7 @@ Setting :: struct {
 	set:        proc(to: int),
 	standard:   int,                   // what get gives by default
 	places:     int,                   // how many paths it holds; 0 is one
+	place_name: proc(at: int) -> string,   // what each is called; without it they are numbered
 	path:       proc(at: int) -> string,
 	choose:     proc(at: int),         // opens the file dialog
 	clear:      proc(at: int),
@@ -72,13 +74,23 @@ SETTINGS := [?]Setting{
 		},
 		clear = proc(at: int) { set_library_folder("", at + 1) }},
 
-	{name = "Game folder", help = "The game's own files: its colours and pictures.", group = .Games, empty = "none",
+	{name = "Game folder", help = "For the Level drawer: the game's colours and pictures.", group = .Games, empty = "none",
 		path = proc(at: int) -> string { return string(game_buf[:game_len]) },
 		choose = proc(at: int) { request_file_dialog(.Game_Folder, "") },
 		clear = proc(at: int) {
 			game_len = 0
 			save_level_paths_to(folds_settings_path, "", string(engine_buf[:engine_len]))
+			settings := sound.load_settings(folds_settings_path)
+			set_game_folders(&settings, "")
 		}},
+	{name = "Each game", help = "Its pictures and models show in Add > Library.", group = .Games, empty = "the game folder above, if it is this game's",
+		places = len(games.CORES), place_name = proc(at: int) -> string { return games.CORES[at].name },
+		path = proc(at: int) -> string { return games.own_folder(at) },
+		choose = proc(at: int) {
+			core_asking = at
+			request_file_dialog(.Core_Folder, "")
+		},
+		clear = proc(at: int) { set_core_folder(at, "") }},
 	{name = "Game engine", help = "The program Play starts an exported level with.", group = .Games, empty = "found by itself",
 		path = proc(at: int) -> string { return string(engine_buf[:engine_len]) },
 		choose = proc(at: int) { request_file_dialog(.Engine_Path, "") },
@@ -96,6 +108,7 @@ SETTINGS := [?]Setting{
 		get = proc() -> int { return int(show_speed) }, set = proc(to: int) { set_show_speed(to != 0) }},
 }
 
+core_asking:    int   // the game in games.CORES the open folder dialog is for
 library_asking: int   // the place in the library the open folder dialog is for; 0: a free one
 
 // Where the level compilers were when the page was opened: looking for them reads the disk.
@@ -123,6 +136,7 @@ setting_standard_text :: proc(s: Setting) -> string {
 }
 
 setting_name :: proc(s: Setting, at: int) -> string {
+	if s.place_name != nil do return s.place_name(at)
 	return s.name if s.places <= 1 else fmt.tprintf("%s %d", s.name, at + 1)
 }
 

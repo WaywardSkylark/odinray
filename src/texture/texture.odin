@@ -48,7 +48,6 @@ texture_generation: u64
 
 // The cache is the whole program's, so what it holds never comes from the caller's allocator: that
 // one may go before the cache does (each test has its own).
-@(private)
 cache_allocator :: proc() -> runtime.Allocator { return runtime.heap_allocator() }
 
 // True when any pixel has alpha below opaque; used to alpha-test model skins.
@@ -296,11 +295,19 @@ texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, m
 	return tex, true, ""
 }
 
+// An image file's bytes as RGBA, for a picture inside a game's archive; the caller owns rgba.
+decode_image :: proc(data: []u8, label: string) -> (w, h: int, rgba: []u8, ok: bool) {
+	tex, dok, _ := texture_decode(data, label)
+	if !dok do return
+	defer free(tex)
+	return tex.width, tex.height, tex.pixels, true
+}
+
 // The cache's name for a picture (temp memory): a file's whole path, or for a data: URI, which can be
 // megabytes long, a short name made from what is in it.
 @(private)
 cache_key :: proc(path: string) -> string {
-	if strings.has_prefix(path, PACKAGE_PICTURE) do return path
+	if is_game_picture(path) do return path
 	if strings.has_prefix(path, "data:") {
 		return fmt.tprintf("embedded %d %x", len(path), u128(xxhash.XXH3_128(transmute([]u8)path)))
 	}
@@ -340,7 +347,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !is_data && file_path != path {
 		if found, has := texture_cache[path]; has do return found, true, ""
 	}
-	if strings.has_prefix(path, PACKAGE_PICTURE) do return package_picture_load(path)
+	if is_game_picture(path) do return package_picture_load(path)
 	data: []u8
 	label := file_path
 	if is_data {

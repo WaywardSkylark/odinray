@@ -4,6 +4,7 @@ package main
 
 import "core:fmt"
 import "core:path/filepath"
+import "src:games"
 import "src:maths"
 import "src:scene"
 import "src:texture"
@@ -73,7 +74,7 @@ look_set_picture :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Nod
 	if int(n.material) < 0 || int(n.material) >= len(s.materials) do return false, "it has no material"
 	if _, lok, lmsg := texture.texture_load(path); !lok do return false, lmsg
 	full, err := filepath.abs(path, context.temp_allocator)
-	if err != nil do full = path
+	if err != nil || games.is_ref(path) do full = path
 	m := s.materials[n.material]
 	m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = scene.picture_intern(full)}
 	scene.set_material(s, history, n.material, m, false)

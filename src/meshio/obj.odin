@@ -387,7 +387,7 @@ save_scene_meshes :: proc(s: ^scene.Scene, scene_path: string, copy_only := fals
 		}
 		color_arg: Maybe(scene.Vec3) = nil
 		if has_node_color do color_arg = node_color
-		if save_mesh(m.source, m, color_arg) {
+		if save_mesh(m.source, m, color_arg, name_game_files = true) {
 			m.saved = m.version
 		} else {
 			all_ok = false
@@ -407,8 +407,18 @@ import_color :: proc(m: scene.Mesh) -> scene.Vec3 {
 	return {0.7, 0.7, 0.7}
 }
 
-// Read a model by its file name's ending: known formats, otherwise OBJ.
+// Reads a model in a game's files by its texture.GAME_FILE name; src/games sets it at start. When it
+// can't, m is a box that stands in for it, and the caller's all the same.
+game_model_read: proc(name: string) -> (m: scene.Mesh, ok: bool, message: string)
+
+// Read a model by its file name's ending: known formats, otherwise OBJ; or out of a game's files.
 load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	if strings.has_prefix(path, texture.GAME_FILE) {
+		if game_model_read == nil do return {}, false, "no games are known"
+		m, ok, message = game_model_read(path)
+		if !ok do scene.mesh_destroy(&m)
+		return
+	}
 	lower := strings.to_lower(path, context.temp_allocator)
 	if strings.has_suffix(lower, ".md2") do return quake.load_md2(path)
 	if strings.has_suffix(lower, ".mdl") do return quake.load_mdl(path)
@@ -417,8 +427,9 @@ load_mesh :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	return load_obj(path)
 }
 
-// Write a mesh in the format its file name asks for.
-save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> bool {
+// Write a mesh in the format its file name asks for. name_game_files: for a scene's own side file,
+// where a picture in a game's files is named and not copied.
+save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, name_game_files := false) -> bool {
 	lower := strings.to_lower(path, context.temp_allocator)
 	// Quake's model formats store whole frames: a model animated by keys is baked into them.
 	if len(m.keys) > 0 && (strings.has_suffix(lower, ".md2") || strings.has_suffix(lower, ".mdl") || strings.has_suffix(lower, ".md3")) {
@@ -440,7 +451,7 @@ save_mesh :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3)
 		return ok
 	}
 	if strings.has_suffix(lower, ".glb") {
-		ok, _ := save_glb(path, m, material_color)
+		ok, _ := save_glb(path, m, material_color, name_game_files = name_game_files)
 		return ok
 	}
 	if strings.has_suffix(lower, ".gltf") {

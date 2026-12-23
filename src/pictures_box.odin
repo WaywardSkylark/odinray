@@ -10,6 +10,7 @@ import "core:slice"
 import "core:strings"
 import "core:sys/info"
 import "core:time"
+import "src:games"
 import "src:levels"
 import "src:raster"
 import "src:scene"
@@ -80,12 +81,19 @@ picture_short_name :: proc(name: string) -> string {
 		parts := strings.split_n(name[len(texture.PACKAGE_PICTURE):], ",", 4, context.temp_allocator)
 		if len(parts) == 4 do return fmt.tprintf("%s, no. %s", filepath.base(parts[3]), parts[0])
 	}
+	if games.is_ref(name) do return games.ref_name(name)
 	if strings.has_prefix(name, "data:") do return "(in the model's file)"
 	return name[strings.last_index_any(name, "/\\") + 1:]
 }
 
 // What the level's game does with it, or "" when it takes it as it is.
 picture_warning :: proc(p: texture.Scene_Picture, game: int) -> string {
+	if p.tex == nil && games.is_ref(p.name) {
+		at, _, known := games.ref_parts(p.name)
+		if !known do return "It is in a game this odinray doesn't know"
+		if why := games.trouble(at); why != "" do return why
+		return "It is not in the game's files here"
+	}
 	if p.tex == nil do return "It can't be read: the file is gone, moved or damaged"
 	if game < 0 || game >= len(GAME_TEXTURES) do return ""
 	name := GAME_TEXTURES[game].name
@@ -141,7 +149,7 @@ draw_pictures_box :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Histo
 	line := ui.Rect{r.x + 6, foot, r.w - 12, ui.GLYPH_H}
 	if picked >= 0 {
 		p := pictures[picked]
-		ui.label(c, line.x, line.y, ui.path_end(p.name if !strings.has_prefix(p.name, "data:") else picture_short_name(p.name), line.w), true, &line)
+		ui.label(c, line.x, line.y, ui.path_end(games.ref_text(p.name) if games.is_ref(p.name) || !strings.has_prefix(p.name, "data:") else picture_short_name(p.name), line.w), true, &line)
 		line.y += 11
 		warning := picture_warning(p, s.level.game)
 		ui.label(c, line.x, line.y, warning if warning != "" else "Any size is fine here", warning == "", &line)

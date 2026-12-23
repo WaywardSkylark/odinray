@@ -57,7 +57,7 @@ gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
 }
 
 // Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
-write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil) -> (bytes: []u8, ok: bool, message: string) {
+write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false) -> (bytes: []u8, ok: bool, message: string) {
 	if len(m.faces) == 0 do return nil, false, "no faces to write"
 	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
 	// Gather vertices/indices per group.
@@ -73,6 +73,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		old_vertex: [dynamic]u32,
 		image_bytes: []u8,
 		image_mime:  string,
+		image_name:  string,   // a picture named, not copied in: it stays in a game's files
 		has_image:   bool,
 		alpha_cutoff: f32,
 	}
@@ -189,7 +190,11 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		src := resolved if resolved != "" else img
 		data: []u8
 		mime := "image/png"
-		if strings.has_prefix(src, texture.PACKAGE_PICTURE) {
+		if name_game_files && strings.has_prefix(src, texture.GAME_FILE) {
+			p.image_name, p.has_image = strings.clone(src, context.temp_allocator), true
+			continue
+		}
+		if texture.is_game_picture(src) {
 			data = texture.package_picture_png(src) or_continue
 		} else if strings.has_prefix(src, "data:") {
 			comma := strings.index_byte(src, ',')
@@ -370,7 +375,11 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		// Material, embedded image and alpha cutout for this group.
 		mat_idx := -1
 		tex_idx := -1
-		if p.has_image {
+		if p.image_name != "" {
+			tex_idx = len(tex_s)
+			append(&tex_s, fmt.aprintf("{{\"source\":%d}}", len(img_s), allocator = context.temp_allocator))
+			append(&img_s, fmt.aprintf("{{\"uri\":\"%s\"}}", gltf_json_string(p.image_name), allocator = context.temp_allocator))
+		} else if p.has_image {
 			gltf_pad4(&bin)
 			img_off := len(bin)
 			append(&bin, ..p.image_bytes)
@@ -724,8 +733,8 @@ write_gltf_json :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) 
 	return strings.to_string(b), true, ""
 }
 
-save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil) -> (ok: bool, message: string) {
-	bytes, wok, wmsg := write_glb(m, material_color, nodes)
+save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m, material_color, nodes, name_game_files)
 	if !wok do return false, wmsg
 	defer delete(bytes)
 	native := meshio_native_path(path)

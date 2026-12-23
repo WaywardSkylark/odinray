@@ -246,14 +246,14 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		sec.nodes += 1
 		nf := to_f32(s.normal)
 		// Whole tiles are left out of the texture's place, so far walls keep their fractions.
-		tile := [2]f64{math.floor(dot3(n.pts[0] - s.base, s.u) / f64(levels.MATERIAL_TILE_SIZE)), math.floor(dot3(n.pts[0] - s.base, s.v) / f64(levels.MATERIAL_TILE_SIZE))}
+		tile := [2]f64{math.floor(dot3(n.pts[0] - s.base, s.u) / f64(s.size.x)), math.floor(dot3(n.pts[0] - s.base, s.v) / f64(s.size.y))}
 		for p in n.pts {
 			q := to_v3(weld_point(&u.pool, to_f32(p)))
 			append(&verts, v3_add(&points, q))
 			pf := to_f32(q)
 			append(&sec.verts, [10]f32{
 				pf.x, pf.y, pf.z,
-				f32(dot3(q - s.base, s.u) / f64(levels.MATERIAL_TILE_SIZE) - tile.x), f32(dot3(q - s.base, s.v) / f64(levels.MATERIAL_TILE_SIZE) - tile.y),
+				f32(dot3(q - s.base, s.u) / f64(s.size.x) - tile.x), f32(dot3(q - s.base, s.v) / f64(s.size.y) - tile.y),
 				f32((f64(m.x) + dot3(q, m.ax) + m.at.x) / UT2_PAGE), f32((f64(m.y) + dot3(q, m.ay) + m.at.y) / UT2_PAGE),
 				nf.x, nf.y, nf.z,
 			})

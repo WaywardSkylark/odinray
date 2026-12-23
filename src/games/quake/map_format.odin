@@ -30,8 +30,9 @@ Map_Brush :: struct {
 	material:      int,   // material number, or -1 for the seal's sky texture
 	surface:       scene.Game_Surface,   // applied to every face of the brush
 	detail:        bool,   // solid, but the compiler's search for what sees what goes past it
-	texture_shift: f32,   // face texel offset for a patterned material; 0 is plain
-	texture_scale: f32,   // face texel scale; 0 means the default 1
+	texture:       string,     // a texture of the game's own in place of the material's
+	texture_shift: [2]f32,     // face texel offset for a patterned material; 0 is plain
+	texture_scale: [2]f32,     // face texel scale; 0 means the default 1
 	transmission:  f32,   // the material's see-through share, for games that show glass
 }
 
@@ -76,6 +77,7 @@ Map_Teleport :: struct {
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
 	write_texture_name: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder),
+	names_own_textures: bool,   // a face can name a texture of the game's own (levels.Own_Texture)
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
 	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder),

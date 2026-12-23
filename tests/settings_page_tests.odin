@@ -10,6 +10,7 @@ import "core:strings"
 import "core:sync"
 import "core:testing"
 import app "src:."
+import "src:games"
 import "src:sound"
 import "src:trace"
 import "src:ui"
@@ -25,7 +26,7 @@ settings_file_keeps_lines_it_does_not_know :: proc(t: ^testing.T) {
 	settings.render_quality, settings.render_size, settings.show_speed = 1, 0, true
 	for _ in 0 ..< 2 do testing.expect(t, sound.save_settings(path, settings), "saved")
 	now, _ := os.read_entire_file(path, context.temp_allocator)
-	testing.expect_value(t, string(now), "enabled=true\nshow_speed=true\n# mine\nwheel_backwards=yes # later\ngame_folder_q2=/games/q2;1\n")
+	testing.expect_value(t, string(now), "enabled=true\ngame_folder_q2=/games/q2;1\nshow_speed=true\n# mine\nwheel_backwards=yes # later\n")
 	testing.expect(t, len(sound.RENDER_QUALITY_KEYS) == len(trace.Quality) && len(sound.RENDER_SIZE_KEYS) == len(app.Render_Size), "a word for each")
 }
 
@@ -68,15 +69,16 @@ settings_page_changes_finds_and_resets :: proc(t: ^testing.T) {
 	app.set_library_folder("/somewhere", 2)
 	app.game_len, app.engine_len = copy(app.game_buf[:], "/games/q1"), copy(app.engine_buf[:], "/bin/engine")
 	app.save_level_paths_to(path, "/games/q1", "/bin/engine")
+	testing.expect(t, app.set_core_folder(2, folder), "a game's own folder is kept")
 	paths := 0
 	for s in app.SETTINGS do if s.clear != nil do for at in 0 ..< max(s.places, 1) do if app.setting_changed(s, at) {
 		paths += 1
 		app.setting_reset(s, at)
 		testing.expectf(t, s.path(at) == "", "%s is cleared", s.name)
 	}
-	testing.expectf(t, paths == 5, "both export folders, a library folder, the game folder and the engine: %d", paths)
+	testing.expectf(t, paths == 6, "both export folders, a library folder, the game folder, a game's own and the engine: %d", paths)
 	cleared, _ := sound.read_settings(path)
-	testing.expect(t, sound.settings_game_folder(&cleared) == "" && sound.settings_engine(&cleared) == "" && cleared.library_folder_lens == {}, "in the file too")
+	testing.expect(t, sound.settings_game_folder(&cleared) == "" && sound.settings_engine(&cleared) == "" && cleared.library_folder_lens == {} && cleared.core_folders == {}, "in the file too")
 
 	// Search: names, help and groups, all the words, in any case.
 	look :: proc(text: string) -> int {
@@ -85,8 +87,8 @@ settings_page_changes_finds_and_resets :: proc(t: ^testing.T) {
 	}
 	app.settings_open()
 	all := look("")
-	testing.expectf(t, all == len(app.SETTINGS) + sound.LIBRARY_FOLDERS_MAX - 1, "all, and a row for each library folder: %d", all)
-	testing.expect(t, look("AUTOSAVE") == 1 && look("crash") == 1 && look("render size") == 1 && look("zzz") == 0, "found by name and by what it is for")
+	testing.expectf(t, all == len(app.SETTINGS) + sound.LIBRARY_FOLDERS_MAX - 1 + len(games.CORES) - 1, "all, and a row for each library folder and game: %d", all)
+	testing.expect(t, look("AUTOSAVE") == 1 && look("crash") == 1 && look("render size") == 1 && look("zzz") == 0 && look("ut2004") == 1, "found by name and by what it is for")
 	look("")
 	app.settings_open_at(.Files)
 	testing.expect(t, len(app.settings_rows()) == 2, "one group")
@@ -113,7 +115,7 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 			testing.expectf(t, ui.text_width(s.help) <= r.w - 12 - 6 - 4, "%s: the help fits at %v", s.name, size)
 			for name in s.choices do testing.expectf(t, ui.text_width(name) <= app.SETTINGS_CONTROL_W - 20, "%s: %s fits", s.name, name)
 			names := r.w - 12 - 6 - app.SETTINGS_DEFAULT_W - app.SETTINGS_CONTROL_W - 8
-			testing.expectf(t, ui.text_width(app.setting_name(s, 0)) <= names, "%s fits beside its control", s.name)
+			for at in 0 ..< max(s.places, 1) do testing.expectf(t, ui.text_width(app.setting_name(s, at)) <= names, "%s fits beside its control", app.setting_name(s, at))
 		}
 		app.settings_open()
 		for _ in 0 ..< 40 {   // down the whole list

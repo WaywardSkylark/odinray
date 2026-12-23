@@ -14,6 +14,7 @@ import "src:maths"
 import "src:meshio"
 import "src:scene"
 import "src:terrain"
+import "src:texture"
 
 VERSION :: 2   // 2 has material graphs
 HEADER :: "odinray scene "
@@ -823,7 +824,15 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 				path = strings.clone(beside)
 			}
 		}
-		m, ok, message := meshio.load_mesh(path)
+		m: scene.Mesh
+		ok: bool
+		message: string
+		if strings.has_prefix(path, texture.GAME_FILE) && meshio.game_model_read != nil {
+			// not there: a box stands in for it and keeps its name, so nothing is lost by saving
+			m, ok, message = meshio.game_model_read(path)
+			if !ok do warn(r, fmt.tprintf("%s; a box stands in for %s", message, path[len(texture.GAME_FILE):]))
+			ok = true
+		} else do m, ok, message = meshio.load_mesh(path)
 		if !ok {
 			fail(r, fmt.tprintf("mesh file %s: %s", path, message))
 			return false
@@ -1851,11 +1860,16 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	return true
 }
 
+// Not a file: what is in the scene itself (data:), or a name for a thing in a game's files. Never
+// joined, cleaned or respelt.
+@(private)
+is_data :: proc(path: string) -> bool { return strings.has_prefix(path, "data:") }
+
 // A model's or picture's path as the scene file should hold it: relative to the scene's folder when
 // it is inside it, otherwise absolute. A file that is missing just now keeps its place.
 @(private)
 path_from :: proc(base, source: string) -> string {
-	if base == "" do return source
+	if base == "" || is_data(source) do return source
 	full, err := filepath.abs(source, context.temp_allocator)
 	if err != nil do full = source
 	if !filepath.is_abs(full) do return savefile.written_path(source)
@@ -1868,7 +1882,7 @@ path_from :: proc(base, source: string) -> string {
 // names it is held under, so the spelling counts). Relative ones start at base. Temp memory.
 @(private)
 path_read :: proc(base, path: string) -> string {
-	if path == "" do return ""
+	if path == "" || is_data(path) do return path
 	out: string
 	if base != "" && !filepath.is_abs(path) do out, _ = filepath.join({base, path}, context.temp_allocator)
 	else do out, _ = filepath.clean(path, context.temp_allocator)

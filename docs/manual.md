@@ -155,8 +155,9 @@ only when the setting has been changed.
   the interface's **Sounds**.
 - **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
 - **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
-- **Games and compilers**: the **Game folder**, the **Game engine** that Play starts, and whether the
-  level compilers were found.
+- **Games and compilers**: the Level drawer's **Game folder**, the **Game engine** that Play starts, a
+  folder for each game whose files the [Library](#from-a-game) shows, and whether the level compilers
+  were found.
 - **Autosave**: a copy of unsaved work every 1, 5 or 10 minutes, or off; see **If something goes
   wrong** above.
 - **Speed**: the **Speed box** (or F3) shows how long the last picture took, in milliseconds: the sky,
@@ -226,6 +227,29 @@ models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and mater
 What you add is a copy, saved with your scene: editing it never changes the library, and it stays
 whole when the library file goes. It remembers which file it came from; when that is gone the drawer
 says so, and **Find...** points to where it is now.
+
+### From a game
+
+Set the Level drawer's game folder to a game you have, and the library lists the pictures and models
+in its files too. For more games at once, give each its own folder in **File > Settings...**, under
+Games and compilers.
+
+| Game | Pictures | Models |
+|---|---|---|
+| Quake | textures in its maps and .wad files | .mdl |
+| Quake II | .wal textures, .pcx pictures | .md2 |
+| Quake III Arena, OpenArena | .tga, .jpg, .png | .md3 |
+| UT99 | textures in its packages | none yet |
+| UT2004 | textures in its packages | static meshes |
+
+- Search finds them by name, by folder and by game: "quake ii models", "utx".
+- They stay in the game's files. A saved scene names the game and the file, so whoever opens it needs
+  the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
+  model's place; saving keeps the name.
+- A model you edit becomes the scene's own and is saved with it. Its pictures still stay in the game.
+- A level for the same game uses the game's own texture by name (Quake's levels hold their textures,
+  so there it is packed). For another game the picture is packed into the level at that game's size
+  and colours, and the export says which pictures come from which game.
 
 The small pictures are drawn when they first come into view and kept beside odinray's settings
 file. A changed file gets a new one. Files over 32 MB get none.
