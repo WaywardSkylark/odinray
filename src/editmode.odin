@@ -304,7 +304,7 @@ edit_press :: proc(s: ^scene.Scene, px, py, w, h: int, shift: bool, ray: scene.R
 	for p in edit.points do append(&edit.start, m.positions[p])
 	edit.facing = linalg.normalize(s.camera.target - ray.origin)
 	edit.move = {}
-	edit.grabbing, edit.moved, edit.axis = true, false, 0
+	edit.grabbing, edit.moved, edit.axis = true, false, view_options.axis
 	return true
 }
 

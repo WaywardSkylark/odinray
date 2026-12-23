@@ -393,7 +393,8 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		ui.text_at(c, search, search.x + ui.PAD, search.y + (search.h - ui.GLYPH_H) / 2, "Find", ui.COLORS.dim)
 	}
 	ui.tooltip(c, search.x, search.y, search.w, search.h, "Type part of a name to show only the things it fits")
-	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - panellayout.SHELF_ROW_Y - 3}
+	quick_access(c, s, selected, x+4, bottom-QUICK_H, r.w-8)
+	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - QUICK_H - panellayout.SHELF_ROW_Y - 3}
 	rows := shelf_rows(s, string(shelf_query_buf[:shelf_query_len]))
 	shown := len(rows)
 	content := shown * panellayout.SHELF_ROW_STEP
@@ -433,7 +434,7 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		label := shelf_label(n.name, chip.w-7-reserve)
 		if label != n.name do ui.tooltip(c, chip.x, chip.y, chip.w, chip.h, n.name, &list)
 		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), label, chosen) {
-			if c.pointer.ctrl && selected != 0 && n.id != selected {
+			if (c.pointer.ctrl || view_options.add) && selected != 0 && n.id != selected {
 				// Ctrl+click adds the thing to the selection, or takes it out again.
 				if selected_also_for != selected do clear(&selected_also)
 				selected_also_for = selected

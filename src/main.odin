@@ -1310,6 +1310,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	c.in_box = false
 	if show_help {
 		keys := [?]ui.Help_Pair{
+			{"Tool", tool_hint(s, n, editing)},
 			{"Drag", "empty space: turn the camera"},
 			{"Wheel", "move in or out"},
 			{"Click", "a shape: select it"},
@@ -1347,7 +1348,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		v := view_area(c.w, c.h)
 		k := keys_box_rect(c.w, c.h)
 		c.in_box = true
-		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Help and keys", keys[:], &help_scroll)
+		if ui.block_button(c, ID_HELP_CLOSE, {k.x+k.w-48,k.y+2,44,14}, "Close") do show_help = false
 		c.in_box = false
 	}
 	// A text field that is no longer on show must not keep the keyboard.
@@ -2447,7 +2449,7 @@ main :: proc() {
 			status_at = {}
 		}
 		if input.connected_pick && edit.on {
-			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift)
+			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift || view_options.add)
 			status_at = {}
 		}
 		if focus_anim.active {
@@ -2473,7 +2475,7 @@ main :: proc() {
 		}
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
-			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
+			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift || view_options.add, mouse_ray, input.double_click)
 		} else if input.pressed && !over_panel && paint_mode {
 			// Paint mode: a press on the selected model starts a stroke; a press anywhere else
 			// orbits.  It never selects, grabs or edits a shape.
@@ -2856,7 +2858,7 @@ main :: proc() {
 				other_grab = 0
 			} else {
 				// Every frame: a still pointer with a typed distance places it too. No change, no edit.
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok && (other_moved || p != hand.start) {
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok && (other_moved || p != hand.start) {
 					v := scene.node_values(n)
 					v.xform.position = p
 					scene.set_node(&s, &history, selected, v, dragging = other_moved)
@@ -2875,7 +2877,7 @@ main :: proc() {
 			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
 			edit.changed = true
 		} else if edit.grabbing && dragged {
-			edit_drag(&s, &history, mouse_ray, input.ctrl)
+			edit_drag(&s, &history, mouse_ray, input.ctrl || view_options.snap)
 		} else if rig_dragging && dragged && confirm_kind == .None {
 			// Pose drag: record each changed bone's original pose for one sparse undo step.
 			if m := scene.find_mesh(&s, rig_drag_mesh); m != nil && rig_drag_bone >= 0 && rig_drag_bone < len(m.bones) {
@@ -2930,7 +2932,7 @@ main :: proc() {
 			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
 			// Ctrl snaps the move; a typed number sets its length (see hand.odin).
 			if n := scene.find_node(&s, selected); n != nil {
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok {
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok {
 					v := scene.node_values(n)
 					v.xform.position = p
 					scene.set_node(&s, &history, selected, v, dragging = grab_moved)

@@ -35,6 +35,11 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
   parents. A long name keeps its beginning and end. Rest the pointer on it to read the whole name below.
 
+  **Actions** opens the selection menu. **View** can focus the selection, snap moves,
+  add to a selection on the shelf or in Edit shape, or lock the next edit drags to an axis.
+  Click a choice again to turn it off, or use **Reset controls**. **Help** shows a hint
+  for this tool and the key list. **Settings** opens the same page as File > Settings.
+
   Right-click a thing on the shelf for its menu; it acts on that thing, or on all of a Ctrl+click
   selection when you right-click one of them. Each item shows its key, and items that do not
   apply are grey. Esc or a click outside closes the menu.
