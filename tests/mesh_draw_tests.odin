@@ -3,6 +3,7 @@
 package tests
 
 import "core:math"
+import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:raster"
@@ -10,6 +11,8 @@ import "src:scene"
 
 @(test)
 mesh_node_draws_and_outlines :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s: scene.Scene
 	s.camera = scene.Camera{target = {0, 0, 0}, yaw = 0.4, pitch = 0.25, distance = 6, fov_y = math.to_radians_f32(45)}
 	s.sky = scene.Sky{top = {0.3, 0.5, 0.9}, horizon = {0.8, 0.87, 0.95}}

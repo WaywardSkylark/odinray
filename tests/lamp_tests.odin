@@ -5,6 +5,7 @@ package tests
 import "core:math"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:games/quake"
 import "src:games/quake3"
@@ -215,6 +216,8 @@ q3_bsp_light_entities_become_lamps :: proc(t: ^testing.T) {
 
 @(test)
 q3_surface_light_shader_makes_its_group_glow :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	data := q3_test_bsp("")
 	defer delete(data)
 	game := test_temp_path(t)

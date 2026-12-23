@@ -739,6 +739,8 @@ up_map_with_outside_texture :: proc(version: int, shader: bool) -> (map_bytes, t
 
 @(test)
 unreal_textures_are_found_in_the_game_folder :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	root :: "odinray_test_unreal_folder"
 	_ = os.remove_all(root)
 	defer os.remove_all(root)
@@ -958,6 +960,8 @@ unreal_ut2004_walls_read_at_each_version :: proc(t: ^testing.T) {
 
 @(test)
 unreal_ut2004_map_with_static_meshes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	root :: "odinray_test_unreal_ut2004"
 	_ = os.remove_all(root)
 	defer os.remove_all(root)

@@ -5,6 +5,7 @@ package tests
 import "core:math"
 import "core:math/linalg"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:raster"
@@ -58,6 +59,8 @@ tag_render_scene :: proc() -> (s: scene.Scene, parent_id, child_id: scene.Node_I
 
 @(test)
 tag_child_raster_draws_at_tagged_place_and_follows_shown_frame :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s, _, child_id, parent_mesh := tag_render_scene()
 	defer scene.destroy(&s)
 	v := raster.target_make(65, 65)
