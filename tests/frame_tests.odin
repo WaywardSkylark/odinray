@@ -65,16 +65,16 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 
 	// A material stamp in Surface's tray, on Material, changes the selected thing's material in one undo step.
 	at := h.at
-	ball := panellayout.stamp_x(3) + panellayout.STAMP_W / 2   // Chrome
-	tray := panellayout.tray_y(360) + panellayout.STAMP_Y_IN + panellayout.STAMP_H / 2
-	sel = frame_click(&c, &s, &h, sel, ball, tray)
+	ball := panellayout.material_rect(c.w,c.h,3)
+	sel = frame_click(&c, &s, &h, sel, ball.x+ball.w/2, ball.y+ball.h/2)
 	testing.expectf(t, s.materials[mat].metal == 1, "the Chrome stamp makes it metal, got %v", s.materials[mat].metal)
 	testing.expectf(t, h.at == at + 1, "a stamp is one undo step, at %d", h.at)
 
 	// In Add, a shape stamp adds a new thing and selects it.
 	app.panel_tab = panellayout.TAB_ADD
 	count := len(s.nodes)
-	sel = frame_click(&c, &s, &h, sel, panellayout.stamp_x(1) + panellayout.STAMP_W / 2, tray)
+	stamp := panellayout.stamp_rect(c.w,c.h,1,3)
+	sel = frame_click(&c, &s, &h, sel, stamp.x+stamp.w/2,stamp.y+stamp.h/2)
 	testing.expectf(t, len(s.nodes) == count + 1, "the Box stamp adds a thing, %d -> %d", count, len(s.nodes))
 	n := scene.find_node(&s, sel)
 	testing.expect(t, n != nil && n.name == "Box", "the new Box is selected")

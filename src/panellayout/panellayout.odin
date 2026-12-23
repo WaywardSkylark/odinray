@@ -429,8 +429,7 @@ tool_rect :: proc(index: int, w := MIN_W) -> ui.Rect {
 }
 
 // The tray's top edge in a window h pixels high.
-helper_below :: proc(h: int) -> bool { return h >= MIN_H + 36 }
-tray_y :: proc(h: int) -> int { return h - TRAY_H - (36 if helper_below(h) else 0) }
+tray_y :: proc(h: int) -> int { return h - TRAY_H }
 
 // The shelf's width as drawn, open or folded.
 shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W }
@@ -447,8 +446,17 @@ TRAY_FOLDED_H :: 12   // the folded tray: a strip with the button that brings it
 // The tray's top, open or folded.
 tray_top :: proc(h: int, open: bool) -> int { return tray_y(h) if open else h - TRAY_FOLDED_H }
 
-// The x of stamp `i` in the tray.
-stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
+// Three stamps per row in the property panel. Smaller windows use one row of
+// colour chips for materials, leaving Own copy and the pattern scale unobstructed.
+stamp_rect :: proc(w, h, index, rows: int) -> ui.Rect {
+	return {content_x(w) + index%3 * 48, tray_y(h) - (rows-index/3)*37, STAMP_W, STAMP_H}
+}
 
-// How many stamps fit in the tray beside the helper in a window w pixels wide.
-stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }
+material_rect :: proc(w,h,index: int) -> ui.Rect {
+	if tray_y(h) >= 410 do return stamp_rect(w,h,index,3)
+	return {content_x(w)+index*16, tray_y(h)-18, 14, 15}
+}
+
+swatch_rect :: proc(w,h,index: int) -> ui.Rect {
+	return {content_x(w)+index*14, tray_y(h)-30, 12, 26}
+}

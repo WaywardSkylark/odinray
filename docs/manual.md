@@ -57,14 +57,15 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   Each is one step for Ctrl+Z. The keys act on the selection whenever you are not typing in a box
   or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
   along.
-- **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials and paint
-  colours in Surface, render quality in Render) and the helper, a little lamp whose speech
+- **Shortcuts** at the foot of the right panel include shapes in Add, material stamps and paint
+  colours in Surface, and render quality in Render. On a short screen, hover a material chip for its name.
+- **Tray** at the bottom holds the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
   and `^` on the strip brings it back. Hints still show on that strip.
-- **Log** beside the helper opens the last eight notices in place of the stamps. Use **Older**
+- **Log** beside the helper opens the last eight notices in place of the helper. Use **Older**
   and **Newer** to move through them, including the last hover hint at the newest end. The
-  page buttons show the rest of a long message. **Done** brings the stamps back.
+  page buttons show the rest of a long message. **Done** brings the helper back.
 - The picture grows into the room a folded panel leaves. odinray remembers which panels were
   folded and starts that way next time.
 - Rest the pointer on a button to read its hint at the bottom of the window.
@@ -193,7 +194,7 @@ output path.
 
 ## Add
 
-The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the tray
+The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the right panel
 add that shape where the camera is looking: a ball, a box, a cylinder, a torus, a cone, a box of
 faces you can edit point by point, or a landscape of hills you can sculpt.
 
@@ -459,7 +460,7 @@ Material, and the paint colours on Picture and Paint.
 
 ### Material
 
-- **Preset...**, or a stamp in the tray, makes it a ready-made material. The list has plastic,
+- **Preset...**, or a stamp in the right panel, makes it a ready-made material. The list has plastic,
   rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint and lamp; the
   tray holds Plastic, Rubber, Ceramic, Chrome, Gold, Copper, Glass, Car and Lamp.
 - **Hue** picks the colour round the rainbow, **Vivid** how strong it is,
@@ -478,7 +479,7 @@ Material, and the paint colours on Picture and Paint.
 - The card names the selected thing. A sphere, box, tube, ring or cone needs one
   press of **Make it paintable** first: it becomes a model, in one undo step. Things that can't
   take paint say so.
-- Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the tray (a narrow
+- Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the right panel (a narrow
   window shows fewer), and a **Brush size** from the four dots (8, 16, 32 or 64 pixels across).
   **Soft** fades the brush's edge (0 is a hard edge) and **Opacity** sets how strongly each stroke
   covers.

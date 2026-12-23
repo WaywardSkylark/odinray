@@ -546,14 +546,11 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		draw_log(c,&feedback,ty)
 		return selected
 	}
-	room := min(9, panellayout.stamp_room(c.w))
-	stamp :: proc(i, ty: int) -> ui.Rect { return {panellayout.stamp_x(i), ty + panellayout.STAMP_Y_IN, panellayout.STAMP_W, panellayout.STAMP_H} }
-	if !editing {
+	if drawer_open && !editing && !library.on && !build.on && !lathe.on {
 		switch panel_tab {
 		case panellayout.TAB_ADD:
 			for st, i in ADD_STAMPS {
-				if i >= room do break
-				sr := stamp(i, ty)
+				sr := panellayout.stamp_rect(c.w, c.h, i, 3)
 				if ui.picture_button(c, ID_STAMP + i, sr, st.icon, st.label) {
 					if id := add_stamp_shape(s, history, i); id != 0 {
 						selected = id
@@ -566,19 +563,22 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			if surface_part != .Material {
 				// Paint, Edit flat and the tile sheet draw in the paint colour.
 				for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
-					sx := 6 + i * panellayout.PAINT_SWATCH_STEP
-					if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
-					sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
+					sr := panellayout.swatch_rect(c.w, c.h, i)
 					col := paint_swatch(i)
 					chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
 					if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
 				}
 			} else if n != nil && int(n.material) < len(s.materials) {
 				for p, i in TRAY_PRESETS {
-					if i >= room do break
 					m := MATERIAL_PRESETS[p.preset]
-					sr := stamp(i, ty)
-					if ui.ball_stamp(c, ID_BALL + i, sr, p.shown, p.name) {
+					sr := panellayout.material_rect(c.w, c.h, i)
+					picked := false
+					if sr.h < panellayout.STAMP_H {
+						picked = ui.colour_block(c, ID_BALL+i, sr, p.shown, false)
+					} else {
+						picked = ui.ball_stamp(c, ID_BALL+i, sr, p.shown, p.name)
+					}
+					if picked {
 						scene.set_material(s, history, n.material, m)
 					}
 					ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, fmt.tprintf("Make it %s", MATERIAL_PRESET_NAMES[p.preset + 1]))
@@ -588,16 +588,14 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 			names, hints := QUALITY_NAMES, QUALITY_HINTS
 			icons := [3]ui.Icon{.Draft, .Normal, .Fine}
 			for name, i in names {
-				if i >= room do break
-				sr := stamp(i, ty)
+				sr := panellayout.stamp_rect(c.w, c.h, i, 1)
 				if ui.picture_button(c, ID_STAMP + i, sr, icons[i], name, int(quality) == i) do quality = trace.Quality(i)
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
 			}
 		}
 	}
 	draw_feedback(c, shown_hint)
-	box := helper_rect(c.w,c.h,true)
-	log := ui.Rect{c.w-59,c.h-28,53,18} if panellayout.helper_below(c.h) else ui.Rect{box.x,c.h-19,27,15}
+	log := ui.Rect{c.w-82,c.h-32,53,18}
 	if ui.block_button(c, ID_LOG, log, "Log", enabled = feedback.count > 0 || feedback.tip.n > 0) {
 		feedback.open = true
 		feedback.index = 0 if feedback.count > 0 else -1

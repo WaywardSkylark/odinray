@@ -217,12 +217,14 @@ frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
 	right := panellayout.top_game_x(w)
 	testing.expect(t, panellayout.TOP_REDO_X + panellayout.TOP_REDO_W + ui.SHADOW <= right, "Redo clears Game!")
 	testing.expect(t, panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + ui.SHADOW <= panellayout.TOP_H, "the buttons stay in the title bar")
-	// Stamps sit inside the tray and leave the helper its room.
-	room := panellayout.stamp_room(w)
-	testing.expectf(t, room >= 9, "the tray holds at least nine stamps, got %d", room)
-	testing.expect(t, panellayout.stamp_x(room) + panellayout.HELPER_MIN_W <= w, "the helper keeps its room after the last stamp")
-	testing.expect(t, panellayout.STAMP_Y_IN + panellayout.STAMP_H + ui.SHADOW <= panellayout.TRAY_H, "stamps fit the tray's height")
-	testing.expect(t, panellayout.STAMP_W + ui.SHADOW <= panellayout.STAMP_STEP, "stamps clear each other")
+	for height in ([3]int{360,450,600}) {
+		for i in 0..<9 {
+			m := panellayout.material_rect(w,height,i)
+			testing.expect(t, m.y >= 298 && m.x+m.w+ui.SHADOW <= w && m.y+m.h+ui.SHADOW <= panellayout.tray_y(height), "materials clear Own copy and the helper")
+			r := panellayout.stamp_rect(w,height,i,3)
+			testing.expect(t, r.y > panellayout.ADD_LAST_Y+panellayout.ADD_BUTTON_H && r.x+r.w+ui.SHADOW <= w, "shape stamps fit below Add")
+		}
+	}
 }
 
 @(test)

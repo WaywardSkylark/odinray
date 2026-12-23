@@ -3,7 +3,6 @@
 package main
 
 import "core:fmt"
-import "src:panellayout"
 import "src:ui"
 
 Feedback_Text :: struct {
@@ -94,10 +93,7 @@ draw_log :: proc(c: ^ui.Context, f: ^Feedback, y: int) {
 
 helper_rect :: proc(w,h: int, open: bool) -> ui.Rect {
 	if !open do return {3,h-11,w-24,10}
-	if panellayout.helper_below(h) do return {4,h-34,w-68,32}
-	// Keep the full stamp row at minimum height.
-	x := panellayout.stamp_x(9)+3
-	return {x,h-42,w-x-24,40}
+	return {4,h-40,w-92,36}
 }
 
 draw_feedback :: proc(c: ^ui.Context, text: string) {
@@ -107,11 +103,9 @@ draw_feedback :: proc(c: ^ui.Context, text: string) {
 		ui.text_at(c,r,r.x+2,r.y+1,shelf_label(text,r.w-4),ui.COLORS.text)
 		return
 	}
-	// Small windows keep the smiley and log button in the same column.
-	compact := !panellayout.helper_below(c.h)
 	tx := r.x+30
-	ui.fill_at(c,r,r.x,r.y,r.w,21 if compact else r.h,ui.COLORS.bevel_dark)
-	ui.helper(c,r,r.x+12,r.y+(10 if compact else 15))
+	ui.fill_at(c,r,r.x,r.y,r.w,r.h,ui.COLORS.bevel_dark)
+	ui.helper(c,r,r.x+12,r.y+16)
 	ui.fill_at(c,r,tx,r.y,r.w-30,r.h,ui.COLORS.field)
 	width := r.w-36
 	rows := r.h/10
@@ -120,7 +114,7 @@ draw_feedback :: proc(c: ^ui.Context, text: string) {
 		if i >= rows do break
 		shown := line
 		if i == rows-1 && len(lines)>rows do shown = fmt.tprintf("%s...",message_page(line,width/ui.GLYPH_W-3,0))
-		ui.text_at(c,r,tx+3,r.y+1+i*10,shown,ui.COLORS.text)
+		ui.text_at(c,r,tx+3,r.y+3+i*10,shown,ui.COLORS.text)
 	}
 }
 

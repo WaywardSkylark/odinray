@@ -231,7 +231,7 @@ polycount_ui_box_render_and_tray_warning :: proc(t: ^testing.T) {
 	if warning == "" do return
 	defer delete(warning)
 	// The plain sentence fits the helper's four wrapped lines at the smallest window.
-	bubble_x := panellayout.stamp_x(7) + 4
+	bubble_x := 4
 	inner_w := (640 - bubble_x - 4) - 28 - ui.SHADOW - 2 * ui.PAD
 	lines: [4]string
 	n := ui.wrap_text(warning, inner_w, lines[:])
