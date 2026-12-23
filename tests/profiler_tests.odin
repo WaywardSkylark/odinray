@@ -5,6 +5,7 @@ package tests
 
 import "core:math"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:raster"
@@ -47,6 +48,8 @@ same_picture :: proc(a, b: ^raster.Target) -> bool {
 
 @(test)
 the_shared_fill_is_the_plain_one :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s := fill_scene()
 	defer scene.destroy(&s)
 	s.sky.haze = 0   // the plain fill below stops before the haze
@@ -80,6 +83,8 @@ the_shared_fill_is_the_plain_one :: proc(t: ^testing.T) {
 
 @(test)
 moving_one_thing_draws_as_all_made_again :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s := fill_scene()
 	defer scene.destroy(&s)
 	view := raster.target_make(320, 180)
@@ -133,6 +138,8 @@ moving_one_thing_draws_as_all_made_again :: proc(t: ^testing.T) {
 
 @(test)
 the_profile_adds_up :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s := fill_scene()
 	defer scene.destroy(&s)
 	view := raster.target_make(320, 180)

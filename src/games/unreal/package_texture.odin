@@ -3,14 +3,22 @@
 // materials down to the texture they show, and find the package a map names in the game folder.
 package unreal
 
+import "base:runtime"
+import "core:fmt"
 import "core:mem/virtual"
+import "core:slice"
+import "core:strconv"
 import "core:strings"
 import "src:games/quake"
+import "src:texture"
 
 Picture :: struct {
 	width, height: int,   // the texture's full size, which its mapping counts in
 	w, h:          int,   // the size of rgba
 	rgba:          []u8,  // temp allocator
+	smaller:       bool,  // the package has a bigger one than this
+	path:          string,   // the package file it is in ("" for the map itself), and which export it is
+	export:        int,
 }
 
 // The 256 RGBA colours of a Palette export, or nil.
@@ -24,9 +32,9 @@ read_palette :: proc(p: ^Package, ref: int) -> []u8 {
 	return r_take(&r, 256 * 4)
 }
 
-// Read a Texture export at its full size, as RGBA: the largest of its stored sizes that can be read.
-// (The view keeps a smaller copy when a map has many: raster's VIEW_TEXELS_MAX.)
-read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
+// Read a Texture export as RGBA: the largest of its stored sizes that can be read, or the largest
+// with no side over max_side (its smallest, when all are bigger).
+read_texture :: proc(p: ^Package, e: ^Export, max_side := 0) -> (pic: Picture, ok: bool) {
 	props, r := export_props(p, e)
 	format := Texture_Format(prop_byte(props, "Format", 0))
 	palette: []u8
@@ -44,6 +52,10 @@ read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 		r_take(&r, 2)   // the sizes again, as powers of two
 		if r.bad do break
 		if i == 0 do pic.width, pic.height = w, h
+		if max_side > 0 && max(w, h) > max_side && i < count - 1 {
+			pic.smaller = true
+			continue
+		}
 		rgba := decode_pixels(format, w, h, bytes, palette)
 		if rgba == nil do continue   // this size can't be read: the next smaller one may
 		pic.w, pic.h, pic.rgba = w, h, rgba
@@ -53,6 +65,7 @@ read_texture :: proc(p: ^Package, e: ^Export) -> (pic: Picture, ok: bool) {
 		}
 		return pic, pic.width > 0 && pic.height > 0
 	}
+	if pic.smaller do return read_texture(p, e)   // no small size can be read
 	// Fire and other textures the game paints as it runs store no picture, only their palette,
 	// which runs from dark to bright: one of its brighter colours stands in.
 	if palette != nil {
@@ -74,6 +87,7 @@ Texture_Finder :: struct {
 	index:      Package_Index,
 	map_pkg:    ^Package,
 	open_name:  string,   // lower case; "" when none is open
+	open_path:  string,   // the index's
 	open_data:  []u8,
 	open_pkg:   Package,
 	open_ok:    bool,
@@ -106,7 +120,7 @@ finder_package :: proc(f: ^Texture_Finder, name: string) -> ^Package {
 		// mapped, not read: a texture package is many megabytes and a map uses a few pictures of it
 		data, err := virtual.map_file(path, {.Read})
 		if err != nil do return nil
-		f.open_data = data
+		f.open_data, f.open_path = data, path
 		pkg, ok, message := read_package(data)
 		delete(message)
 		f.open_pkg, f.open_ok = pkg, ok
@@ -115,8 +129,8 @@ finder_package :: proc(f: ^Texture_Finder, name: string) -> ^Package {
 }
 
 // The picture an object reference of package pkg_name shows. A Texture is read; any other
-// material is followed through MATERIAL_LINKS, across packages when it must.
-texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (pic: Picture, ok: bool) {
+// material is followed through MATERIAL_LINKS, across packages when it must. max_side: see read_texture.
+texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int, max_side := 0) -> (pic: Picture, ok: bool) {
 	pkg_name := pkg_name
 	ref := ref
 	for _ in 0 ..< 8 {
@@ -148,7 +162,10 @@ texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (
 		// show here as the one picture saved with them
 		class := strings.to_lower(export_class(p, e), context.temp_allocator)
 		if strings.has_suffix(class, "texture") {
-			if pic, ok = read_texture(p, e); ok do return
+			if pic, ok = read_texture(p, e, max_side); ok {
+				pic.path, pic.export = "" if p == f.map_pkg else f.open_path, ref - 1
+				return
+			}
 		}
 		props, _ := export_props(p, e)
 		next := 0
@@ -164,4 +181,36 @@ texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (
 // The picture as an image the scene can hold; owned by the caller, "" on failure.
 picture_uri :: proc(pic: Picture) -> string {
 	return quake.rgba_to_data_uri(pic.w, pic.h, pic.rgba)
+}
+
+// The name of a picture that stays in its package (see texture.PACKAGE_PICTURE), its small size kept
+// for the view; owned by the caller. The size is in it so that a changed package is noticed.
+@(private)
+picture_ref :: proc(pic: Picture) -> string {
+	uri := fmt.aprintf("%s%d,%d,%d,%s", texture.PACKAGE_PICTURE, pic.export, pic.width, pic.height, pic.path)
+	texture.package_picture_keep(uri, pic.w, pic.h, pic.rgba, !pic.smaller)
+	return uri
+}
+
+@(init, private = "file")
+picture_ref_install :: proc "contextless" () { texture.package_picture_read = picture_ref_read }
+
+@(private = "file")
+picture_ref_read :: proc(uri: string) -> (w, h: int, rgba: []u8, ok: bool) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	parts := strings.split_n(uri[len(texture.PACKAGE_PICTURE):], ",", 4, context.temp_allocator)
+	if len(parts) != 4 do return
+	export := strconv.parse_int(parts[0], 10) or_return
+	width := strconv.parse_int(parts[1], 10) or_return
+	height := strconv.parse_int(parts[2], 10) or_return
+	data, err := virtual.map_file(parts[3], {.Read})
+	if err != nil do return
+	defer virtual.unmap_file(data)
+	p, pok, message := read_package(data)
+	defer destroy_package(&p)
+	delete(message)
+	if !pok || export < 0 || export >= len(p.exports) do return
+	pic := read_texture(&p, &p.exports[export]) or_return
+	if pic.width != width || pic.height != height do return
+	return pic.w, pic.h, slice.clone(pic.rgba), true
 }

@@ -2,6 +2,7 @@
 // Texture loading, caching, UV sampling and model texture resolution. No renderer imports.
 package texture
 
+import "base:runtime"
 import "core:encoding/base64"
 import "core:fmt"
 import "core:image"
@@ -12,6 +13,7 @@ import "core:image/png"
 import "core:math"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "src:scene"
@@ -42,6 +44,11 @@ texture_retired: [dynamic]^Texture
 @(private)
 texture_generation: u64
 
+// The cache is the whole program's, so what it holds never comes from the caller's allocator: that
+// one may go before the cache does (each test has its own).
+@(private)
+cache_allocator :: proc() -> runtime.Allocator { return runtime.heap_allocator() }
+
 // True when any pixel has alpha below opaque; used to alpha-test model skins.
 has_transparency :: proc(tex: ^Texture) -> bool {
 	if tex == nil || len(tex.pixels) < tex.width * tex.height * 4 do return false
@@ -62,6 +69,7 @@ texture_cache_ensure :: proc() {
 }
 
 texture_cache_clear :: proc() {
+	context.allocator = cache_allocator()
 	sync.mutex_lock(&texture_lock)
 	seen := make(map[^Texture]bool, context.temp_allocator)
 	if texture_cache != nil {
@@ -246,6 +254,7 @@ texture_decode :: proc(data: []u8, label: string) -> (tex: ^Texture, ok: bool, m
 // Load an image file (or a data: image URI) into RGBA8, cached by resolved path.
 // The returned texture stays owned by the cache until texture_cache_clear.
 texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string) {
+	context.allocator = cache_allocator()
 	is_data := strings.has_prefix(path, "data:")
 	file_path := path if is_data else texture_native_path(path)
 	key: string
@@ -263,6 +272,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !is_data && file_path != path {
 		if found, has := texture_cache[path]; has do return found, true, ""
 	}
+	if strings.has_prefix(path, PACKAGE_PICTURE) do return package_picture_load(path)
 	data: []u8
 	label := file_path
 	if is_data {
@@ -285,8 +295,16 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	return decoded_tex, true, ""
 }
 
-// Register a paint-owned texture under a cache name. Ownership of pixels moves to the cache.
+// Register a paint-owned texture under a cache name. Ownership of pixels moves to the cache: use the
+// texture's own from here on.
 texture_register_painted :: proc(name: string, width, height: int, pixels: []u8) -> ^Texture {
+	pixels := pixels
+	if context.allocator != cache_allocator() {
+		kept := slice.clone(pixels, cache_allocator())
+		delete(pixels)
+		pixels = kept
+	}
+	context.allocator = cache_allocator()
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
 	texture_cache_ensure()
@@ -322,6 +340,7 @@ texture_lookup :: proc(name: string) -> ^Texture {
 // Register another cache name for the same texture (e.g. its saved file path); cache_clear
 // frees each texture once.
 texture_alias :: proc(name: string, tex: ^Texture) {
+	context.allocator = cache_allocator()
 	if tex == nil do return
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
@@ -366,13 +385,17 @@ texture_mark_clean :: proc(tex: ^Texture) {
 }
 
 // The texture as PNG bytes (temp memory), for files that only take PNG or JPEG, such as glTF.
-texture_png :: proc(tex: ^Texture) -> (data: []u8, ok: bool) {
+// quick: about 3 times as fast, for 11% more bytes.
+texture_png :: proc(tex: ^Texture, quick := false) -> (data: []u8, ok: bool) {
 	img := image.Image{width = tex.width, height = tex.height, channels = 4, depth = 8}
-	img.pixels = make([dynamic]byte, len(tex.pixels), context.temp_allocator)
+	img.pixels = make([dynamic]byte, len(tex.pixels))
+	defer delete(img.pixels)
 	copy(img.pixels[:], tex.pixels)
-	out := make([dynamic]u8, context.temp_allocator)
-	if png.save_to_buffer(&out, &img, allocator = context.temp_allocator) != nil do return nil, false
-	return out[:], true
+	out := make([dynamic]u8)
+	defer delete(out)
+	err := png.save_to_buffer(&out, &img, level = .Fastest, filter = .Sub) if quick else png.save_to_buffer(&out, &img)
+	if err != nil do return nil, false
+	return slice.clone(out[:], context.temp_allocator), true
 }
 
 srgb_to_linear :: proc(c: f32) -> f32 {
@@ -502,8 +525,8 @@ resolve_mesh_images :: proc(m: ^scene.Mesh) -> []string {
 	return out
 }
 
-// Resolve and load one group's texture.
-load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool, message: string) {
+// Resolve and load one group's texture; for the view, a package's picture at a small size.
+load_mesh_group :: proc(m: ^scene.Mesh, group: int, view := false) -> (tex: ^Texture, ok: bool, message: string) {
 	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
 	img := m.group_images[group] if group < len(m.group_images) else ""
 	path := resolve_mesh_group_image(m, group)
@@ -511,7 +534,8 @@ load_mesh_group :: proc(m: ^scene.Mesh, group: int) -> (tex: ^Texture, ok: bool,
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 		return nil, false, fmt.tprintf("group %q has no texture file", m.groups[group])
 	}
-	loaded, lok, lmsg := texture_load(path)
+	load := texture_load_view if view else texture_load
+	loaded, lok, lmsg := load(path)
 	if !lok && path != img {
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 	}

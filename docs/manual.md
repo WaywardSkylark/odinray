@@ -665,9 +665,10 @@ the export's message says how many were. For a picture that has to look the same
 A UT2004 `.ut2` carries its textures. Its `.t3d` only names them: to use that one, import the pictures
 in UnrealEd, at any size the game takes.
 
-Levels opened from UT99 and UT2004 keep their textures at full size, for renders and saved scenes. When a
-level has very many, the view shows smaller copies of them to save memory; a render does not. A
-UT2004 map can need several hundred megabytes.
+Levels opened from UT99 and UT2004 show their textures at up to 256 a side in the view. The full
+size is read from the game's files when you render, and when you save, which puts it in the scene's
+files. Until then keep the game's folder where it is: without it a render or a save has only the smaller size. A
+render of a UT2004 map can need several hundred megabytes.
 
 ## Importing
 

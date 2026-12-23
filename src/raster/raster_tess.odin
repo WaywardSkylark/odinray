@@ -468,14 +468,14 @@ mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id
 		set.light, set.bright = nil, nil
 		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
 		for g in 0 ..< len(m.groups) {
-			tex, ok, _ := texture.load_mesh_group(m, g)
+			tex, ok, _ := texture.load_mesh_group(m, g, view = m.groups[g] != scene.TILES_GROUP)
 			if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
 		}
 		return set.groups
 	}
 	set := Mesh_Textures{mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups))}
 	for g in 0 ..< len(m.groups) {
-		tex, ok, _ := texture.load_mesh_group(m, g)
+		tex, ok, _ := texture.load_mesh_group(m, g, view = m.groups[g] != scene.TILES_GROUP)
 		if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
 	}
 	append(&t.tex_cache, set)

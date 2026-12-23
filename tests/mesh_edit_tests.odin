@@ -4,6 +4,7 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:raster"
@@ -119,6 +120,8 @@ mesh_point_behind_an_occluder_is_not_drawn :: proc(t: ^testing.T) {
 
 @(test)
 mesh_face_tint_fills_a_picked_box_face :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s, id := mesh_edit_test_box_scene()
 	defer scene.destroy(&s)
 	v := raster.target_make(96, 64)
@@ -135,6 +138,8 @@ mesh_face_tint_fills_a_picked_box_face :: proc(t: ^testing.T) {
 
 @(test)
 mesh_face_tint_hides_behind_an_occluder :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	s, id := mesh_edit_test_box_scene()
 	defer scene.destroy(&s)
 	v := raster.target_make(96, 64)
@@ -330,6 +335,8 @@ mesh_hover_hides_behind_an_occluder :: proc(t: ^testing.T) {
 
 @(test)
 mesh_hover_reads_on_light_and_dark_shapes :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	outline :: u32(0x00101820)
 	for tone in ([2]f32{0.85, 0.08}) {
 		s, id := mesh_edit_test_box_scene()
