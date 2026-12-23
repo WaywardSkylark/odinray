@@ -166,6 +166,12 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 			if levels.patterned(m) {
 				brush.texture_shift = levels.material_texture_shift(m)
 				brush.texture_scale = levels.material_texture_scale(m)
+				if format.names_own_textures && m.own.name != "" {
+					size := [2]f32{f32(max(m.own.size.x, 1)), f32(max(m.own.size.y, 1))}
+					brush.texture = m.own.name
+					brush.texture_shift = size / 2
+					brush.texture_scale *= levels.MATERIAL_TILE_SIZE / size
+				}
 			}
 		}
 		for fi in 0 ..< s.face_count {

@@ -21,6 +21,14 @@ Material :: struct {
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
+	own:          Own_Texture,   // in place of a pattern: a texture the game has already
+}
+
+// A texture that stays in the game's files: a level only says its name.
+Own_Texture :: struct {
+	name:  string,    // as a level of that game writes it; kept for the run
+	size:  [2]int,    // texels
+	scale: f32,       // it covers twice this many odinray units, as a pattern's tile does
 }
 
 Face :: struct {

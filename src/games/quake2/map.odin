@@ -84,6 +84,7 @@ q2_write_worldspawn_keys :: proc(b: ^strings.Builder, wad_name: string) {
 q2_map_format :: proc() -> quake.Map_Format {
 	return quake.Map_Format{
 		write_texture_name = q2_write_texture_name,
+		names_own_textures = true,
 		write_face_tail = q2_write_face_tail,
 		write_worldspawn_keys = q2_write_worldspawn_keys,
 		worldspawn_class = ENTITY_WORLDSPAWN,

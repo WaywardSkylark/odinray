@@ -17,7 +17,7 @@ tile_scale :: proc(p: scene.Pattern) -> f32 {
 
 // Whether a material needs a picture in a game, not just a colour.
 patterned :: proc(m: Material) -> bool {
-	return m.pattern.kind != .None || m.graph.out[.Colour] > 0
+	return m.pattern.kind != .None || m.graph.out[.Colour] > 0 || m.own.name != ""
 }
 
 // Map face projection scale for a patterned material; flat materials keep the default 1.
@@ -25,6 +25,7 @@ patterned :: proc(m: Material) -> bool {
 // shortcut: a smaller one whose size doesn't divide it has a seam at the tile's edge; a tile as big
 // as their common multiple if anyone needs it.
 material_texture_scale :: proc(m: Material) -> f32 {
+	if m.own.name != "" do return m.own.scale
 	if m.graph.out[.Colour] > 0 {
 		m := m
 		scale := f32(0)

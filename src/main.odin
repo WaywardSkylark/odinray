@@ -13,6 +13,7 @@ import "core:strconv"
 import "core:slice"
 import "core:strings"
 import "core:time"
+import "src:games"
 import "src:platform"
 import "src:raster"
 import "src:maths"
@@ -254,6 +255,18 @@ game_snapshot_load :: proc(out: ^scene.Scene, s: ^scene.Scene, bsp_path: string)
 // Export an already-described level as the named game. Runs on the main thread for --level and
 // on the export worker for the Level tab. The caller owns message when not "".
 export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, baker: ^trace.Baker = nil) -> (ok: bool, message: string) {
+	note := games.level_pictures(lvl, game)
+	ok, message = write_level(lvl, game, out_path, game_dir, progress, baker)
+	if ok && note != "" {
+		both := combine_export_message(message, note, context.allocator)
+		if message != "" do delete(message)
+		message = strings.clone(note) if message == "" else both
+	}
+	return
+}
+
+@(private = "file")
+write_level :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc, baker: ^trace.Baker) -> (ok: bool, message: string) {
 	glue := Bake_Glue{baker = baker, progress = progress}
 	lm := levels.Lightmap_Baker{bake = bake_glue, user = &glue} if baker != nil else {}
 	switch game {
@@ -476,7 +489,10 @@ toggle_sounds_setting :: proc(path: string) -> (enabled: bool, saved: bool) {
 save_level_paths_setting :: proc(folder, engine: string) -> bool {
 	path := sound.settings_path()
 	defer delete(path)
-	return save_level_paths_to(path, folder, engine)
+	if !save_level_paths_to(path, folder, engine) do return false
+	settings := sound.load_settings(path)
+	set_game_folders(&settings, folder)
+	return true
 }
 
 // The same, to the settings file at path, leaving its other settings as they are.
@@ -487,6 +503,17 @@ save_level_paths_to :: proc(path, folder, engine: string) -> bool {
 	sound.set_settings_game_folder(&settings, folder)
 	sound.set_settings_engine(&settings, engine)
 	return sound.save_settings(path, settings)
+}
+
+// Tell the games where they are: each its own folder, else the Level drawer's if it is that game's.
+set_game_folders :: proc(settings: ^sound.Settings, level_folder: string) {
+	fallback := level_folder if level_folder != "" else sound.settings_game_folder(settings)
+	changed := false
+	for core, i in games.CORES {
+		folder := sound.settings_core_folder(settings, core.code)
+		if games.set_folder(i, folder if folder != "" else fallback, guess = folder == "") do changed = true
+	}
+	if changed && library.on do library_refresh()
 }
 
 // Keep the palette name in the settings file at path, leaving its other settings as they are.
@@ -872,6 +899,7 @@ view_from_player_start :: proc(s: ^scene.Scene) {
 // import summary. With a history, adding it is an undo step. Returns the node, or an error message.
 import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, game_dir: string = "") -> (scene.Node_ID, string) {
 	lower := strings.to_lower(path, context.temp_allocator)
+	if games.is_ref(path) do lower = ""   // a model in a game's files, whatever its name ends in
 	unreal_map := strings.has_suffix(lower, ".unr") || strings.has_suffix(lower, ".ut2")
 	if strings.has_suffix(lower, ".map") || strings.has_suffix(lower, ".bsp") || strings.has_suffix(lower, ".t3d") || unreal_map {
 		// A whole level replaces the untouched starter scene's ground and ball rather than
@@ -908,7 +936,7 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 	lo, _ := scene.mesh_bounds(m)
 	grey := scene.add_material(s, scene.Material{color = meshio.import_color(m), roughness = 0.7})
 	id := scene.add_mesh(s, m)
-	name := filepath.short_stem(path)
+	name := games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)
 	// Models in model units are scaled by the loader; odinray's unit is about a metre.
 	size: f32 = m.import_scale if m.import_scale > 0 else 1
 	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
@@ -1471,6 +1499,13 @@ main :: proc() {
 			}
 		}
 	}
+
+	// where the games are, for the pictures and models a scene names in their files
+	if path := sound.settings_path(); path != "" {
+		settings := sound.load_settings(path)
+		set_game_folders(&settings, string(game_buf[:game_len]))
+		delete(path)
+	} else do set_game_folders(&{}, string(game_buf[:game_len]))
 
 	s: scene.Scene
 	start_notice: string   // what the scene file on the command line opened without

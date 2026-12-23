@@ -60,6 +60,7 @@ Unr_Surf :: struct {
 	base:       V3,
 	normal:     V3,
 	u, v:       V3,    // texels per unit along each axis
+	size:       [2]int,   // texels of its texture
 	tex:        int,
 	flags:      u32,
 	lumel:      f64,   // Unreal units between lumels; 0: LUMEL_TEXELS of the texture
@@ -162,25 +163,27 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts = pts, plane = pl, surf = -1})
 		}
 		if len(polys) < 4 do continue
-		scale, tex := f32(1), u.world_tex
-		if solid.material >= 0 && solid.material < len(lvl.materials) do scale, tex = levels.material_texture_scale(lvl.materials[solid.material]), u.textures[solid.material]
+		tex := u.world_tex
+		if solid.material >= 0 && solid.material < len(lvl.materials) do tex = u.textures[solid.material]
 		material := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		flags := unr_flags(material, game)
 		decor := solid.surface == .No_Collision
 		if decor do flags = flags &~ PF_SEMISOLID | PF_NOT_SOLID
-		texels := texels_per_unit(scale, game)
+		texels := material_texels(material, game)
 		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
 			p.surf = unr_surf(u, actor, i, p, texels, tex, flags)
 			u.surfs[p.surf].solid = si
+			u.surfs[p.surf].size = own_size(material)
+			if material.own.name != "" do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(material.own.scale, game))   // as fine as on a tile
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
 		if unr_shines(material) do for p in b.polys {
 			s := &u.surfs[p.surf]
 			s.base, s.u, s.v = unr_metal_axes(p.plane, b.lo, b.hi)
-			s.lumel = LUMEL_TEXELS / f64(texels)
+			s.lumel = LUMEL_TEXELS / f64(texels.x)
 		}
 		if decor {
 			append(&decors, ..b.polys)
@@ -445,6 +448,7 @@ unr_metal_axes :: proc(plane: Bsp_Plane, lo, hi: V3) -> (base, u, v: V3) {
 // picture's alpha, for a Shader that names it as its opacity, as the game's own glass does.
 @(private)
 unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
+	if m.own.name != "" && !(w.ue2 && m.transmission > 0) do return unr_own_texture(w, m.own.name)
 	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
 	defer delete(tile)
 	if m.transmission > 0 {
@@ -454,7 +458,7 @@ unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Materia
 			pic := unr_texture(w, fmt.tprintf("%sPic", name), levels.MATERIAL_TILE_SIZE, tile, alpha = true)
 			shader := pw_export(w, pw_class(w, "Engine", "Shader"), name, RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
 			o := pw_data(w, shader)
-			put_object(w, o, "Diffuse", pic)
+			put_object(w, o, "Diffuse", unr_own_texture(w, m.own.name) if m.own.name != "" else pic)
 			put_object(w, o, "Opacity", pic)
 			put_end(w, o)
 			return shader
@@ -463,6 +467,15 @@ unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Materia
 	}
 	if unr_shines(m) do unr_metal_tile(tile, levels.MATERIAL_TILE_SIZE)
 	return unr_texture(w, name, levels.MATERIAL_TILE_SIZE, tile)
+}
+
+// "Package.Group.Name" as a texture of another package.
+@(private)
+unr_own_texture :: proc(w: ^Package_Writer, name: string) -> int {
+	parts := strings.split(name, ".", context.temp_allocator)
+	at := pw_package(w, parts[0])
+	for part, i in parts[1:] do at = pw_import(w, "Engine", "Texture", part, at) if i == len(parts) - 2 else pw_import(w, "Core", "Package", part, at)
+	return at
 }
 
 // A brush face's corners welded to those written before, without repeats (temp allocator).
@@ -517,19 +530,20 @@ room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
 
 // A surface for face i of a brush actor, p being the face as seen from the air.
 @(private)
-unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: f32, tex: int, flags := u32(0)) -> int {
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: [2]f32, tex: int, flags := u32(0)) -> int {
 	n := p.plane.n
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
 	append(&u.surfs, Unr_Surf{
 		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
-		u = to_v3(tu) * f64(texels), v = to_v3(tv) * f64(texels), tex = tex, flags = flags, solid = -1,
+		u = to_v3(tu) * f64(texels.x), v = to_v3(tv) * f64(texels.y), tex = tex, flags = flags, solid = -1,
+		size = levels.MATERIAL_TILE_SIZE,
 	})
 	return len(u.surfs) - 1
 }
 
 // A brush actor, its Model and its Polys; returns the actor.
 @(private)
-unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
+unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: [2]f32, tex: int) -> int {
 	w := &u.w
 	suffix := strings.trim_prefix(b.name, "Brush")
 	actor := pw_export(w, u.class_brush, b.name if b.name != "Brush" else "Brush0", RF_EDITOR_ONLY | RF_TRANSACTIONAL | RF_HAS_STACK)
@@ -579,7 +593,7 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: f32, tex: int) -> int {
 	w_i32(o, len(b.polys))
 	for p, i in b.polys {
 		tu, tv := texture_axes(scene.Vec3{f32(p.plane.n.x), f32(p.plane.n.y), f32(p.plane.n.z)})
-		base, au, av := p.pts[0], to_v3(tu * texels), to_v3(tv * texels)
+		base, au, av := p.pts[0], to_v3(tu * texels.x), to_v3(tv * texels.y)
 		if b.metal do base, au, av = unr_metal_axes(p.plane, lo, hi)
 		w_index(o, len(p.pts))
 		w_vec(o, to_f32(base))

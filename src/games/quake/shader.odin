@@ -14,15 +14,20 @@ mesh_shader_cutouts :: proc(m: ^scene.Mesh) {
 	for len(m.group_alpha_invert) < len(m.groups) do append(&m.group_alpha_invert, false)
 	for group, gi in m.groups {
 		if m.group_alpha_cutoff[gi] != 0 || gi >= len(m.group_images) || m.group_images[gi] == "" do continue
-		switch shader_alpha_test(m.source, group, m.group_images[gi]) {
-		case .GE128: m.group_alpha_cutoff[gi] = 128.0 / 255.0
-		case .GT0:   m.group_alpha_cutoff[gi] = 1.0 / 512.0
-		case .LT128:
-			m.group_alpha_cutoff[gi] = 128.0 / 255.0
-			m.group_alpha_invert[gi] = true
-		case .None:
-		}
+		cutoff, invert := alpha_cutoff(shader_alpha_test(m.source, group, m.group_images[gi]))
+		if cutoff > 0 do m.group_alpha_cutoff[gi], m.group_alpha_invert[gi] = cutoff, invert
 	}
+}
+
+// A shader's alpha test as the mesh keeps it: cut below the cutoff, or at and above it when inverted.
+alpha_cutoff :: proc(test: Alpha_Test) -> (cutoff: f32, invert: bool) {
+	switch test {
+	case .GE128: return 128.0 / 255.0, false
+	case .GT0:   return 1.0 / 512.0, false
+	case .LT128: return 128.0 / 255.0, true
+	case .None:
+	}
+	return 0, false
 }
 
 @(private)
@@ -71,7 +76,6 @@ skin_override :: proc(model_path, group_name, image_name: string) -> string {
 // Shader alpha tests (alphaFunc in a stage). None means opaque.
 Alpha_Test :: enum u8 { None, GT0, LT128, GE128 }
 
-@(private)
 shader_lookup :: proc(data: string, want, want_stem: string) -> Alpha_Test {
 	tokens: [dynamic]string
 	tokens.allocator = context.temp_allocator

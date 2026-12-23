@@ -83,7 +83,7 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	material_count := max(len(lvl.materials), 1)
 	for i in 0 ..< material_count {
 		if i < len(lvl.materials) && lvl.materials[i].transmission > 0 {
-			write_glass_shader(&b, dir, i, lvl.materials[i].transmission)
+			write_glass_shader(&b, dir, i, lvl.materials[i])
 			continue
 		}
 		m: levels.Material
@@ -169,6 +169,13 @@ q3_surface_variant_key :: proc(material: int, surface: scene.Game_Surface) -> (k
 	return {material, int(surface)}, true
 }
 
+// The picture a material's stage draws: its own, or one of the game's. The shader's editor image is
+// always its own, so every texture is as big as a tile to the map compiler.
+@(private)
+drawn_image_name :: proc(dir: string, index: int, m: levels.Material) -> string {
+	return m.own.name if m.own.name != "" else material_image_name(dir, index)
+}
+
 @(private)
 write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
 	strings.write_string(b, material_shader_name(dir, index))
@@ -181,7 +188,7 @@ write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int,
 @(private)
 write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
 	strings.write_string(b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
-	strings.write_string(b, material_image_name(dir, index))
+	strings.write_string(b, drawn_image_name(dir, index, m))
 	strings.write_string(b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n")
 	if m.metal > 0 {
 		tint := scene.Vec3{
@@ -221,7 +228,7 @@ write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: in
 		strings.write_string(b, "\n\tsurfaceparm nosteps")
 		strings.write_string(b, "\n\tcull none")
 		strings.write_string(b, "\n\t{\n\t\tmap ")
-		strings.write_string(b, material_image_name(dir, index))
+		strings.write_string(b, drawn_image_name(dir, index, m))
 		strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const 0.5\n\t}\n")
 	case .Solid, .Ladder, .Left_Out:
 		return
@@ -238,15 +245,15 @@ q3_glass_opacity :: proc(transmission: f32) -> f32 {
 // Glass: the material's colour blended over what is behind, both sides drawn, lit by nothing
 // (so it has no lightmap) and marked translucent so q3map2 lets light through it.
 @(private)
-write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, transmission: f32) {
-	alpha := q3_glass_opacity(transmission)
+write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
+	alpha := q3_glass_opacity(m.transmission)
 	strings.write_string(b, material_shader_name(dir, index))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
 	strings.write_string(b, "\n\tqer_trans ")
 	quake.wfloat(b, alpha)
 	strings.write_string(b, "\n\tsurfaceparm trans\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tcull none\n\t{\n\t\tmap ")
-	strings.write_string(b, material_image_name(dir, index))
+	strings.write_string(b, drawn_image_name(dir, index, m))
 	strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const ")
 	quake.wfloat(b, alpha)
 	strings.write_string(b, "\n\t}\n}\n\n")

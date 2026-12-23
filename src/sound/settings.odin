@@ -23,6 +23,7 @@ Settings :: struct {
 	palette_len: int,
 	game_folder: [PATH_CAP]u8,
 	game_folder_len: int,
+	core_folders: [CORE_FOLDERS_MAX]Core_Folder,   // where each game is, by its core's code
 	engine: [PATH_CAP]u8,
 	engine_len: int,
 	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
@@ -37,6 +38,16 @@ Settings :: struct {
 }
 
 LIBRARY_FOLDERS_MAX :: 4
+CORE_FOLDERS_MAX :: 16
+
+// One "game_folder_CODE=path" line; no code is a free place.
+Core_Folder :: struct {
+	code: [16]u8,
+	code_len: int,
+	path: [PATH_CAP]u8,
+	path_len: int,
+}
+CORE_FOLDER_KEY :: "game_folder_"
 
 // How the file names them; the numbers are the program's own (trace.Quality, Render_Size).
 RENDER_QUALITY_KEYS := [3]string{"draft", "normal", "fine"}
@@ -68,6 +79,30 @@ settings_engine :: proc(s: ^Settings) -> string { return string(s.engine[:s.engi
 set_settings_game_folder :: proc(s: ^Settings, path: string) {
 	s.game_folder_len = min(len(path), len(s.game_folder))
 	copy(s.game_folder[:], path[:s.game_folder_len])
+}
+
+// The folder of the game with this code; "" when it has none of its own.
+settings_core_folder :: proc(s: ^Settings, code: string) -> string {
+	for &f in s.core_folders do if f.code_len > 0 && string(f.code[:f.code_len]) == code do return string(f.path[:f.path_len])
+	return ""
+}
+
+// "" takes the folder out again. False when the code or path is too long, or there is no place left.
+set_settings_core_folder :: proc(s: ^Settings, code, path: string) -> bool {
+	if code == "" || len(code) > len(s.core_folders[0].code) || len(path) > PATH_CAP do return false
+	free: ^Core_Folder
+	for &f in s.core_folders {
+		if string(f.code[:f.code_len]) == code {
+			free = &f
+			break
+		}
+		if f.code_len == 0 && free == nil do free = &f
+	}
+	if free == nil do return false
+	free^ = {}
+	if path == "" do return true
+	free.code_len, free.path_len = copy(free.code[:], code), copy(free.path[:], path)
+	return true
 }
 
 set_settings_engine :: proc(s: ^Settings, path: string) {
@@ -143,6 +178,10 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			continue
 		}
 		if key == "" do continue
+		if len(key) > len(CORE_FOLDER_KEY) && strings.equal_fold(key[:len(CORE_FOLDER_KEY)], CORE_FOLDER_KEY) {
+			set_settings_core_folder(&settings, strings.to_lower(key[len(CORE_FOLDER_KEY):], context.temp_allocator), strings.trim_space(value))
+			continue
+		}
 		if strings.equal_fold(key, "game_folder") || strings.equal_fold(key, "engine") {
 			value = strings.trim_space(value)
 			if strings.equal_fold(key, "engine") do set_settings_engine(&settings, value)
@@ -223,6 +262,13 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	if p := settings_game_folder(&settings); p != "" {
 		strings.write_string(&b, "game_folder=")
 		strings.write_string(&b, p)
+		strings.write_byte(&b, '\n')
+	}
+	for &f in settings.core_folders do if f.code_len > 0 {
+		strings.write_string(&b, CORE_FOLDER_KEY)
+		strings.write_string(&b, string(f.code[:f.code_len]))
+		strings.write_byte(&b, '=')
+		strings.write_string(&b, string(f.path[:f.path_len]))
 		strings.write_byte(&b, '\n')
 	}
 	if p := settings_engine(&settings); p != "" {

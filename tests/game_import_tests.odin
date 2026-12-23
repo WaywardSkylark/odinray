@@ -1,0 +1,449 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// Pictures and models out of a game's files. Every game here is a tiny stand-in the test writes itself.
+package tests
+
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
+import "core:slice"
+import "core:strings"
+import "core:sync"
+import "core:testing"
+import app "src:."
+import "src:games"
+import "src:games/gamecore"
+import "src:games/quake"
+import "src:games/quake2"
+import "src:games/quake3"
+import "src:levels"
+import "src:meshio"
+import "src:scene"
+import "src:scenefile"
+import "src:sound"
+import "src:texture"
+
+@(private = "file")
+Pak_File :: struct { name: string, data: []u8 }
+
+@(private = "file")
+gi_write :: proc(t: ^testing.T, path: string, data: []u8) {
+	_ = os.make_directory_all(filepath.dir(path))
+	testing.expectf(t, os.write_entire_file(path, data) == nil, "wrote %s", path)
+}
+
+@(private = "file")
+gi_pak :: proc(files: []Pak_File) -> []u8 {
+	out := make([dynamic]u8, context.temp_allocator)
+	append(&out, "PACK")
+	at := 12
+	for f in files do at += len(f.data)
+	q2_put_u32(&out, u32(at))
+	q2_put_u32(&out, u32(len(files) * 64))
+	for f in files do append(&out, ..f.data)
+	at = 12
+	for f in files {
+		name: [56]u8
+		copy(name[:], f.name)
+		append(&out, ..name[:])
+		q2_put_u32(&out, u32(at))
+		q2_put_u32(&out, u32(len(f.data)))
+		at += len(f.data)
+	}
+	return out[:]
+}
+
+// Colour i is (i, 255 - i, 7).
+@(private = "file")
+gi_palette :: proc() -> []u8 {
+	pal := make([]u8, 768, context.temp_allocator)
+	for i in 0 ..< 256 do pal[i * 3], pal[i * 3 + 1], pal[i * 3 + 2] = u8(i), u8(255 - i), 7
+	return pal
+}
+
+// An 8 x 4 .pcx, all of colour 20 but the first pixel, which is 255.
+@(private = "file")
+gi_pcx :: proc() -> []u8 {
+	out := make([dynamic]u8, 128, context.temp_allocator)
+	out[0], out[1], out[2], out[3] = 0x0A, 5, 1, 8
+	out[8], out[10], out[65], out[66] = 7, 3, 1, 8
+	append(&out, 0xC1, 255, 0xC7, 20)
+	for _ in 0 ..< 3 do append(&out, 0xC8, 20)
+	append(&out, 0x0C)
+	append(&out, ..gi_palette())
+	return out[:]
+}
+
+@(private = "file")
+gi_box :: proc(image: string) -> scene.Mesh {
+	m := scene.mesh_box({32, 32, 32})
+	for len(m.groups) == 0 do append(&m.groups, strings.clone("body"))
+	for g in m.group_images do delete(g)
+	clear(&m.group_images)
+	append(&m.group_images, strings.clone(image))
+	return m
+}
+
+@(private = "file")
+gi_model :: proc(t: ^testing.T, image: string, write: proc(m: scene.Mesh, name: string) -> ([]u8, bool, string)) -> []u8 {
+	m := gi_box(image)
+	defer scene.mesh_destroy(&m)
+	bytes, ok, message := write(m, "box")
+	defer delete(bytes)
+	testing.expectf(t, ok, "stand-in model: %s", message)
+	return slice.clone(bytes, context.temp_allocator)
+}
+
+@(private = "file")
+gi_quake1 :: proc(t: ^testing.T, root: string) {
+	pal: quake.Palette
+	for i in 0 ..< 256 do pal[i] = {u8(i), u8(255 - i), 7}
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	append(&lvl.materials, levels.Material{color = {1, 0, 0}})
+	wad := quake.build_wad(&lvl, pal)
+	defer delete(wad)
+	gi_write(t, fmt.tprintf("%s/id1/pak0.pak", root), gi_pak({
+		{"gfx/palette.lmp", gi_palette()}, {"gfx/walls.wad", wad}, {"progs/box.mdl", gi_model(t, "", quake.write_mdl)},
+	}))
+}
+
+@(private = "file")
+gi_quake2 :: proc(t: ^testing.T, root: string) {
+	pal: quake.Palette
+	for i in 0 ..< 256 do pal[i] = {u8(i), u8(255 - i), 7}
+	wal := quake2.build_wal("e1u1/box", {1, 0, 0}, pal)
+	defer delete(wal)
+	gi_write(t, fmt.tprintf("%s/baseq2/pak0.pak", root), gi_pak({
+		{"pics/colormap.pcx", gi_pcx()}, {"textures/e1u1/box.wal", wal},
+		{"models/box/tris.md2", gi_model(t, "", quake.write_md2)}, {"models/box/skin.pcx", gi_pcx()}, {"models/box/skin_i.pcx", gi_pcx()},
+	}))
+}
+
+@(private = "file")
+gi_quake3 :: proc(t: ^testing.T, root, sub: string) {
+	red, green := quake3.build_solid_tga({1, 0, 0}, 8, 4), quake3.build_solid_tga({0, 1, 0}, 8, 4)
+	defer delete(red)
+	defer delete(green)
+	shader := "models/box/leaf // cut out\n{\n\tcull none\n\t{\n\t\tmap $lightmap\n\t}\n\t{\n\t\tclampmap textures/red.tga\n\t\talphaFunc GE128\n\t}\n}\n"
+	pk3 := quake3.build_pk3({
+		{name = "textures/red.tga", data = red},
+		{name = "models/box/plain.tga", data = green},
+		{name = "models/box/plain.md3", data = gi_model(t, "models/box/plain.jpg", quake.write_md3)},
+		{name = "models/box/leaf.md3", data = gi_model(t, "models/box/leaf", quake.write_md3)},
+		{name = "scripts/box.shader", data = transmute([]u8)shader},
+	})
+	defer delete(pk3)
+	gi_write(t, fmt.tprintf("%s/%s/pak0.pk3", root, sub), pk3)
+}
+
+// Both Unreal games: a package of the game's own, a texture package and, for UT2004, a mesh.
+@(private = "file")
+gi_unreal :: proc(t: ^testing.T, root: string, ue2: bool) {
+	version := UP_UT2004 if ue2 else 69
+	own := up_new(version)
+	up_texture(&own, "Dot", 5 if ue2 else 0, {{4, 4}}, 200, 0 if ue2 else up_palette(&own))
+	gi_write(t, fmt.tprintf("%s/System/%s.u", root, "xgame" if ue2 else "botpack"), up_bytes(&own))
+	pics := up_new(version)
+	up_texture(&pics, "Brick", 5 if ue2 else 0, {{16, 8}, {8, 4}}, 200, 0 if ue2 else up_palette(&pics))
+	gi_write(t, fmt.tprintf("%s/Textures/Walls.utx", root), up_bytes(&pics))
+	if !ue2 do return
+	mesh := up_new(version)
+	up_static_mesh(&mesh, "Slab", up_texture(&mesh, "Crate", 5, {{4, 4}}, 255))
+	gi_write(t, fmt.tprintf("%s/StaticMeshes/Stuff.usx", root), up_bytes(&mesh))
+}
+
+@(private = "file")
+gi_begin :: proc(t: ^testing.T, name: string) -> (root: string) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	texture.texture_cache_clear()
+	return test_temp_path(t, name)
+}
+
+@(private = "file")
+gi_end :: proc() {
+	for i in 0 ..< len(games.CORES) do games.set_folder(i, "")
+	texture.texture_cache_clear()
+	sync.mutex_unlock(&PANEL_TEST_LOCK)
+	sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+}
+
+// Set a game to its stand-in.
+@(private = "file")
+gi_set :: proc(t: ^testing.T, root, code: string) -> (at: int, folder: string) {
+	folder = fmt.tprintf("%s/%s", root, code)
+	switch code {
+	case "q1": gi_quake1(t, folder)
+	case "q2": gi_quake2(t, folder)
+	case "q3": gi_quake3(t, folder, "baseq3")
+	case "oa": gi_quake3(t, folder, "baseoa")
+	case "ut99", "ut2004": gi_unreal(t, folder, code == "ut2004")
+	}
+	at = games.index_of(code)
+	games.set_folder(at, folder)
+	testing.expectf(t, games.trouble(at) == "", "%s: %s", code, games.trouble(at))
+	return
+}
+
+@(private = "file")
+gi_list :: proc(at: int) -> []string {
+	out := make([dynamic]string, context.temp_allocator)
+	for step := 0; !games.list(at, step, proc(user: rawptr, a: gamecore.Asset) {
+		append((^[dynamic]string)(user), fmt.tprintf("%v %s", a.kind, a.path))
+	}, &out); step += 1 {}
+	slice.sort(out[:])
+	return out[:]
+}
+
+@(test)
+every_game_lists_and_reads_its_files :: proc(t: ^testing.T) {
+	root := gi_begin(t, "games")
+	defer gi_end()
+	Want :: struct { code: string, listed: []string, picture: string, w, h: int, pixel: [4]u8, model, skin: string, cutoff: f32 }
+	wants := []Want{
+		{"q1", {"Model progs/box.mdl", "Picture gfx/walls.wad#mat0", "Picture gfx/walls.wad#sky"}, "gfx/walls.wad#mat0", 64, 64, {255, 0, 7, 255}, "progs/box.mdl", "progs/box.mdl#0", 0},
+		{"q2", {"Model models/box/tris.md2", "Picture models/box/skin.pcx", "Picture models/box/skin_i.pcx", "Picture pics/colormap.pcx", "Picture textures/e1u1/box.wal"}, "models/box/skin.pcx", 8, 4, {255, 0, 7, 0}, "models/box/tris.md2", "models/box/skin.pcx", 0},
+		{"q3", {"Model models/box/leaf.md3", "Model models/box/plain.md3", "Picture models/box/plain.tga", "Picture textures/red.tga"}, "textures/red.tga", 8, 4, {255, 0, 0, 255}, "models/box/leaf.md3", "textures/red.tga", 128.0 / 255.0},
+		{"oa", {"Model models/box/leaf.md3", "Model models/box/plain.md3", "Picture models/box/plain.tga", "Picture textures/red.tga"}, "models/box/plain.tga", 8, 4, {0, 255, 0, 255}, "models/box/plain.md3", "models/box/plain.tga", 0},
+		{"ut99", {"Picture System/botpack.u#Dot", "Picture Textures/Walls.utx#Brick"}, "Textures/Walls.utx#Brick", 16, 8, {200, 55, 7, 255}, "", "", 0},
+		{"ut2004", {"Model StaticMeshes/Stuff.usx#Slab", "Picture StaticMeshes/Stuff.usx#Crate", "Picture System/xgame.u#Dot", "Picture Textures/Walls.utx#Brick"}, "Textures/Walls.utx#Brick", 16, 8, {200, 200, 200, 200}, "StaticMeshes/Stuff.usx#Slab", "StaticMeshes/Stuff.usx#Crate", 0},
+	}
+	for w in wants {
+		at, _ := gi_set(t, root, w.code)
+		listed := gi_list(at)
+		testing.expectf(t, slice.equal(listed, w.listed), "%s lists %v", w.code, listed)
+		testing.expectf(t, slice.equal(gi_list(at), w.listed), "%s lists the same again", w.code)
+		name := games.ref(w.code, w.picture)
+		defer delete(name)
+		tex, ok, message := texture.texture_load(name)
+		if testing.expectf(t, ok, "%s: %s", name, message) {
+			testing.expectf(t, tex.width == w.w && tex.height == w.h, "%s is %d x %d", name, tex.width, tex.height)
+			got := [4]u8{tex.pixels[0], tex.pixels[1], tex.pixels[2], tex.pixels[3]}
+			testing.expectf(t, got == w.pixel, "%s starts with %v", name, got)
+		}
+		if w.model == "" do continue
+		model := games.ref(w.code, w.model)
+		defer delete(model)
+		m, mok, why := meshio.load_mesh(model)
+		defer scene.mesh_destroy(&m)
+		if !testing.expectf(t, mok, "%s: %s", model, why) do continue
+		testing.expectf(t, len(m.faces) > 0 && m.source == model && m.saved == m.version, "%s: %d faces, source %s", model, len(m.faces), m.source)
+		skin := games.ref(w.code, w.skin)
+		defer delete(skin)
+		image := scene_mesh_image(&m)
+		testing.expectf(t, image == skin, "%s wears %s", model, image)
+		if w.cutoff > 0 do testing.expectf(t, abs(m.group_alpha_cutoff[0] - w.cutoff) < 1e-4, "%s is cut out", model)
+	}
+}
+
+@(private = "file")
+scene_mesh_image :: proc(m: ^scene.Mesh) -> string {
+	if len(m.group_texture_paths) > 0 && m.group_texture_paths[0] != "" do return m.group_texture_paths[0]
+	return m.group_images[0] if len(m.group_images) > 0 else ""
+}
+
+// A static mesh's face is seen from the side its normals point to, as in the game.
+@(test)
+a_static_mesh_faces_up :: proc(t: ^testing.T) {
+	root := gi_begin(t, "facing")
+	defer gi_end()
+	gi_set(t, root, "ut2004")
+	m, ok, why := meshio.load_mesh(texture.GAME_FILE + "ut2004,StaticMeshes/Stuff.usx#Slab")
+	defer scene.mesh_destroy(&m)
+	if !testing.expectf(t, ok, "%s", why) do return
+	f := m.faces[0]
+	p: [3]scene.Vec3
+	for k in 0 ..< 3 do p[k] = m.positions[m.corners[int(f.first) + k].vertex]
+	n := (p[1] - p[0]).zxy * (p[2] - p[0]).yzx - (p[1] - p[0]).yzx * (p[2] - p[0]).zxy
+	testing.expectf(t, -n.y > 0, "normal %v", -n)   // that is b x a, so the face looks up
+}
+
+@(test)
+a_folder_that_is_not_the_games_says_so :: proc(t: ^testing.T) {
+	root := gi_begin(t, "wrong")
+	defer gi_end()
+	at := games.index_of("q3")
+	testing.expect_value(t, games.trouble(at), "Quake III Arena's folder isn't set")
+	games.set_folder(at, root)
+	testing.expectf(t, strings.contains(games.trouble(at), "baseq3"), "%s", games.trouble(at))
+	games.set_folder(at, root, guess = true)
+	testing.expect_value(t, games.trouble(at), "Quake III Arena's folder isn't set")
+	testing.expect(t, games.list(at, 0, nil, nil))
+}
+
+// As the Save button does it.
+@(private = "file")
+gi_save :: proc(path: string, s: ^scene.Scene) -> bool {
+	return meshio.save_scene_meshes(s, path) && scenefile.save(path, s)
+}
+
+@(test)
+a_saved_scene_names_the_game_and_its_file :: proc(t: ^testing.T) {
+	root := gi_begin(t, "saved")
+	defer gi_end()
+	at, folder := gi_set(t, root, "q3")
+	model := games.ref("q3", "models/box/leaf.md3")
+	defer delete(model)
+	picture := games.ref("q3", "textures/red.tga")
+	defer delete(picture)
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	node, message := app.import_model(&s, &h, model, "")
+	defer delete(message)
+	testing.expectf(t, node != 0, "%s", message)
+	s.materials[0].pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern(picture)}
+	path := fmt.tprintf("%s/one.odinray", root)
+	testing.expect(t, gi_save(path, &s))
+	bytes, _ := os.read_entire_file(path, context.temp_allocator)
+	text := string(bytes)
+	testing.expect(t, strings.contains(text, model) && strings.contains(text, picture))
+	infos, _ := os.read_all_directory_by_path(root, context.temp_allocator)
+	for i in infos do testing.expectf(t, i.name == "q3" || i.name == "one.odinray", "nothing of the game's beside the scene: %s", i.name)
+
+	back: scene.Scene
+	ok, why := scenefile.load(path, &back)
+	testing.expectf(t, ok && why == "", "%s", why)
+	delete(why)
+	faces := len(back.meshes[0].faces)
+	scene.destroy(&back)
+
+	// the game goes: the scene opens, says which file it misses, and saves with its name still in it
+	games.set_folder(at, "")
+	texture.texture_cache_clear()
+	ok, why = scenefile.load(path, &back)
+	defer scene.destroy(&back)
+	testing.expectf(t, ok && strings.contains(why, "Quake III Arena's folder isn't set") && strings.contains(why, "leaf.md3"), "%s", why)
+	delete(why)
+	testing.expect_value(t, back.meshes[0].source, model)
+	testing.expect(t, gi_save(path, &back))
+	games.set_folder(at, folder)
+	again: scene.Scene
+	ok, why = scenefile.load(path, &again)
+	defer scene.destroy(&again)
+	defer delete(why)
+	testing.expectf(t, ok && why == "" && len(again.meshes[0].faces) == faces, "back again: %s", why)
+}
+
+// A model of the game's that was edited is the scene's own from then on; its picture still isn't copied.
+@(test)
+an_edited_game_model_keeps_its_pictures_in_the_game :: proc(t: ^testing.T) {
+	root := gi_begin(t, "edited")
+	defer gi_end()
+	gi_set(t, root, "q3")
+	picture := games.ref("q3", "models/box/plain.tga")
+	defer delete(picture)
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	node, message := app.import_model(&s, &h, texture.GAME_FILE + "q3,models/box/plain.md3", "")
+	defer delete(message)
+	testing.expect(t, node != 0)
+	s.meshes[len(s.meshes) - 1].version += 1
+	path := fmt.tprintf("%s/two.odinray", root)
+	testing.expect(t, gi_save(path, &s))
+	back: scene.Scene
+	ok, why := scenefile.load(path, &back)
+	defer scene.destroy(&back)
+	defer delete(why)
+	testing.expectf(t, ok && why == "", "%s", why)
+	m := &back.meshes[len(back.meshes) - 1]
+	testing.expect(t, !games.is_ref(m.source))
+	testing.expectf(t, scene_mesh_image(m) == picture, "wears %s", scene_mesh_image(m))
+}
+
+@(test)
+the_library_shows_a_set_game :: proc(t: ^testing.T) {
+	root := gi_begin(t, "shelf")
+	defer gi_end()
+	gi_set(t, root, "q3")
+	gi_set(t, root, "ut99")
+	app.library_folder_lens, app.export_folder_lens = {}, {}
+	app.library_open()
+	defer app.library_close()
+	for !app.library.listed do app.library_list()
+	count :: proc(text: string) -> int {
+		app.library.search_len = copy(app.library.search[:], text)
+		return len(app.library_shown())
+	}
+	testing.expect_value(t, count("quake iii arena"), 4)
+	testing.expect_value(t, count("quake iii arena models"), 2)
+	testing.expect_value(t, count("ut99 pictures"), 2)
+	testing.expect_value(t, count("walls.utx"), 1)
+	testing.expect_value(t, count("leaf"), 1)
+	app.library.search_len = 0
+}
+
+@(test)
+a_level_never_carries_a_games_pictures :: proc(t: ^testing.T) {
+	root := gi_begin(t, "levels")
+	defer gi_end()
+	refs := [?][2]string{
+		{"q1", "gfx/walls.wad#mat0"}, {"q2", "textures/e1u1/box.wal"}, {"q3", "textures/red.tga"}, {"ut99", "Textures/Walls.utx#Brick"}, {"ut2004", "Textures/Walls.utx#Brick"},
+	}
+	names := [?]string{"", "e1u1/box", "textures/red.tga", "Walls.Brick", "Walls.Brick"}
+	for r in refs do gi_set(t, root, r[0])
+	for r, i in refs do for game in ([]string{"q1", "q2", "q3", "oa", "ut99", "ut2004"}) {
+		name := games.ref(r[0], r[1])
+		defer delete(name)
+		lvl: levels.Level
+		defer delete(lvl.materials)
+		append(&lvl.materials, levels.Material{color = {0, 0, 1}, pattern = {kind = .Picture, scale = 2, picture = scene.picture_intern(name)}})
+		note := games.level_pictures(&lvl, game)
+		m := lvl.materials[0]
+		testing.expectf(t, m.pattern == {}, "%s in a %s level", r[0], game)
+		if game == r[0] && names[i] != "" {
+			testing.expectf(t, m.own.name == names[i] && m.own.scale == 2 && note == "", "%s names %s (%s)", game, m.own.name, note)
+		} else {
+			testing.expectf(t, m.own.name == "" && strings.contains(note, "1 picture of"), "%s in %s: %s", r[0], game, note)
+		}
+	}
+	// a picture of the user's own is left alone
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	append(&lvl.materials, levels.Material{pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern("mine.png")}})
+	testing.expect(t, games.level_pictures(&lvl, "q3") == "" && lvl.materials[0].pattern.kind == .Picture)
+}
+
+@(test)
+levels_write_the_games_own_texture_names :: proc(t: ^testing.T) {
+	own := levels.Material{color = {0, 0, 1}, own = {"e1u1/box", {128, 32}, 1}}
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	defer delete(lvl.solids)
+	append(&lvl.materials, own)
+	solid := levels.Solid{face_count = 6}
+	for k in 0 ..< 6 {
+		n: scene.Vec3
+		n[k / 2] = 1 if k % 2 == 0 else -1
+		solid.faces[k] = {normal = n, point = n}
+	}
+	append(&lvl.solids, solid)
+	made := quake2.build_map(&lvl)
+	defer delete(made.text)
+	// a tile's 64 units over 128 and 32 texels, its middle at the world's
+	testing.expectf(t, strings.contains(made.text, " e1u1/box 64 16 0 0.5 2 "), "%s", made.text)
+
+	lvl.materials[0].own.name = "textures/red.tga"
+	shader := quake3.build_shader(&lvl)
+	defer delete(shader)
+	testing.expect(t, strings.contains(shader, "\t\tmap textures/red.tga\n"))
+	testing.expect(t, !strings.contains(shader, "editorimage textures/red.tga"))
+}
+
+@(test)
+each_game_folder_is_kept_in_the_settings :: proc(t: ^testing.T) {
+	path := fmt.tprintf("%s/settings.txt", test_temp_path(t))
+	gi_write(t, path, transmute([]u8)string("game_folder=/old\ngame_folder_q3=/games/q3 #1; a\ngame_folder_later=/x\n"))
+	s := sound.load_settings(path)
+	testing.expect_value(t, sound.settings_game_folder(&s), "/old")
+	testing.expect_value(t, sound.settings_core_folder(&s, "q3"), "/games/q3 #1; a")
+	testing.expect_value(t, sound.settings_core_folder(&s, "q2"), "")
+	testing.expect(t, sound.set_settings_core_folder(&s, "q2", "/q2") && sound.set_settings_core_folder(&s, "q3", ""))
+	testing.expect(t, sound.save_settings(path, s))
+	s = sound.load_settings(path)
+	testing.expect(t, sound.settings_core_folder(&s, "q2") == "/q2" && sound.settings_core_folder(&s, "q3") == "" && sound.settings_core_folder(&s, "later") == "/x")
+	testing.expect(t, !sound.set_settings_core_folder(&s, "q2", strings.repeat("x", sound.PATH_CAP + 1, context.temp_allocator)))
+}

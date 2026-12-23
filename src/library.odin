@@ -14,6 +14,8 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:time"
+import "src:games"
+import "src:games/gamecore"
 import "src:focus"
 import "src:maths"
 import "src:meshio"
@@ -36,7 +38,7 @@ LIBRARY_STEP_X :: LIBRARY_CELL_W + 4
 LIBRARY_STEP_Y :: LIBRARY_CELL_H + 4
 LIBRARY_GRID_Y :: panellayout.CONTENT_Y + 42
 LIBRARY_FOLDERS :: 1 + sound.LIBRARY_FOLDERS_MAX   // the odinray folder first
-LIBRARY_ITEMS_MAX :: 20_000      // shortcut: files past this are not listed, page the list if a library outgrows it
+LIBRARY_ITEMS_MAX :: 80_000      // shortcut: files past this are not listed, page the list if a library outgrows it
 LIBRARY_DIRS_MAX :: 2000
 LIBRARY_DRAW_MAX :: 32 << 20     // shortcut: a bigger file gets no picture, since drawing it would hold the window up; draw on a thread to lift it
 LIBRARY_LIST_TIME :: 4 * time.Millisecond   // of listing in one frame
@@ -47,6 +49,7 @@ Library_Picture :: [LIBRARY_PIC_W * LIBRARY_PIC_H]u32
 
 Library_Item :: struct {
 	path, name, category: string,
+	key:     string,   // lower case: its name, then what else a search looks in
 	kind:    Library_Kind,
 	size:    i64,
 	changed: i64,
@@ -64,6 +67,7 @@ Library :: struct {
 	category:    int,
 	dirs:        [dynamic]Library_Dir,   // every folder found, in the order they are listed
 	dir_at:      int,
+	game, game_step: int,                // of games.CORES, listed after the folders
 	listing:     bool,                   // dirs[dir_at] is open in `it`
 	file:        ^os.File,
 	it:          os.Read_Directory_Iterator,
@@ -112,10 +116,12 @@ library_forget :: proc() {
 		os.close(library.file)
 	}
 	library.listing, library.listed, library.dir_at = false, false, 0
+	library.game, library.game_step = 0, 0
 	for i in library.items {
 		delete(i.path)
 		delete(i.name)
 		delete(i.category)
+		delete(i.key)
 		free(i.picture)
 	}
 	clear(&library.items)
@@ -209,6 +215,15 @@ library_list :: proc(budget := LIBRARY_LIST_TIME) -> bool {
 		}
 		if time.since(start) > budget do return true
 	}
+	for library.game < len(games.CORES) {
+		done := games.trouble(library.game) != ""
+		if !done {
+			done = games.list(library.game, library.game_step, library_found_in_game, nil)
+			library.game_step += 1
+		}
+		if done do library.game, library.game_step = library.game + 1, 0
+		if time.since(start) > budget do return true
+	}
 	library_sort()
 	library.listed = true
 	return true
@@ -227,7 +242,23 @@ library_found :: proc(dir: Library_Dir, info: os.File_Info) {
 	category := dir.category if dir.category != "" else filepath.base(dir.path)
 	append(&library.items, Library_Item{
 		path = strings.clone(path), name = strings.clone(stem), category = strings.clone(category),
+		key = strings.to_lower(fmt.tprintf("%s\n%s", stem, category)),
 		kind = kind, size = info.size, changed = time.to_unix_nanoseconds(info.modification_time),
+	})
+}
+
+@(private = "file")
+library_found_in_game :: proc(_: rawptr, a: gamecore.Asset) {
+	if len(library.items) >= LIBRARY_ITEMS_MAX do return
+	game := games.CORES[library.game]
+	path := games.ref(game.code, a.path)
+	name := games.ref_name(path)
+	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "pictures")
+	append(&library.items, Library_Item{
+		path = path, name = strings.clone(name), category = category,
+		key = strings.to_lower(fmt.tprintf("%s\n%s\n%s", name, category, a.path)),
+		kind = .Model if a.kind == .Model else .Picture,
+		changed = i64(hash.fnv64a(transmute([]u8)games.folder_of(library.game))),   // another folder: another picture
 	})
 }
 
@@ -253,6 +284,7 @@ library_sort :: proc() {
 			delete(i.path)
 			delete(i.name)
 			delete(i.category)
+			delete(i.key)
 			free(i.picture)
 			continue
 		}
@@ -261,8 +293,7 @@ library_sort :: proc() {
 	}
 	resize(&library.items, kept)
 	slice.sort_by(library.items[:], proc(a, b: Library_Item) -> bool {
-		x, y := strings.to_lower(a.name, context.temp_allocator), strings.to_lower(b.name, context.temp_allocator)
-		return x < y if x != y else a.path < b.path
+		return a.key < b.key if a.key != b.key else a.path < b.path
 	})
 	names := make(map[string]bool, context.temp_allocator)
 	append(&library.categories, strings.clone("All"))
@@ -281,15 +312,15 @@ library_shown :: proc() -> []int {
 	category := library.categories[library.category] if library.category > 0 && library.category < len(library.categories) else ""
 	for item, i in library.items {
 		if category != "" && item.category != category do continue
-		text := strings.to_lower(fmt.tprintf("%s\n%s", item.name, item.category), context.temp_allocator)
-		if search != "" && !strings.contains(text, search) do continue
+		if search != "" && !strings.contains(item.key, search) do continue
 		append(&out, i)
 	}
 	return out[:]
 }
 
 library_find :: proc(path: string) -> ^Library_Item {
-	path, _ := filepath.clean(path, context.temp_allocator)   // as the listing spells it, on Windows with \ too
+	path := path
+	if !strings.has_prefix(path, "data:") do path, _ = filepath.clean(path, context.temp_allocator)   // as the listing spells it, on Windows with \ too; a game's things keep their names
 	for &i in library.items do if i.path == path do return &i
 	return nil
 }
@@ -348,7 +379,7 @@ library_picture_make :: proc(item: ^Library_Item) {
 // A picture shrunk to fit the middle, over the drawer's colour.
 @(private = "file")
 library_draw_picture :: proc(path: string, out: ^Library_Picture) -> bool {
-	tex, ok, _ := texture.texture_load(path)
+	tex, ok, _ := texture.texture_load_view(path)
 	if !ok || tex.width <= 0 || tex.height <= 0 do return false
 	for &p in out do p = ui.COLORS.field
 	w, h := LIBRARY_PIC_W, max(tex.height * LIBRARY_PIC_W / tex.width, 1)
@@ -529,7 +560,7 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 		library_say("could not add %s: %s", item.name, why if why != "" else "there is nothing in it")
 		return on, false
 	}
-	for &m in from.meshes do library_own(&m, item.path)
+	if !games.is_ref(item.path) do for &m in from.meshes do library_own(&m, item.path)   // a game's stays in its files
 	id = library_put(s, h, &from, item.name, at)
 	if id == 0 {
 		library_say("could not add %s: there is nothing in it", item.name)
@@ -777,6 +808,7 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 	if len(shown) == 0 {
 		none := true
 		for i in 0 ..< LIBRARY_FOLDERS do if library_folder(i) != "" do none = false
+		if len(library.items) > 0 do none = false
 		lines := [2]string{"Nothing found", ""}
 		if none do lines = {"Choose a folder with", "models: press Folders"}
 		else if !library.listed do lines = {"Looking...", ""}
@@ -814,7 +846,7 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		}
 		KINDS := [Library_Kind]string{.Model = "a model", .Picture = "a picture", .Scene = "a thing or scene", .Material = "a material"}
 		top := max(cell.y, grid.y)
-		ui.tooltip(c, cell.x, top, cell.w, min(cell.y + cell.h, grid.y + grid.h) - top, fmt.tprintf("%s: %s in %s", item.name, KINDS[item.kind], item.category))
+		ui.tooltip(c, cell.x, top, cell.w, min(cell.y + cell.h, grid.y + grid.h) - top, games.ref_text(item.path) if games.is_ref(item.path) else fmt.tprintf("%s: %s in %s", item.name, KINDS[item.kind], item.category))
 	}
 }
 

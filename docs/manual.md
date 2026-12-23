@@ -227,6 +227,29 @@ What you add is a copy, saved with your scene: editing it never changes the libr
 whole when the library file goes. It remembers which file it came from; when that is gone the drawer
 says so, and **Find...** points to where it is now.
 
+### From a game
+
+Set the Level drawer's game folder to a game you have, and the library lists the pictures and models
+in its files too. The settings file can hold a folder for each game at once, in lines of their own:
+`game_folder_q1`, `_q2`, `_q3`, `_oa`, `_ut99` and `_ut2004`, as in `game_folder_q3=C:\Quake3`.
+
+| Game | Pictures | Models |
+|---|---|---|
+| Quake | textures in its maps and .wad files | .mdl |
+| Quake II | .wal textures, .pcx pictures | .md2 |
+| Quake III Arena, OpenArena | .tga, .jpg, .png | .md3 |
+| UT99 | textures in its packages | none yet |
+| UT2004 | textures in its packages | static meshes |
+
+- Search finds them by name, by folder and by game: "quake ii models", "utx".
+- They stay in the game's files. A saved scene names the game and the file, so whoever opens it needs
+  the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
+  model's place; saving keeps the name.
+- A model you edit becomes the scene's own and is saved with it. Its pictures still stay in the game.
+- A level never holds a game's pictures. Exported for the same game it uses the game's own texture
+  (not in Quake, whose levels hold their textures); for any other the material's colour is used, and
+  the export says so. Nodes with such a picture in them count as another game's.
+
 The small pictures are drawn when they first come into view and kept beside odinray's settings
 file. A changed file gets a new one. Files over 32 MB get none.
 

@@ -37,7 +37,7 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 				p := Scene_Picture{name = name, tex = tex if ok else nil}
 				if ok {
 					p.w, p.h, p.bytes = tex.width, tex.height, len(tex.pixels)
-					if full := texture_lookup(name); full != nil && full != tex && strings.has_prefix(name, PACKAGE_PICTURE) {
+					if full := texture_lookup(name); full != nil && full != tex && is_game_picture(name) {
 						p.w, p.h = full.width, full.height
 						p.bytes += len(full.pixels)
 					}
