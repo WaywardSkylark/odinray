@@ -317,6 +317,7 @@ mesh_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32, o
 		if u <= acc + a { tri = t; break }
 		acc += a
 	}
+	maths.rng_pair(rng)
 	r1 := math.sqrt(maths.rng_f32(rng)); r2 := maths.rng_f32(rng)
 	w0 := 1 - r1; w1 := r1 * (1 - r2); w2 := r1 * r2
 	p := tri.v0 * w0 + tri.v1 * w1 + tri.v2 * w2

@@ -47,6 +47,7 @@ reflected :: proc(d, n: Vec3) -> Vec3 { return d - n * (2 * dot(d, n)) }
 
 @(private)
 random_unit :: proc(rng: ^maths.Rng) -> Vec3 {
+	maths.rng_pair(rng)
 	z := maths.rng_f32(rng) * 2 - 1
 	a := maths.rng_f32(rng) * 2 * math.PI
 	r := math.sqrt(max(0, 1 - z * z))
@@ -59,7 +60,7 @@ fresnel_schlick :: proc(cos_theta, f0: f32) -> f32 {
 }
 
 @(private)
-sun_sample :: proc(fs: ^Flat_Scene, sample: u64) -> Vec3 {
+sun_sample :: proc(fs: ^Flat_Scene, sample: u64, rng: ^maths.Rng) -> Vec3 {
 	// A small cone around the sun direction; the same direction is used for N.L and
 	// the shadow ray, so penumbrae are real rather than a softening of the term.
 	// Two golden-ratio sequences walk the disk over the 64 passes without noise.
@@ -69,6 +70,10 @@ sun_sample :: proc(fs: ^Flat_Scene, sample: u64) -> Vec3 {
 	f := f64(sample)
 	u1 := f32(f * 0.7548776662466927 - math.floor(f * 0.7548776662466927))
 	u2 := f32(f * 0.5698402909980532 - math.floor(f * 0.5698402909980532))
+	if rng.spread {   // each pixel its own walk
+		maths.rng_pair(rng)
+		u1, u2 = maths.rng_f32(rng), maths.rng_f32(rng)
+	}
 	a := u2 * 2 * math.PI
 	r := math.tan(SUN_RADIUS) * math.sqrt(u1)
 	return maths.normalize(fs.sun_dir + t * (r * math.cos(a)) + b * (r * math.sin(a)))

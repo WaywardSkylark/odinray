@@ -56,7 +56,7 @@ bake_point :: proc(b: ^Baker, p, n: Vec3, index: u64) -> Vec3 {
 	for i in 0 ..< k {
 		sample := u64(i)
 		if fs.has_sun && dot(n, fs.sun_dir) > 0 {
-			sun := sun_sample(fs, sample)
+			sun := sun_sample(fs, sample, &rng)
 			if nl := dot(n, sun); nl > 0 do sum += fs.sun_color * nl * shadow_vis(fs, p, n, eps, sun)
 		}
 		if fs.has_emitters do sum += direct_emitters(fs, p, n, &rng, sample)
