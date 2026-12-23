@@ -11,7 +11,7 @@ import "core:sync"
 import "src:maths"
 import "src:scene"
 
-CLEAN_MAX_PIXELS :: 1_400_000   // 68 bytes a pixel; a bigger picture is shown as traced
+CLEAN_MAX_PIXELS :: 1_400_000   // 72 bytes a pixel; a bigger picture is shown as traced
 @(private) CLEAN_ROUNDS :: 4    // neighbours 1, 2, 4 and 8 pixels away; an even number leaves the light in work[0]
 @(private) CLEAN_WIDTH :: f32(5)   // how far apart two brightnesses may be, in times the pixel's noise
 @(private, rodata) CLEAN_SHARE := [3]f32{4, 2, 1}   // of the pixel itself, one beside it, one across
@@ -45,6 +45,7 @@ Guide :: struct {
 	node:    u32,
 	normal:  [3]i8,   // times 127
 	flags:   bit_set[Guide_Flag; u8],
+	inv:     f32,     // 1 / passes
 }
 
 // The share of the light over a distance that is haze.
@@ -99,17 +100,18 @@ haze_light :: proc(fs: ^Flat_Scene, depth: f32, through: bool) -> Vec3 {
 	return {} if through || fs.sky.haze <= 0 else apply_haze(fs, {}, depth)
 }
 
-// Adds one pass's ray to its pixel's guide. first starts the guide anew.
+// Adds one pass's ray to its pixel's guide, the first starts it anew.
 @(private)
-guide_add :: proc(fs: ^Flat_Scene, g: ^Guide, s: Seen, c: Vec3, first: bool) {
+guide_add :: proc(fs: ^Flat_Scene, g: ^Guide, s: Seen, c: Vec3, passes: int) {
 	s := s
 	if !s.found do s = {}
 	n := [3]i8{i8(s.normal.x * 127), i8(s.normal.y * 127), i8(s.normal.z * 127)}
-	if first {
+	if passes == 1 {
 		g^ = {depth = s.depth, node = s.node, normal = n, flags = s.flags}
 	} else if s.node != g.node || s.flags != g.flags - {.Mixed} || normals_agree(n, g.normal) < 0.8 || abs(s.depth - g.depth) > 0.1 * g.depth {
 		g.flags += {.Mixed}
 	}
+	g.inv = 1 / f32(passes)
 	g.color += s.color
 	light := brightness(divide_out(c - haze_light(fs, s.depth, .Through in s.flags), s.color))
 	g.squares += light * light
@@ -122,7 +124,7 @@ normals_agree :: #force_inline proc "contextless" (a, b: [3]i8) -> f32 {
 
 @(private)
 clean_wanted :: proc(r: ^Renderer, passes: int) -> (show, filter: bool) {
-	if !r.clean || passes >= r.max_passes || (passes > 1 && len(r.snap.guides) == 0) || r.w * r.h > CLEAN_MAX_PIXELS || scene.cel_bands(r.snap.scene.sky) > 0 do return
+	if !r.clean || (passes > 1 && len(r.snap.guides) == 0) || r.w * r.h > CLEAN_MAX_PIXELS || scene.cel_bands(r.snap.scene.sky) > 0 do return
 	// At most a tenth of the time the passes take, but always after the first four: they need it most, and the fourth is the first to tell noise from detail.
 	return true, passes <= 4 || r.traced_ns + r.pass_ns >= 10 * r.clean_ns
 }
@@ -137,7 +139,7 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 	x1, y1 := min(x0 + TILE, snap.w), min(y0 + TILE, snap.h)
 	fs := &snap.scene
 	w, h := snap.w, snap.h
-	passes := job.sample + 1
+	passes := snap.tiles[index].passes + snap.tiles[index].add
 	inv := 1 / f32(passes)
 	light_of :: #force_inline proc(fs: ^Flat_Scene, snap: ^Snapshot, i: int, inv: f32) -> Vec3 {
 		g := &snap.guides[i]
@@ -165,7 +167,8 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 	}
 	from, to := snap.work[(round - 1) % 2], snap.work[round % 2]
 	step := 1 << uint(round - 1)
-	inv_width := f32(step) / (CLEAN_WIDTH * job.clean_strength)   // each round leaves about half the noise
+	done := min(f32(passes) / f32(job.max_passes), 0.99)
+	inv_width := f32(step) / (CLEAN_WIDTH * (1 - done * done))   // each round leaves about half the noise; less and less, so the finished picture is no jump
 	#no_bounds_check for y in y0 ..< y1 do for x in x0 ..< x1 {
 		i := y * w + x
 		g := &snap.guides[i]
@@ -189,8 +192,8 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 					j := yy * w + xx
 					q := &snap.guides[j]
 					if q.node != g.node || .Mixed in q.flags || abs(q.depth - g.depth) > deeper || normals_agree(g.normal, q.normal) <= 0.95 do continue
-					if .Shiny in g.flags && abs(brightness(q.color) - brightness(g.color)) > 0.2 * brightness(g.color) do continue
-					near[count] = {from[j], brightness(from[j]), CLEAN_SHARE[dx & 1 + dy & 1], q.squares}
+					if .Shiny in g.flags && abs(brightness(q.color) * q.inv - brightness(g.color) * inv) > 0.2 * brightness(g.color) * inv do continue
+					near[count] = {from[j], brightness(from[j]), CLEAN_SHARE[dx & 1 + dy & 1], q.squares * q.inv}
 					count += 1
 				}
 			}
@@ -202,7 +205,7 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 			for q in near[:count] {
 				sum += q.bright
 				squares += q.bright * q.bright
-				var += max(0, q.squares * inv - q.bright * q.bright)
+				var += max(0, q.squares - q.bright * q.bright)
 			}
 			n := f32(count + 1)
 			if passes >= 4 do var *= 4 / (n * f32(passes * passes))   // evenly spread numbers settle about as fast as their count, not its root

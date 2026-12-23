@@ -154,18 +154,14 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, use_bvh: bool, diffuse_bounce: bool, cache: ^[dynamic]Height_Cache, lamp_samples := 1, mesh_cache: ^[dynamic]Mesh_Cache = nil, lamp_exhaustive := false) -> ^Snapshot {
 	snap := spare
 	if snap == nil {
-		snap = new(Snapshot)
-		snap.w = w
-		snap.h = h
-		snap.accum = make([]Vec3, w * h)
-		snap.partial = make([]Vec3, w * h)
-		snap.ids = make([]u32, w * h)
+		snap = new_snapshot(w, h)
 	} else {
 		// A spare avoids 5 MB of allocation when dragging restarts every frame. partial
 		// does not need clearing: start_pass copies accum over it before any worker runs.
 		if snap.mesh_cache != nil do free_meshes(&snap.scene, snap.mesh_cache)
 		mem.set(&snap.accum[0], 0, len(snap.accum) * size_of(Vec3))
 	}
+	mem.zero_slice(snap.tiles)
 	snap.refs = 1
 	snap.edit = edit
 	snap.generation = s.generation
@@ -300,6 +296,16 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 }
 
 @(private)
+new_snapshot :: proc(w, h: int) -> ^Snapshot {
+	s := new(Snapshot)
+	s.w, s.h = w, h
+	s.accum, s.partial = make([]Vec3, w * h), make([]Vec3, w * h)
+	s.ids, s.seen = make([]u32, w * h), make([][3]u16, w * h)
+	s.tiles = make([]Tile, ((w + TILE - 1) / TILE) * ((h + TILE - 1) / TILE))
+	return s
+}
+
+@(private)
 free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
 	free_meshes(&s.scene, s.mesh_cache)
@@ -322,6 +328,8 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.accum)
 	delete(s.partial)
 	delete(s.ids)
+	delete(s.seen)
+	delete(s.tiles)
 	free(s)
 }
 
