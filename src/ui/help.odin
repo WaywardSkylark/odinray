@@ -13,7 +13,7 @@ help_panel :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return
-	blocked := c.modal
+	blocked := pointer_held(c)
 	header := 18
 	body := Rect{r.x + 1, r.y + header, r.w - 2, r.h - header - 1}
 	if body.w <= 0 || body.h <= 0 do return

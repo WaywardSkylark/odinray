@@ -11,9 +11,7 @@ TOOLTIP_DELAY :: f32(0.6)
 tooltip :: proc(c: ^Context, x, y, w, h: int, hint: string, clip: ^Rect = nil, beside := -1) {
 	r := intersect(clip_rect(c, clip), {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return
-	// under an open box: the box, not this control, is under the pointer
-	under_box := c.tip_avoid.w > 0 && !c.in_box && inside(c.tip_avoid, c.pointer.x, c.pointer.y)
-	if c.modal || under_box || !inside(r, c.pointer.x, c.pointer.y) {
+	if menu_held(c) || under_box(c) || !inside(r, c.pointer.x, c.pointer.y) {
 		if c.tooltip_rect == r {
 			c.tooltip_rect = {}
 			c.tooltip_text = ""
@@ -73,7 +71,7 @@ draw_tooltip :: proc(c: ^Context) {
 	}
 	c.tooltip_seen = false
 	if !c.overlay.tip_active do return
-	if c.modal || !inside(c.overlay.tip_rect, c.pointer.x, c.pointer.y) {
+	if menu_held(c) || !inside(c.overlay.tip_rect, c.pointer.x, c.pointer.y) {
 		c.overlay.tip_active = false
 		return
 	}

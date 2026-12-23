@@ -109,7 +109,7 @@ tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	pick := ui.Rect{sheet.x + int(f32(tx * tile_size) * scale), sheet.y + int(f32(ty * tile_size) * scale), int(f32(tile_size) * scale + 0.5), int(f32(tile_size) * scale + 0.5)}
 	outline(c, pick, 0x00FFFFFF)
 	outline(c, {pick.x - 1, pick.y - 1, pick.w + 2, pick.h + 2}, 0x00000000)
-	if !c.modal && ui.inside(sheet, c.pointer.x, c.pointer.y) {
+	if !ui.pointer_held(c) && ui.inside(sheet, c.pointer.x, c.pointer.y) {
 		c.over = true
 		if c.pointer.pressed {
 			uv := [2]f32{f32(c.pointer.x - sheet.x) / f32(sheet.w), f32(c.pointer.y - sheet.y) / f32(sheet.h)}
@@ -123,7 +123,7 @@ tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	zoom := ui.Rect{X + W - ZOOM_BOX - ui.SHADOW, Y, ZOOM_BOX, ZOOM_BOX}
 	draw_sheet_pixels(c, zoom, pixels, sw, sh, tx * tile_size, ty * tile_size, tile_size, tile_size)
 	outline(c, {zoom.x - 1, zoom.y - 1, zoom.w + 2, zoom.h + 2}, ui.COLORS.border)
-	over_zoom := !c.modal && ui.inside(zoom, c.pointer.x, c.pointer.y)
+	over_zoom := !ui.pointer_held(c) && ui.inside(zoom, c.pointer.x, c.pointer.y)
 	if over_zoom do c.over = true
 	if over_zoom && c.pointer.pressed && mesh_id != 0 && !tile_drawing {
 		if own == nil {

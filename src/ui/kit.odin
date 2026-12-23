@@ -32,6 +32,7 @@ Text_Input :: struct {
 
 Overlay :: struct {
 	active:  bool,
+	seen:    bool,   // its button or menu was drawn this frame
 	id:      int,
 	rect:    Rect,
 	clip:    Rect,
@@ -59,7 +60,9 @@ Context :: struct {
 	over_text:   bool,   // the pointer is on a field that takes typing; the caller clears it each frame
 	drag_x:      int,
 	drag_value:  f32,
-	open_id:     int,
+	open_id:     int,    // the open list or menu: the pointer is its own (see pointer_held)
+	opened:      bool,   // it opened this frame: the click that opened it is not one outside it
+	click_taken: bool,   // a list, menu or picker took this press; it stays taken until the button is up
 	modal:       bool,
 	modal_all:   bool,   // an external dialog blocks even dropdowns and their overlays
 	overlay:     Overlay,
@@ -275,7 +278,7 @@ button :: proc(c: ^Context, id, x, y, w, h: int, text: string, clip: ^Rect = nil
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return false
-	blocked := c.modal || !enabled
+	blocked := pointer_held(c) || !enabled
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if !blocked do if c.pointer.pressed && hit {
@@ -337,7 +340,7 @@ toggle :: proc(c: ^Context, id, x, y, w, h: int, text: string, on: bool, clip: ^
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return on
-	blocked := c.modal
+	blocked := pointer_held(c)
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if !blocked do if c.pointer.pressed && hit {
@@ -380,7 +383,7 @@ list :: proc(c: ^Context, id, x, y, w, h: int, rows: []string, selected: int, sc
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return -1
-	blocked := c.modal
+	blocked := pointer_held(c)
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit {
 		c.over = true
@@ -421,7 +424,7 @@ number_field :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	blocked := c.modal
+	blocked := pointer_held(c)
 	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	label(c, r.x, r.y + (r.h - GLYPH_H) / 2, name, false, &r)
 	minus := Rect{r.x + 38, r.y + 1, 20, r.h - 2}
@@ -457,8 +460,8 @@ drag_number :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	blocked := c.modal
-	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
+	blocked := menu_held(c)
+	hit := !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	value_x :: 62
 	label_y :: 4
@@ -467,7 +470,7 @@ drag_number :: proc(
 	value_rect := Rect{r.x + offset - 4, r.y, r.w - offset + 4, r.h}
 	out := value
 	if !blocked do out = number_typing(c, id, value_rect, value, min_v, max_v)
-	if !blocked && c.pointer.pressed && !inside(value_rect, c.pointer.x, c.pointer.y) && inside(label_rect, c.pointer.x, c.pointer.y) {
+	if hit && c.pointer.pressed && !inside(value_rect, c.pointer.x, c.pointer.y) && inside(label_rect, c.pointer.x, c.pointer.y) {
 		c.active = id
 		c.drag_x = c.pointer.x
 		c.drag_value = out
@@ -548,7 +551,7 @@ demo :: proc(fb: []u32, w, h: int) {
 @(private)
 number_typing :: proc(c: ^Context, id: int, value_rect: Rect, value, min_v, max_v: f32) -> f32 {
 	out := value
-	in_value := inside(value_rect, c.pointer.x, c.pointer.y)
+	in_value := !under_box(c) && inside(value_rect, c.pointer.x, c.pointer.y)
 	if in_value do c.over_text = true
 	// A press outside an active number commits it, even if it is on another field.
 	if c.focus_id == id && (c.pointer.pressed || c.pointer.released) && !in_value do out = number_commit(c, out, min_v, max_v)

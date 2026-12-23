@@ -11,26 +11,21 @@ dropdown :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return current
-	if c.pending_id == id && !c.modal_all {
-		choice := c.pending_choice
+	current := current
+	if c.pending_id == id && !c.modal_all {   // drawn all the same: the window may not draw again until the pointer moves
+		current = c.pending_choice
 		c.pending_id = 0
 		c.pending_choice = 0
-		return choice
 	}
 	held := c.modal_all   // behind a box that holds everything: drawn with a dim label, taking nothing
 	open := c.open_id == id && !held
-	hit := !held && inside(r, c.pointer.x, c.pointer.y)
+	hit := (open || !pointer_held(c)) && !held && inside(r, c.pointer.x, c.pointer.y)   // not through another open list
 	if hit do c.over = true
-	if c.pointer.pressed && hit && (open || !c.modal) {   // not through another open list
-		if open {
-			c.open_id = 0
-			c.modal = false
-			c.overlay.active = false
-		} else {
-			c.open_id = id
-			c.modal = true
-			c.changed = true
-		}
+	if c.pointer.pressed && hit {
+		if open do menu_close(c)
+		else do menu_open(c, id)
+		open = !open
+		c.click_taken = true
 	}
 	draw_bevel(c, r, r, COLORS.hover if hit else COLORS.button, !(open && c.pointer.down))
 	label := names[current] if current >= 0 && current < len(names) else ""
@@ -41,7 +36,7 @@ dropdown :: proc(
 	ax, ay := ab.x + 2, ab.y + (ab.h - 4) / 2
 	for k in 0 ..< 4 do fill_at(c, r, ax + k, ay + k, 8 - 2 * k, 1, COLORS.text)
 	if open {
-		c.overlay = Overlay{active = true, id = id, rect = r, clip = cr, current = current}
+		c.overlay = Overlay{active = true, seen = true, id = id, rect = r, clip = cr, current = current}
 		c.overlay.count = min(len(names), MAX_DROPDOWN_ROWS)
 		for i in 0 ..< c.overlay.count do c.overlay.names[i] = names[i]
 	}
@@ -79,10 +74,18 @@ dropdown_list_rect :: proc(c: ^Context, o: Overlay) -> Rect {
 draw_dropdown_overlay :: proc(c: ^Context) {
 	if c.modal_all do return
 	o := c.overlay
-	if !o.active do return
+	opened := c.opened
+	c.overlay.seen, c.opened = false, false
+	if !o.seen || o.id != c.open_id {   // its button or menu was not drawn (its tab or thing went): it shuts
+		if o.active || c.open_id != 0 do menu_close(c)
+		return
+	}
 	row_h := ROW_H
 	list := dropdown_list_rect(c, o)
-	if list.w <= 0 || list.h <= 0 do return
+	if list.w <= 0 || list.h <= 0 {   // nothing to see, so nothing to hold the pointer
+		if !opened do menu_close(c)   // just opened: its page may scroll it into view for the next frame
+		return
+	}
 	draw_bevel(c, list, list, COLORS.field, false)
 	for i in 0 ..< o.count {
 		name := o.names[i]
@@ -111,21 +114,33 @@ draw_dropdown_overlay :: proc(c: ^Context) {
 				if inside(row, c.pointer.x, c.pointer.y) {
 					c.pending_id = o.id
 					c.pending_choice = i
-					c.open_id = 0
-					c.modal = false
-					c.overlay.active = false
-					c.changed = true
+					menu_close(c)
 					sound.play(.Click)
 					return
 				}
 			}
 		}
 	}
-	if c.pointer.pressed && !inside(list, c.pointer.x, c.pointer.y) && !inside(o.rect, c.pointer.x, c.pointer.y) {
-		c.open_id = 0
-		c.modal = false
-		c.overlay.active = false
-	}
+	if !c.pointer.pressed && !c.pointer.right_pressed do return
+	c.click_taken = true
+	if !opened && !inside(list, c.pointer.x, c.pointer.y) do menu_close(c)
+}
+
+// Who has the pointer. An open list, menu or picker has all of it: press, release, hover, wheel and
+// right click, wherever the pointer is; a click outside only shuts it, and that click stays taken
+// until the button is up. Every control, and the view, asks here.
+menu_held :: proc(c: ^Context) -> bool {
+	return c.modal || c.open_id != 0 || c.picker.id != 0 || c.click_taken
+}
+
+// The pointer is on an open box (Settings, Keys...) and the control asking is not one of its own.
+under_box :: proc(c: ^Context) -> bool {
+	return c.tip_avoid.w > 0 && !c.in_box && inside(c.tip_avoid, c.pointer.x, c.pointer.y)
+}
+
+// The control asking may not use the pointer. A drag already begun (active) goes on over a box.
+pointer_held :: proc(c: ^Context) -> bool {
+	return menu_held(c) || c.active == 0 && under_box(c)
 }
 
 // A menu that opens at x, y (the pointer) when menu_open is called for its id, and shows while
@@ -138,7 +153,7 @@ menu :: proc(c: ^Context, id, x, y: int, names, hints: []string, off: []bool) ->
 		return choice
 	}
 	if c.open_id != id || c.modal_all do return -1
-	c.overlay = Overlay{active = true, id = id, rect = {x, y, 0, 0}, clip = viewport(c), current = -1}
+	c.overlay = Overlay{active = true, seen = true, id = id, rect = {x, y, 0, 0}, clip = viewport(c), current = -1}
 	c.overlay.count = min(len(names), MAX_DROPDOWN_ROWS)
 	for i in 0 ..< c.overlay.count {
 		c.overlay.names[i] = names[i]
@@ -149,11 +164,11 @@ menu :: proc(c: ^Context, id, x, y: int, names, hints: []string, off: []bool) ->
 }
 
 menu_open :: proc(c: ^Context, id: int) {
-	c.open_id, c.modal, c.changed = id, true, true
+	c.open_id, c.opened, c.changed = id, true, true
 }
 
 menu_close :: proc(c: ^Context) {
-	c.open_id, c.modal, c.changed = 0, false, true
+	c.open_id, c.changed = 0, true
 	c.overlay.active = false
 }
 
@@ -161,6 +176,7 @@ overlays :: proc(c: ^Context) {
 	draw_dropdown_overlay(c)
 	draw_color_picker(c)
 	draw_tooltip(c)
+	if !c.pointer.down do c.click_taken = false
 }
 
 // Kept as the old name so existing callers build; it now includes all overlays.

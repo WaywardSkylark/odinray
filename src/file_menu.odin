@@ -27,11 +27,6 @@ EXPORT_ROW_KEYS :: [len(Export_Row)]string{".obj", ".glb", ".pk3", "F12", ""}
 
 export_menu_x, export_menu_y: int
 
-// A menu of the app's own is open (File, Export or the shelf's): it owns the clicks and Esc.
-app_menu_open :: proc(c: ^ui.Context) -> bool {
-	return c.open_id == ID_FILE || c.open_id == ID_EXPORT_MENU || c.open_id == ID_THING_MENU
-}
-
 // Whether an Export row can do anything for the selected thing.
 export_row_applies :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) -> bool {
 	n := scene.find_node(s, selected)
@@ -59,12 +54,7 @@ file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
 	r := ui.Rect{panellayout.TOP_FILE_X, panellayout.TOP_BUTTON_Y, panellayout.TOP_FILE_W, panellayout.TOP_BUTTON_H}
 	open := c.open_id == ID_FILE || c.open_id == ID_EXPORT_MENU
 	if ui.block_button(c, ID_FILE_BUTTON, r, "File", ui.COLORS.hover if open else ui.COLORS.button) {
-		if open {
-			ui.menu_close(c)
-		} else {
-			ui.menu_open(c, ID_FILE)
-			c.pointer.pressed = false   // a quick click's press, in this frame, is the button's, not one outside the menu
-		}
+		ui.menu_open(c, ID_FILE)
 	}
 	// No tip while a menu is open: it would cover the first row.
 	if !open do ui.tooltip(c, r.x, r.y, r.w, r.h, "New, Open, Save, Import, Export and Settings")

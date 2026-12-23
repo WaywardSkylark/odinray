@@ -124,7 +124,7 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	submitted := ui.text_field(c, TRI_TARGET_FIELD_ID, field_x, y, field_w, h, target_buf[:], target_len)
 	// ui.text_field reports Enter but not a click elsewhere: commit that too, unless Escape
 	// cancelled the typing or a modal is blocking the drawer.
-	clicked_away := was_focused && !c.modal && c.pointer.pressed && c.focus_id != TRI_TARGET_FIELD_ID &&
+	clicked_away := was_focused && !ui.menu_held(c) && c.pointer.pressed && c.focus_id != TRI_TARGET_FIELD_ID &&
 		!ui.inside(field_rect, c.pointer.x, c.pointer.y) && !c.text_input.cancel
 	if submitted || clicked_away {
 		if budget, ok := parse_shape_target(string(target_buf[:target_len^])); ok {

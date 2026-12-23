@@ -143,7 +143,7 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	if !flat.fitted do flat_fit(canvas, tex)
 	clip := ui.viewport(c)
 	ui.draw_bevel(c, clip, {box.x, box.y, FLAT_TOOLS_W - 2, box.h}, ui.COLORS.background, true)
-	inside_box := !c.modal && ui.inside(box, c.pointer.x, c.pointer.y)
+	inside_box := !ui.pointer_held(c) && ui.inside(box, c.pointer.x, c.pointer.y)
 	if inside_box do c.over = true
 
 	// The tools.
@@ -200,7 +200,7 @@ flat_editor :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n:
 	outline(c, {canvas.x - 1, canvas.y - 1, canvas.w + 2, canvas.h + 2}, ui.COLORS.border)
 
 	// The pointer on the picture.
-	over := !c.modal && ui.inside(canvas, c.pointer.x, c.pointer.y)
+	over := !ui.pointer_held(c) && ui.inside(canvas, c.pointer.x, c.pointer.y)
 	at := flat_at(canvas, c.pointer.x, c.pointer.y)
 	if over && c.pointer.wheel != 0 {
 		before := at

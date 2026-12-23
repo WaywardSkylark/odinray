@@ -51,13 +51,13 @@ slider :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return value
-	blocked := c.modal
-	if !blocked && inside(r, c.pointer.x, c.pointer.y) do c.over = true
+	blocked := menu_held(c)
+	if !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	name_w := slider_name_width(name)
 	tx := r.x + name_w + PAD
 	tw := max(r.w - name_w - SLIDER_VALUE_W - 2 * PAD, 8)
 	tr := Rect{tx, r.y + r.h / 2 - 4, tw, 8}
-	hit := !blocked && inside(tr, c.pointer.x, c.pointer.y)
+	hit := !pointer_held(c) && inside(tr, c.pointer.x, c.pointer.y)
 	// The number at the right end is a field: click it to type a value.
 	vr := Rect{r.x + r.w - SLIDER_BOX_W, r.y + 1, SLIDER_BOX_W, r.h - 2}
 	v := value
@@ -120,7 +120,7 @@ color_field :: proc(
 	} else if c.picker.fold_id == id {
 		c.picker.fold_id = 0
 	}
-	over_sw := !c.modal && inside(intersect(r, sw), c.pointer.x, c.pointer.y)
+	over_sw := !pointer_held(c) && inside(intersect(r, sw), c.pointer.x, c.pointer.y)
 	if over_sw {
 		c.over = true
 		if c.pointer.pressed {
@@ -236,6 +236,9 @@ color_picker_input :: proc(c: ^Context, color: [3]f32) -> [3]f32 {
 			}
 		case: shut = true   // outside, or the swatch again
 		}
+		c.click_taken = true
+	} else if c.pointer.right_pressed && !inside(b, px, py) {
+		shut, c.click_taken = true, true
 	}
 	if !shut && c.pointer.down {
 		if p.drag == 1 {
@@ -365,14 +368,14 @@ tabs :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -> in
 	result := current
 	for name, i in names {
 		r := Rect{x + i * tw, y, tw, TAB_H}
-		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
+		hit := !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
 		token := tab_active_token(id, i)
-		if !c.modal && c.pointer.pressed && hit {
+		if !pointer_held(c) && c.pointer.pressed && hit {
 			c.active = token
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == token {
+		if !pointer_held(c) && c.pointer.released && c.active == token {
 			c.active = 0
 			if hit {
 				result = i
@@ -405,14 +408,14 @@ tabs_fit :: proc(c: ^Context, id, x, y, w: int, names: []string, current: int) -
 			bw = min(text_width(name) + 4, bw)
 		}
 		r := Rect{rx, y, bw, TAB_H}
-		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
+		hit := !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
 		token := tab_active_token(id, i)
-		if !c.modal && c.pointer.pressed && hit {
+		if !pointer_held(c) && c.pointer.pressed && hit {
 			c.active = token
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == token {
+		if !pointer_held(c) && c.pointer.released && c.active == token {
 			c.active = 0
 			if hit {
 				result = i
@@ -447,13 +450,13 @@ tabs_fit_2rows :: proc(c: ^Context, id, x, y, w: int, names: []string, current: 
 		bx := x + col * bw
 		if col == row_count - 1 do bw = x + w - bx
 		r := Rect{bx, y + row * (TABS2_ROW_H + TABS2_ROW_GAP), bw, TABS2_ROW_H}
-		hit := !c.modal && inside(r, c.pointer.x, c.pointer.y)
+		hit := !pointer_held(c) && inside(r, c.pointer.x, c.pointer.y)
 		if hit do c.over = true
-		if !c.modal && c.pointer.pressed && hit {
+		if !pointer_held(c) && c.pointer.pressed && hit {
 			c.active = tab_active_token(id, i)
 			c.changed = true
 		}
-		if !c.modal && c.pointer.released && c.active == tab_active_token(id, i) {
+		if !pointer_held(c) && c.pointer.released && c.active == tab_active_token(id, i) {
 			c.active = 0
 			if hit {
 				result = i
@@ -479,7 +482,7 @@ swatch_button :: proc(
 ) -> bool {
 	r := Rect{x, y, w, h}
 	if r.w <= 0 || r.h <= 0 do return false
-	blocked := c.modal
+	blocked := pointer_held(c)
 	hit := !blocked && inside(r, c.pointer.x, c.pointer.y)
 	if hit do c.over = true
 	if !blocked && c.pointer.pressed && hit {

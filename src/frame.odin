@@ -153,6 +153,17 @@ ui_covers :: proc(x, y, w, h: int) -> bool {
 	return !(x >= v.x && y >= v.y && x < v.x + v.w && y < v.y + v.h)
 }
 
+// Whether the pointer at x, y is the interface's, not the view's: it is on a panel or an open box,
+// or an open list, menu or picker has it, wherever it is.
+not_the_views :: proc(c: ^ui.Context, x, y, w, h: int) -> bool {
+	if ui_covers(x, y, w, h) || ui.menu_held(c) do return true
+	if show_help && ui.inside(keys_box_rect(w, h), x, y) do return true
+	if flat_shown() && ui.inside(flat_box(w, h), x, y) do return true
+	if settings_page.open && ui.inside(settings_page_rect(w, h), x, y) do return true
+	if check_box.open && ui.inside(check_box_rect(w, h), x, y) do return true
+	return pictures_box.open && ui.inside(pictures_box_rect(w, h), x, y)
+}
+
 // The picture each kind of node gets on the shelf.
 node_icon :: proc(n: ^scene.Node) -> ui.Icon {
 	switch k in n.kind {
@@ -285,7 +296,7 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 		panellayout.TOP_BUTTON_H, budget_buf[:], &budget_len)
 	// ui.text_field reports Enter but not a click elsewhere: commit that too, unless Escape
 	// cancelled the typing or a modal dialog is blocking the bar.
-	clicked_away := was_focused && !c.modal && c.pointer.pressed && c.focus_id != ID_BUDGET &&
+	clicked_away := was_focused && !ui.menu_held(c) && c.pointer.pressed && c.focus_id != ID_BUDGET &&
 		!ui.inside(field_rect, c.pointer.x, c.pointer.y) && !c.text_input.cancel
 	if submitted || clicked_away {
 		value, ok := budget_edit_commit(string(budget_buf[:budget_len]), budget)
@@ -384,7 +395,7 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	rows := shelf_rows(s, string(shelf_query_buf[:shelf_query_len]))
 	shown := len(rows)
 	content := shown * panellayout.SHELF_ROW_STEP
-	if ui.inside(list, c.pointer.x, c.pointer.y) && c.pointer.wheel != 0 && !c.modal && content > list.h {
+	if ui.inside(list, c.pointer.x, c.pointer.y) && c.pointer.wheel != 0 && !ui.pointer_held(c) && content > list.h {
 		shelf_scroll -= c.pointer.wheel * panellayout.SHELF_ROW_STEP
 		c.changed = true
 	}
@@ -402,7 +413,7 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		indent := arrows + min(r.depth, 3) * SHELF_INDENT
 		chip := ui.Rect{list.x + 1 + indent, y, list.w - 2 - ui.SHADOW - indent, panellayout.SHELF_ROW_H}
 		chosen := n.id == selected || (selected_also_for == selected && is_selected_also(n.id))
-		if c.pointer.right_pressed && !c.modal_all && ui.inside(ui.intersect(list, chip), c.pointer.x, c.pointer.y) {
+		if c.pointer.right_pressed && !ui.pointer_held(c) && ui.inside(ui.intersect(list, chip), c.pointer.x, c.pointer.y) {
 			right_on = n.id
 		}
 		if n.id == shelf_rename {
@@ -458,7 +469,7 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		if c.focus_id == ID_THING_RENAME do c.focus_id = 0
 		shelf_rename = 0
 	}
-	if c.pointer.right_pressed && !c.modal_all && ui.inside(list, c.pointer.x, c.pointer.y) {
+	if c.pointer.right_pressed && !ui.pointer_held(c) && ui.inside(list, c.pointer.x, c.pointer.y) {
 		selected = thing_menu_open(c, right_on, selected)
 	}
 	return thing_menu(c, s, h, selected)

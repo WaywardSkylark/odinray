@@ -1196,7 +1196,6 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	n := shown_node(s, selected)
 	editing := edit.on && edit.node == selected
-	if app_menu_open(c) do c.modal = true   // an open menu owns the clicks
 	draw_top_bar(c, s, history, dirty, rendering, game, selected)
 	modal_before := c.modal
 	defer c.modal = modal_before
@@ -1204,7 +1203,6 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	draw_tool_column(c, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
-	if c.open_id == ID_THING_MENU do c.modal = true   // the shelf's menu owns the clicks while it is open
 	selected = draw_shelf(c, s, history, selected)
 	n = shown_node(s, selected)
 	if !drawer_open {
@@ -1222,7 +1220,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	n = shown_node(s, selected)
 	if editing && drawer_open {
 		if !edit_panel(c, s, history, X, W) do edit_leave()
-		c.in_box = !show_help
+		c.in_box = true
 		if check_box.open do selected = draw_check_box(c, s, history, selected)   // Save OBJ can open it
 		c.in_box = false
 		ui.overlays(c)
@@ -1305,7 +1303,9 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		}
 		v := view_area(c.w, c.h)
 		k := keys_box_rect(c.w, c.h)
+		c.in_box = true
 		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Keys", keys[:], &help_scroll)
+		c.in_box = false
 	}
 	// A text field that is no longer on show must not keep the keyboard.
 	if !(panel_tab == panellayout.TAB_SHAPE && n != nil) {
@@ -2385,15 +2385,7 @@ main :: proc() {
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
 		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
-		over_panel := ui_covers(int(input.mouse_x), int(input.mouse_y), w, h) || app_menu_open(&panel)
-		if show_help {   // the keys box is part of the interface too: a drag on it must not turn the camera
-			if ui.inside(keys_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
-		}
-		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
-		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
-		if settings_page.open && ui.inside(settings_page_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
-		if check_box.open && ui.inside(check_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
-		if pictures_box.open && ui.inside(pictures_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
+		over_panel := not_the_views(&panel, int(input.mouse_x), int(input.mouse_y), w, h)
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := paint_mode_on() || tiles_mode()   // a brush, or tiles
@@ -3125,7 +3117,7 @@ main :: proc() {
 			panel.framebuffer = screen
 			panel.time = f32(time.duration_seconds(time.since(started)))
 			panel.pointer = {int(raw.mouse_x), int(raw.mouse_y), raw.held, raw.pressed, raw.released, int(raw.wheel), raw.ctrl, raw.other_held == 2, raw.other_pressed == 3}
-			panel.modal = confirm_kind != .None || ui.color_picker_open(&panel)   // an open colour picker owns the pointer
+			panel.modal = confirm_kind != .None
 			panel.modal_all = confirm_kind != .None
 			panel.tip_avoid = open_box_rect(w, h)
 			panel.over_text = false   // draw_panel sets it again under the pointer

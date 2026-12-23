@@ -141,7 +141,7 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 		app.set_palette_choice(0)
 		// The last list of a full page scrolls up to show whole.
 		app.settings_page.scroll = 0
-		for c.open_id == 0 && app.settings_page.scroll < 2000 {
+		for tries := 0; c.open_id == 0 && tries < 300; tries += 1 {   // the page keeps the scroll within the list
 			app.settings_page.scroll += 7
 			app.draw_settings_page(&c)
 			press(&c, list_x, r.y + r.h - 20)

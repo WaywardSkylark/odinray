@@ -171,7 +171,6 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	X :: panellayout.CONTENT_X
 	W :: panellayout.CONTENT_W
 	H :: panellayout.LEVEL_ROW_H
-	if c.open_id == LEVEL_GROUP_ID || c.open_id == LEVEL_ITEM_ID || c.open_id == 254 do c.modal = true
 	game_name := game_display_name(game_code_for_index(game))
 
 	if ui.button(c, 63, X, panellayout.LEVEL_START_Y, W, H, "Player start") {
