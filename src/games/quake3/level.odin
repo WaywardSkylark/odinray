@@ -71,9 +71,13 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 
 	res := build_map(lvl)
 	defer delete(res.text)
+	props, entities, left_out := q3_props(lvl)
+	map_text := strings.concatenate({res.text, entities}, context.temp_allocator)
+	delete(lvl.models_left_out)
+	lvl.models_left_out = levels.models_message(left_out)
 	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
 	map_path, _ := filepath.join({out_dir, map_file}, context.temp_allocator)
-	if os.write_entire_file(map_path, transmute([]u8)res.text) != nil {
+	if os.write_entire_file(map_path, transmute([]u8)map_text) != nil {
 		return false, fmt.aprintf("could not write %s", map_path)
 	}
 
@@ -94,12 +98,13 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	_ = os.make_directory_all(stage_maps)
 	_ = os.make_directory_all(stage_home)
 	stage_map, _ := filepath.join({stage, "maps", map_file}, context.temp_allocator)
-	if os.write_entire_file(stage_map, transmute([]u8)res.text) != nil {
+	if os.write_entire_file(stage_map, transmute([]u8)map_text) != nil {
 		return false, fmt.aprintf("could not write %s", stage_map)
 	}
 	stage_assets_ok, stage_assets_msg := write_level_assets(lvl, stage_base)
 	if !stage_assets_ok do return false, stage_assets_msg
 	if stage_assets_msg != "" do delete(stage_assets_msg)
+	for folder in ([]string{out_dir, stage_base}) do if why := write_props(props, folder); why != "" do return false, why
 
 	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)

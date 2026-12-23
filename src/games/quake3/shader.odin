@@ -42,7 +42,7 @@ q3_surface_suffix :: proc(surface: scene.Game_Surface) -> string {
 	case .No_Collision: return "_nonsolid"
 	case .Water:        return "_water"
 	case .Slick:        return "_slick"
-	case .Solid, .Ladder:
+	case .Solid, .Ladder, .Left_Out:
 		return ""
 	}
 	return ""
@@ -107,6 +107,12 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		m: levels.Material
 		if curve.material >= 0 && curve.material < len(lvl.materials) do m = lvl.materials[curve.material]
 		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m)
+	}
+	for p in lvl.props {
+		key, ok := q3_surface_variant_key(p.material, p.surface)
+		if !ok || key in seen_variants do continue
+		seen_variants[key] = true
+		if p.material < len(lvl.materials) do write_surface_variant_shader(&b, dir, p.material, p.surface, lvl.materials[p.material])
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
@@ -217,7 +223,7 @@ write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: in
 		strings.write_string(b, "\n\t{\n\t\tmap ")
 		strings.write_string(b, material_image_name(dir, index))
 		strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const 0.5\n\t}\n")
-	case .Solid, .Ladder:
+	case .Solid, .Ladder, .Left_Out:
 		return
 	}
 	strings.write_string(b, "}\n\n")

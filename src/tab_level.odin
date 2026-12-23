@@ -27,10 +27,8 @@ LEVEL_ITEM_ID :: 58
 // than an imported mesh model.
 level_surface_shape :: proc(n: ^scene.Node) -> bool {
 	if n == nil do return false
-	shape, is_shape := n.kind.(scene.Shape)
-	if !is_shape do return false
-	_, is_mesh := shape.(scene.Mesh_Ref)
-	return !is_mesh
+	_, is_shape := n.kind.(scene.Shape)
+	return is_shape
 }
 
 level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
@@ -235,7 +233,7 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 			scene.set_game_surface(s, history, selected, scene.Game_Surface(choice))
 		}
 		ui.tooltip(c, X, panellayout.LEVEL_SURFACE_Y, W, panellayout.LEVEL_SURFACE_H,
-			"Game surface for this shape in exported levels: solid, no collision, ladder, water or slick. Each game exports what it has.")
+			"What this is in exported levels: solid, no collision (seen, but walked through), ladder, water, slick, or left out. Each game exports what it has.")
 	} else {
 		surface_clip := ui.Rect{X, panellayout.LEVEL_SURFACE_LABEL_Y, W, ui.GLYPH_H}
 		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, "Surface: select a shape", true, &surface_clip)

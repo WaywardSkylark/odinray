@@ -29,9 +29,9 @@ Q1_Light :: Map_Light
 Q1_Player :: Map_Player
 
 Q1_WATER_TEXTURE :: "*water"
-Q1_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .Water}
+Q1_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Water}
 
-// Quake 1 can target Water only; the other non-solid surfaces fall back to solid brushes.
+// Quake 1 can target Water and No collision (a func_illusionary); the other surfaces fall back to solid brushes.
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
 	return levels.surface_note(lvl, Q1_SURFACES_SUPPORTED, allocator)
 }
@@ -50,8 +50,8 @@ q1_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 }
 
 @(private)
-q1_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
-	_, _, _ = material, transmission, surface   // Quake has no see-through walls: glass stays a solid brush
+q1_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder) {
+	_, _, _, _ = material, transmission, surface, detail   // Quake has no see-through walls: glass stays a solid brush
 	strings.write_string(b, "\n")
 }
 
@@ -72,6 +72,8 @@ q1_map_format :: proc() -> Map_Format {
 		write_face_tail = q1_write_face_tail,
 		write_worldspawn_keys = q1_write_worldspawn_keys,
 		worldspawn_class = ENTITY_WORLDSPAWN,
+		decoration_class = "func_illusionary",
+		detail_class = "func_detail",
 		player_start_class = ENTITY_PLAYER_START,
 		light_class = ENTITY_LIGHT,
 		item_classname = item_classname,

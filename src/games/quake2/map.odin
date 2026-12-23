@@ -24,23 +24,26 @@ q2_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 }
 
 @(private)
-q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder) {
+	more := Q2_CONTENTS_DETAIL if detail else 0
 	switch surface {
 	case .Ladder:
-		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_LADDER)
+		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_LADDER | more)
 	case .Water:
 		fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WATER, Q2_SURF_WARP)
 	case .Slick:
-		fmt.sbprintf(b, " 0 %d 0\n", Q2_SURF_SLICK)
-	case .Solid, .No_Collision:
+		fmt.sbprintf(b, " %d %d 0\n", more, Q2_SURF_SLICK)
+	case .No_Collision:
+		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_MIST | Q2_CONTENTS_DETAIL)
+	case .Solid, .Left_Out:   // (what is left out never gets here)
 		switch {
 		case material < 0:
 			strings.write_string(b, " 0 4 0\n")
 		case transmission > 0:
 			// Glass: window contents (solid, but vis sees through it) and the closer translucency step.
-			fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WINDOW, q2_glass_flags(transmission))
+			fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WINDOW | more, q2_glass_flags(transmission))
 		case:
-			strings.write_string(b, " 0 0 0\n")
+			fmt.sbprintf(b, " %d 0 0\n", more)
 		}
 	}
 }
@@ -48,14 +51,15 @@ q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game
 Q2_CONTENTS_WINDOW :: 2
 Q2_CONTENTS_LADDER :: 0x20000000
 Q2_CONTENTS_WATER :: 32
+Q2_CONTENTS_MIST :: 64   // seen, but nothing touches it
+Q2_CONTENTS_DETAIL :: 0x8000000
 Q2_SURF_WARP :: 8
 Q2_SURF_SLICK :: 2
 Q2_SURF_TRANS33 :: 0x10   // the face is a third opaque
 Q2_SURF_TRANS66 :: 0x20   // the face is two thirds opaque
 
-Q2_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .Ladder, .Water, .Slick}
+Q2_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Ladder, .Water, .Slick}
 
-// Quake II can target every surface except No collision, which falls back to solid.
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
 	return levels.surface_note(lvl, Q2_SURFACES_SUPPORTED, allocator)
 }

@@ -3,12 +3,12 @@
 // Kept per node, separate from the mesh attachment tag (node.tag).
 package scene
 
-Game_Surface :: enum u8 { Solid, No_Collision, Ladder, Water, Slick }
+Game_Surface :: enum u8 { Solid, No_Collision, Ladder, Water, Slick, Left_Out }
 
 // UI labels and the keys written in the scene file, in Game_Surface order.
 // Variables rather than constants so slicing and indexing work freely.
-GAME_SURFACE_NAMES := [5]string{"Solid", "No collision", "Ladder", "Water", "Slick"}
-GAME_SURFACE_KEYS := [5]string{"solid", "no_collision", "ladder", "water", "slick"}
+GAME_SURFACE_NAMES := [6]string{"Solid", "No collision", "Ladder", "Water", "Slick", "Leave out"}
+GAME_SURFACE_KEYS := [6]string{"solid", "no_collision", "ladder", "water", "slick", "leave_out"}
 
 game_surface_name :: proc(tag: Game_Surface) -> string {
 	if int(tag) >= len(GAME_SURFACE_NAMES) do return GAME_SURFACE_NAMES[0]

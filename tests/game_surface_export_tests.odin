@@ -11,7 +11,8 @@ import "src:games/quake3"
 import "src:levels"
 import "src:scene"
 
-// Five plain boxes in Game_Surface enum order, material index matching surface index.
+// A plain box for each surface in Game_Surface enum order, material index matching surface index;
+// the last is left out.
 @(private = "file")
 gse_box_scene :: proc(s: ^scene.Scene) {
 	for surface in scene.Game_Surface {
@@ -26,7 +27,7 @@ gse_box_scene :: proc(s: ^scene.Scene) {
 gse_check_box_solids :: proc(t: ^testing.T, lvl: ^levels.Level) {
 	testing.expectf(t, len(lvl.solids) == 5, "five boxes become five solids: %d", len(lvl.solids))
 	if len(lvl.solids) != 5 do return
-	for surface in scene.Game_Surface {
+	for surface in scene.Game_Surface do if surface != .Left_Out {
 		i := int(surface)
 		testing.expectf(t, lvl.solids[i].surface == surface, "solid %d has surface %v, got %v", i, surface, lvl.solids[i].surface)
 		want := 0 if surface == .Solid else 1
@@ -71,15 +72,19 @@ game_surface_q1_water_map_and_note :: proc(t: ^testing.T) {
 			if idx >= 0 && idx < 5 do counts[idx] += 1
 		}
 	}
-	for surface in scene.Game_Surface {
+	for surface in scene.Game_Surface do if surface != .Left_Out {
 		i := int(surface)
 		testing.expectf(t, counts[i] == 6, "Quake 1 box %v has six faces, got %d", surface, counts[i])
 	}
 	testing.expectf(t, water_faces == 6, "Quake 1 water box has six *water faces, got %d", water_faces)
 
+	at := strings.index(res.text, "\"classname\" \"func_illusionary\"")
+	first := strings.index(res.text, " mat1 ")
+	testing.expect(t, at > 0 && first > at && strings.count(res.text[at:], " mat1 ") == 6, "the box without collision is an entity of its own")
+
 	note := quake.skipped_surface_note(&lvl)
 	defer if note != "" do delete(note)
-	testing.expectf(t, note == "surfaces skipped: no collision, ladder, slick", "Quake 1 note: %q", note)
+	testing.expectf(t, note == "surfaces skipped: ladder, slick", "Quake 1 note: %q", note)
 }
 
 @(test)
@@ -160,7 +165,8 @@ game_surface_q2_surface_tails_and_note :: proc(t: ^testing.T) {
 		want_contents, want_surface: int
 		switch scene.Game_Surface(idx) {
 		case .Solid:        want_contents, want_surface = 0, 0
-		case .No_Collision: want_contents, want_surface = 0, 0
+		case .No_Collision: want_contents, want_surface = 0x8000040, 0   // mist, detail
+		case .Left_Out:     testing.expect(t, false, "what is left out is written")
 		case .Ladder:       want_contents, want_surface = 0x20000000, 0
 		case .Water:        want_contents, want_surface = 32, 8
 		case .Slick:        want_contents, want_surface = 0, 2
@@ -169,7 +175,7 @@ game_surface_q2_surface_tails_and_note :: proc(t: ^testing.T) {
 			"Quake II %v face tail is %d %d 0, got %d %d %d", scene.Game_Surface(idx),
 			want_contents, want_surface, face.contents, face.surface, face.value)
 	}
-	for surface in scene.Game_Surface {
+	for surface in scene.Game_Surface do if surface != .Left_Out {
 		i := int(surface)
 		testing.expectf(t, counts[i] == 6, "Quake II box %v has six faces, got %d", surface, counts[i])
 	}
@@ -177,7 +183,7 @@ game_surface_q2_surface_tails_and_note :: proc(t: ^testing.T) {
 
 	note := quake2.skipped_surface_note(&lvl)
 	defer if note != "" do delete(note)
-	testing.expectf(t, note == "surfaces skipped: no collision", "Quake II note: %q", note)
+	testing.expectf(t, note == "", "Quake II takes them all: %q", note)
 }
 
 @(test)
@@ -210,7 +216,7 @@ game_surface_q3_surface_tails_and_note :: proc(t: ^testing.T) {
 	s: scene.Scene
 	defer scene.destroy(&s)
 	mat := scene.add_material(&s, scene.Material{color = {0.4, 0.5, 0.6}, roughness = 1})
-	for surface in scene.Game_Surface {
+	for surface in scene.Game_Surface do if surface != .Left_Out {
 		id := scene.add_node(&s, fmt.tprintf("Box%d", int(surface)), scene.Shape(scene.Box{size = {2, 2, 2}}),
 			{f32(int(surface)) * 3, 1, 0}, mat)
 		scene.find_node(&s, id).game_surface = surface
@@ -381,12 +387,11 @@ game_surface_hidden_and_skipped_shapes_are_unchanged :: proc(t: ^testing.T) {
 	scene.find_node(&s, mesh_node).game_surface = .Slick
 	lvl := levels.describe_scene(&s)
 	defer levels.destroy_level(&lvl)
-	testing.expectf(t, len(lvl.solids) == 0, "hidden box, torus and mesh export no solids: %d", len(lvl.solids))
-	testing.expectf(t, lvl.skipped.tori == 1 && lvl.skipped.meshes == 1, "skipped counts unchanged: %v", lvl.skipped)
-	testing.expect(t, strings.contains(lvl.skipped_message, "torus") && strings.contains(lvl.skipped_message, "mesh"),
-		"skipped message still names torus and mesh")
+	testing.expectf(t, len(lvl.solids) == 1, "the box model is a solid, the hidden box and the torus are not: %d", len(lvl.solids))
+	testing.expectf(t, lvl.skipped.tori == 1 && lvl.skipped.meshes == 0, "only the torus is skipped: %v", lvl.skipped)
+	testing.expect(t, strings.contains(lvl.skipped_message, "torus"), "and named")
 	for surface in scene.Game_Surface {
-		testing.expectf(t, lvl.surfaces_used[surface] == 0, "skipped shapes record no %v surface", surface)
+		testing.expectf(t, lvl.surfaces_used[surface] == (1 if surface == .Slick else 0), "skipped shapes record no %v surface", surface)
 	}
 	n1 := quake.skipped_surface_note(&lvl)
 	defer if n1 != "" do delete(n1)
@@ -394,7 +399,7 @@ game_surface_hidden_and_skipped_shapes_are_unchanged :: proc(t: ^testing.T) {
 	defer if n2 != "" do delete(n2)
 	n3 := quake3.skipped_surface_note(&lvl)
 	defer if n3 != "" do delete(n3)
-	testing.expectf(t, n1 == "" && n2 == "" && n3 == "", "skipped shapes produce no surface notes: %q %q %q", n1, n2, n3)
+	testing.expectf(t, n1 == "surfaces skipped: slick" && n2 == "" && n3 == "", "the torus and the hidden box produce no surface notes, the model does: %q %q %q", n1, n2, n3)
 }
 
 @(private = "file")

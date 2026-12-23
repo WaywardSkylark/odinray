@@ -34,6 +34,7 @@ Solid :: struct {
 	face_count: int,
 	material:   int,   // index into Level.materials, or -1 for a solid with no material
 	surface:    scene.Game_Surface,   // game collision/surface type, applied to every face
+	detail:     bool,   // part of a model: solid, but not worth a game's working out what can be seen past it
 }
 
 Spawn :: struct {
@@ -115,8 +116,20 @@ Level :: struct {
 	lo, hi:          scene.Vec3,   // world-space bounds of solids, spawns and lights
 	skipped:         Skipped_Counts,
 	skipped_message: string,
+	props:           [dynamic]Prop,
+	models_left_out: string,   // the part of it about models, for a game with a message of its own
 	terrain_prisms:  int,
 	asset_dir:       string,   // set by an export from the level's file name; see asset_dir()
+}
+
+// A model that can't be made of solids, for a game that takes models as they are. The mesh is one
+// part at the size and turn it has in the level, around `middle`.
+Prop :: struct {
+	why:      string,   // "Tree (it isn't closed: 14 open edges)"
+	mesh:     scene.Mesh,
+	middle:   scene.Vec3,
+	material: int,
+	surface:  scene.Game_Surface,
 }
 
 destroy_level :: proc(l: ^Level) {
@@ -129,6 +142,12 @@ destroy_level :: proc(l: ^Level) {
 	delete(l.teleports)
 	delete(l.lights)
 	delete(l.skipped_message)
+	delete(l.models_left_out)
+	for &p in l.props {
+		scene.mesh_destroy(&p.mesh)
+		delete(p.why)
+	}
+	delete(l.props)
 }
 
 @(private)
@@ -385,6 +404,7 @@ SPAWN_CLEARANCE :: f32(1)   // odinray units kept between a spawn and solid cont
 @(private)
 spawn_blocked :: proc(l: ^Level, p: scene.Vec3) -> bool {
 	for &sol in l.solids {
+		if sol.surface == .No_Collision do continue
 		inside := sol.face_count > 0
 		for f in sol.faces[:sol.face_count] {
 			if linalg.dot(p - f.point, f.normal) >= SPAWN_CLEARANCE {
@@ -421,8 +441,17 @@ collect_light :: proc(l: ^Level, position, emission: scene.Vec3, area: f32 = 0) 
 	})
 }
 
+// "models left out: Tree (it isn't closed: 14 open edges), ..." or "".
+models_message :: proc(left_out: []string) -> string {
+	SHOWN :: 4
+	if len(left_out) == 0 do return ""
+	names := strings.join(left_out[:min(len(left_out), SHOWN)], ", ", context.temp_allocator)
+	if len(left_out) <= SHOWN do return fmt.aprintf("models left out: %s", names)
+	return fmt.aprintf("models left out: %s and %d more", names, len(left_out) - SHOWN)
+}
+
 @(private)
-skipped_message :: proc(sk: Skipped_Counts) -> string {
+skipped_message :: proc(sk: Skipped_Counts, models := "") -> string {
 	parts: [dynamic]string
 	parts.allocator = context.temp_allocator
 	add :: proc(parts: ^[dynamic]string, n: int, name: string) {
@@ -431,10 +460,10 @@ skipped_message :: proc(sk: Skipped_Counts) -> string {
 	}
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
-	add(&parts, sk.meshes, "mesh")
 	add(&parts, sk.unlinked, "jump pad or teleporter with no arrival")
-	if len(parts) == 0 do return ""
+	if len(parts) == 0 do return strings.clone(models) if models != "" else ""
 	b := strings.builder_make(context.allocator)
+	if models != "" do fmt.sbprintf(&b, "%s; ", models)
 	strings.write_string(&b, "skipped: ")
 	for p, i in parts {
 		if i > 0 do strings.write_string(&b, ", ")
@@ -470,8 +499,9 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	pending_lights.allocator = context.allocator
 	defer delete(pending_lights)
 
+	left_out := make([dynamic]string, context.temp_allocator)   // each model that can't be made of solids, and why
 	for &n in s.nodes {
-		if n.reference || node_hidden(s, &n) do continue
+		if n.reference || node_hidden(s, &n) || n.game_surface == .Left_Out do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op {
 			if !under_boolean(s, &n) do l.skipped.booleans += 1
 			continue
@@ -531,8 +561,20 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				l.skipped.tori += 1
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
 			case scene.Mesh_Ref:
-				l.skipped.meshes += 1
-				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
+				before := len(l.solids)
+				why := "its model is missing"
+				if m := scene.find_mesh(s, sh.mesh); m != nil do why = add_model(&l, xf, m, mi, surface)
+				if why != "" {
+					l.skipped.meshes += 1
+					why = fmt.tprintf("%s (%s)", n.name, why)
+					append(&left_out, why)
+					if m := scene.find_mesh(s, sh.mesh); m != nil do append(&l.props, make_prop(xf, m, mi, surface, why))
+				}
+				// a light inside its own solid would light nothing: over the model then
+				if emits {
+					if len(l.solids) > before && spawn_blocked(&l, xf.position) do xf.position.y = l.hi.y + SPAWN_CLEARANCE
+					append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
+				}
 			case scene.Plane:
 				append(&planes, Plane_Info{xf = xf, material = mi, surface = surface})
 				if emits do append(&pending_lights, Pending_Light{kind = .Other, xf = xf, emission = emission, solid = -1})
@@ -617,6 +659,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			l.have_sun = true
 		}
 	}
-	l.skipped_message = skipped_message(l.skipped)
+	l.models_left_out = models_message(left_out[:])
+	l.skipped_message = skipped_message(l.skipped, l.models_left_out)
 	return l
 }

@@ -159,6 +159,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		brush: Map_Brush
 		brush.material = s.material
 		brush.surface = s.surface
+		brush.detail = s.detail && s.surface != .Water
 		if s.material >= 0 && s.material < len(lvl.materials) {
 			m := lvl.materials[s.material]
 			brush.transmission = m.transmission

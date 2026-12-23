@@ -210,10 +210,10 @@ tile_texturing_a_model :: proc(t: ^testing.T) {
 		testing.expect(t, bok && btex.width == 64, "and finds the sheet")
 	}
 
-	// A level export still works with a tiled model in the scene, and says it left it out.
+	// A level export still works with a tiled model in the scene, as solids.
 	l := levels.describe_scene(&s)
 	defer levels.destroy_level(&l)
-	testing.expect(t, l.skipped.meshes == 1, "the level says it skipped the model")
+	testing.expectf(t, l.skipped.meshes == 0 && len(l.solids) > 0, "the model is in the level: %s", l.skipped_message)
 	_ = node
 	texture.texture_cache_clear()
 }

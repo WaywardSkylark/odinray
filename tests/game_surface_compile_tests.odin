@@ -117,8 +117,7 @@ game_surface_compile_q2_brushes_and_texinfo :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "Quake II surface level compiles with qbsp/vis/light: %s", msg)
 	defer if msg != "" do delete(msg)
 	if !ok do return
-	testing.expectf(t, strings.contains(msg, "surfaces skipped: no collision"),
-		"Quake II export note names skipped no collision: %q", msg)
+	testing.expectf(t, !strings.contains(msg, "surfaces skipped"), "Quake II takes every surface: %q", msg)
 
 	data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
 	testing.expect(t, rerr == nil && len(data) >= 8 + quake2.BSP_LUMP_COUNT * 8, "Quake II BSP has a header")
@@ -146,12 +145,14 @@ game_surface_compile_q2_brushes_and_texinfo :: proc(t: ^testing.T) {
 	brush_ok := testing.expect(t, brush_lump.offset >= 0 && brush_lump.length >= 0 && brush_lump.offset + brush_lump.length <= len(data) && brush_lump.length % 12 == 0,
 		"Quake II brush lump is in range and made of 12-byte entries")
 	if !brush_ok do return
-	ladder_brush, water_brush := false, false
+	ladder_brush, water_brush, mist_brush := false, false, false
 	for at := brush_lump.offset; at + 12 <= brush_lump.offset + brush_lump.length; at += 12 {
 		contents := quake.read_le32(data, at + 8)
 		if contents & u32(0x20000000) != 0 do ladder_brush = true
 		if contents & u32(32) != 0 do water_brush = true
+		if contents & u32(64) != 0 && contents & 1 == 0 do mist_brush = true
 	}
+	testing.expect(t, mist_brush, "Quake II brush has CONTENTS_MIST (64) and isn't solid")
 	testing.expect(t, ladder_brush, "Quake II brush has CONTENTS_LADDER (0x20000000)")
 	testing.expect(t, water_brush, "Quake II brush has CONTENTS_WATER (32)")
 }
@@ -284,4 +285,43 @@ game_surface_compile_q3_shader_flags :: proc(t: ^testing.T) {
 		}
 	}
 	testing.expect(t, found_water && found_slick && found_nonsolid, "imported textures include _water, _slick and _nonsolid variants")
+}
+
+// A box without its floor can't be a brush: Quake III takes it as a model, which stops players
+// unless it has No collision. In Quake it is left out and named.
+@(test)
+open_model_compiles_as_q3_misc_model :: proc(t: ^testing.T) {
+	if quake.find_q3map2_bin() == "" {
+		fmt.println("note: q3map2 not found in tools/bin; skipping the misc_model compile test")
+		return
+	}
+	drawn, brushes: [3]int
+	for surface, i in ([]scene.Game_Surface{.Left_Out, .No_Collision, .Solid}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		mat := gsc_make_room(&s)
+		crate := scene.mesh_box({1, 1, 1})
+		ordered_remove(&crate.faces, 2)
+		id := scene.add_node(&s, "Crate", scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, crate)}), {2, 1, 2}, mat)
+		scene.find_node(&s, id).game_surface = surface
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		testing.expect(t, strings.contains(lvl.skipped_message, "Crate") == (surface != .Left_Out), "the other games name it")
+
+		root := fmt.tprintf("%s/odinray-q3-prop%d", test_temp_path(t), i)
+		_ = os.remove_all(root)
+		_ = os.make_directory_all(root)
+		defer os.remove_all(root)
+		out_bsp := fmt.tprintf("%s/level.bsp", root)
+		ok, msg := quake3.export_level(&lvl, out_bsp)
+		defer if msg != "" do delete(msg)
+		testing.expectf(t, ok && !strings.contains(msg, "Crate"), "Quake III takes the model: %s", msg)
+		if !ok do return
+		data, rerr := os.read_entire_file(out_bsp, context.temp_allocator)
+		version, lumps, hok := quake3.read_bsp_header(data)
+		testing.expect(t, rerr == nil && hok && version == quake3.BSP_VERSION, "a level")
+		drawn[i], brushes[i] = lumps[11].length / 4, lumps[8].length / 12   // triangle corners, brushes
+	}
+	testing.expectf(t, drawn[1] > drawn[0] && drawn[2] > drawn[0], "it is drawn: %v", drawn)
+	testing.expectf(t, brushes[2] > brushes[1] && brushes[1] == brushes[0], "and stops players only when solid: %v", brushes)
 }

@@ -263,7 +263,7 @@ program does too: the file's own faces are what odinray shows. A model with anim
 be built on, and a model stops at about 200,000 faces.
 
 Built models are ordinary models: they save to OBJ and glTF and to the games' model files (MD2, MD3,
-MDL) as they look. Like every model they are left out of exported levels.
+MDL) as they look, and go into exported levels like every model (see Level).
 
 ## Shape
 
@@ -332,7 +332,7 @@ reported. A model whose faces all look inwards isn't either: it may be a room.
 
 Exporting a model or a player with any of these opens the same box first (doubled points alone
 don't: games don't mind them). **Export anyway** writes it as it is, and **Close** leaves it
-unwritten. Levels carry no models, so exporting one asks nothing.
+unwritten. Exporting a level asks nothing: it leaves such a model out and says why.
 
 ## Editing a shape
 
@@ -614,10 +614,15 @@ below for what goes in it.
   Thunderbolt in Quake, the 50 Health in Quake III Arena). **Add item** puts it where the camera
   is looking, named so. A game lists each pickup it has once, and none it lacks. The item keeps
   its kind if you change the game later, and each game exports its closest pickup.
-- **Surface**, for a selected plain shape: **Solid**, **No collision** (seen, but walked
-  through), **Ladder**, **Water** or **Slick**. Each game takes the ones it has: Quake has water;
-  Quake II ladder, water and slick; Quake III Arena and OpenArena water, slick and no collision.
-  The export says which it left out.
+- **Surface**, for a selected shape or model: **Solid**, **No collision** (seen, but walked
+  through), **Ladder**, **Water**, **Slick** or **Leave out** (not in exported levels at all).
+  Every game has no collision. Quake also has water; Quake II ladder, water and slick; Quake III
+  Arena and OpenArena water and slick. The export says which it left out.
+- **Models** go into every game's level as walls. Each loose piece of a model has to be closed (no
+  holes in its skin), with its faces looking outwards. A piece that bends inwards is cut into convex
+  parts, up to 64, and a model has up to 256 parts of up to 64 sides each. Quake III Arena
+  and OpenArena take a model that doesn't fit as it is, with its triangles stopping players; the
+  other games leave it out, and the export names it and says why. A model's walls take its material's colour, not its own pictures.
 
 **Export**:
 

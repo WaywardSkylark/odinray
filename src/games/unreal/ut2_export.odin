@@ -274,7 +274,7 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		w_f32(o, f32(n.plane.d))
 		w_u32(o, 2)   // zone mask: air
 		w_u32(o, 0)
-		w_u8(o, 4 if u.surfs[n.surf].flags & PF_INVISIBLE != 0 else 0)   // node flags, as the game's maps have
+		w_u8(o, (4 if u.surfs[n.surf].flags & PF_INVISIBLE != 0 else 0) | (1 if n.decor else 0))   // node flags, as the game's maps have
 		w_index(o, places[i].pool)
 		w_index(o, n.surf)
 		w_index(o, n.back)
@@ -288,7 +288,7 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		for p in n.pts do far = max(far, dot3(p - mid, p - mid))
 		w_vec(o, to_f32(mid))
 		w_f32(o, f32(math.sqrt(far) * 1.001))
-		w_index(o, 0)   // zone behind: rock
+		w_index(o, 1 if n.decor else 0)   // zone behind: rock, or air
 		w_index(o, 1)   // zone in front: air
 		w_u8(o, u8(len(n.pts)))
 		w_i32(o, n.leaf[0])
@@ -455,7 +455,7 @@ ut2_bounds :: proc(t: ^Bsp_Tree) -> (bounds: [][2]V3, of: []int) {
 		if n.coplanar >= 0 do join(&b, boxes[n.coplanar])
 		if n.front >= 0 do join(&b, boxes[n.front])
 		if n.back >= 0 do join(&b, boxes[n.back])
-		if n.leaf[1] >= 0 do join(&b, t.leaf_box[n.leaf[1]])
+		for leaf in n.leaf do if leaf >= 0 do join(&b, t.leaf_box[leaf])
 		boxes[i] = b
 		of[i] = -1
 		if n.front < 0 && n.back < 0 do continue

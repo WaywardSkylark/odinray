@@ -36,7 +36,7 @@ lift_players :: proc(lvl: ^levels.Level) -> (starts, arrivals: int) {
 	lift :: proc(lvl: ^levels.Level, p: ^scene.Vec3) -> int {
 		HALF_WIDTH :: f32(0.42)   // UT2004's player, the wider one
 		floor := p.y - scene.ROOM_PLAYER_HEIGHT
-		for &solid in lvl.solids do for corner in ([5][2]f32{{0, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) {
+		for &solid in lvl.solids do if solid.surface != .No_Collision do for corner in ([5][2]f32{{0, 0}, {-1, -1}, {-1, 1}, {1, -1}, {1, 1}}) {
 			// where the upright line there enters and leaves the solid
 			x, z := p.x + corner.x * HALF_WIDTH, p.z + corner.y * HALF_WIDTH
 			lo, hi := -math.INF_F32, math.INF_F32
@@ -148,7 +148,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		if solid.material >= 0 && solid.material < len(lvl.materials) do scale = levels.material_texture_scale(lvl.materials[solid.material])
 		brushes += 1
 		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
-		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game))
+		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, tex_name(tex_base, solid.material, game), texels_per_unit(scale, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
 		strings.write_string(w, "End Actor\n")
 	}
 
@@ -231,7 +231,7 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game, starts, arrivals:
 	parts: [dynamic]string
 	parts.allocator = context.temp_allocator
 	if lvl.skipped_message != "" do append(&parts, lvl.skipped_message)
-	if note := levels.surface_note(lvl, {.Solid}, context.temp_allocator); note != "" do append(&parts, note)
+	if note := levels.surface_note(lvl, {.Solid, .No_Collision}, context.temp_allocator); note != "" do append(&parts, note)
 	if starts > 0 do append(&parts, fmt.tprintf("%d player start%s lifted to standing height", starts, "" if starts == 1 else "s"))
 	if arrivals > 0 do append(&parts, fmt.tprintf("%d teleporter arrival%s lifted to standing height", arrivals, "" if arrivals == 1 else "s"))
 	none := 0
@@ -286,7 +286,8 @@ box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
 // A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
 // so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
 @(private)
-write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32) {
+write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: f32, flags := u32(0)) {
+	if flags != 0 do fmt.sbprintf(w, "    PolyFlags=%d\n", flags)
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
 	for f in faces {
@@ -295,11 +296,10 @@ write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces:
 		poly := weld_polygon(corners[:])
 		if len(poly) < 3 do continue
 		u, v := texture_axes(f.normal)
-		if texture != "" {
-			fmt.sbprintf(w, "          Begin Polygon Texture=%s\n", texture)
-		} else {
-			strings.write_string(w, "          Begin Polygon\n")
-		}
+		strings.write_string(w, "          Begin Polygon")
+		if texture != "" do fmt.sbprintf(w, " Texture=%s", texture)
+		if flags != 0 do fmt.sbprintf(w, " Flags=%d", flags)
+		strings.write_byte(w, '\n')
 		write_vector(w, "Origin  ", poly[0])
 		write_vector(w, "Normal  ", f.normal)
 		write_vector(w, "TextureU", u * texels)

@@ -38,9 +38,9 @@ q3_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 }
 
 @(private)
-q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder) {
 	_, _, _ = material, transmission, surface   // shaders, not face flags, carry contents/surface
-	strings.write_string(b, " 0 0 0\n")
+	strings.write_string(b, " 134217728 0 0\n" if detail else " 0 0 0\n")
 }
 
 @(private)
@@ -101,6 +101,7 @@ q3_keep_solid :: proc(solid_index: int, user_data: rawptr) -> bool {
 q3_before_seal :: proc(b: ^quake.Map_Builder, user_data: rawptr) {
 	ctx := cast(^Q3_Map_Context)user_data
 	if ctx == nil || ctx.lvl == nil do return
+	for p in ctx.lvl.props do for v in p.mesh.positions do quake.include_point(b, quake.to_quake(p.middle + v))
 	for curve in ctx.lvl.curves {
 		if !curve_patchable(curve) do continue
 		include_curve_bounds(b, curve)
