@@ -19,3 +19,11 @@ write :: proc(path: string, data: []byte) -> os.Error {
 	}
 	return nil
 }
+
+// A path as every file odinray writes holds it: with /, which every system reads. Only Windows
+// parts folders with \ as well; elsewhere it is a letter like any other. Temp memory when changed.
+written_path :: proc(path: string, windows := ODIN_OS == .Windows) -> string {
+	if !windows do return path
+	out, _ := strings.replace_all(path, "\\", "/", context.temp_allocator)
+	return out
+}
