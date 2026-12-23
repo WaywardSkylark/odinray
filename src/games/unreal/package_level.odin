@@ -161,7 +161,7 @@ build_face :: proc(b: ^Build, model: ^levels.Imported_Model, pts: [][3]f32, uv: 
 		append(&model.positions, from_unreal(pts[i], b.game))
 		append(&model.corners, levels.Imported_Corner{
 			vertex = u32(len(model.positions) - 1),
-			uv = {uv[i].x / size.x, 1 - uv[i].y / size.y},
+			uv = {uv[i].x / size.x, uv[i].y / size.y},
 		})
 	}
 	append(&model.faces, levels.Imported_Face{first = u32(first), count = u32(len(pts)), texture = texture})

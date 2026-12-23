@@ -203,7 +203,7 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			for p, k in qpos {
 				s := p.x * s0 + p.y * s1 + p.z * s2 + s3
 				t := p.x * t0 + p.y * t1 + p.z * t2 + t3
-				uvs[k] = {s / f32(w), 1 - t / f32(h)}
+				uvs[k] = {s / f32(w), t / f32(h)}
 			}
 			// (a level compiled without light has an empty lighting lump: no lightmap then)
 			light_px := make([][2]f32, len(qpos), context.temp_allocator)

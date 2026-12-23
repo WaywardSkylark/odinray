@@ -632,7 +632,7 @@ unreal_ut99_map_becomes_a_level :: proc(t: ^testing.T) {
 		lo = {min(lo.x, pos.x), min(lo.y, pos.y), min(lo.z, pos.z)}
 		hi = {max(hi.x, pos.x), max(hi.y, pos.y), max(hi.z, pos.z)}
 		// the texture is 64 x 32 and panned 16 along: texel (x + 16, y) of Unreal's point
-		want := [2]f32{(pos.x * 48 + 16) / 64, 1 - pos.z * 48 / 32}
+		want := [2]f32{(pos.x * 48 + 16) / 64, pos.z * 48 / 32}
 		testing.expectf(t, abs(c.uv.x - want.x) < 1e-5 && abs(c.uv.y - want.y) < 1e-5, "corner %d maps to %v, expected %v", k, c.uv, want)
 	}
 	testing.expect(t, up_near(lo, {0, 0, 0}) && up_near(hi, {2, 0, 1}))
@@ -1056,11 +1056,11 @@ unreal_ut2004_map_with_static_meshes :: proc(t: ^testing.T) {
 			hi = {max(hi.x, pos.x), max(hi.y, pos.y), max(hi.z, pos.z)}
 		}
 		testing.expect(t, up_near(lo, {10, 0, 0}) && up_near(hi, {12, 0, 2}))
-		// the mesh's own mapping, v turned to run upwards: the corner at the mesh's origin has (0, 1)
+		// the mesh's own mapping: v runs down the picture in both
 		for k in 0 ..< 3 {
 			c := mesh.corners[int(near_face.first) + k]
 			pos := mesh.positions[c.vertex]
-			want := [2]f32{pos.x, 1 - pos.z}
+			want := [2]f32{pos.x, pos.z}
 			testing.expectf(t, abs(c.uv.x - want.x) < 1e-5 && abs(c.uv.y - want.y) < 1e-5, "mesh corner at %v maps to %v", pos, c.uv)
 		}
 		testing.expect_value(t, imp.textures[near_face.texture].name, "Stuff.Crate")
