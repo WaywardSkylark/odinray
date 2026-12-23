@@ -75,6 +75,7 @@ Unr_Brush :: struct {
 	polys: []Csg_Poly,
 	flags: u32,
 	metal: bool,
+	size:  [2]int,   // its texture's, in texels; 0 is a tile's
 }
 
 @(private)
@@ -148,7 +149,7 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 	for k in 0 ..< 6 {
 		slab := room_slab(room_lo, room_hi, k)
 		// the room brush's own corner as the texture's origin, as UnrealEd takes it from the brush
-		slab.polys[0].surf = unr_surf(u, room_actor, k, Csg_Poly{pts = room[k].pts, plane = slab.polys[0].plane, surf = -1}, texels_per_unit(1, game), u.world_tex, sky)
+		slab.polys[0].surf = unr_surf(u, room_actor, k, Csg_Poly{pts = room[k].pts, plane = slab.polys[0].plane, surf = -1}, texels_per_unit(1, game), u.world_tex, levels.MATERIAL_TILE_SIZE, sky)
 		append(&brushes, slab)
 	}
 
@@ -169,15 +170,13 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		flags := unr_flags(material, game)
 		decor := solid.surface == .No_Collision
 		if decor do flags = flags &~ PF_SEMISOLID | PF_NOT_SOLID
-		texels := material_texels(material, game)
-		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material)}, texels, tex)
+		texels, size := material_texels(material, game), texture_size(material, game)
+		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material), size = size}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
-			p.surf = unr_surf(u, actor, i, p, texels, tex, flags)
+			p.surf = unr_surf(u, actor, i, p, texels, tex, size, flags)
 			u.surfs[p.surf].solid = si
-			size := texture_size(material, game)
-			u.surfs[p.surf].size = size
 			if size != levels.MATERIAL_TILE_SIZE do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(levels.material_texture_scale(material), game))   // as fine as on a 64-texel tile
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
@@ -532,13 +531,14 @@ room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
 
 // A surface for face i of a brush actor, p being the face as seen from the air.
 @(private)
-unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: [2]f32, tex: int, flags := u32(0)) -> int {
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: [2]f32, tex: int, size: [2]int, flags := u32(0)) -> int {
 	n := p.plane.n
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
+	au, av := to_v3(tu) * f64(texels.x), to_v3(tv) * f64(texels.y)
 	append(&u.surfs, Unr_Surf{
-		actor = actor, brush_poly = i, base = p.pts[0], normal = n,
-		u = to_v3(tu) * f64(texels.x), v = to_v3(tv) * f64(texels.y), tex = tex, flags = flags, solid = -1,
-		size = levels.MATERIAL_TILE_SIZE,
+		actor = actor, brush_poly = i, base = pattern_origin(n, au, av, p.pts[0], size), normal = n,
+		u = au, v = av, tex = tex, flags = flags, solid = -1,
+		size = size,
 	})
 	return len(u.surfs) - 1
 }
@@ -595,7 +595,9 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: [2]f32, tex: int) -> int {
 	w_i32(o, len(b.polys))
 	for p, i in b.polys {
 		tu, tv := texture_axes(scene.Vec3{f32(p.plane.n.x), f32(p.plane.n.y), f32(p.plane.n.z)})
-		base, au, av := p.pts[0], to_v3(tu * texels.x), to_v3(tv * texels.y)
+		au, av := to_v3(tu * texels.x), to_v3(tv * texels.y)
+		base := p.pts[0]
+		if texels.x > 0 && texels.y > 0 do base = pattern_origin(p.plane.n, au, av, base, b.size if b.size.x > 0 else levels.MATERIAL_TILE_SIZE)
 		if b.metal do base, au, av = unr_metal_axes(p.plane, lo, hi)
 		w_index(o, len(p.pts))
 		w_vec(o, to_f32(base))

@@ -123,7 +123,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 	// The builder brush comes first: UnrealEd takes it as its red brush, not as level geometry.
 	strings.write_string(w, "Begin Actor Class=Brush Name=Brush\n    " + T3D_MARK + "\n")
 	builder := box_faces({-128, -128, -128}, {128, 128, 128})
-	write_brush(w, &pool, "Brush", builder[:], "", 1)
+	write_brush(w, &pool, "Brush", builder[:], "", 1, levels.MATERIAL_TILE_SIZE)
 	strings.write_string(w, "End Actor\n")
 
 	// The room carved out of the rock: the level's bounds and some air.
@@ -136,7 +136,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 	brushes += 1
 	fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Subtract\n", brushes)
 	room := box_faces({min(a.x, c.x), min(a.y, c.y), min(a.z, c.z)}, {max(a.x, c.x), max(a.y, c.y), max(a.z, c.z)})
-	write_brush(w, &pool, fmt.tprintf("Model%d", brushes), room[:], world, texels_per_unit(1, game))
+	write_brush(w, &pool, fmt.tprintf("Model%d", brushes), room[:], world, texels_per_unit(1, game), levels.MATERIAL_TILE_SIZE)
 	strings.write_string(w, "End Actor\n")
 
 	for &solid in lvl.solids {
@@ -147,7 +147,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		m := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		brushes += 1
 		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
-		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, m.own.name if m.own.name != "" else tex_name(tex_base, solid.material, game), material_texels(m, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
+		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, m.own.name if m.own.name != "" else tex_name(tex_base, solid.material, game), material_texels(m, game), texture_size(m, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
 		strings.write_string(w, "End Actor\n")
 	}
 
@@ -303,7 +303,7 @@ box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
 // A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
 // so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
 @(private)
-write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: [2]f32, flags := u32(0)) {
+write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: [2]f32, size: [2]int, flags := u32(0)) {
 	if flags != 0 do fmt.sbprintf(w, "    PolyFlags=%d\n", flags)
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
@@ -317,7 +317,9 @@ write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces:
 		if texture != "" do fmt.sbprintf(w, " Texture=%s", texture)
 		if flags != 0 do fmt.sbprintf(w, " Flags=%d", flags)
 		strings.write_byte(w, '\n')
-		write_vector(w, "Origin  ", poly[0])
+		origin := poly[0]
+		if texels.x > 0 && texels.y > 0 do origin = to_f32(pattern_origin(to_v3(f.normal), to_v3(u * texels.x), to_v3(v * texels.y), to_v3(poly[0]), size))
+		write_vector(w, "Origin  ", origin)
 		write_vector(w, "Normal  ", f.normal)
 		write_vector(w, "TextureU", u * texels.x)
 		write_vector(w, "TextureV", v * texels.y)
@@ -355,6 +357,16 @@ weld_polygon :: proc(poly: []scene.Vec3) -> []scene.Vec3 {
 	}
 	for len(out) > 1 && maths.length(out[len(out) - 1] - out[0]) < WELD do pop(&out)
 	return out[:]
+}
+
+// Where a face's texture starts, for it to lie as if laid from the world's middle, a tile's middle there,
+// as in Quake's games: so walls side by side match. u and v are its axes in texels to a unit,
+// at is a point of the face; the start given is the one nearest to it, whole tiles being the same.
+@(private)
+pattern_origin :: proc(n, u, v, at: V3, size: [2]int) -> V3 {
+	w, h := f64(size.x), f64(size.y)
+	s, t := -w / 2 - dot3(at, u), -h / 2 - dot3(at, v)
+	return plane_point(n, u, v, at, s - math.round(s / w) * w, t - math.round(t / h) * h)
 }
 
 // Texture axes along the two world axes the face is least turned to (Unreal space; V points down
