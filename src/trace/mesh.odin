@@ -227,14 +227,11 @@ own_meshes :: proc(fs: ^Flat_Scene, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cach
 }
 
 
+// The nearest triangle a ray (in the model's own space) meets from t_min on and before t_max, and
+// where on it; -1 for none. With `any` the first one found will do.
 @(private)
-hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
-	g := sh.mesh
-	if g == nil || len(g.tris) == 0 do return {}, false
-	lr := to_local(sh, r)
-	best := f32(1e30)
-	best_tri := -1
-	bu, bv := f32(0), f32(0)
+mesh_walk :: proc(g: ^Mesh_Geometry, lr: Ray, t_min, t_max: f32, any := false) -> (best: f32, best_tri: int, bu, bv: f32) {
+	best, best_tri = t_max, -1
 	b := box_ray(lr)
 	walk: Walk = ---
 	walk_start(&walk, g.bvh, b, best)
@@ -265,12 +262,22 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 						if (alpha >= g.cutoffs[grp]) if above else (alpha < g.cutoffs[grp]) do continue
 					}
 					best = t; best_tri = g.order[k]; bu = u; bv = v
+					if any do return
 				}
 			}
 		} else {
 			walk_into(&walk, g.bvh, node, b, best)
 		}
 	}
+	return
+}
+
+@(private)
+hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
+	g := sh.mesh
+	if g == nil || len(g.tris) == 0 do return {}, false
+	lr := to_local(sh, r)
+	best, best_tri, bu, bv := mesh_walk(g, lr, t_min, 1e30)
 	if best_tri < 0 do return {}, false
 	tri := g.tris[best_tri]
 	w := 1 - bu - bv

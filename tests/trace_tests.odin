@@ -2122,3 +2122,44 @@ the_tree_finds_what_testing_everything_finds :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, met > 100, "enough of them met it: %d", met)
 }
+
+@(test)
+shadows_that_stop_early_are_the_same_shadows :: proc(t: ^testing.T) {
+	// A speck of glass out of sight sends every shadow the long way round, the nearest thing first.
+	// The picture must not change: sun, a lamp close to a wall, a glowing ball, a model and a boolean.
+	render :: proc(glass, boolean: bool) -> []u32 {
+		s := scene.default_scene()
+		defer scene.destroy(&s)
+		red := scene.Material_ID(1)
+		glow := scene.add_material(&s, {color = {1, 1, 1}, emission = {4, 3, 2}})
+		clear := scene.add_material(&s, {color = {1, 1, 1}, ior = 1.5, transmission = 1})
+		box := scene.add_mesh(&s, scene.mesh_box({1, 1, 1}))
+		scene.add_node(&s, "Model", scene.Shape(scene.Mesh_Ref{mesh = box}), {1.8, 0.5, 0.4}, red)
+		scene.add_node(&s, "Wall", scene.Shape(scene.Box{size = {0.2, 2, 3}}), {-2, 1, 0}, red)
+		scene.add_node(&s, "Tube", scene.Shape(scene.Cylinder{radius = 0.3, height = 1}), {0.8, 0.5, 1.6}, red)
+		scene.add_node(&s, "Glow", scene.Shape(scene.Sphere{radius = 0.25}), {0.9, 2.2, 0.8}, glow)
+		scene.add_node(&s, "Lamp", scene.Lamp{color = {1, 1, 1}, brightness = 3, radius = 0.1}, {-1.7, 1.5, 0.5}, red)
+		if boolean {
+			op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {-0.6, 0.4, 1.7}, red)
+			a := scene.add_node(&s, "Block", scene.Shape(scene.Box{size = {0.8, 0.8, 0.8}}), {}, red)
+			b := scene.add_node(&s, "Hole", scene.Shape(scene.Sphere{radius = 0.45}), {}, red)
+			for &n in s.nodes do if n.id == a || n.id == b do n.parent = op
+		}
+		if glass do scene.add_node(&s, "Speck", scene.Shape(scene.Sphere{radius = 0.001}), {900, -900, 900}, clear)
+		scene.touch(&s)
+		r := trace.make_renderer(96, 54, false, max_passes = 4, diffuse_bounce = true, settle = false)
+		defer trace.destroy(&r)
+		for !trace.done(&r) do if !trace.step(&r, &s) do time.sleep(time.Millisecond)
+		out := make([]u32, 96 * 54)
+		trace.resolve(&r, out)
+		return out
+	}
+	for boolean in ([]bool{false, true}) {
+		quick, long := render(false, boolean), render(true, boolean)
+		defer delete(quick)
+		defer delete(long)
+		differ := 0
+		for p, i in quick do if p != long[i] do differ += 1
+		testing.expectf(t, differ == 0, "boolean %v: %d of %d pixels differ", boolean, differ, len(quick))
+	}
+}

@@ -179,30 +179,40 @@ hit_bvh :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	return best, found
 }
 
+// Whether anything at all, glass too, is met before t_max: for shadows, which stop at the first
+// thing they find and need nothing about it.
 @(private)
-occluded_bvh :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
-	if len(fs.bvh) == 0 do return false
-	stack: [64]int
-	sp := 0
-	stack[sp] = 0
-	sp += 1
-	for sp > 0 {
-		sp -= 1
-		node := fs.bvh[stack[sp]]
-		if !aabb_hit(AABB{node.min, node.max}, r, 1e30) do continue
-		if node.left < 0 {
-			for k in node.start ..< node.start + node.count {
-				_, ok := hit_flat(fs.shapes[fs.order[k]], r, 1e-4)
-				if ok do return true
+blocked :: proc(fs: ^Flat_Scene, r: Ray, t_max: f32) -> bool {
+	if fs.use_bvh {
+		for &sh in fs.planes do if blocks(&sh, r, t_max) do return true
+		b := box_ray(r)
+		walk: Walk = ---
+		walk_start(&walk, fs.bvh, b, t_max)
+		for {
+			node := &fs.bvh[walk_next(&walk, t_max) or_break]
+			if node.left >= 0 {
+				walk_into(&walk, fs.bvh, node, b, t_max)
+				continue
 			}
-		} else if sp + 2 <= len(stack) {
-			stack[sp] = node.left
-			sp += 1
-			stack[sp] = node.right
-			sp += 1
+			for k in node.start ..< node.start + node.count do if blocks(&fs.shapes[fs.order[k]], r, t_max) do return true
 		}
+	} else {
+		for &sh in fs.shapes do if blocks(&sh, r, t_max) do return true
 	}
-	return false
+	if !fs.has_csg do return false
+	_, met := csg_hit(fs, r, 1e-4, t_max)
+	return met
+}
+
+@(private)
+blocks :: proc(sh: ^Flat_Shape, r: Ray, t_max: f32) -> bool {
+	if sh.kind == .Mesh {
+		if sh.mesh == nil || len(sh.mesh.tris) == 0 do return false
+		_, tri, _, _ := mesh_walk(sh.mesh, to_local(sh^, r), 1e-4, t_max, any = true)
+		return tri >= 0
+	}
+	h, ok := hit_flat(sh^, r, 1e-4)
+	return ok && h.t < t_max
 }
 
 @(private)
@@ -226,23 +236,6 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 	}
 	return best, found
-}
-
-@(private)
-shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
-	for sh in fs.shapes {
-		h: Hit
-		ok: bool
-		switch sh.kind {
-		case .Sphere: h, ok = hit_sphere(sh, r, 1e-4)
-		case .Plane:  h, ok = hit_plane(sh, r, 1e-4)
-		case .Box:    h, ok = hit_box(sh, r, 1e-4)
-		case .Cylinder, .Cone, .Torus, .Mesh: h, ok = hit_other(sh, r, 1e-4)
-		case .Heightfield: h, ok = hit_heightfield(sh, r, 1e-4)
-		}
-		if ok && h.t < 1e30 do return true
-	}
-	return false
 }
 
 @(private)

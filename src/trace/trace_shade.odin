@@ -13,6 +13,10 @@ shadow_vis :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> Vec3 {
 	vis := Vec3{1, 1, 1}
 	if fs.no_shadows do return vis
 	o := p + n * eps
+	if !fs.has_glass {   // nothing to tint it: is anything in the way?
+		count_ray(.Shadow)
+		return {} if blocked(fs, Ray{o, dir}, INF) else vis
+	}
 	for _ in 0 ..< 4 {
 		count_ray(.Shadow)
 		h, ok := hit_copy(fs, Ray{o, dir}, 1e-4)
