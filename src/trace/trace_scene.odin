@@ -303,6 +303,7 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 free_snapshot :: proc(s: ^Snapshot) {
 	free_heightfields(&s.scene, s.height_cache)
 	free_meshes(&s.scene, s.mesh_cache)
+	clean_free(s)
 	delete(s.scene.patterns)
 	delete(s.scene.graphs)
 	delete(s.scene.graph_materials)

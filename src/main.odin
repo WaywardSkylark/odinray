@@ -3009,6 +3009,7 @@ main :: proc() {
 				changed = true
 			}
 		} else if rendering {
+			render.clean = true
 			stepped := trace.step(&render, &s)
 			if stepped do changed = true
 			if len(big) == 0 {

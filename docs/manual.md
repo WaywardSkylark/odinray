@@ -9,7 +9,8 @@ also turn a scene into a level for Quake, Quake II, Quake III Arena or OpenArena
 A splash shows for a moment when odinray starts; a click or Esc skips it. Then the window opens
 on the first scene: a sphere on the ground under a sun. Drag to look around it, and press R to
 see it raytraced with its shadow. The render starts rough and sharpens over a few seconds, and
-starts again whenever you move the camera.
+starts again whenever you move the camera. Until it is finished, its grain is smoothed out of what
+you see (up to 1.4 million pixels, and not in the cartoon look); the finished picture is untouched.
 
 ## The window
 
