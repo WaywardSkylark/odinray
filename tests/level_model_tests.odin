@@ -456,18 +456,17 @@ a_model_kept_whole_has_its_pictures :: proc(t: ^testing.T) {
 	}
 }
 
-// A model that becomes walls shows its own pictures in Unreal's games as it does in the render: on each side
-// in the places its corners say, however it is turned, stretched, mirrored or cut into parts, in the
-// brushes, the drawn world and the .t3d. A side no flat laying fits has the material, as do the games before.
-@(test)
-a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
+// A triangle of a model in the scene, with its corners' places on the picture.
+@(private = "file")
+Side :: struct { points: [3]scene.Vec3, places: [3][2]f32, normal: scene.Vec3, pictured: bool }
+
+// Closed models with a picture: turned and mirrored, with sides no flat laying fits, and one that is cut.
+@(private = "file")
+pictured_models :: proc(t: ^testing.T, s: ^scene.Scene) -> []Side {
 	good := strings.concatenate({test_temp_path(t), "/wall.png"}, context.temp_allocator)
 	testing.expect(t, app.save_png(good, {0xFF4020, 0x20FF40, 0x4020FF, 0xFFFFFF}, 2, 2), "a picture")
-	Side :: struct { points: [3]scene.Vec3, places: [3][2]f32, normal: scene.Vec3, pictured: bool }
 	sides := make([dynamic]Side, context.temp_allocator)
-	s: scene.Scene
-	defer scene.destroy(&s)
-	scene.add_material(&s, {color = {1, 0.5, 0.25}, roughness = 1})
+	scene.add_material(s, {color = {1, 0.5, 0.25}, roughness = 1})
 
 	// plain box, box with spoilt sides, and an L that is cut into parts
 	for kind in 0 ..< 3 {
@@ -507,8 +506,8 @@ a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
 				if kind == 1 && i == 1 do c.uv = {c.uv.x, 0.5}
 			}
 		}
-		id := add_model_node(&s, "Model", m, {f32(kind) * 6 - 6, 3, 0.5})
-		n := scene.find_node(&s, id)
+		id := add_model_node(s, "Model", m, {f32(kind) * 6 - 6, 3, 0.5})
+		n := scene.find_node(s, id)
 		n.xform.rotation = linalg.quaternion_from_euler_angles_f32(0.3, 0.8, -0.2, .XYZ)
 		n.xform.scale = {-1.5, 0.8, 1} if kind != 1 else {1, 1, 1}
 		for f, i in m.faces {
@@ -526,35 +525,48 @@ a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
 			}
 		}
 	}
+	return sides[:]
+}
 
-	// A piece of wall in the level, checked against the model's sides at their middles and near their corners.
-	Wall :: struct { points: []scene.Vec3, normal, base, u, v: scene.Vec3, pictured: bool }
-	check :: proc(t: ^testing.T, sides: []Side, w: Wall, size: f32, what: string, seen: []bool) {
-		for side, i in sides {
-			if linalg.dot(side.normal, w.normal) < 0.9999 || abs(linalg.dot(side.points[0] - w.points[0], w.normal)) > 2e-3 do continue
-			for weights in ([]scene.Vec3{{1, 1, 1} / 3, {0.8, 0.1, 0.1}, {0.1, 0.8, 0.1}, {0.1, 0.1, 0.8}}) {
-				q, want: scene.Vec3
-				for k in 0 ..< 3 {
-					q += side.points[k] * weights[k]
-					want.xy += side.places[k] * weights[k]
-				}
-				left, right := false, false
-				for p, k in w.points {
-					next := w.points[(k + 1) % len(w.points)]
-					turn := linalg.dot(linalg.cross(next - p, q - p), w.normal) / linalg.length(next - p)
-					if turn > 1e-4 do left = true
-					if turn < -1e-4 do right = true
-				}
-				if left && right do continue   // not on this piece
-				if weights.x == weights.y && weights.y == weights.z do seen[i] = true
-				testing.expectf(t, w.pictured == side.pictured, "%s: side %d has the picture: %v", what, i, w.pictured)
-				if !w.pictured || !side.pictured do continue
-				at := [2]f32{linalg.dot(q - w.base, w.u), linalg.dot(q - w.base, w.v)} / size
-				off := at - want.xy
-				testing.expectf(t, linalg.length(off - linalg.round(off)) < 6e-3, "%s: side %d has %v of the picture at %v, the model %v", what, i, at, q, want.xy)
+// A piece of wall in the level, checked against the model's sides at their middles and near their corners.
+@(private = "file")
+Wall :: struct { points: []scene.Vec3, normal, base, u, v: scene.Vec3, start: [2]f32, pictured: bool }
+@(private = "file")
+check_wall :: proc(t: ^testing.T, sides: []Side, w: Wall, size: f32, what: string, seen: []bool) {
+	for side, i in sides {
+		if linalg.dot(side.normal, w.normal) < 0.9999 || abs(linalg.dot(side.points[0] - w.points[0], w.normal)) > 6e-3 do continue   // q3map2 rounds corners to 1/8 unit: 0.004 here
+		for weights in ([]scene.Vec3{{1, 1, 1} / 3, {0.8, 0.1, 0.1}, {0.1, 0.8, 0.1}, {0.1, 0.1, 0.8}}) {
+			q, want: scene.Vec3
+			for k in 0 ..< 3 {
+				q += side.points[k] * weights[k]
+				want.xy += side.places[k] * weights[k]
 			}
+			left, right := false, false
+			for p, k in w.points {
+				next := w.points[(k + 1) % len(w.points)]
+				turn := linalg.dot(linalg.cross(next - p, q - p), w.normal) / linalg.length(next - p)
+				if turn > 1e-4 do left = true
+				if turn < -1e-4 do right = true
+			}
+			if left && right do continue   // not on this piece
+			if weights.x == weights.y && weights.y == weights.z do seen[i] = true
+			testing.expectf(t, w.pictured == side.pictured, "%s: side %d has the picture: %v", what, i, w.pictured)
+			if !w.pictured || !side.pictured do continue
+			at := [2]f32{linalg.dot(q - w.base, w.u), linalg.dot(q - w.base, w.v)} / size + w.start
+			off := at - want.xy
+			testing.expectf(t, linalg.length(off - linalg.round(off)) < 6e-3, "%s: side %d has %v of the picture at %v, the model %v", what, i, at, q, want.xy)
 		}
 	}
+}
+
+// A model that becomes walls shows its own pictures in Unreal's games as it does in the render: on each side
+// in the places its corners say, however it is turned, stretched, mirrored or cut into parts, in the
+// brushes, the drawn world and the .t3d. A side no flat laying fits has the material, as do the games before.
+@(test)
+a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	sides := pictured_models(t, &s)
 	for game in ([]quake.Item_Game{.UT99, .UT2004}) {
 		l := levels.describe_scene(&s)
 		defer levels.destroy_level(&l)
@@ -583,7 +595,7 @@ a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
 
 		seen := make([]bool, len(sides), context.temp_allocator)
 		for b in unreal.read_brushes(&p) do if b.name != "Brush" && b.name != "Brush1" do for po in b.polys {
-			check(t, sides[:], wall(po.vertices, po.normal, po.base, po.texture_u, po.texture_v, unreal.ref_name(&p, po.texture) == PICTURE, game), size, fmt.tprintf("%v brush", game), seen)
+			check_wall(t, sides, wall(po.vertices, po.normal, po.base, po.texture_u, po.texture_v, unreal.ref_name(&p, po.texture) == PICTURE, game), size, fmt.tprintf("%v brush", game), seen)
 		}
 		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is in a brush", game, i)
 
@@ -594,7 +606,7 @@ a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
 			sf := world.surfs[n.surf]
 			points := make([][3]f32, n.count, context.temp_allocator)
 			for &q, i in points do q = world.points[world.verts[n.vert_pool + i]]
-			check(t, sides[:], wall(points, world.vectors[sf.normal], world.points[sf.base], world.vectors[sf.texture_u], world.vectors[sf.texture_v], unreal.ref_name(&p, sf.texture) == PICTURE, game), size, fmt.tprintf("%v drawn", game), seen)
+			check_wall(t, sides, wall(points, world.vectors[sf.normal], world.points[sf.base], world.vectors[sf.texture_u], world.vectors[sf.texture_v], unreal.ref_name(&p, sf.texture) == PICTURE, game), size, fmt.tprintf("%v drawn", game), seen)
 		}
 		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is drawn", game, i)
 
@@ -623,9 +635,78 @@ a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
 			case strings.has_prefix(line, "TextureV"): v = vector(line)
 			case strings.has_prefix(line, "Vertex"):   append(&points, vector(line))
 			case strings.has_prefix(line, "End Polygon"):
-				check(t, sides[:], wall(points[:], n, base, u, v, pictured, game), size, fmt.tprintf("%v .t3d", game), seen)
+				check_wall(t, sides, wall(points[:], n, base, u, v, pictured, game), size, fmt.tprintf("%v .t3d", game), seen)
 			}
 		}
 		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is in the .t3d", game, i)
+	}
+}
+
+// The same in the Quake games, as their compilers read the .map: every side of the compiled level.
+@(test)
+a_models_pictures_lie_on_its_walls_in_quake :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	sides := pictured_models(t, &s)
+	floor := scene.add_material(&s, {color = {1, 1, 0}, roughness = 1, pattern = {kind = .Checker, color_b = {0, 0, 1}, scale = 0.3}})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {24, 0.5, 12}}), {0, -2, 0}, floor)
+	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {0, -1, 5}, floor)
+	root := test_temp_path(t)
+	for game in ([]string{"q1", "q2", "q3"}) {
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		dir := strings.concatenate({root, "/", game}, context.temp_allocator)
+		_ = os.make_directory_all(dir)
+		path := strings.concatenate({dir, "/skins.bsp"}, context.temp_allocator)
+		ok: bool
+		message: string
+		switch game {
+		case "q1":
+			if quake.find_tool_bin("qbsp") != "" do ok, message = quake.export_level(&l, path)
+			else do continue
+		case "q2":
+			if quake.find_tool_bin("qbsp") != "" do ok, message = quake2.export_level(&l, path)
+			else do continue
+		case "q3":
+			if quake.find_q3map2_bin() != "" do ok, message = quake3.export_level(&l, path)
+			else do continue
+		}
+		defer delete(message)
+		testing.expectf(t, ok && strings.count(message, "gone.png") == 1, "%s: the lost one is named once: %s", game, message)
+		if !ok do continue
+		imp: levels.Imported_Level
+		read: bool
+		why: string
+		switch game {
+		case "q1": imp, read, why = quake.load_bsp_level(path)
+		case "q2": imp, read, why = quake2.load_bsp_level(path)
+		case "q3": imp, read, why = quake3.load_bsp_level(path)
+		}
+		defer levels.destroy_imported_level(&imp)
+		defer delete(why)
+		if !testing.expectf(t, read, "%s: %s", game, why) do continue
+		seen := make([]bool, len(sides), context.temp_allocator)
+		for model in imp.models do for f in model.faces {
+			corners := model.corners[f.first:][:f.count]
+			w := Wall{points = make([]scene.Vec3, f.count, context.temp_allocator), pictured = strings.has_suffix(imp.textures[f.texture].name, "mat2")}
+			places := make([][2]f32, f.count, context.temp_allocator)
+			for c, i in corners {
+				w.points[i] = model.positions[c.vertex]
+				places[i] = c.uv
+			}
+			best, area := 1, f32(0)
+			for i in 1 ..< len(w.points) - 1 {
+				if size := linalg.length(linalg.cross(w.points[i] - w.points[0], w.points[i + 1] - w.points[0])); size > area do best, area = i, size
+			}
+			e1, e2 := w.points[best] - w.points[0], w.points[best + 1] - w.points[0]
+			n := linalg.cross(e1, e2)
+			w.normal = linalg.normalize(n)
+			// the axes the face's own corners say, from its first corner
+			d1, d2 := linalg.cross(e2, n) / linalg.dot(n, n), linalg.cross(n, e1) / linalg.dot(n, n)
+			s1, s2 := places[best] - places[0], places[best + 1] - places[0]
+			w.u, w.v, w.base, w.start = d1 * s1.x + d2 * s2.x, d1 * s1.y + d2 * s2.y, w.points[0], places[0]
+			check_wall(t, sides, w, 1, game, seen)
+		}
+		for ok, i in seen do testing.expectf(t, ok, "%s: side %d is in the level", game, i)
 	}
 }

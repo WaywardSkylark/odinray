@@ -197,23 +197,7 @@ map_face_from_read :: proc(rf: Map_Face_Read) -> (face: Map_Source_Face, ok: boo
 	nql := maths.length(nqv)
 	if nql < 1e-9 do return {}, false
 	nq := nqv / nql
-	Base_Axis :: struct { normal, u, v: scene.Vec3 }
-	base := [6]Base_Axis{
-		{{0, 0, 1}, {1, 0, 0}, {0, -1, 0}},
-		{{0, 0, -1}, {1, 0, 0}, {0, -1, 0}},
-		{{1, 0, 0}, {0, 1, 0}, {0, 0, -1}},
-		{{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}},
-		{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
-		{{0, -1, 0}, {1, 0, 0}, {0, 0, -1}},
-	}
-	best := 0
-	best_dot := maths.dot(nq, base[0].normal)
-	for i in 1 ..< len(base) {
-		if d := maths.dot(nq, base[i].normal); d > best_dot {
-			best_dot, best = d, i
-		}
-	}
-	u, v := base[best].u, base[best].v
+	u, v := base_axes(nq)
 	ang := math.to_radians(rf.rotation)
 	c, s := math.cos(ang), math.sin(ang)
 	face.u_axis = map_read_quake_axis_to_scene(u * c + v * s)

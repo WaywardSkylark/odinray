@@ -37,8 +37,12 @@ Map_Brush :: struct {
 }
 
 Map_Face :: struct {
-	normal: scene.Vec3,
-	point:  scene.Vec3,
+	normal:   scene.Vec3,
+	point:    scene.Vec3,
+	laid:     bool,         // with a picture of its own, laid any way: the rest says how
+	material: int,
+	u, v:     scene.Vec3,   // texels to a unit along each axis
+	shift:    [2]f32,       // the texel at the world's middle
 }
 
 Map_Light :: struct {
@@ -79,6 +83,7 @@ Map_Format :: struct {
 	write_texture_name: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder),
 	tiles:              levels.Tile_Rule,   // the sizes its textures can have
 	names_own_textures: bool,   // a face can name a texture of the game's own (levels.Own_Texture)
+	valve:       bool,     // faces in the Valve 220 form, which lays a texture any way; filled in by the builder
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
 	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder),

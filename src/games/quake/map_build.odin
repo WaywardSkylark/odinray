@@ -144,6 +144,7 @@ add_seal :: proc(b: ^Map_Builder) {
 // Build the .map text from a plain level description using the supplied game format.
 // The caller owns the returned text.
 build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: string = "") -> Map_Result {
+	levels.use_skins(lvl)
 	b: Map_Builder
 	b.format = format
 	b.format.texture_dir = levels.asset_dir(lvl)
@@ -154,7 +155,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 	b.jumps.allocator = context.allocator
 	b.teleports.allocator = context.allocator
 
-	for s, si in lvl.solids {
+	for &s, si in lvl.solids {
 		if format.keep_solid != nil && !format.keep_solid(si, format.user_data) do continue
 		brush: Map_Brush
 		brush.material = s.material
@@ -179,7 +180,17 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 			n := maths.normalize(to_quake_dir(f.normal))
 			if maths.length(n) < 1e-9 do continue
 			if brush.face_count >= len(brush.faces) do break
-			brush.faces[brush.face_count] = Map_Face{normal = n, point = to_quake(f.point)}
+			face := Map_Face{normal = n, point = to_quake(f.point)}
+			if f.skin != 0 {
+				skin := lvl.skins[f.skin - 1]
+				face.laid, face.material = true, levels.face_material(lvl, &s, f)
+				size := levels.tile_size(lvl.materials[face.material], format.tiles)
+				face.u, face.v = to_quake_dir(skin.u) * f32(size.x) / Q1_SCALE, to_quake_dir(skin.v) * f32(size.y) / Q1_SCALE
+				start := -[2]f32{linalg.dot(to_quake(skin.origin), face.u), linalg.dot(to_quake(skin.origin), face.v)}
+				face.shift = {math.mod(start.x, f32(size.x)), math.mod(start.y, f32(size.y))}   // whole pictures are the same
+				b.format.valve = true   // q3map2 takes one form for the whole map
+			}
+			brush.faces[brush.face_count] = face
 			brush.face_count += 1
 		}
 		if brush.face_count > 0 do append(&b.brushes, brush)

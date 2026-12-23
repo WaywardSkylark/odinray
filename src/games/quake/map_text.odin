@@ -102,6 +102,27 @@ wpoint :: proc(b: ^strings.Builder, p: scene.Vec3) {
 	strings.write_string(b, " )")
 }
 
+// The world axes a face's texture lies along when it says nothing else, in Quake space: the compilers' own table.
+base_axes :: proc(n: scene.Vec3) -> (u, v: scene.Vec3) {
+	Base_Axis :: struct { normal, u, v: scene.Vec3 }
+	base := [6]Base_Axis{
+		{{0, 0, 1}, {1, 0, 0}, {0, -1, 0}},
+		{{0, 0, -1}, {1, 0, 0}, {0, -1, 0}},
+		{{1, 0, 0}, {0, 1, 0}, {0, 0, -1}},
+		{{-1, 0, 0}, {0, 1, 0}, {0, 0, -1}},
+		{{0, 1, 0}, {1, 0, 0}, {0, 0, -1}},
+		{{0, -1, 0}, {1, 0, 0}, {0, 0, -1}},
+	}
+	best := 0
+	best_dot := maths.dot(n, base[0].normal)
+	for i in 1 ..< len(base) {
+		if d := maths.dot(n, base[i].normal); d > best_dot {
+			best_dot, best = d, i
+		}
+	}
+	return base[best].u, base[best].v
+}
+
 write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 	strings.write_string(b, "{\n")
 	for i in 0 ..< brush.face_count {
@@ -126,15 +147,32 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 		strings.write_byte(b, ' ')
 		wpoint(b, p3)
 		strings.write_byte(b, ' ')
-		if brush.texture != "" do strings.write_string(b, brush.texture)
+		if f.laid do format.write_texture_name(f.material, brush.surface, format.texture_dir, b)
+		else if brush.texture != "" do strings.write_string(b, brush.texture)
 		else do format.write_texture_name(brush.material, brush.surface, format.texture_dir, b)
 		tex_shift := brush.texture_shift
 		tex_scale := brush.texture_scale if brush.texture_scale.x > 0 else 1
 		strings.write_byte(b, ' ')
-		wfloat(b, tex_shift.x)
-		strings.write_byte(b, ' ')
-		wfloat(b, tex_shift.y)
-		strings.write_string(b, " 0 ")
+		if format.valve {
+			across, down := base_axes(n)
+			if f.laid {
+				tex_shift, tex_scale = f.shift, 1 / [2]f32{maths.length(f.u), maths.length(f.v)}
+				across, down = f.u * tex_scale.x, f.v * tex_scale.y
+			}
+			for axis, k in ([2]scene.Vec3{across, down}) {
+				strings.write_string(b, "[ ")
+				wvec3(b, axis)
+				strings.write_byte(b, ' ')
+				wfloat(b, tex_shift[k])
+				strings.write_string(b, " ] ")
+			}
+			strings.write_string(b, "0 ")
+		} else {
+			wfloat(b, tex_shift.x)
+			strings.write_byte(b, ' ')
+			wfloat(b, tex_shift.y)
+			strings.write_string(b, " 0 ")
+		}
 		wfloat(b, tex_scale.x)
 		strings.write_byte(b, ' ')
 		wfloat(b, tex_scale.y)
@@ -173,6 +211,7 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 	strings.write_string(b, bld.format.worldspawn_class)
 	strings.write_string(b, "\"\n")
 	bld.format.write_worldspawn_keys(b, wad_name)
+	if bld.format.valve do strings.write_string(b, "\"mapversion\" \"220\"\n")   // editors read it
 	strings.write_string(b, "\"_generator\" \"odinray\"\n")   // compiled into the .bsp: Play can tell its own copies
 	if bld.have_sun {
 		if bld.format.write_worldspawn_sun != nil {
