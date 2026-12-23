@@ -295,44 +295,53 @@ quake3_compile_openarena_skips_without_tools :: proc(t: ^testing.T) {
 	}
 }
 
+// With a model kept whole too: neither it nor, after q3map2 -meta, any wall has a drawn side bspc finds.
 @(test)
 quake3_bspc_aas_is_made_and_packed :: proc(t: ^testing.T) {
 	bspc_path := quake.find_bspc_bin()
 	q3map2 := quake.find_q3map2_bin()
 	if bspc_path == "" || q3map2 == "" do return
-	s: scene.Scene
-	defer scene.destroy(&s)
-	q3_make_room_scene(&s)
-	lvl := levels.describe_scene(&s)
-	defer levels.destroy_level(&lvl)
-	root := strings.concatenate({test_temp_path(t), "/odinray-quake3-aas"}, context.temp_allocator)
-	_ = os.remove_all(root)
-	_ = os.make_directory_all(root)
-	defer os.remove_all(root)
-	out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
-	ok, msg := quake3.export_level(&lvl, out_bsp, "", .Quake3)
-	testing.expectf(t, ok, "export with bspc succeeds: %s", msg)
-	if msg != "" {
-		testing.expect(t, !strings.contains(msg, "bspc"), "bspc did not report a problem")
-		delete(msg)
-	}
-	if !ok do return
-	aas_path := strings.concatenate({root, "/level.aas"}, context.temp_allocator)
-	testing.expect(t, os.exists(aas_path), "AAS file written beside the BSP")
-	aas_data, aerr := os.read_entire_file(aas_path, context.temp_allocator)
-	testing.expect(t, aerr == nil && len(aas_data) > 16, "AAS has content")
-	if aerr == nil && len(aas_data) >= 4 {
-		testing.expect(t, string(aas_data[:4]) == "EAAS", "AAS starts with the EAAS magic")
-	}
-	pk3_data, perr := os.read_entire_file(strings.concatenate({root, "/level.pk3"}, context.temp_allocator), context.temp_allocator)
-	testing.expect(t, perr == nil && len(pk3_data) > 22, "PK3 has content with AAS")
-	if perr == nil {
-		names, nok := q3_pk3_names(pk3_data)
-		testing.expect(t, nok, "PK3 has stored entries with AAS")
-		if nok {
-			found := false
-			for n in names do if n == "maps/level.aas" do found = true
-			testing.expect(t, found, "PK3 contains maps/level.aas")
+	for with_model in ([]bool{false, true}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		q3_make_room_scene(&s)
+		if with_model {   // one kept whole: an open box
+			m := scene.mesh_box({0.6, 1, 0.6})
+			ordered_remove(&m.faces, 2)
+			scene.add_node(&s, "Open", scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, m)}), {1.2, 0.55, 0.4}, 0)
+		}
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		root := strings.concatenate({test_temp_path(t), "/odinray-quake3-aas"}, context.temp_allocator)
+		_ = os.remove_all(root)
+		_ = os.make_directory_all(root)
+		defer os.remove_all(root)
+		out_bsp := strings.concatenate({root, "/level.bsp"}, context.temp_allocator)
+		ok, msg := quake3.export_level(&lvl, out_bsp, "", .Quake3)
+		testing.expectf(t, ok, "export with bspc succeeds: %s", msg)
+		if msg != "" {
+			testing.expect(t, !strings.contains(msg, "bspc"), "bspc did not report a problem")
+			delete(msg)
+		}
+		testing.expect_value(t, len(lvl.props), int(with_model))
+		if !ok do return
+		aas_path := strings.concatenate({root, "/level.aas"}, context.temp_allocator)
+		testing.expect(t, os.exists(aas_path), "AAS file written beside the BSP")
+		aas_data, aerr := os.read_entire_file(aas_path, context.temp_allocator)
+		testing.expect(t, aerr == nil && len(aas_data) > 16, "AAS has content")
+		if aerr == nil && len(aas_data) >= 4 {
+			testing.expect(t, string(aas_data[:4]) == "EAAS", "AAS starts with the EAAS magic")
+		}
+		pk3_data, perr := os.read_entire_file(strings.concatenate({root, "/level.pk3"}, context.temp_allocator), context.temp_allocator)
+		testing.expect(t, perr == nil && len(pk3_data) > 22, "PK3 has content with AAS")
+		if perr == nil {
+			names, nok := q3_pk3_names(pk3_data)
+			testing.expect(t, nok, "PK3 has stored entries with AAS")
+			if nok {
+				found := false
+				for n in names do if n == "maps/level.aas" do found = true
+				testing.expect(t, found, "PK3 contains maps/level.aas")
+			}
 		}
 	}
 }
