@@ -20,7 +20,7 @@ Feedback :: struct {
 
 feedback: Feedback
 GAME_FAILED :: "Game! failed. Open Log."
-ID_LOG :: 910
+ID_LOG :: 950
 
 remember_message :: proc(f: ^Feedback, message: string) {
 	if message == "" do return
