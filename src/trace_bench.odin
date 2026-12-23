@@ -201,7 +201,7 @@ bench_reference :: proc(s: ^scene.Scene, name: string, w, h: int, quality: trace
 		}
 		total += trace.samples(&r)
 		half = make([]scene.Vec3, w * h)
-		for &c, k in half do c = r.snap.accum[k] / f32(trace.samples(&r))
+		for &c, k in half do c = trace.mean_light(&r, k % w, k / w)
 	}
 	ref = {passes = total, shown = make([]scene.Vec3, w * h)}
 	apart := 0.0

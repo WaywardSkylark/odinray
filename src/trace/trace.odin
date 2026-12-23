@@ -179,18 +179,14 @@ Torus_Span :: struct {
 Plane_Span :: struct { t: f32, enters: bool, ok: bool }
 
 // A read-only copy of what one picture needs. Workers never touch the live Scene.
-Settle_Frame :: struct {
-	samples: []u32,
-	pass:    int,
-	valid:   bool,
-}
-
 Snapshot :: struct {
 	w, h:  int,
 	scene: Flat_Scene,
 	accum:   []Vec3,   // completed passes, owned by the main thread
 	partial: []Vec3,   // the pass in flight, written only by workers
 	ids:     []u32,    // the node under each pixel's centre, 0 for sky; filled by the first full pass when the outline is on
+	tiles:   []Tile,   // how many passes each tile has, and its noise (tiles.odin)
+	seen:    [][3]u16, // the picture when a tile's noise was last measured, as shown, times 65535
 	guides:  []Guide,  // the noise filter's (clean.odin), empty until it is wanted: what each pixel shows,
 	noise:   []f32,    // how noisy it still is,
 	work:    [2][]Vec3,
@@ -215,12 +211,11 @@ PassJob :: struct {
 	pass:  int,
 	seed:  u64,   // jitter seed; for full passes this is the sample number, not the pass number
 	pixel_seed: u64,   // the same in every full pass: a pixel's passes are spread together
-	sample: int,  // full-sample index, for the low-discrepancy sun disk
 	block: int,
 	total: int,
 
 	clean_first, clean_rounds: int,   // the rounds of clean_tile after the pass, 0 for none
-	clean_strength: f32,
+	max_passes: int,
 	trace_ns, clean_ns: i64,   // atomic: the workers' time on each
 	wake:  sync.Futex,     // changes when a round is done
 
@@ -240,14 +235,13 @@ Renderer :: struct {
 	draft_passes: int,
 	draft_samples: int,
 	coarse:      bool,
-	settle:      bool,
+	settle:      bool,   // tiles with no noise left to see stop
 	lamp_samples: int,
 	lamp_exhaustive: bool,
-	settled:     bool,
-	settle_frames: [5]Settle_Frame,
+	finished:    bool,
 	preview:     []u32,
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
-	full_samples: int,  // completed block=1 passes; the coarse looks do not count
+	full_samples: int,  // completed block=1 passes; the coarse looks do not count. A tile may have more or fewer (tiles.odin)
 	max_passes:  int,
 	clean:       bool,   // filter the noise out of a picture that isn't finished yet
 	shown_pass:  int,    // the pass whose filtered picture is in snap.shown, 0 for none

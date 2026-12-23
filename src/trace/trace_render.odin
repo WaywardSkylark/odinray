@@ -83,17 +83,17 @@ start_pass :: proc(r: ^Renderer, index: int) {
 	job.live = r.edit_now
 	job.pass = index
 	job.block = block
-	job.seed = hash3(r.seed, u64(index), 0) if block > 1 else hash3(r.seed, u64(r.full_samples), 1)
+	job.seed = hash3(r.seed, u64(index), 0)
 	job.pixel_seed = hash3(r.seed, 0, 2)
-	job.sample = index if block > 1 else r.full_samples
+	job.max_passes = r.max_passes
 	job.total = tx * ty
 	job.refs = 1
-	if show, filter := clean_wanted(r, r.full_samples + 1); block == 1 && show {
+	last := false
+	if block == 1 do _, last = plan_pass(r)
+	if show, filter := clean_wanted(r, r.full_samples + 1); block == 1 && show && !last {
 		clean_make(r.snap)
 		job.clean_first = 0 if filter else CLEAN_ROUNDS + 1
 		job.clean_rounds = CLEAN_ROUNDS + 2 - job.clean_first
-		done := f32(r.full_samples) / f32(r.max_passes)
-		job.clean_strength = 1 - done * done   // less and less, so the finished picture is no jump
 	}
 	r.pass_job = job
 
@@ -154,30 +154,33 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 	if block < 1 do block = 1
 
 	if block == 1 {
+		tile := &snap.tiles[index]
+		passes := tile.passes + tile.add
 		for y in y0 ..< y1 {
 			if sync.atomic_load(job.live) != job.token do return
-			for x in x0 ..< x1 {
-				rng := maths.rng_spread(hash3(job.pixel_seed, u64(x), u64(y)), u32(job.sample))
+			for x in x0 ..< x1 do for sample in tile.passes ..< passes {
+				rng := maths.rng_spread(hash3(job.pixel_seed, u64(x), u64(y)), u32(sample))
 				jx := f32(x) + maths.rng_f32(&rng)
 				jy := f32(y) + maths.rng_f32(&rng)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
 				count_ray(.Camera)
 				if len(snap.guides) > 0 {
 					seen := Seen{color = 1}
-					c := radiance(fs, ray, &rng, u64(job.sample), &seen)
-					guide_add(fs, &snap.guides[y * snap.w + x], seen, c, job.sample == 0)
+					c := radiance(fs, ray, &rng, u64(sample), &seen)
+					guide_add(fs, &snap.guides[y * snap.w + x], seen, c, sample + 1)
 					snap.partial[y * snap.w + x] += c
 				} else {
-					snap.partial[y * snap.w + x] += radiance(fs, ray, &rng, u64(job.sample))
+					snap.partial[y * snap.w + x] += radiance(fs, ray, &rng, u64(sample))
 				}
 				// The outline's id picture: the thing under the pixel's centre, found once.
 				// resolve may read a pixel while it is written; either value is a whole id.
-				if job.sample == 0 && fs.sky.outline && len(snap.ids) > 0 {
+				if sample == 0 && fs.sky.outline && len(snap.ids) > 0 {
 					centre := scene.camera_ray(fs.camera, (f32(x) + 0.5) / f32(snap.w), (f32(y) + 0.5) / f32(snap.h), aspect)
 					if h, ok := hit_copy(fs, centre, 1e-4); ok do snap.ids[y * snap.w + x] = h.node
 				}
 			}
 		}
+		if tile.add > 0 && passes > 1 && math.is_power_of_two(passes) do tile_look(snap, tile, x0, y0, x1, y1)
 		return
 	}
 
@@ -199,7 +202,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
 				count_ray(.Camera)
-				c := radiance(fs, ray, &rng, u64(job.sample))
+				c := radiance(fs, ray, &rng, u64(job.pass))
 				for yy in ry0 ..< ry1 {
 					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c
 				}
@@ -246,12 +249,7 @@ make_renderer :: proc(w, h: int, coarse := true, bvh := true, max_passes := MAX_
 	r.coarse = coarse
 	r.settle = settle
 	r.lamp_samples = 1 if lamp_samples != 2 && lamp_samples != 4 else lamp_samples
-	r.spare = new(Snapshot)
-	r.spare.w = tw
-	r.spare.h = th
-	r.spare.accum = make([]Vec3, tw * th)
-	r.spare.partial = make([]Vec3, tw * th)
-	r.spare.ids = make([]u32, tw * th)
+	r.spare = new_snapshot(tw, th)
 	// Touch both buffers once here, not on the first frame inside step.
 	mem.set(&r.spare.accum[0], 0, len(r.spare.accum) * size_of(Vec3))
 	mem.set(&r.spare.partial[0], 0, len(r.spare.partial) * size_of(Vec3))
@@ -319,7 +317,6 @@ destroy :: proc(r: ^Renderer) {
 	free_height_cache(&r.height_cache)
 	free_mesh_cache(&r.mesh_cache)
 	delete(r.preview)
-	for &f in r.settle_frames do delete(f.samples)
 	delete(r.bx0); delete(r.bx1); delete(r.bwx)
 	delete(r.by0); delete(r.by1); delete(r.bwy)
 	if r.edit_now != nil {
@@ -328,58 +325,28 @@ destroy :: proc(r: ^Renderer) {
 	}
 }
 
-// How many full-resolution samples are in the picture (the coarse looks are not counted).
-samples :: proc(r: ^Renderer) -> int { return r.full_samples }
-
-@(private)
-settle_check :: proc(r: ^Renderer) -> bool {
-	if !r.settle || r.scale != 1 || r.full_samples < 8 || r.snap == nil do return false
-	nx := (r.w + 3) / 4
-	ny := (r.h + 3) / 4
-	cur := &r.settle_frames[r.full_samples % 5]
-	if len(cur.samples) != nx * ny {
-		delete(cur.samples)
-		cur.samples = make([]u32, nx * ny)
-	}
-	inv := 1 / f32(r.full_samples)
-	stops := r.snap.scene.sky.exposure
-	for sy in 0 ..< ny {
-		for sx in 0 ..< nx {
-			c := r.snap.accum[(sy * 4) * r.w + sx * 4] * inv
-			if stops != 0 do c = scene.exposure_color(c, stops)
-			cur.samples[sy * nx + sx] = maths.pack_rgb(c)
-		}
-	}
-	cur.pass = r.full_samples
-	cur.valid = true
-	old := &r.settle_frames[(r.full_samples - 4) % 5]
-	if !old.valid || old.pass != r.full_samples - 4 do return false
-	differ := 0
-	for p, i in cur.samples {
-		q := old.samples[i]
-		if abs(int(p >> 16 & 0xff) - int(q >> 16 & 0xff)) > 1 ||
-		   abs(int(p >> 8 & 0xff) - int(q >> 8 & 0xff)) > 1 ||
-		   abs(int(p & 0xff) - int(q & 0xff)) > 1 {
-			differ += 1
-		}
-	}
-	return differ * 1000 < len(cur.samples)
+// How many full-resolution samples a pixel has on average (the coarse looks are not counted).
+samples :: proc(r: ^Renderer) -> int {
+	if r.snap == nil do return 0
+	sum := 0
+	for t in r.snap.tiles do sum += t.passes
+	return sum / len(r.snap.tiles)
 }
 
 progress :: proc(r: ^Renderer) -> f32 {
-	if r.settled do return 1
+	if r.finished do return 1
 	if r.refine && r.base_scale > 1 {
 		if !r.refined {
 			return 0.5 * min(1, f32(r.full_samples) / f32(r.draft_passes))
 		}
-		return 0.5 + 0.5 * min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+		return 0.5 + 0.5 * min(1, f32(samples(r)) / f32(max(r.max_passes, 1)))
 	}
-	return min(1, f32(r.full_samples) / f32(max(r.max_passes, 1)))
+	return min(1, f32(samples(r)) / f32(max(r.max_passes, 1)))
 }
 
 done :: proc(r: ^Renderer) -> bool {
 	if r.refine && !r.refined && r.scale > 1 do return false
-	return r.started && (r.settled || r.full_samples >= r.max_passes) && r.pass_job == nil
+	return r.started && r.finished && r.pass_job == nil
 }
 
 // Completed tasks stay in the pool until popped; pop them so the list does not grow.
@@ -457,9 +424,8 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		r.seen_generation = s.generation
 		r.passes = 0
 		r.full_samples = 0
-		r.settled = false
+		r.finished = false
 		r.shown_pass, r.traced_ns = 0, 0
-		for &f in r.settle_frames do f.valid = false
 
 		old := r.snap
 		r.job_token += 1
@@ -494,12 +460,12 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 			r.passes = 1   // a coarse look replaces the previous one
 		} else {
 			r.full_samples += 1
-			r.passes = r.full_samples
+			for &tile in r.snap.tiles do tile.passes, tile.add = tile.passes + tile.add, 0
+			r.passes = max(samples(r), 1)
 			if r.full_samples == 1 && r.preview != nil {
 				delete(r.preview)
 				r.preview = nil
 			}
-			if settle_check(r) do r.settled = true
 			r.pass_ns = job.trace_ns
 			r.traced_ns += r.pass_ns
 			if job.clean_rounds > 0 {
@@ -511,10 +477,12 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		job.next_retired = r.retired_jobs
 		r.retired_jobs = job
 		r.pass_job = nil
-		draft_done := r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes)
-		if r.full_samples < r.max_passes && !draft_done && !r.settled {
-			start_pass(r, job.pass + 1)
+		if job.block == 1 {
+			more, _ := plan_pass(r)
+			r.finished = !more
 		}
+		draft_done := r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes)
+		if !draft_done && !r.finished do start_pass(r, job.pass + 1)
 		changed = true
 	}
 	if r.refine && !r.refined && r.scale > 1 && r.full_samples >= min(r.draft_passes, r.max_passes) && r.pass_job == nil {
@@ -526,8 +494,7 @@ step :: proc(r: ^Renderer, s: ^scene.Scene) -> bool {
 		resolve(r, r.preview)
 		r.draft_samples = r.full_samples
 		r.refined = true
-		r.settled = false
-		for &f in r.settle_frames do f.valid = false
+		r.finished = false
 		if r.spare != nil {
 			free_snapshot(r.spare)
 			r.spare = nil
@@ -565,14 +532,15 @@ resolve_colour :: proc(r: ^Renderer, out: []u32) {
 		copy(out[:r.out_w * r.out_h], r.preview)
 		return
 	}
-	accum, inv := r.snap.accum, 1 / f32(max(r.passes, 1))
-	if r.shown_pass > 0 && !r.settled && r.full_samples < r.max_passes do accum, inv = r.snap.shown, 1
+	filtered := r.shown_pass > 0 && !r.finished
+	light :: #force_inline proc(r: ^Renderer, filtered: bool, x, y: int) -> Vec3 {
+		return r.snap.shown[y * r.w + x] if filtered else mean_light(r, x, y)
+	}
 	stops := r.snap.scene.sky.exposure
-	tw, th := r.w, r.h
 	if r.scale == 1 {
 		for y in 0 ..< r.out_h {
 			for x in 0 ..< r.out_w {
-				c := accum[y * tw + x] * inv
+				c := light(r, filtered, x, y)
 				if stops != 0 do c = scene.exposure_color(c, stops)
 				out[y * r.out_w + x] = maths.pack_rgb(c)
 			}
@@ -585,12 +553,9 @@ resolve_colour :: proc(r: ^Renderer, out: []u32) {
 		for x in 0 ..< r.out_w {
 			x0, x1 := r.bx0[x], r.bx1[x]
 			wx := r.bwx[x]
-			c00 := accum[y0 * tw + x0]
-			c10 := accum[y0 * tw + x1]
-			c01 := accum[y1 * tw + x0]
-			c11 := accum[y1 * tw + x1]
+			c00, c10 := light(r, filtered, x0, y0), light(r, filtered, x1, y0)
+			c01, c11 := light(r, filtered, x0, y1), light(r, filtered, x1, y1)
 			c := (c00 * (1 - wx) + c10 * wx) * (1 - wy) + (c01 * (1 - wx) + c11 * wx) * wy
-			c *= inv
 			if stops != 0 do c = scene.exposure_color(c, stops)
 			out[y * r.out_w + x] = maths.pack_rgb(c)
 		}
