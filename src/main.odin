@@ -535,6 +535,10 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_folder("Choose game folder")
 	case .Export_Folder:
 		started = platform.request_folder("Choose the export folder")
+	case .Library_Folder:
+		started = platform.request_folder("Choose a library folder")
+	case .Library_Source:
+		started = platform.request_open_file("Where is the library file now?", []string{"obj", "gltf", "glb", "md3", "md2", "mdl", "odinray"})
 	case .Engine_Path:
 		started = platform.request_open_file("Choose engine executable")
 	case .Tile_Sheet:
@@ -1207,6 +1211,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
 	} else if editing {
 		draw_drawer(c, "EDIT", n.name if n != nil else "")
+	} else if library.on && panel_tab == library.tab {
+		draw_drawer(c, "LIBRARY", "Models and pictures")
 	} else if build.on && panel_tab == build.tab {
 		draw_drawer(c, "BUILD", "Numbers you can change")
 	} else {
@@ -1224,8 +1230,11 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
 	if build.on && panel_tab != build.tab do build_close()
+	if library.on && panel_tab != library.tab do library_close()
 	switch {
 	case !drawer_open || editing:   // folded: the drawer's controls take no clicks and show no tips
+	case library.on:
+		selected = library_tab(c, s, history, selected)
 	case build.on:
 		selected = build_tab(c, s, history, selected)
 	case panel_tab == panellayout.TAB_ADD && lathe.on:
@@ -1605,6 +1614,7 @@ main :: proc() {
 			folds_settings_path = strings.clone(settings_path)
 			autosave_minutes = settings.autosave_minutes
 			show_speed = settings.show_speed
+			library_folder_bufs, library_folder_lens = settings.library_folders, settings.library_folder_lens
 			for f in Export_Folder do export_folder_lens[f] = copy(export_folder_bufs[f][:], sound.settings_export_folder(&settings, int(f)))
 		}
 		delete(settings_path)
@@ -1902,6 +1912,7 @@ main :: proc() {
 			}
 		}
 		if export_job_running(&export_job) do changed = true
+		if library_work(&s, busy = rendering || export_job_running(&export_job) || export_job_running(&game_job) || copies.job != nil) do changed = true
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()
@@ -2032,6 +2043,20 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 				status_at = {}
+			case .Add_Library_Folder:
+				if ok, message := set_library_folder(outcome.path); message == "" {
+					library.folders = false
+					edit_message = fmt.bprintf(edit_message_buf[:], "the library looks in %s too", outcome.path)
+				} else {
+					edit_message = fmt.bprintf(edit_message_buf[:], "%s", message)
+					if !ok do sound.play(.Error)
+				}
+				changed = true
+				redraw_next = true
+			case .Set_Library_Source:
+				library_relink(&s, outcome.path)
+				changed = true
+				redraw_next = true
 			case .Set_Material_Picture:
 				if n := scene.find_node(&s, selected); n != nil {
 					if ok, message := look_set_picture(&s, &history, n, outcome.path); ok {

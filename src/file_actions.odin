@@ -24,6 +24,8 @@ Dialog_Request :: enum {
 	Material_Picture,
 	Find_Picture,    // where the picture picked in the Pictures box is now
 	Export_Folder,   // for export_folder_asking
+	Library_Folder,
+	Library_Source,  // where a missing library file is now
 }
 
 // What to do after a save succeeds, when the save started from an unsaved-changes prompt.
@@ -42,6 +44,8 @@ File_Outcome_Kind :: enum {
 	Set_Material_Picture,
 	Set_Found_Picture,
 	Set_Export_Folder,
+	Add_Library_Folder,
+	Set_Library_Source,
 	Toggle_Sounds,
 	Next_Palette,   // File > Colours: the next panel palette
 	Path_Too_Long,  // the picked path does not fit: refused, never cut short
@@ -183,6 +187,10 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Set_Found_Picture, path = path}
 	case .Export_Folder:
 		return File_Outcome{kind = .Set_Export_Folder, path = path}
+	case .Library_Folder:
+		return File_Outcome{kind = .Add_Library_Folder, path = path}
+	case .Library_Source:
+		return File_Outcome{kind = .Set_Library_Source, path = path}
 	}
 	return File_Outcome{kind = .Cancelled}
 }

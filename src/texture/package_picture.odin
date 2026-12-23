@@ -52,6 +52,7 @@ package_picture_load :: proc(uri: string) -> (tex: ^Texture, ok: bool, message: 
 			tex.width, tex.height, tex.pixels = w, h, rgba
 			tex = share_same(tex)
 			texture_cache[strings.clone(uri)] = tex
+			borrow_note(uri)
 			return tex, true, ""
 		}
 	}
