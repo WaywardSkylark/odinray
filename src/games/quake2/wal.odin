@@ -50,7 +50,7 @@ build_wal_material :: proc(texture_name: string, material: levels.Material, pal:
 	offsets := [4]u32{100, 4196, 5220, 5476}
 	for off, i in offsets do quake.write_le32(out, 40 + i * 4, off)
 	quake.write_le32(out, 88, flags)
-	if material.pattern.kind == .None {
+	if !levels.patterned(material) {
 		pixel := quake.palette_index(material.color, pal)
 		for i in Q2_WAL_HEADER_SIZE ..< Q2_WAL_SIZE do out[i] = pixel
 		return out

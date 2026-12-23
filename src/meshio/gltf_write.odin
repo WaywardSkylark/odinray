@@ -57,7 +57,7 @@ gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
 }
 
 // Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
-write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (bytes: []u8, ok: bool, message: string) {
+write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil) -> (bytes: []u8, ok: bool, message: string) {
 	if len(m.faces) == 0 do return nil, false, "no faces to write"
 	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
 	// Gather vertices/indices per group.
@@ -185,6 +185,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		img := m.group_images[p.group] if p.group >= 0 && p.group < len(m.group_images) else ""
 		resolved := texture.resolve_mesh_group_image(&m_copy, p.group)
 		if img == "" && resolved == "" do continue
+		if nodes != nil && nodes.made do continue   // it is in the nodes' pictures
 		src := resolved if resolved != "" else img
 		data: []u8
 		mime := "image/png"
@@ -261,6 +262,19 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		acc_count^ += 1
 		return idx
 	}
+	// The pictures of a material's nodes, one of each for the whole model: their texture numbers.
+	node_tex := [Nodes_Channel]int{.Colour = -1, .Metal_Rough = -1, .Bumps = -1, .Glow = -1}
+	if nodes != nil do for png_data, ch in nodes.pictures {
+		if png_data == nil do continue
+		gltf_pad4(&bin)
+		append(&view_s, fmt.aprintf("{{\"buffer\":0,\"byteOffset\":%d,\"byteLength\":%d}}", len(bin), len(png_data), allocator = context.temp_allocator))
+		append(&bin, ..png_data)
+		node_tex[ch] = len(tex_s)
+		append(&tex_s, fmt.aprintf("{{\"source\":%d}}", len(img_s), allocator = context.temp_allocator))
+		append(&img_s, fmt.aprintf("{{\"bufferView\":%d,\"mimeType\":\"image/png\"}}", view_count, allocator = context.temp_allocator))
+		view_count += 1
+	}
+	strong_glow := nodes != nil && max(nodes.glow.x, nodes.glow.y, nodes.glow.z) > 1
 	has_colors := scene.mesh_has_colors(m)
 	for p, pi in parts {
 		// POSITION
@@ -370,7 +384,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 		}
 		// Quake's fullbright texels, kept as the emissive picture
 		fb_idx := -1
-		if p.group >= 0 && p.group < len(m.group_fullbright) && m.group_fullbright[p.group] != "" {
+		if p.group >= 0 && p.group < len(m.group_fullbright) && m.group_fullbright[p.group] != "" && node_tex[.Glow] < 0 {
 			if fb, fok, _ := texture.texture_load(m.group_fullbright[p.group]); fok {
 				if png_data, pok := texture.texture_png(fb); pok {
 					gltf_pad4(&bin)
@@ -397,10 +411,23 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 				if has_factor || opacity > 0 do strings.write_byte(&mb, ',')
 				fmt.sbprintf(&mb, "\"baseColorTexture\":{{\"index\":%d}}", tex_idx)
 			}
+			if nodes != nil {
+				if node_tex[.Colour] >= 0 do fmt.sbprintf(&mb, ",\"baseColorTexture\":{{\"index\":%d}}", node_tex[.Colour])
+				fmt.sbprintf(&mb, ",\"metallicFactor\":%v,\"roughnessFactor\":%v", nodes.metal, nodes.roughness)
+				if node_tex[.Metal_Rough] >= 0 do fmt.sbprintf(&mb, ",\"metallicRoughnessTexture\":{{\"index\":%d}}", node_tex[.Metal_Rough])
+			}
 			strings.write_byte(&mb, '}')
 			if p.alpha_cutoff > 0 do fmt.sbprintf(&mb, ",\"alphaMode\":\"MASK\",\"alphaCutoff\":%v", clamp(p.alpha_cutoff, 0, 1))
 			else if opacity > 0 do strings.write_string(&mb, ",\"alphaMode\":\"BLEND\"")
 			if fb_idx >= 0 do fmt.sbprintf(&mb, ",\"emissiveTexture\":{{\"index\":%d}},\"emissiveFactor\":[1,1,1]", fb_idx)
+			else if nodes != nil && nodes.glow != {} {
+				strength := max(1, nodes.glow.x, nodes.glow.y, nodes.glow.z)
+				g := nodes.glow / strength
+				fmt.sbprintf(&mb, ",\"emissiveFactor\":[%v,%v,%v]", max(g.x, 0), max(g.y, 0), max(g.z, 0))
+				if node_tex[.Glow] >= 0 do fmt.sbprintf(&mb, ",\"emissiveTexture\":{{\"index\":%d}}", node_tex[.Glow])
+				if strong_glow do fmt.sbprintf(&mb, ",\"extensions\":{{\"KHR_materials_emissive_strength\":{{\"emissiveStrength\":%v}}}}", strength)
+			}
+			if node_tex[.Bumps] >= 0 do fmt.sbprintf(&mb, ",\"normalTexture\":{{\"index\":%d}}", node_tex[.Bumps])
 			strings.write_byte(&mb, '}')
 			mat_idx = len(mat_s)
 			append(&mat_s, strings.to_string(mb))
@@ -610,6 +637,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (by
 	strings.write_string(&j, "]")
 	part_groups := make([]int, len(parts), context.temp_allocator)
 	for p, i in parts do part_groups[i] = p.group
+	if strong_glow do strings.write_string(&j, ",\"extensionsUsed\":[\"KHR_materials_emissive_strength\"]")
 	strings.write_string(&j, ",\"extras\":{")
 	if lightmap_img >= 0 do fmt.sbprintf(&j, "\"odinray_lightmap\":%d,", lightmap_img)
 	gltf_write_odinray_model(&j, m, part_groups)
@@ -699,8 +727,8 @@ write_gltf_json :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) 
 	return strings.to_string(b), true, ""
 }
 
-save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) -> (ok: bool, message: string) {
-	bytes, wok, wmsg := write_glb(m, material_color)
+save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m, material_color, nodes)
 	if !wok do return false, wmsg
 	defer delete(bytes)
 	native := meshio_native_path(path)

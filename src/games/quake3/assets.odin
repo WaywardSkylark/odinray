@@ -35,7 +35,7 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 		data: []u8
 		if i < len(lvl.materials) {
 			m := lvl.materials[i]
-			if m.pattern.kind != .None {
+			if levels.patterned(m) {
 				data = build_material_tga(m)
 			} else {
 				data = build_solid_tga(m.color)

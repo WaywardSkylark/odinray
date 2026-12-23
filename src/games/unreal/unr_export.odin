@@ -392,7 +392,7 @@ unr_flags :: proc(m: levels.Material, game: quake.Item_Game) -> u32 {
 // Whether a material is drawn as shining metal; a patterned one keeps its pattern instead.
 @(private)
 unr_shines :: proc(m: levels.Material) -> bool {
-	return m.metal > 0 && m.transmission <= 0 && m.pattern.kind == .None
+	return m.metal > 0 && m.transmission <= 0 && !levels.patterned(m)
 }
 
 // UT99 draws no environment maps on walls (only on meshes) and its mirrors redraw the whole view

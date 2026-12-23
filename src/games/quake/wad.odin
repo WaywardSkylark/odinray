@@ -129,7 +129,7 @@ build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	append_le32(&out, 0)
 	for m, i in lvl.materials {
 		name := fmt.tprintf("mat%d", i)
-		if m.pattern.kind == .None {
+		if !levels.patterned(m) {
 			append_miptex(&out, &entries, name, m.color, pal)
 		} else {
 			append_miptex_tile(&out, &entries, name, m, pal)
