@@ -829,6 +829,8 @@ Each import is one undo step.
 - Compiled levels can be opened again: use Import... with a `.bsp` file, or
   `./odinray --import level.bsp`. A level inside a game archive can be named like
   `pak0.pak:maps/e1m1.bsp` or `pak0.pk3:maps/q3dm1.bsp` (`.pak`, `.pk3` and `.zip`).
+- Older versions of odinray opened compiled levels, `.unr` and `.ut2` maps and UT2004 meshes with
+  their pictures upside down. A scene saved then keeps them so: import the level or mesh again.
 
 ## Unreal maps
 

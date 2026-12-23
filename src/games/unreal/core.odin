@@ -172,7 +172,7 @@ core_model :: proc(files: rawptr, path: string, name_of: proc(code, path: string
 					good = false
 					break
 				}
-				vs[k], uvs[k] = u32(i), {mesh.uvs[i].x, 1 - mesh.uvs[i].y}
+				vs[k], uvs[k] = u32(i), mesh.uvs[i]
 				normal += mesh.normals[i]
 			}
 			if !good do continue

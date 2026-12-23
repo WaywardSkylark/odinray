@@ -10,6 +10,7 @@ import "core:strings"
 import "src:games/quake"
 import "src:games/quake2"
 import "src:games/quake3"
+import "src:games/unreal"
 import "src:levels"
 import "src:scene"
 import "src:texture"
@@ -393,5 +394,91 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 			delete(names)
 			levels.destroy_imported_level(&imp_pk3)
 		}
+	}
+}
+
+// Every level reader gives a picture the way up the game shows it: on the walls of a room whose picture is
+// white over grey over black, made by each game's own tools, going down the wall goes down the picture.
+@(test)
+bsp_import_pictures_stand_upright :: proc(t: ^testing.T) {
+	root := strings.concatenate({test_temp_path(t), "/odinray-upright"}, context.temp_allocator)
+	_ = os.remove_all(root)
+	_ = os.make_directory_all(root)
+	defer os.remove_all(root)
+	png := strings.concatenate({root, "/bands.png"}, context.temp_allocator)
+	SIZE :: 64
+	pixels: [SIZE * SIZE * 4]u8   // greys, for with no game folder Quake's palette is grey
+	for i in 0 ..< SIZE * SIZE {
+		grey := u8(255) if i / SIZE < 22 else 128 if i / SIZE < 43 else 0
+		pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3] = grey, grey, grey, 255
+	}
+	bands := texture.Texture{width = SIZE, height = SIZE, pixels = pixels[:]}
+	data, made := texture.texture_png(&bands)
+	if !testing.expect(t, made && os.write_entire_file(png, data) == nil, "the picture is written") do return
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, {color = {1, 1, 1}, roughness = 1, pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern(png)}})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {8, 1, 8}}), {0, -0.5, 0}, mat)
+	scene.add_node(&s, "Block", scene.Shape(scene.Box{size = {2, 2, 2}}), {2, 1, 0}, mat)
+	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {-2, 0.75, 0}, mat)
+	append(&s.lights, scene.Light{dir = {0.5, 0.8, 0.3}, color = {1, 1, 1}})
+	cwd, err := os.get_working_directory(context.temp_allocator)
+	for game in ([]string{"q1", "q2", "q3", "unr", "ut2"}) {
+		if game[0] == 'q' && (err != nil || !bsp_import_tools_ready(cwd, {"qbsp", "vis", "light", "q3map2"})) do continue
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		dir := strings.concatenate({root, "/", game}, context.temp_allocator)
+		_ = os.make_directory_all(dir)
+		out := strings.concatenate({dir, "/level.", "bsp" if game[0] == 'q' else game}, context.temp_allocator)
+		ok: bool
+		message: string
+		switch game {
+		case "q1": ok, message = quake.export_level(&lvl, out, "")
+		case "q2": ok, message = quake2.export_level(&lvl, out, "")
+		case "q3": ok, message = quake3.export_level(&lvl, out, "", .Quake3)
+		case:      ok, message = unreal.export_level(&lvl, out, .UT99 if game == "unr" else .UT2004)
+		}
+		testing.expectf(t, ok, "%s is written: %s", game, message)
+		delete(message)
+		if !ok do continue
+		imp: levels.Imported_Level
+		switch game {
+		case "q1": imp, ok, message = quake.load_bsp_level(out, dir)
+		case "q2": imp, ok, message = quake2.load_bsp_level(out, dir)
+		case "q3": imp, ok, message = quake3.load_bsp_level(out, dir)
+		case:      imp, ok, message = unreal.load_map_level(out)
+		}
+		testing.expectf(t, ok, "%s reads back: %s", game, message)
+		delete(message)
+		defer levels.destroy_imported_level(&imp)
+		walls := 0
+		for m in imp.models do for f in m.faces {
+			c := m.corners[f.first:][:f.count]
+			pos :: proc(m: levels.Imported_Model, c: levels.Imported_Corner) -> scene.Vec3 { return m.positions[c.vertex] }
+			n := linalg.normalize0(linalg.cross(pos(m, c[1]) - pos(m, c[0]), pos(m, c[2]) - pos(m, c[0])))
+			on_block := true   // the sky or the rock round the level is no wall of the room
+			for k in c do if p := pos(m, k); p.y < -0.05 || p.y > 2.05 || abs(p.x - 2) > 1.05 || abs(p.z) > 1.05 do on_block = false
+			if abs(n.y) > 0.1 || !on_block do continue
+			for a in c do for b in c do if pos(m, a).y > pos(m, b).y + 0.1 {
+				walls += 1
+				testing.expectf(t, a.uv.y < b.uv.y - 0.01, "%s: v %v at height %v, %v at %v", game, a.uv.y, pos(m, a).y, b.uv.y, pos(m, b).y)
+			}
+			tex, read, why := texture.texture_load(imp.textures[f.texture].image_path)
+			if !testing.expectf(t, read, "%s: its picture reads: %s", game, why) do return
+			changes, was := 0, -1
+			for row in 0 ..< tex.height {
+				grey := texture.sample(tex, {0.5, (f32(row) + 0.5) / f32(tex.height)}).g
+				now := 0 if grey > 0.8 else 1 if grey > 0.12 && grey < 0.35 else 2 if grey < 0.02 else -1   // -1: two bands mixed
+				if now < 0 || now == was do continue
+				if was >= 0 {
+					changes += 1
+					testing.expectf(t, now == (was + 1) % 3, "%s: row %d goes from band %d to %d", game, row, was, now)
+				}
+				was = now
+			}
+			testing.expectf(t, changes >= 2, "%s: the picture has its bands", game)
+		}
+		testing.expectf(t, walls > 0, "%s: the block has walls", game)
 	}
 }

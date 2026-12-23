@@ -37,7 +37,7 @@ q3_drawvert_pos :: proc(drawverts: []u8, index: int) -> scene.Vec3 {
 @(private)
 q3_drawvert_uv :: proc(drawverts: []u8, index: int) -> [2]f32 {
 	base := index * 44
-	return [2]f32{quake.read_f32(drawverts, base + 12), 1 - quake.read_f32(drawverts, base + 16)}
+	return [2]f32{quake.read_f32(drawverts, base + 12), quake.read_f32(drawverts, base + 16)}
 }
 
 @(private)
