@@ -980,6 +980,7 @@ A pickup a game doesn't have comes back as the one it was swapped for.
 - `--palette pop`, `plotter`, `comet` or `picnic` chooses the look for this run. Old Sky and Mint settings open as Pop.
 - `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, or `ut99` and `ut2004` for an
   Unreal `.t3d`) exports a level and exits; the
-  scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder, and
+  scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder
+  (Quake and Quake II levels need it for their colours), and
   `--bake` lights a Quake III Arena or OpenArena level with odinray's raytracer.
 - An unknown option prints the list of options.

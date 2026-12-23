@@ -100,7 +100,7 @@ gi_quake1 :: proc(t: ^testing.T, root: string) {
 	for i in 0 ..< 256 do pal[i] = {u8(i), u8(255 - i), 7}
 	lvl: levels.Level
 	defer delete(lvl.materials)
-	append(&lvl.materials, levels.Material{color = {1, 0, 0}})
+	append(&lvl.materials, levels.Material{color = {1, 0, 0}, glows = true})   // this palette's pure red is one of the bright entries
 	wad := quake.build_wad(&lvl, pal)
 	defer delete(wad)
 	gi_write(t, fmt.tprintf("%s/id1/pak0.pak", root), gi_pak({

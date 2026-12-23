@@ -22,6 +22,7 @@ Material :: struct {
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
 	own:          Own_Texture,   // in place of a pattern: a texture the game has already
+	glows:        bool,   // it gives off light
 	model:        bool,   // its picture is a model's own: tinted by the colour, as the renderer does
 }
 
@@ -538,6 +539,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal, graph = m.graph})
 		glows[i] = m.emission
 		if m.graph.count > 0 do glows[i] = graph_average(&l.materials[i], m)
+		l.materials[i].glows = max(glows[i].x, glows[i].y, glows[i].z) > 1e-5
 	}
 	planes: [dynamic]Plane_Info
 	planes.allocator = context.allocator

@@ -54,11 +54,14 @@ palette_from_pak :: proc(data: []u8, entry_name: string, decode: proc(data: []u8
 	return decode(entry)
 }
 
-// Nearest palette entry to an sRGB byte triplet.
-palette_index_rgb :: proc(r, g, b: u8, pal: Palette) -> u8 {
+// Quake draws the palette's entries from here on at full brightness, whatever the light.
+Q1_FULLBRIGHT :: 224
+
+// Nearest palette entry to an sRGB byte triplet, among the first `count`.
+palette_index_rgb :: proc(r, g, b: u8, pal: Palette, count := 256) -> u8 {
 	best := 0
 	best_d := u32(max(u32))
-	for i in 0 ..< 256 {
+	for i in 0 ..< count {
 		dr := i32(int(pal[i][0]) - int(r))
 		dg := i32(int(pal[i][1]) - int(g))
 		db := i32(int(pal[i][2]) - int(b))
@@ -73,6 +76,6 @@ palette_index_rgb :: proc(r, g, b: u8, pal: Palette) -> u8 {
 }
 
 // Nearest palette entry to a linear odinray colour (palette bytes are sRGB).
-palette_index :: proc(color: scene.Vec3, pal: Palette) -> u8 {
-	return palette_index_rgb(u8(maths.to_srgb8(color.x)), u8(maths.to_srgb8(color.y)), u8(maths.to_srgb8(color.z)), pal)
+palette_index :: proc(color: scene.Vec3, pal: Palette, count := 256) -> u8 {
+	return palette_index_rgb(u8(maths.to_srgb8(color.x)), u8(maths.to_srgb8(color.y)), u8(maths.to_srgb8(color.z)), pal, count)
 }
