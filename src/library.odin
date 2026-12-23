@@ -289,6 +289,7 @@ library_shown :: proc() -> []int {
 }
 
 library_find :: proc(path: string) -> ^Library_Item {
+	path, _ := filepath.clean(path, context.temp_allocator)   // as the listing spells it, on Windows with \ too
 	for &i in library.items do if i.path == path do return &i
 	return nil
 }

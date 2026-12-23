@@ -355,7 +355,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
 				if m.library != "" {
 					wstr(w, "  library \"")
-					write_escaped(w, m.library)
+					write_escaped(w, savefile.written_path(m.library))
 					wstr(w, "\"")
 					wline(w)
 				}
@@ -817,9 +817,8 @@ read_node :: proc(r: ^Reader, s: ^scene.Scene, name: string) -> bool {
 			return false
 		}
 		defer delete(path)
-		if r.base != "" && !filepath.is_abs(path) {
-			beside, _ := filepath.join({r.base, path}, context.temp_allocator)
-			if os.exists(beside) {
+		if beside := path_read(r.base, path); filepath.is_abs(path) || r.base != "" {
+			if filepath.is_abs(path) || os.exists(beside) {
 				delete(path)
 				path = strings.clone(beside)
 			}
@@ -894,11 +893,9 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 			fail(r, "sky image takes a quoted file name and an optional scale S")
 			return
 		}
-		if r.base != "" && !filepath.is_abs(path) {
-			beside, _ := filepath.join({r.base, path}, context.temp_allocator)
-			delete(path)
-			path = strings.clone(beside)
-		}
+		native := strings.clone(path_read(r.base, path))
+		delete(path)
+		path = native
 		delete(s.sky.image)
 		s.sky.image = path
 		s.sky.image_scale = scale
@@ -1031,9 +1028,7 @@ parse_pattern :: proc(r: ^Reader, at: int) -> (p: scene.Pattern, ok: bool) {
 			fail(r, "pattern picture takes a quoted file name and scale S (a number above 0)")
 			return
 		}
-		full := path
-		if r.base != "" && !filepath.is_abs(path) do full, _ = filepath.join({r.base, path}, context.temp_allocator)
-		return {kind = .Picture, scale = scale, picture = scene.picture_intern(full)}, true
+		return {kind = .Picture, scale = scale, picture = scene.picture_intern(path_read(r.base, path))}, true
 	}
 	switch r.fields[at] {
 	case "checker": p.kind = .Checker
@@ -1816,7 +1811,8 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 			return false
 		}
 		delete(m.library)
-		m.library = path
+		m.library = strings.clone(path_read("", path))
+		delete(path)
 	case "surface":   // a plain shape's game surface
 		if !need(r, 2) { return false }
 		surface, known := scene.game_surface_from_key(r.fields[1])
@@ -1855,16 +1851,27 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	return true
 }
 
-// A model's path as the scene file should hold it: relative to the scene's folder (with / so
-// it reads on every system) when the model is inside it, otherwise absolute.
+// A model's or picture's path as the scene file should hold it: relative to the scene's folder when
+// it is inside it, otherwise absolute. A file that is missing just now keeps its place.
 @(private)
 path_from :: proc(base, source: string) -> string {
 	if base == "" do return source
 	full, err := filepath.abs(source, context.temp_allocator)
-	if err != nil do return source
+	if err != nil do full = source
+	if !filepath.is_abs(full) do return savefile.written_path(source)
 	r, rerr := filepath.rel(base, full, context.temp_allocator)
-	if rerr != .None || r == ".." || strings.has_prefix(r, "../") || strings.has_prefix(r, "..\\") do return full
-	out, _ := strings.replace_all(r, "\\", "/", context.temp_allocator)
+	if rerr != .None || r == ".." || strings.has_prefix(r, "../") || strings.has_prefix(r, "..\\") do return savefile.written_path(full)
+	return savefile.written_path(r)
+}
+
+// The other way: a path from a file as this system spells it (a name for a picture is one of the
+// names it is held under, so the spelling counts). Relative ones start at base. Temp memory.
+@(private)
+path_read :: proc(base, path: string) -> string {
+	if path == "" do return ""
+	out: string
+	if base != "" && !filepath.is_abs(path) do out, _ = filepath.join({base, path}, context.temp_allocator)
+	else do out, _ = filepath.clean(path, context.temp_allocator)
 	return out
 }
 

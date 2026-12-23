@@ -145,7 +145,7 @@ the_pictures_box_fits_and_warns :: proc(t: ^testing.T) {
 	app.draw_pictures_box(&c, &s, &h)
 	c.pointer = {x = r.x + 20, y = r.y + 26, released = true}
 	app.draw_pictures_box(&c, &s, &h)
-	testing.expect_value(t, app.pictures_box.pick, path)
+	testing.expectf(t, same_path(app.pictures_box.pick, path), "picked: %s", app.pictures_box.pick)
 	c.pointer = {x = r.x + r.w - 30, y = r.y + 8, down = true, pressed = true}
 	app.draw_pictures_box(&c, &s, &h)
 	c.pointer = {x = r.x + r.w - 30, y = r.y + 8, released = true}

@@ -217,7 +217,7 @@ a_recipe_is_saved_with_its_scene_and_never_undoes_another_programs_edit :: proc(
 			m.saved = 0
 		}
 		testing.expect(t, meshio.save_scene_meshes(&s, path), "the model is written")
-		testing.expect_value(t, m.source, file)
+		testing.expectf(t, same_path(m.source, file), "in its own file: %s", m.source)
 		text := scenefile.write(&s, context.temp_allocator)
 
 		back: scene.Scene

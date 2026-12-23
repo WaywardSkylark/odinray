@@ -184,24 +184,22 @@ graphs_are_kept_in_scene_and_material_files :: proc(t: ^testing.T) {
 	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	texture.texture_cache_clear()
 	defer texture.texture_cache_clear()
-	root :: "odinray_test_graphs"
-	os.make_directory(root)
-	defer os.remove_all(root)
+	scene_path, material_path := test_temp_path(t, "a.odinray"), test_temp_path(t, "a.odinmat")
 	s := floor_scene(every_node("graph a picture"))   // painted, and not yet in a file
 	defer scene.destroy(&s)
-	testing.expect(t, paint.save_scene(&s, root + "/a.odinray") && scenefile.save(root + "/a.odinray", &s), "saved")
+	testing.expect(t, paint.save_scene(&s, scene_path) && scenefile.save(scene_path, &s), "saved")
 	name := scene.picture_name(s.materials[1].graph.nodes[0].pattern.picture)
 	testing.expectf(t, strings.has_suffix(name, "a-picture2-n1.png") && os.exists(name), "the painted picture has a file: %s", name)
-	text, _ := os.read_entire_file(root + "/a.odinray", context.temp_allocator)
+	text, _ := os.read_entire_file(scene_path, context.temp_allocator)
 	testing.expect(t, strings.has_prefix(string(text), "odinray scene 2"), "a scene with a graph says so")
 	back: scene.Scene
-	ok, message := scenefile.load(root + "/a.odinray", &back)
+	ok, message := scenefile.load(scene_path, &back)
 	defer delete(message)
 	defer scene.destroy(&back)
 	testing.expectf(t, ok && message == "" && len(back.materials) == 2 && back.materials[1] == s.materials[1], "the same graph comes back: %s", message)
 
-	testing.expect(t, scenefile.save_material(root + "/a.odinmat", s.materials[1]), "a material by itself")
-	m, mok, why := scenefile.load_material(root + "/a.odinmat")
+	testing.expect(t, scenefile.save_material(material_path, s.materials[1]), "a material by itself")
+	m, mok, why := scenefile.load_material(material_path)
 	testing.expectf(t, mok, "it reads: %s", why)
 	was := s.materials[1]
 	testing.expectf(t, m.color == was.color && m.roughness == was.roughness && m.pattern == was.pattern && m.graph.out == was.graph.out && m.graph.count == was.graph.count, "its settings come back: %v", m.graph.out)

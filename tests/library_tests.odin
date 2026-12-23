@@ -130,7 +130,7 @@ library_model_added_is_a_copy :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(lo.y) < 1e-4 && abs((lo.x + hi.x) / 2 - 5) < 1e-4 && abs((lo.z + hi.z) / 2 - 3) < 1e-4, "stands where it was put: %v %v", lo, hi)
 	ref, _ := app.mesh_ref_of(scene.find_node(&s, id))
 	m := scene.find_mesh(&s, ref.mesh)
-	testing.expectf(t, m.library == file && m.source == "", "remembers its file, and has none of its own yet: %q %q", m.library, m.source)
+	testing.expectf(t, same_path(m.library, file) && m.source == "", "remembers its file, and has none of its own yet: %q %q", m.library, m.source)
 
 	// Edited and saved: the library's file is as it was, and the scene has its own.
 	before := scene.mesh_edit_begin(&s, ref.mesh)
@@ -149,9 +149,9 @@ library_model_added_is_a_copy :: proc(t: ^testing.T) {
 	defer delete(why)
 	testing.expectf(t, loaded && len(back.meshes) == 1, "opens without the library: %s", why)
 	if len(back.meshes) != 1 do return
-	testing.expect(t, back.meshes[0].library == file && back.meshes[0].positions[0].x == -2, "with the edit, and the file it came from")
+	testing.expect(t, same_path(back.meshes[0].library, file) && back.meshes[0].positions[0].x == -2, "with the edit, and the file it came from")
 	app.library_find_missing(&back)
-	testing.expect(t, app.library.missing_count == 1 && app.library.missing == file, "the missing file is listed")
+	testing.expect(t, app.library.missing_count == 1 && same_path(app.library.missing, file), "the missing file is listed")
 	moved := fmt.tprintf("%s/moved.obj", root)
 	put_file(t, moved, LIBRARY_CUBE)
 	app.library_relink(&back, moved)
@@ -206,13 +206,18 @@ library_keeps_things_and_materials :: proc(t: ^testing.T) {
 	rh: scene.History
 	defer scene.history_destroy(&rh)
 	room.materials[room.nodes[1].material].color = {0, 0, 1}
-	id, added := app.library_add(&room, &rh, app.library_find(first)^, {4, 0, 0}, 0)
+	// Found however its path is spelled.
+	thing, stuff := app.library_find(first), app.library_find(look)
+	other, _ := strings.replace(first, "Things", "Things/../Things", 1, context.temp_allocator)
+	testing.expect(t, thing != nil && stuff != nil && app.library_find(other) == thing && app.library_find("") == nil, "what was kept is in the list")
+	if thing == nil || stuff == nil do return
+	id, added := app.library_add(&room, &rh, thing^, {4, 0, 0}, 0)
 	n := scene.find_node(&room, id)
 	testing.expect(t, added && n != nil && len(room.nodes) == 3 && room.materials[n.material].color == red.color, "the thing, in its own material, with no second ground")
 	target := room.nodes[1].id
-	_, on_nothing := app.library_add(&room, &rh, app.library_find(look)^, {}, 0)
+	_, on_nothing := app.library_add(&room, &rh, stuff^, {}, 0)
 	testing.expect(t, !on_nothing, "a material needs a thing")
-	_, on := app.library_add(&room, &rh, app.library_find(look)^, {}, target)
+	_, on := app.library_add(&room, &rh, stuff^, {}, target)
 	testing.expect(t, on && room.materials[room.nodes[1].material].color == red.color && room.materials[room.nodes[1].material].graph.count == 1, "the material goes on the thing")
 	scene.undo(&room, &rh)
 	testing.expect(t, room.materials[room.nodes[1].material].color == {0, 0, 1}, "one undo takes it off")
@@ -305,7 +310,7 @@ library_pictures_let_go_of_what_they_loaded :: proc(t: ^testing.T) {
 	_ = os.make_directory_all(root)
 	names: [3]string
 	for &n, i in names {
-		n = fmt.tprintf("%s/p%d.png", root, i)
+		n, _ = filepath.join({root, fmt.tprintf("p%d.png", i)}, context.temp_allocator)   // as the cache spells it
 		testing.expect(t, app.save_png(n, {0xFF0000, 0xFF00, 0xFF, 0xFFFFFF}, 2, 2), "a picture")
 	}
 	context.allocator = runtime.heap_allocator()   // the cache outlives this test, and so must what is put in it
