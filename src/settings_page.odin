@@ -75,7 +75,6 @@ draw_settings_page :: proc(c: ^ui.Context) {
 	y := r.y + 22
 	if ui.text_field(c, ID_SETTINGS, x, y, search_w, 18, settings_page.search[:], &settings_page.search_len) do settings_page.scroll = 0
 	if settings_page.search_len == 0 && c.focus_id != ID_SETTINGS do ui.label(c, x + 5, y + 5, "Search", true)
-	ui.tooltip(c, x, y, search_w, 18, "Type part of a name, or what it is for")
 
 	settings_list(c, {x, r.y + SETTINGS_HEAD_H, w, r.h - SETTINGS_HEAD_H - 6})
 
@@ -86,7 +85,6 @@ draw_settings_page :: proc(c: ^ui.Context) {
 	if now := ui.dropdown(c, ID_SETTINGS + 1, x + search_w + 4, y, w - search_w - 4, 18, names[:], settings_page.group); now != settings_page.group {
 		settings_page.group, settings_page.scroll = now, 0
 	}
-	ui.tooltip(c, x + search_w + 4, y, w - search_w - 4, 18, "Show one group of settings")
 }
 
 @(private = "file")

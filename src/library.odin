@@ -715,7 +715,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 	// The search box and its hint.
 	if ui.text_field(c, ID_LIBRARY, X, Y, W, 18, library.search[:], &library.search_len) do library.scroll = 0
 	if library.search_len == 0 && c.focus_id != ID_LIBRARY do ui.label(c, X + 5, Y + 5, "Search", true)
-	ui.tooltip(c, X, Y, W, 18, "Type part of a name or a folder's name")
+	ui.tooltip(c, X, Y, W, 18, "Type part of a name or a folder's name", beside = LIST_TIP_X)   // off the drawer's title
 	if ui.button(c, ID_LIBRARY + 1, RIGHT_X, Y + 21, RIGHT_W, 18, "Folders") do settings_open_at(.Library)
 	ui.tooltip(c, RIGHT_X, Y + 21, RIGHT_W, 18, "Choose which folders the library looks in (in the settings)")
 
