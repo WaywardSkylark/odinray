@@ -516,6 +516,14 @@ set_game_folders :: proc(settings: ^sound.Settings, level_folder: string) {
 	if changed && library.on do library_refresh()
 }
 
+// Set one game's own folder ("" for none) and keep it. False when it could not be kept.
+set_core_folder :: proc(at: int, folder: string) -> bool {
+	settings, ok := sound.read_settings(folds_settings_path)
+	ok = sound.set_settings_core_folder(&settings, games.CORES[at].code, folder) && ok
+	set_game_folders(&settings, string(game_buf[:game_len]))
+	return ok && folds_settings_path != "" && sound.save_settings(folds_settings_path, settings)
+}
+
 // Keep the palette name in the settings file at path, leaving its other settings as they are.
 save_palette_setting :: proc(path, name: string) -> bool {
 	if path == "" do return false
@@ -560,6 +568,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Import a model or level", pats[:])
 	case .Game_Folder:
 		started = platform.request_folder("Choose game folder")
+	case .Core_Folder:
+		started = platform.request_folder("Choose the game's folder")
 	case .Export_Folder:
 		started = platform.request_folder("Choose the export folder")
 	case .Library_Folder:
@@ -2066,6 +2076,14 @@ main :: proc() {
 				} else {
 					notice = fmt.bprintf(notice_buf[:], "game folder: %s (not remembered: could not save the settings file)", outcome.path)
 				}
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+				changed = true
+				redraw_next = true
+				status_at = {}
+			case .Set_Core_Folder:
+				kept := set_core_folder(core_asking, outcome.path)
+				if why := games.trouble(core_asking); why != "" do notice = fmt.bprintf(notice_buf[:], "%s", why)
+				else do notice = fmt.bprintf(notice_buf[:], "%s: %s%s", games.CORES[core_asking].name, outcome.path, "" if kept else " (not remembered: could not save the settings file)")
 				notice_until = time.time_add(time.now(), 4 * time.Second)
 				changed = true
 				redraw_next = true

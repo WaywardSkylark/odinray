@@ -19,6 +19,7 @@ Dialog_Request :: enum {
 	Save_As_Scene,
 	Import_Model,
 	Game_Folder,
+	Core_Folder,     // for core_asking
 	Engine_Path,
 	Tile_Sheet,
 	Material_Picture,
@@ -39,6 +40,7 @@ File_Outcome_Kind :: enum {
 	Save_To,
 	Import_Model,
 	Set_Game_Folder,
+	Set_Core_Folder,
 	Set_Engine_Path,
 	Set_Tile_Sheet,
 	Set_Material_Picture,
@@ -177,6 +179,8 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Import_Model, path = path}
 	case .Game_Folder:
 		return File_Outcome{kind = .Set_Game_Folder, path = path}
+	case .Core_Folder:
+		return File_Outcome{kind = .Set_Core_Folder, path = path}
 	case .Engine_Path:
 		return File_Outcome{kind = .Set_Engine_Path, path = path}
 	case .Tile_Sheet:

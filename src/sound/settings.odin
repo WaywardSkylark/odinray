@@ -237,6 +237,7 @@ write_unknown_lines :: proc(b: ^strings.Builder, path: string) -> bool {
 			if eq <= 0 do continue
 			key := strings.trim_space(line[:eq])
 			for known in SETTINGS_KEYS do if strings.equal_fold(key, known) do continue next
+			if strings.has_prefix(strings.to_lower(key, context.temp_allocator), CORE_FOLDER_KEY) do continue   // these are written above
 		}
 		strings.write_string(b, line)
 		strings.write_byte(b, '\n')

@@ -155,8 +155,9 @@ only when the setting has been changed.
   the interface's **Sounds**.
 - **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
 - **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
-- **Games and compilers**: the **Game folder**, the **Game engine** that Play starts, and whether the
-  level compilers were found.
+- **Games and compilers**: the Level drawer's **Game folder**, the **Game engine** that Play starts, a
+  folder for each game whose files the [Library](#from-a-game) shows, and whether the level compilers
+  were found.
 - **Autosave**: a copy of unsaved work every 1, 5 or 10 minutes, or off; see **If something goes
   wrong** above.
 - **Speed**: the **Speed box** (or F3) shows how long the last picture took, in milliseconds: the sky,
@@ -230,8 +231,8 @@ says so, and **Find...** points to where it is now.
 ### From a game
 
 Set the Level drawer's game folder to a game you have, and the library lists the pictures and models
-in its files too. The settings file can hold a folder for each game at once, in lines of their own:
-`game_folder_q1`, `_q2`, `_q3`, `_oa`, `_ut99` and `_ut2004`, as in `game_folder_q3=C:\Quake3`.
+in its files too. For more games at once, give each its own folder in **File > Settings...**, under
+Games and compilers.
 
 | Game | Pictures | Models |
 |---|---|---|

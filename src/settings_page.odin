@@ -49,11 +49,13 @@ Settings_Row :: struct { setting, place: int }
 settings_rows :: proc() -> []Settings_Row {
 	out := make([dynamic]Settings_Row, context.temp_allocator)
 	words := strings.fields(strings.to_lower(string(settings_page.search[:settings_page.search_len]), context.temp_allocator), context.temp_allocator)
-	next: for s, i in SETTINGS {
+	for s, i in SETTINGS {
 		if settings_page.group > 0 && int(s.group) != settings_page.group - 1 do continue
-		text := strings.to_lower(fmt.tprintf("%s %s %s", s.name, s.help, SETTING_GROUP_NAMES[s.group]), context.temp_allocator)
-		for word in words do if !strings.contains(text, word) do continue next
-		for at in 0 ..< max(s.places, 1) do append(&out, Settings_Row{i, at})
+		next: for at in 0 ..< max(s.places, 1) {
+			text := strings.to_lower(fmt.tprintf("%s %s %s %s", s.name, setting_name(s, at), s.help, SETTING_GROUP_NAMES[s.group]), context.temp_allocator)
+			for word in words do if !strings.contains(text, word) do continue next
+			append(&out, Settings_Row{i, at})
+		}
 	}
 	return out[:]
 }

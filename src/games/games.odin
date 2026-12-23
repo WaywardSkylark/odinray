@@ -61,6 +61,9 @@ set_folder :: proc(at: int, folder: string, guess := false) -> (changed: bool) {
 
 folder_of :: proc(at: int) -> string { return places[at].folder }
 
+// The folder set for this game alone, or "".
+own_folder :: proc(at: int) -> string { return "" if places[at].guess else places[at].folder }
+
 // Let go of every game's files; the folders stay set.
 close_all :: proc() {
 	context.allocator = texture.cache_allocator()
