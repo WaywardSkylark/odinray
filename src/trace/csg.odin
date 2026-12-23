@@ -183,7 +183,11 @@ csg_set :: proc(fs: ^Flat_Scene, index: int, r: Ray, set: ^Csg_Set) {
 	if node.child_count == 0 do return
 	csg_set(fs, node.children[0], r, set)
 	for k in 1 ..< node.child_count {
-		if !fs.nodes[node.children[k]].infinite && !aabb_hit(fs.nodes[node.children[k]].bounds, r, INF) do continue
+		if !fs.nodes[node.children[k]].infinite && !aabb_hit(fs.nodes[node.children[k]].bounds, r, INF) {
+			if node.op != .Intersection do continue
+			set.count = 0   // nothing is in both
+			return
+		}
 		child: Csg_Set = ---
 		csg_set(fs, node.children[k], r, &child)
 		switch node.op {
