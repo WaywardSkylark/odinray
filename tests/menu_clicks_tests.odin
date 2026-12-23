@@ -243,3 +243,20 @@ menus_over_the_view :: proc(t: ^testing.T) {
 		frame(&c, &s, &h, {x = -1, y = -1})
 	}
 }
+
+// The frame that takes a choice draws the drop-down too, with the new name on it.
+@(test)
+a_dropdown_is_drawn_when_its_choice_arrives :: proc(t: ^testing.T) {
+	fb := make([]u32, W * H)
+	defer delete(fb)
+	p := Page{value = 0.5}
+	p.c = {framebuffer = fb, w = W, h = H}
+	page_open(&p)
+	page_frame(&p, {x = 80, y = 40, down = true, pressed = true})
+	page_frame(&p, {x = 80, y = 40, released = true})
+	testing.expect_value(t, p.choice, 0)
+	for &px in fb do px = 0
+	page_frame(&p, {x = 80, y = 40})
+	testing.expect(t, p.choice > 0, "the choice arrives")
+	testing.expect(t, fb[14 * W + 60] != 0, "and the drop-down is there")
+}

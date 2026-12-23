@@ -11,11 +11,11 @@ dropdown :: proc(
 	cr := clip_rect(c, clip)
 	r := intersect(cr, {x, y, w, h})
 	if r.w <= 0 || r.h <= 0 do return current
-	if c.pending_id == id && !c.modal_all {
-		choice := c.pending_choice
+	current := current
+	if c.pending_id == id && !c.modal_all {   // drawn all the same: the window may not draw again until the pointer moves
+		current = c.pending_choice
 		c.pending_id = 0
 		c.pending_choice = 0
-		return choice
 	}
 	held := c.modal_all   // behind a box that holds everything: drawn with a dim label, taking nothing
 	open := c.open_id == id && !held
