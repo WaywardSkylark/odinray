@@ -101,3 +101,30 @@ many_lamps_render_many_times_faster_than_exhaustive :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, best_exhaustive > best_sampled * 3 + 0.5, "100 lamps: sampled %.2f ms vs exhaustive %.2f ms", best_sampled, best_exhaustive)
 }
+
+@(test)
+a_glowing_boolean_leaves_a_glowing_ball_its_light :: proc(t: ^testing.T) {
+	// A red ball and a blue boolean on either side of a point on the floor: together they must light
+	// it as each does alone, red from the one and blue from the other.
+	light :: proc(ball, boolean: bool) -> (sum: scene.Vec3) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		red := scene.add_material(&s, {color = {1, 1, 1}, emission = {5, 0, 0}, roughness = 1})
+		blue := scene.add_material(&s, {color = {1, 1, 1}, emission = {0, 0, 5}, roughness = 1})
+		if ball do scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.4}), {-1.5, 1, 0}, red)
+		if boolean {
+			op := scene.add_node(&s, "Cut", scene.CSG_Op.Difference, {1.5, 1, 0}, blue)
+			whole := scene.add_node(&s, "Whole", scene.Shape(scene.Sphere{radius = 0.4}), {}, blue)
+			hole := scene.add_node(&s, "Hole", scene.Shape(scene.Box{size = {0.3, 0.3, 0.3}}), {0.4, 0.4, 0}, blue)
+			for &n in s.nodes do if n.id == whole || n.id == hole do n.parent = op
+		}
+		b := trace.bake_prepare(&s, 256)
+		defer trace.bake_free(b)
+		for i in 0 ..< 16 do sum += trace.bake_point(b, {0, 0, 0}, {0, 1, 0}, u64(i)) / 16
+		return
+	}
+	both, ball, boolean := light(true, true), light(true, false), light(false, true)
+	testing.expectf(t, ball.x > 0.02 && boolean.z > 0.02, "each lights the floor alone: %v, %v", ball, boolean)
+	testing.expectf(t, abs(both.x - ball.x) < 0.1 * ball.x, "the ball's light beside the boolean: %v, alone %v", both.x, ball.x)
+	testing.expectf(t, abs(both.z - boolean.z) < 0.1 * boolean.z, "the boolean's light beside the ball: %v, alone %v", both.z, boolean.z)
+}

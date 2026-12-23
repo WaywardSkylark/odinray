@@ -95,7 +95,7 @@ CSG_Kind :: enum u8 { Leaf, Union, Difference, Intersection }
 Flat_Scene :: struct {
 	nodes:     []Flat_Node,
 	roots:     []int,
-	has_csg:   bool,   // when true, nodes/roots are the picture and shapes is empty
+	has_csg:   bool,   // when true, nodes/roots hold the booleans; the shapes outside them are in shapes and planes
 	csg_bvh:   []BVH_Node,
 	csg_order: []int,
 	csg_direct: []int,

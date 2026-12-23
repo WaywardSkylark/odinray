@@ -199,8 +199,8 @@ trace_snapshots_leave_reference_nodes_out_but_keep_their_children :: proc(t: ^te
 		root, part, _ := trace.pick_part(&s, scene.Ray{origin = {3, 0, 5}, dir = {0, 0, -1}})
 		testing.expectf(t, root == child && part == child, "clicking the child of a reference group picks the child, got root %d part %d want %d", root, part, child)
 	}
-	// A boolean in the scene takes the build_csg path; reference leaves and reference
-	// booleans are left out, while ordinary children remain ordinary.
+	// With a boolean in the scene: its operands are in the boolean nodes, everything else is in the
+	// shapes; reference leaves and reference booleans are left out, their ordinary children stay.
 	{
 		s: scene.Scene
 		defer scene.destroy(&s)
@@ -231,12 +231,15 @@ trace_snapshots_leave_reference_nodes_out_but_keep_their_children :: proc(t: ^te
 		for n in r.snap.scene.nodes {
 			if n.op != .Leaf do continue
 			if n.source == normal_child do found_normal = true
-			if n.source == group_child do found_group_child = true
-			if n.source == ref_op_child do found_ref_op_child = true
 			if n.source == ref_operand do found_ref_operand = true
 		}
+		for sh in r.snap.scene.shapes {
+			if sh.node == u32(group_child) do found_group_child = true
+			if sh.node == u32(ref_op_child) do found_ref_op_child = true
+			if sh.node == u32(ref_operand) do found_ref_operand = true
+		}
 		testing.expect(t, found_normal, "the normal boolean operand is in the snapshot")
-		testing.expect(t, found_group_child, "the child of a reference group is in the boolean snapshot")
+		testing.expect(t, found_group_child, "the child of a reference group is in the snapshot")
 		testing.expect(t, found_ref_op_child, "the child of a reference boolean is still in the snapshot")
 		testing.expect(t, !found_ref_operand, "the reference boolean operand itself is not in the snapshot")
 		testing.expectf(t, len(r.snap.scene.lamps) == 0, "the reference lamp is not in the boolean snapshot lamps, got %d", len(r.snap.scene.lamps))

@@ -216,14 +216,14 @@ csg_consider :: proc(fs: ^Flat_Scene, root: int, r: Ray, t_min: f32, best: ^f32,
 }
 
 @(private)
-csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
-	h, ok, _ := csg_hit_index(fs, r, t_min)
+csg_hit :: proc(fs: ^Flat_Scene, r: Ray, t_min, t_max: f32) -> (Hit, bool) {
+	h, ok, _ := csg_hit_index(fs, r, t_min, t_max)
 	return h, ok
 }
 
 @(private)
-csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
-	best := f32(INF)
+csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32, t_max: f32 = INF) -> (Hit, bool, int) {
+	best := t_max
 	best_n: Vec3
 	shape_index := -1
 	if len(fs.csg_bvh) > 0 {
@@ -248,7 +248,7 @@ csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
 		}
 	} else {
 		for root in fs.roots {
-			if !fs.nodes[root].infinite && !aabb_hit(fs.nodes[root].bounds, r, INF) do continue
+			if !fs.nodes[root].infinite && !aabb_hit(fs.nodes[root].bounds, r, best) do continue
 			csg_consider(fs, root, r, t_min, &best, &best_n, &shape_index)
 		}
 	}
@@ -264,21 +264,15 @@ csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool, int) {
 	}, true, shape_index
 }
 
+// The booleans, each with its operands; every other shape is drawn the ordinary way.
 @(private)
 build_csg :: proc(s: ^scene.Scene) -> (nodes: []Flat_Node, roots: []int) {
-	has_op := false
-	for n in s.nodes {
-		if !n.hidden && !n.reference {
-			if _, ok := n.kind.(scene.CSG_Op); ok do has_op = true
-		}
-	}
-	if !has_op do return
 	dyn: [dynamic]Flat_Node
 	root_dyn: [dynamic]int
-	for n, i in s.nodes {
-		if n.hidden || n.parent != 0 do continue
-		idx := build_csg_node(s, i, scene.IDENTITY, &dyn)
-		if idx >= 0 do append(&root_dyn, idx)
+	for &n, i in s.nodes {
+		if _, is_op := n.kind.(scene.CSG_Op); !is_op || !visible_node(s, n) || in_boolean(s, n) do continue
+		parent := scene.node_world_xform(s, scene.find_node(s, n.parent)) if n.parent != 0 else scene.IDENTITY
+		if idx := build_csg_node(s, i, parent, &dyn); idx >= 0 do append(&root_dyn, idx)
 	}
 	nodes = dyn[:]
 	roots = root_dyn[:]
