@@ -5,6 +5,7 @@ package tests
 import "core:math"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import "src:maths"
 import "src:paint"
@@ -47,6 +48,10 @@ picture_metal :: proc(name: string) -> scene.Material {
 
 @(test)
 graph_works_out_a_surface :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
 	up := scene.Vec3{0, 1, 0}
 	m := picture_metal("graph-surface")
 	left := scene.material_surface(&m, {-0.5, 0, 0.5}, up)
@@ -91,6 +96,10 @@ floor_scene :: proc(m: scene.Material) -> scene.Scene {
 
 @(test)
 both_renderers_read_the_graph :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
 	down := scene.Vec3{0, -1, 0}
 	near :: proc(a, b: scene.Vec3) -> bool { d := a - b; return max(abs(d.x), abs(d.y), abs(d.z)) < 0.01 }
 
@@ -132,6 +141,10 @@ both_renderers_read_the_graph :: proc(t: ^testing.T) {
 
 @(test)
 bumps_lean_a_mirror :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
 	// Sky: white overhead, black at the horizon. A flat mirror seen from above is white; a leaning one less so.
 	see :: proc(bump: scene.Vec3) -> f32 {
 		m := scene.Material{color = {1, 1, 1}, metal = 1}
@@ -162,6 +175,10 @@ every_node :: proc(name: string) -> scene.Material {
 
 @(test)
 graphs_are_kept_in_scene_and_material_files :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
 	root :: "odinray_test_graphs"
 	os.make_directory(root)
 	defer os.remove_all(root)
@@ -192,6 +209,10 @@ graphs_are_kept_in_scene_and_material_files :: proc(t: ^testing.T) {
 
 @(test)
 broken_graph_lines_are_refused :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
 	MATERIAL :: "material color 1 1 1 roughness 0 metal 0 ior 0 transmission 0 emission 0 0 0\n"
 	for line in ([]string{
 		"graph 1 at 0 0 colour 1 1 1",
