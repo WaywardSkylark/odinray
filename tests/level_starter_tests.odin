@@ -146,13 +146,7 @@ level_starter_room_exports_and_compiles :: proc(t: ^testing.T) {
 	testing.expect(t, strings.contains(res.text, "\"classname\" \"light\""),
 		"map text has the light entity")
 
-	cwd, cwd_err := os.get_working_directory(context.temp_allocator)
-	if cwd_err != nil do return
-	bin_dir := strings.concatenate({cwd, "/tools/bin/"}, context.temp_allocator)
-	qbsp := strings.concatenate({bin_dir, "qbsp"}, context.temp_allocator)
-	vis := strings.concatenate({bin_dir, "vis"}, context.temp_allocator)
-	light := strings.concatenate({bin_dir, "light"}, context.temp_allocator)
-	if !os.exists(qbsp) || !os.exists(vis) || !os.exists(light) do return
+	if quake.find_tool_bin("qbsp") == "" || quake.find_tool_bin("vis") == "" || quake.find_tool_bin("light") == "" do return
 
 	root := strings.concatenate({test_temp_path(t), "/odinray-level-starter"}, context.temp_allocator)
 	_ = os.remove_all(root)

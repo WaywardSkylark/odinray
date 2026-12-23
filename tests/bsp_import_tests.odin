@@ -47,11 +47,8 @@ bsp_import_room_scene :: proc(s: ^scene.Scene) {
 }
 
 @(private)
-bsp_import_tools_ready :: proc(cwd: string, names: []string) -> bool {
-	for name in names {
-		p := strings.concatenate({cwd, "/tools/bin/", name}, context.temp_allocator)
-		if !os.exists(p) do return false
-	}
+bsp_import_tools_ready :: proc(names: []string) -> bool {
+	for name in names do if quake.find_tool_bin(name) == "" do return false
 	return true
 }
 
@@ -161,9 +158,7 @@ bsp_import_rejects_bad_headers :: proc(t: ^testing.T) {
 
 @(test)
 bsp_import_quake1_room_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	if !bsp_import_tools_ready(cwd, {"qbsp", "vis", "light"}) do return
+	if !bsp_import_tools_ready({"qbsp", "vis", "light"}) do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	bsp_import_room_scene(&s)
@@ -228,9 +223,7 @@ bsp_import_quake1_room_skips_without_tools :: proc(t: ^testing.T) {
 
 @(test)
 bsp_import_quake2_room_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	if !bsp_import_tools_ready(cwd, {"qbsp", "vis", "light"}) do return
+	if !bsp_import_tools_ready({"qbsp", "vis", "light"}) do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	bsp_import_room_scene(&s)
@@ -290,9 +283,7 @@ bsp_import_quake2_room_skips_without_tools :: proc(t: ^testing.T) {
 
 @(test)
 bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
-	cwd, err := os.get_working_directory(context.temp_allocator)
-	if err != nil do return
-	if !bsp_import_tools_ready(cwd, {"q3map2"}) do return
+	if !bsp_import_tools_ready({"q3map2"}) do return
 	s: scene.Scene
 	defer scene.destroy(&s)
 	bsp_import_room_scene(&s)
@@ -407,7 +398,7 @@ bsp_import_pictures_stand_upright :: proc(t: ^testing.T) {
 	defer os.remove_all(root)
 	png := strings.concatenate({root, "/bands.png"}, context.temp_allocator)
 	SIZE :: 64
-	pixels: [SIZE * SIZE * 4]u8   // greys, for with no game folder Quake's palette is grey
+	pixels: [SIZE * SIZE * 4]u8   // greys, for with no game folder Quake's palette is grey; its white is entry 223, the last that doesn't glow
 	for i in 0 ..< SIZE * SIZE {
 		grey := u8(255) if i / SIZE < 22 else 128 if i / SIZE < 43 else 0
 		pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3] = grey, grey, grey, 255
@@ -423,9 +414,8 @@ bsp_import_pictures_stand_upright :: proc(t: ^testing.T) {
 	scene.add_node(&s, "Block", scene.Shape(scene.Box{size = {2, 2, 2}}), {2, 1, 0}, mat)
 	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {-2, 0.75, 0}, mat)
 	append(&s.lights, scene.Light{dir = {0.5, 0.8, 0.3}, color = {1, 1, 1}})
-	cwd, err := os.get_working_directory(context.temp_allocator)
 	for game in ([]string{"q1", "q2", "q3", "unr", "ut2"}) {
-		if game[0] == 'q' && (err != nil || !bsp_import_tools_ready(cwd, {"qbsp", "vis", "light", "q3map2"})) do continue
+		if game[0] == 'q' && !bsp_import_tools_ready({"qbsp", "vis", "light", "q3map2"}) do continue
 		lvl := levels.describe_scene(&s)
 		defer levels.destroy_level(&lvl)
 		dir := strings.concatenate({root, "/", game}, context.temp_allocator)
@@ -469,7 +459,7 @@ bsp_import_pictures_stand_upright :: proc(t: ^testing.T) {
 			changes, was := 0, -1
 			for row in 0 ..< tex.height {
 				grey := texture.sample(tex, {0.5, (f32(row) + 0.5) / f32(tex.height)}).g
-				now := 0 if grey > 0.8 else 1 if grey > 0.12 && grey < 0.35 else 2 if grey < 0.02 else -1   // -1: two bands mixed
+				now := 0 if grey > 0.7 else 1 if grey > 0.12 && grey < 0.35 else 2 if grey < 0.02 else -1   // -1: two bands mixed
 				if now < 0 || now == was do continue
 				if was >= 0 {
 					changes += 1
