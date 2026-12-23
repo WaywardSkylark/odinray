@@ -11,6 +11,7 @@ import "core:math"
 import "core:strings"
 import "src:games/quake"
 import "src:levels"
+import "src:maths"
 import "src:scene"
 
 UT2_VERSION :: 127
@@ -160,7 +161,7 @@ ut2_lights :: proc(u: ^Unr, lvl: ^levels.Level) {
 	lo, hi := lvl.lo, lvl.hi
 	at := to_unreal({(lo.x + hi.x) / 2, hi.y + WORLD_MARGIN / 2, (lo.z + hi.z) / 2}, u.game)
 	o, actor := unr_actor(u, "Sunlight", "Sunlight0", at, "Gameplay")
-	append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 4 * HALF_WORLD, cone = -2})   // reaches everywhere
+	append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 4 * HALF_WORLD, cone = -2, sun = to_v3(maths.normalize(to_unreal_dir(lvl.sun.dir)))})   // reaches everywhere
 	put_byte(w, o, "LightHue", hue)
 	put_byte(w, o, "LightSaturation", sat)
 	put_float(w, o, "LightBrightness", clamp(math.round(top * UT2_SUN_BRIGHT), 1, 255))

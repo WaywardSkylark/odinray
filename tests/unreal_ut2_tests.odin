@@ -4,6 +4,7 @@
 // ODINRAY_UT2004_DIR names the game's folder, so the writer and the game agree on the layout.
 package tests
 
+import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
@@ -597,6 +598,62 @@ ut2_map_keeps_an_open_model_as_a_mesh :: proc(t: ^testing.T) {
 
 @(private = "file")
 len_index :: proc(v: int) -> int { return 1 if v < 0x40 else 2 }
+
+// The game lights a mesh only from the lamps its record lists, at the corners marked as seen: of a box in a
+// closed room with one lamp, the top and the side facing it; none of a box behind a screen. The same under a sun.
+@(test)
+ut2_models_are_lit_by_the_lamps_that_see_them :: proc(t: ^testing.T) {
+	for sun in ([]bool{false, true}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		scene.add_material(&s, {color = {0.7, 0.7, 0.7}, roughness = 1})
+		wall :: proc(s: ^scene.Scene, size, at: scene.Vec3) { _ = scene.add_node(s, "Wall", scene.Shape(scene.Box{size}), at, 0) }
+		wall(&s, {8, 0.5, 8}, {0, -0.25, 0})
+		wall(&s, {3, 0.2, 3}, {-2.5, 2, 0})   // a roof over the second box
+		wall(&s, {0.2, 3, 8}, {-1, 1.5, 0})   // and a screen before it
+		if sun {
+			append(&s.lights, scene.Light{dir = maths.normalize({-1, 2, 0}), color = {1, 1, 1}})
+		} else {
+			wall(&s, {8, 0.5, 8}, {0, 3.25, 0})
+			for side in ([]f32{-4.25, 4.25}) {
+				wall(&s, {0.5, 4, 9}, {side, 1.5, 0})
+				wall(&s, {8, 4, 0.5}, {0, 1.5, side})
+			}
+			_ = scene.add_node(&s, "Lamp", scene.Node_Kind(scene.LAMP_DEFAULT), {0, 2.5, 0}, 0)
+		}
+		open := scene.mesh_box({1, 1, 1})
+		ordered_remove(&open.faces, 0)   // open, so kept whole
+		id := scene.add_mesh(&s, open)
+		for x in ([]f32{2, -2.5}) do _ = scene.add_node(&s, "Open", scene.Shape(scene.Mesh_Ref{mesh = id}), {x, 0.6, 0}, 0)
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		data, done := unreal.write_ut2(&lvl, "DM-Test")
+		if !testing.expect(t, done && lvl.props_written == 2, "both are written") do return
+		p, ok := open_map(t, data)
+		defer unreal.destroy_package(&p)
+		if !ok do return
+		for k in 0 ..< 2 {
+			mesh, mok := unreal.read_static_mesh(&p, unreal.find_export(&p, "StaticMesh", fmt.tprintf("OdinMesh%d", k)))
+			testing.expect(t, mok, "the mesh reads back")
+			_, r := unreal.export_props(&p, unreal.find_export(&p, "StaticMeshInstance", fmt.tprintf("StaticMeshInstance%d", k)))
+			points := unreal.r_index(&r)
+			testing.expect_value(t, points, len(mesh.positions))
+			r.at += 4 * points + 4
+			testing.expect_value(t, unreal.r_index(&r), 1 - k)
+			if k == 1 do break
+			lamp := unreal.r_index(&r)
+			testing.expect(t, lamp > 0 && strings.has_prefix(p.exports[lamp - 1].name, "Sunlight" if sun else "Light"), "the lamp of the map")
+			testing.expect_value(t, unreal.r_index(&r), (points + 7) / 8)
+			lit := 0
+			for n, i in mesh.normals {
+				seen := r.data[r.at + i / 8] >> uint(i % 8) & 1 == 1
+				if seen do lit += 1
+				testing.expectf(t, seen == (n.z > 0.9 || n.x < -0.9), "corner %d, facing %v: %v", i, n, seen)
+			}
+			testing.expect(t, lit > 0 && lit < points, "some lit, some not")
+		}
+	}
+}
 
 // A model with no file, and one no game can place, are named, not written.
 @(test)

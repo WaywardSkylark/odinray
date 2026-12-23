@@ -18,6 +18,7 @@ Unr_Light :: struct {
 	at:    V3,
 	reach: f64,
 	aim:   V3,    // a spotlight's way (unit)
+	sun:   V3,    // the way to it (unit), for one so far that it is the same everywhere
 	cone:  f64,   // the cosine of its cone's half-angle; below -1 for a light all round
 }
 
