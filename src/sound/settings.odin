@@ -30,11 +30,22 @@ Settings :: struct {
 	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
 	show_speed: bool,        // the box with how long the picture takes
 	autosave_minutes: int,   // one of AUTOSAVE_MINUTES; 0 is off
+	render_quality: int,     // in RENDER_QUALITY_KEYS
+	render_size:    int,     // in RENDER_SIZE_KEYS
 	library_folders: [LIBRARY_FOLDERS_MAX][PATH_CAP]u8,   // searched by the Library drawer, with the odinray folder
 	library_folder_lens: [LIBRARY_FOLDERS_MAX]int,        // 0: a free place
 }
 
 LIBRARY_FOLDERS_MAX :: 4
+
+// How the file names them; the numbers are the program's own (trace.Quality, Render_Size).
+RENDER_QUALITY_KEYS := [3]string{"draft", "normal", "fine"}
+RENDER_SIZE_KEYS := [6]string{"view", "2x", "4x", "720p", "1080p", "4k"}
+
+// Every key the program reads. A line with another one, or a comment, is kept as it is by a save:
+// a newer odinray may have written it.
+SETTINGS_KEYS := [?]string{"enabled", "sounds", "palette", "game_folder", "engine", "pictures_folder", "odinray_folder",
+	"library_folder", "show_speed", "autosave_minutes", "drawer_folded", "tray_folded", "shelf_folded", "render_quality", "render_size"}
 
 AUTOSAVE_MINUTES :: [4]int{5, 10, 0, 1}   // in the order the Settings button goes through them
 
@@ -74,7 +85,7 @@ set_settings_palette :: proc(s: ^Settings, name: string) {
 }
 
 default_settings :: proc() -> Settings {
-	return Settings{enabled = true, autosave_minutes = 5}
+	return Settings{enabled = true, autosave_minutes = 5, render_quality = 1}
 }
 
 @(private = "file")
@@ -157,6 +168,10 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			if v, ok := parse_bool(value); ok do settings.show_speed = v
 		} else if strings.equal_fold(key, "autosave_minutes") {
 			for m in AUTOSAVE_MINUTES do if n, ok := strconv.parse_int(value, 10); ok && n == m do settings.autosave_minutes = m
+		} else if strings.equal_fold(key, "render_quality") {
+			for k, i in RENDER_QUALITY_KEYS do if strings.equal_fold(value, k) do settings.render_quality = i
+		} else if strings.equal_fold(key, "render_size") {
+			for k, i in RENDER_SIZE_KEYS do if strings.equal_fold(value, k) do settings.render_size = i
 		} else if strings.equal_fold(key, "drawer_folded") {
 			if parsed, ok := parse_bool(value); ok do settings.drawer_folded = parsed
 		} else if strings.equal_fold(key, "tray_folded") {
@@ -166,6 +181,28 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 		}
 	}
 	return settings, true
+}
+
+// Copy the lines of the file as it is now that this program does not know. False when it can't be read.
+@(private = "file")
+write_unknown_lines :: proc(b: ^strings.Builder, path: string) -> bool {
+	if !os.exists(path) do return true
+	data, err := os.read_entire_file(path, context.temp_allocator)
+	if err != nil do return false
+	text := string(data)
+	next: for raw_line in strings.split_lines_iterator(&text) {
+		line := strings.trim_space(raw_line)
+		if line == "" do continue
+		if line[0] != '#' && line[0] != ';' {
+			eq := strings.index_byte(line, '=')
+			if eq <= 0 do continue
+			key := strings.trim_space(line[:eq])
+			for known in SETTINGS_KEYS do if strings.equal_fold(key, known) do continue next
+		}
+		strings.write_string(b, line)
+		strings.write_byte(b, '\n')
+	}
+	return true
 }
 
 // Write the settings as plain text key=value lines, creating the parent directory if needed.
@@ -213,6 +250,17 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	if settings.drawer_folded do strings.write_string(&b, "drawer_folded=true\n")
 	if settings.tray_folded do strings.write_string(&b, "tray_folded=true\n")
 	if settings.shelf_folded do strings.write_string(&b, "shelf_folded=true\n")
+	if settings.render_quality != default_settings().render_quality {
+		strings.write_string(&b, "render_quality=")
+		strings.write_string(&b, RENDER_QUALITY_KEYS[settings.render_quality])
+		strings.write_byte(&b, '\n')
+	}
+	if settings.render_size != default_settings().render_size {
+		strings.write_string(&b, "render_size=")
+		strings.write_string(&b, RENDER_SIZE_KEYS[settings.render_size])
+		strings.write_byte(&b, '\n')
+	}
+	if !write_unknown_lines(&b, path) do return false
 	return savefile.write(path, b.buf[:]) == nil
 }
 

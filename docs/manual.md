@@ -141,29 +141,35 @@ the status line says where each file went.
 
 ### Settings
 
-**Settings...** opens a box over the picture with the program's own settings, remembered between
-sessions on this computer, not in the scene:
+**Settings...** opens a page over the picture with all of the program's own settings. They are
+remembered between sessions on this computer, not in the scene. What belongs to the scene, such as
+its exposure or which game it is for, stays in the drawers.
 
-**Sounds: On** / **Sounds: Off** turns the interface sounds on or off: a click, a tab changing, a
-toggle going on or off, adding and deleting, undo and redo, an error, and a chime when a level export finishes.
+Type in **Search** to find a setting by its name or by what it is for; the list beside it shows one
+group. **Default** at the end of a row puts that setting back as it was at first; it can be pressed
+only when the setting has been changed.
 
-**Colours: Sky** / **Colours: Mint** switches the panel colours between Sky (the usual blue) and
-Mint (green). The 3D view keeps its own colours.
-
-**Autosave: every 5 min** goes through every 5, every 10, off and every 1 minute; see **If something
-goes wrong** above.
-
-**Speed: off** / **Speed: on** (or F3) shows a small box with how long the last picture took, in
-milliseconds: the sky, preparing the triangles, copying their pictures, filling them, shapes cut by
-others, haze, and marks such as the outline; how many triangles were drawn of all there are; the
-memory the pictures take; and the time for the panels and the window. A lower number is faster.
+- **Display and render**: the panels' **Colours**, Sky (the usual blue) or Mint (green), and the
+  **Render quality** and **Render size**, which are also in the Render drawer.
+- **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show, and
+  the interface's **Sounds**.
+- **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
+- **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
+- **Games and compilers**: the **Game folder**, the **Game engine** that Play starts, and whether the
+  level compilers were found.
+- **Autosave**: a copy of unsaved work every 1, 5 or 10 minutes, or off; see **If something goes
+  wrong** above.
+- **Speed**: the **Speed box** (or F3) shows how long the last picture took, in milliseconds: the sky,
+  preparing the triangles, copying their pictures, filling them, shapes cut by others, haze, and
+  marks such as the outline; how many triangles were drawn of all there are; the memory the pictures
+  take; and the time for the panels and the window. A lower number is faster.
 
 ### Export folders
 
 Exports go beside the scene file unless you choose folders for them. Under **Export level**,
 **Export player**, **Save OBJ** and **Save picture** a line says where the file goes (`To: beside the scene`, or
-the folder; rest the pointer on it for the whole path). Click it, or File > Settings..., to open the **Settings**
-box, which has the two folders, each with **Choose...** and **Clear**:
+the folder; rest the pointer on it for the whole path). Click it, or File > Settings..., for the two
+folders, each with **Choose...** and **Default**, which goes back to beside the scene file:
 
 - **Pictures**: where F12 saves pictures.
 - **odinray folder**: everything else, sorted inside it. Levels go in `Games/<game>/Maps` and
@@ -208,7 +214,7 @@ Player starts, game items, the level room, jump pads and teleporters are in the 
 **Library...** in the Add drawer shows what is in your library folders, each with a small picture:
 models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and materials (.odinmat).
 
-- **Folders** chooses where it looks: the odinray folder (File > Settings...) and up to four more.
+- **Folders** opens the settings, where you choose where it looks: the odinray folder and up to four more.
 - Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
 - Drag one into the view, or click it and press **Add**. A model or scene stands on the ground
   there, a scene's things as one group. A material or picture goes on the thing you drop it on, or

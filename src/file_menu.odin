@@ -85,7 +85,7 @@ file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
 			list := ui.dropdown_list_rect(c, o)
 			export_menu_x, export_menu_y = list.x + list.w, list.y + int(File_Row.Export) * ui.ROW_H
 			ui.menu_open(c, ID_EXPORT_MENU)
-		case .Settings: export_folders_open = true
+		case .Settings: settings_open()
 		}
 	}
 

@@ -1177,7 +1177,7 @@ keys_box_rect :: proc(w, h: int) -> ui.Rect {
 // none is a zero rect.
 open_box_rect :: proc(w, h: int) -> ui.Rect {
 	if show_help do return keys_box_rect(w, h)
-	if export_folders_open do return export_box_rect(w, h)
+	if settings_page.open do return settings_page_rect(w, h)
 	if check_box.open do return check_box_rect(w, h)
 	if pictures_box.open do return pictures_box_rect(w, h)
 	if flat_shown() do return flat_box(w, h)
@@ -1258,14 +1258,14 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		ui.label(c, X, CY + 12, "picture or on the shelf", true)
 	}
 	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
-	c.in_box = !show_help && !export_folders_open && !check_box.open && !pictures_box.open
+	c.in_box = !show_help && !settings_page.open && !check_box.open && !pictures_box.open
 	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
-	c.in_box = !show_help && !export_folders_open && !check_box.open
+	c.in_box = !show_help && !settings_page.open && !check_box.open
 	if pictures_box.open do draw_pictures_box(c, s, history)
-	c.in_box = !show_help && !export_folders_open
+	c.in_box = !show_help && !settings_page.open
 	if check_box.open do selected = draw_check_box(c, s, history, selected)
 	c.in_box = !show_help
-	if export_folders_open do export_folders_box(c)
+	if settings_page.open do draw_settings_page(c)
 	c.in_box = false
 	if show_help {
 		keys := [?]ui.Help_Pair{
@@ -1614,6 +1614,8 @@ main :: proc() {
 			folds_settings_path = strings.clone(settings_path)
 			autosave_minutes = settings.autosave_minutes
 			show_speed = settings.show_speed
+			if quality == .Normal do quality = trace.Quality(settings.render_quality)   // --draft and --fine win
+			render_size = Render_Size(settings.render_size)
 			library_folder_bufs, library_folder_lens = settings.library_folders, settings.library_folder_lens
 			for f in Export_Folder do export_folder_lens[f] = copy(export_folder_bufs[f][:], sound.settings_export_folder(&settings, int(f)))
 		}
@@ -1845,11 +1847,11 @@ main :: proc() {
 		} else if input.leave && game_view.state == .Off {
 			// Esc: leave editing, else close an open box, else let go of the selection
 			switch {
-			case check_box.open && !show_help && !export_folders_open: check_box = {}
-			case pictures_box.open && !show_help && !export_folders_open: pictures_close()
+			case check_box.open && !show_help && !settings_page.open: check_box = {}
+			case pictures_box.open && !show_help && !settings_page.open: pictures_close()
 			case edit.on:      edit_leave()
 			case show_help:    show_help = false   // the topmost box first
-			case export_folders_open: export_folders_open = false
+			case settings_page.open: settings_page.open = false
 			case flat_shown(): flat.open = false
 			case selected != 0:
 				selected = 0
@@ -2044,8 +2046,7 @@ main :: proc() {
 				redraw_next = true
 				status_at = {}
 			case .Add_Library_Folder:
-				if ok, message := set_library_folder(outcome.path); message == "" {
-					library.folders = false
+				if ok, message := set_library_folder(outcome.path, library_asking); message == "" {
 					edit_message = fmt.bprintf(edit_message_buf[:], "the library looks in %s too", outcome.path)
 				} else {
 					edit_message = fmt.bprintf(edit_message_buf[:], "%s", message)
@@ -2390,7 +2391,7 @@ main :: proc() {
 		}
 		if flat_shown() && ui.inside(flat_box(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // the flat picture is interface too
 		if ui.color_picker_covers(&panel, int(input.mouse_x), int(input.mouse_y)) do over_panel = true   // an open colour picker lies over the view
-		if export_folders_open && ui.inside(export_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
+		if settings_page.open && ui.inside(settings_page_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		if check_box.open && ui.inside(check_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		if pictures_box.open && ui.inside(pictures_box_rect(w, h), int(input.mouse_x), int(input.mouse_y)) do over_panel = true
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.

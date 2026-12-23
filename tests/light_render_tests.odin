@@ -140,7 +140,7 @@ export_rows_apply_to_what_is_selected :: proc(t: ^testing.T) {
 }
 
 // The File menu opens under the title bar, its Export row opens the Export menu, and Picture
-// there asks for a picture as F12 does; Settings opens the Settings box.
+// there asks for a picture as F12 does; Settings opens the settings.
 @(test)
 file_menu_export_and_settings :: proc(t: ^testing.T) {
 	s := scene.default_scene()
@@ -156,8 +156,8 @@ file_menu_export_and_settings :: proc(t: ^testing.T) {
 		app.file_menu(c, &s, 0)
 		ui.overlays(c)
 	}
-	settings_before, save_before := app.export_folders_open, app.want_save_picture
-	defer app.export_folders_open, app.want_save_picture = settings_before, save_before
+	settings_before, save_before := app.settings_page.open, app.want_save_picture
+	defer app.settings_page.open, app.want_save_picture = settings_before, save_before
 
 	fx := panellayout.TOP_FILE_X + 10
 	press_release(&c, fx, panellayout.TOP_BUTTON_Y + 5, draw)
@@ -180,7 +180,7 @@ file_menu_export_and_settings :: proc(t: ^testing.T) {
 	app.want_save_picture = false
 
 	press_release(&c, fx, panellayout.TOP_BUTTON_Y + 5, draw)
-	app.export_folders_open = false
+	app.settings_page.open = false
 	press_release(&c, fx, row(int(app.File_Row.Settings)), draw)
-	testing.expect(t, app.export_folders_open, "Settings... opens the Settings box")
+	testing.expect(t, app.settings_page.open, "Settings... opens the settings")
 }

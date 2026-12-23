@@ -291,10 +291,7 @@ library_drawer_picks_adds_and_fits :: proc(t: ^testing.T) {
 	lo, hi, _ := app.node_bounds(&s, sel)
 	testing.expectf(t, abs((lo.x + hi.x) / 2 - ground.x) < 1e-3 && abs((lo.z + hi.z) / 2 - ground.z) < 1e-3, "under the pointer: %v %v, %v", lo, hi, ground)
 
-	// The folders list, and another tool leaves the library.
-	app.library.folders = true
-	step(&c, &s, &h, &sel, 0, 0, false, false, false)
-	testing.expectf(t, c.labels_cut == 0, "%q is cut", c.label_cut)
+	// Another tool leaves the library.
 	app.panel_tab = panellayout.TAB_SHAPE
 	step(&c, &s, &h, &sel, 0, 0, false, false, false)
 	testing.expect(t, !app.library.on, "another tool closes it")

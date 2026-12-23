@@ -28,14 +28,14 @@ render_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	for name, i in names {
 		x := X + i * W / len(names)
 		r := ui.Rect{x, panellayout.RENDER_QUALITY_Y, X + (i + 1) * W / len(names) - x - (2 if i < len(names) - 1 else 0), H}
-		if ui.block_button(c, RENDER_QUALITY_ID + i, r, name, ui.COLORS.accent if int(quality) == i else ui.COLORS.button) do quality = trace.Quality(i)
+		if ui.block_button(c, RENDER_QUALITY_ID + i, r, name, ui.COLORS.accent if int(quality) == i else ui.COLORS.button) do set_render_quality(i)
 		ui.tooltip(c, r.x, r.y, r.w, r.h, hints[i])
 	}
 
 	label_y := (H - ui.GLYPH_H) / 2
 	ui.label(c, X, panellayout.RENDER_SIZE_Y + label_y, panellayout.RENDER_SIZE_LABEL)
 	size_names := RENDER_SIZE_NAMES
-	render_size = Render_Size(ui.dropdown(c, ID_RENDER_SIZE, X + LW, panellayout.RENDER_SIZE_Y, W - LW, H, size_names[:], int(render_size)))
+	set_render_size(ui.dropdown(c, ID_RENDER_SIZE, X + LW, panellayout.RENDER_SIZE_Y, W - LW, H, size_names[:], int(render_size)))
 	ui.tooltip(c, X, panellayout.RENDER_SIZE_Y, W, H, "How big the picture is. Bigger takes longer.")
 
 	k.exposure = ui.slider(c, RENDER_EXPOSURE_ID, X, panellayout.RENDER_EXPOSURE_Y, W, H,

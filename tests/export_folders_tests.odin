@@ -59,7 +59,7 @@ export_folders_default_set_clear_and_missing :: proc(t: ^testing.T) {
 		fb := make([]u32, size.x * size.y)
 		defer delete(fb)
 		c := ui.Context{framebuffer = fb, w = size.x, h = size.y}
-		app.export_folders_box(&c)
+		app.draw_settings_page(&c)
 		for kind in app.Export_Kind do app.export_folder_line(&c, kind, 48, 300, 142, "Quake III Arena")
 		testing.expectf(t, c.labels_cut == 0, "%v: %q is cut", size, c.label_cut)
 	}
