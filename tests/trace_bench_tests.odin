@@ -25,6 +25,7 @@ trace_bench_scenes_and_rays :: proc(t: ^testing.T) {
 	for name in ([]string{"model-500k", "shapes-cut", "glass"}) {
 		s, ok, message := app.bench_scene(name)
 		defer scene.destroy(&s)
+		defer delete(message)
 		testing.expectf(t, ok, "%s: %s", name, message)
 		if name == "model-500k" do testing.expectf(t, len(s.meshes) == 1 && len(s.meshes[0].faces) == 500_000, "half a million triangles")
 		if name != "glass" do continue
@@ -37,6 +38,7 @@ trace_bench_scenes_and_rays :: proc(t: ^testing.T) {
 		// Other tests may trace meanwhile, so at least these.
 		testing.expectf(t, rays[.Camera] >= W * H * PASSES && rays[.Shadow] > 0 && rays[.Bounce] > 0, "every kind is counted: %v", rays)
 	}
-	_, ok, _ := app.bench_scene("no-such-scene.odinray")
+	_, ok, message := app.bench_scene("no-such-scene.odinray")
+	defer delete(message)
 	testing.expect(t, !ok, "a scene that isn't there is refused")
 }

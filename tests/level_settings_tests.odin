@@ -51,6 +51,7 @@ level_game_and_bake_round_trip_through_the_scene_file :: proc(t: ^testing.T) {
 	wrong: scene.Scene
 	defer scene.destroy(&wrong)
 	ok, msg = scenefile.read(bad, &wrong)
+	defer delete(msg)
 	testing.expectf(t, !ok && strings.contains(msg, "unknown level game"), "an unknown game is refused: %s", msg)
 }
 
