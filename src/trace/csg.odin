@@ -15,9 +15,11 @@ Csg_Piece :: struct {
 	s0, s1: int,
 }
 
+// The pieces of a ray inside something. It is 12 KB and mostly holds one or two pieces, so: never
+// clear, copy or return a whole one. Declare it with `---` and hand it over by pointer to be filled.
 Csg_Set :: struct {
-	pieces: [CSG_MAX]Csg_Piece,
 	count:  int,
+	pieces: [CSG_MAX]Csg_Piece,
 }
 
 @(private)
@@ -29,60 +31,51 @@ set_add :: proc(set: ^Csg_Set, p: Csg_Piece) {
 }
 
 @(private)
-plane_half :: proc(sh: Flat_Shape, r: Ray, index: int) -> Csg_Set {
-	lr := to_local(sh, r)
+set_copy :: proc(to, from: ^Csg_Set) {
+	to.count = from.count
+	copy(to.pieces[:from.count], from.pieces[:from.count])
+}
+
+@(private)
+plane_half :: proc(sh: ^Flat_Shape, r: Ray, index: int, set: ^Csg_Set) {
+	lr := to_local(sh^, r)
 	n := normalize_or(mul4(sh.rot, div3({0, 1, 0}, sh.scale)), {0, 1, 0})
-	set: Csg_Set
 	if abs(lr.dir.y) < 1e-8 {
 		if lr.origin.y <= 0 {
-			set_add(&set, Csg_Piece{t0 = -INF, t1 = INF, s0 = index, s1 = index})
+			set_add(set, Csg_Piece{t0 = -INF, t1 = INF, s0 = index, s1 = index})
 		}
-		return set
+		return
 	}
 	t := -lr.origin.y / lr.dir.y
 	if lr.dir.y > 0 {
-		set_add(&set, Csg_Piece{t0 = -INF, t1 = t, n1 = n, s0 = index, s1 = index})
+		set_add(set, Csg_Piece{t0 = -INF, t1 = t, n1 = n, s0 = index, s1 = index})
 	} else {
-		set_add(&set, Csg_Piece{t0 = t, t1 = INF, n0 = n, s0 = index, s1 = index})
+		set_add(set, Csg_Piece{t0 = t, t1 = INF, n0 = n, s0 = index, s1 = index})
 	}
-	return set
 }
 
+// Fill the set of a leaf shape and one ray.
 @(private)
-leaf_set :: proc(fs: ^Flat_Scene, index: int) -> Csg_Set {
-	sh := fs.nodes[index].shape
-	if sh.kind == .Plane do return plane_half(sh, Ray{}, index)
-	return {}
-}
-
-// Build the set for a leaf shape and one ray.
-@(private)
-leaf_ray_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
-	sh := fs.nodes[index].shape
-	if sh.kind == .Plane do return plane_half(sh, r, index)
-	set: Csg_Set
+leaf_ray_set :: proc(fs: ^Flat_Scene, index: int, r: Ray, set: ^Csg_Set) {
+	set.count = 0
+	add :: proc(set: ^Csg_Set, sp: Span, index: int) {
+		if sp.ok do set_add(set, Csg_Piece{t0 = sp.t0, t1 = sp.t1, n0 = sp.n0, n1 = sp.n1, s0 = index, s1 = index})
+	}
+	sh := &fs.nodes[index].shape
 	switch sh.kind {
-	case .Sphere:
-		sp := span_sphere(sh, r)
-		if sp.ok do set_add(&set, Csg_Piece{t0 = sp.t0, t1 = sp.t1, n0 = sp.n0, n1 = sp.n1, s0 = index, s1 = index})
-	case .Box:
-		sp := span_box(sh, r)
-		if sp.ok do set_add(&set, Csg_Piece{t0 = sp.t0, t1 = sp.t1, n0 = sp.n0, n1 = sp.n1, s0 = index, s1 = index})
-	case .Cylinder:
-		sp := span_cylinder(sh, r)
-		if sp.ok do set_add(&set, Csg_Piece{t0 = sp.t0, t1 = sp.t1, n0 = sp.n0, n1 = sp.n1, s0 = index, s1 = index})
-	case .Cone:
-		sp := span_cone(sh, r)
-		if sp.ok do set_add(&set, Csg_Piece{t0 = sp.t0, t1 = sp.t1, n0 = sp.n0, n1 = sp.n1, s0 = index, s1 = index})
+	case .Plane:    plane_half(sh, r, index, set)
+	case .Sphere:   add(set, span_sphere(sh^, r), index)
+	case .Box:      add(set, span_box(sh^, r), index)
+	case .Cylinder: add(set, span_cylinder(sh^, r), index)
+	case .Cone:     add(set, span_cone(sh^, r), index)
 	case .Torus:
-		sp := span_torus(sh, r)
-		if sp.a.ok do set_add(&set, Csg_Piece{t0 = sp.a.t0, t1 = sp.a.t1, n0 = sp.a.n0, n1 = sp.a.n1, s0 = index, s1 = index})
-		if sp.two do set_add(&set, Csg_Piece{t0 = sp.b.t0, t1 = sp.b.t1, n0 = sp.b.n0, n1 = sp.b.n1, s0 = index, s1 = index})
+		sp := span_torus(sh^, r)
+		add(set, sp.a, index)
+		if sp.two do set_add(set, Csg_Piece{t0 = sp.b.t0, t1 = sp.b.t1, n0 = sp.b.n0, n1 = sp.b.n1, s0 = index, s1 = index})
 	case .Mesh:
 		// Meshes are not CSG operands; a mesh node is skipped by build_csg_node.
-	case .Plane, .Heightfield:
+	case .Heightfield:
 	}
-	return set
 }
 
 @(private)
@@ -96,17 +89,17 @@ sort_set :: proc(set: ^Csg_Set) {
 	}
 }
 
+// Each of these three leaves its result in a.
 @(private)
-union_sets :: proc(a, b: Csg_Set) -> Csg_Set {
-	out: Csg_Set
-	all: Csg_Set
-	for i in 0 ..< a.count do set_add(&all, a.pieces[i])
-	for i in 0 ..< b.count do set_add(&all, b.pieces[i])
-	sort_set(&all)
-	if all.count == 0 do return out
-	cur := all.pieces[0]
-	for i in 1 ..< all.count {
-		p := all.pieces[i]
+union_sets :: proc(a, b: ^Csg_Set) {
+	for i in 0 ..< b.count do set_add(a, b.pieces[i])
+	sort_set(a)
+	count := a.count
+	if count == 0 do return
+	a.count = 0   // written over from the front: never past the piece being read
+	cur := a.pieces[0]
+	for i in 1 ..< count {
+		p := a.pieces[i]
 		if p.t0 <= cur.t1 {
 			if p.t1 > cur.t1 {
 				cur.t1 = p.t1
@@ -114,93 +107,103 @@ union_sets :: proc(a, b: Csg_Set) -> Csg_Set {
 				cur.s1 = p.s1
 			}
 		} else {
-			set_add(&out, cur)
+			set_add(a, cur)
 			cur = p
 		}
 	}
-	set_add(&out, cur)
-	return out
+	set_add(a, cur)
 }
 
 @(private)
-intersect_sets :: proc(a, b: Csg_Set) -> Csg_Set {
-	out: Csg_Set
-	for i in 0 ..< a.count {
-		for j in 0 ..< b.count {
-			t0 := max(a.pieces[i].t0, b.pieces[j].t0)
-			t1 := min(a.pieces[i].t1, b.pieces[j].t1)
+intersect_sets :: proc(a, b: ^Csg_Set) {
+	from: Csg_Set = ---
+	set_copy(&from, a)
+	a.count = 0
+	for &pa in from.pieces[:from.count] {
+		for &pb in b.pieces[:b.count] {
+			t0 := max(pa.t0, pb.t0)
+			t1 := min(pa.t1, pb.t1)
 			if t0 >= t1 do continue
 			p: Csg_Piece
 			p.t0, p.t1 = t0, t1
-			if a.pieces[i].t0 >= b.pieces[j].t0 {
-				p.n0, p.s0 = a.pieces[i].n0, a.pieces[i].s0
+			if pa.t0 >= pb.t0 {
+				p.n0, p.s0 = pa.n0, pa.s0
 			} else {
-				p.n0, p.s0 = b.pieces[j].n0, b.pieces[j].s0
+				p.n0, p.s0 = pb.n0, pb.s0
 			}
-			if a.pieces[i].t1 <= b.pieces[j].t1 {
-				p.n1, p.s1 = a.pieces[i].n1, a.pieces[i].s1
+			if pa.t1 <= pb.t1 {
+				p.n1, p.s1 = pa.n1, pa.s1
 			} else {
-				p.n1, p.s1 = b.pieces[j].n1, b.pieces[j].s1
+				p.n1, p.s1 = pb.n1, pb.s1
 			}
-			set_add(&out, p)
+			set_add(a, p)
 		}
 	}
-	return out
 }
 
 @(private)
-subtract_sets :: proc(a, b: Csg_Set) -> Csg_Set {
-	out: Csg_Set
-	for i in 0 ..< a.count {
-		work: Csg_Set
-		set_add(&work, a.pieces[i])
-		for j in 0 ..< b.count {
-			next: Csg_Set
-			bp := b.pieces[j]
-			for k in 0 ..< work.count {
-				p := work.pieces[k]
+subtract_sets :: proc(a, b: ^Csg_Set) {
+	if b.count == 0 do return
+	from: Csg_Set = ---
+	set_copy(&from, a)
+	a.count = 0
+	buffers: [2]Csg_Set = ---
+	for i in 0 ..< from.count {
+		work, next := &buffers[0], &buffers[1]
+		work.count = 0
+		set_add(work, from.pieces[i])
+		for &bp in b.pieces[:b.count] {
+			next.count = 0
+			for &p in work.pieces[:work.count] {
 				if bp.t1 <= p.t0 || bp.t0 >= p.t1 {
-					set_add(&next, p)
+					set_add(next, p)
 					continue
 				}
 				if p.t0 < bp.t0 {
-					set_add(&next, Csg_Piece{t0 = p.t0, t1 = min(bp.t0, p.t1), n0 = p.n0, n1 = -bp.n0, s0 = p.s0, s1 = bp.s0})
+					set_add(next, Csg_Piece{t0 = p.t0, t1 = min(bp.t0, p.t1), n0 = p.n0, n1 = -bp.n0, s0 = p.s0, s1 = bp.s0})
 				}
 				if bp.t1 < p.t1 {
-					set_add(&next, Csg_Piece{t0 = max(bp.t1, p.t0), t1 = p.t1, n0 = -bp.n1, n1 = p.n1, s0 = bp.s1, s1 = p.s1})
+					set_add(next, Csg_Piece{t0 = max(bp.t1, p.t0), t1 = p.t1, n0 = -bp.n1, n1 = p.n1, s0 = bp.s1, s1 = p.s1})
 				}
 			}
-			work = next
+			work, next = next, work
 		}
-		for k in 0 ..< work.count do set_add(&out, work.pieces[k])
+		for k in 0 ..< work.count do set_add(a, work.pieces[k])
 	}
-	return out
 }
 
 @(private)
-csg_set :: proc(fs: ^Flat_Scene, index: int, r: Ray) -> Csg_Set {
-	node := fs.nodes[index]
-	if node.op == .Leaf do return leaf_ray_set(fs, index, r)
-	if node.child_count == 0 do return {}
-	acc := csg_set(fs, node.children[0], r)
+csg_set :: proc(fs: ^Flat_Scene, index: int, r: Ray, set: ^Csg_Set) {
+	node := &fs.nodes[index]
+	if node.op == .Leaf {
+		leaf_ray_set(fs, index, r, set)
+		return
+	}
+	set.count = 0
+	if node.child_count == 0 do return
+	csg_set(fs, node.children[0], r, set)
 	for k in 1 ..< node.child_count {
-		if !fs.nodes[node.children[k]].infinite && !aabb_hit(fs.nodes[node.children[k]].bounds, r, INF) do continue
-		child := csg_set(fs, node.children[k], r)
+		if !fs.nodes[node.children[k]].infinite && !aabb_hit(fs.nodes[node.children[k]].bounds, r, INF) {
+			if node.op != .Intersection do continue
+			set.count = 0   // nothing is in both
+			return
+		}
+		child: Csg_Set = ---
+		csg_set(fs, node.children[k], r, &child)
 		switch node.op {
-		case .Union:        acc = union_sets(acc, child)
-		case .Intersection: acc = intersect_sets(acc, child)
-		case .Difference:   acc = subtract_sets(acc, child)
+		case .Union:        union_sets(set, &child)
+		case .Intersection: intersect_sets(set, &child)
+		case .Difference:   subtract_sets(set, &child)
 		case .Leaf:
 		}
 	}
-	return acc
 }
 
 @(private)
 csg_consider :: proc(fs: ^Flat_Scene, root: int, r: Ray, t_min: f32, best: ^f32, best_n: ^Vec3, shape_index: ^int) {
-	set := csg_set(fs, root, r)
-	for i in 0 ..< set.count {
-		p := set.pieces[i]
+	set: Csg_Set = ---
+	csg_set(fs, root, r, &set)
+	for &p in set.pieces[:set.count] {
 		t := f32(INF)
 		n: Vec3
 		si := -1

@@ -5,6 +5,7 @@ package tests
 import "core:math"
 import "core:math/linalg"
 import "core:strings"
+import "core:slice"
 import "core:testing"
 import "core:time"
 import "src:maths"
@@ -2186,4 +2187,95 @@ a_lopsided_tree_still_finds_everything :: proc(t: ^testing.T) {
 	}
 	_, ok := trace.hit_scene(&s, {{-1, 1, 0}, {0, -1, 0}})
 	testing.expect(t, ok, "the heap is hit")
+}
+
+@(test)
+random_booleans_are_hit_where_their_surface_is :: proc(t: ^testing.T) {
+	// Trees of balls. Along a ray the inside can only change where it crosses a ball, so the first
+	// crossing with inside on one side only is the answer, whatever way the pieces are kept.
+	Ball :: struct { id: scene.Node_ID, at: scene.Vec3, r: f32 }
+	Tree :: struct { op: scene.CSG_Op, balls: [3]Ball }
+	inside :: proc(trees: []Tree, ops: scene.CSG_Op, p: scene.Vec3) -> (all: bool) {
+		for tree, i in trees {
+			one: bool
+			for b, k in tree.balls {
+				d := p - b.at
+				join(&one, maths.dot(d, d) < b.r * b.r, tree.op, k == 0)
+			}
+			join(&all, one, ops, i == 0)
+		}
+		return
+	}
+	join :: proc(acc: ^bool, b: bool, op: scene.CSG_Op, first: bool) {
+		if first { acc^ = b; return }
+		switch op {
+		case .Union:        acc^ = acc^ || b
+		case .Difference:   acc^ = acc^ && !b
+		case .Intersection: acc^ = acc^ && b
+		}
+	}
+	rng := maths.rng_seed(11)
+	near :: proc(rng: ^maths.Rng, k: f32) -> scene.Vec3 { return scene.Vec3{maths.rng_f32(rng) - 0.5, maths.rng_f32(rng) - 0.5, maths.rng_f32(rng) - 0.5} * k }
+	met := 0
+	for round in 0 ..< 60 {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		grey := scene.add_material(&s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+		top_op := scene.CSG_Op(round % 3)
+		top := scene.add_node(&s, "Top", scene.Node_Kind(top_op), {}, grey)
+		trees: [3]Tree
+		for &tree, i in trees {
+			tree.op = scene.CSG_Op((round / 3 + i) % 3)
+			op := scene.add_node(&s, "Part", scene.Node_Kind(tree.op), {}, grey)
+			scene.find_node(&s, op).parent = top
+			for &b in tree.balls {
+				b.at, b.r = near(&rng, 1.4), 0.5 + 0.6 * maths.rng_f32(&rng)
+				b.id = scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = b.r}), b.at, grey)
+				scene.find_node(&s, b.id).parent = op
+			}
+		}
+		for _ in 0 ..< 12 {
+			from := maths.normalize(near(&rng, 1)) * 6
+			dir := maths.normalize(near(&rng, 1.5) - from)
+			cross: [18]f32
+			n := 0
+			for tree in trees do for b in tree.balls {
+				o := from - b.at
+				h := maths.dot(o, dir)
+				disc := h * h - maths.dot(o, o) + b.r * b.r
+				if disc <= 0 do continue
+				cross[n], cross[n + 1] = -h - math.sqrt(disc), -h + math.sqrt(disc)
+				n += 2
+			}
+			slice.sort(cross[:n])
+			close := false   // two crossings in one spot: which comes first is down to rounding
+			for k in 1 ..< n do if cross[k] - cross[k - 1] < 4e-3 do close = true
+			if close do continue
+			want := f32(-1)
+			for c in cross[:n] do if inside(trees[:], top_op, from + dir * (c + 1e-3)) { want = c; break }
+			h, ok := trace.hit_scene(&s, {from, dir})
+			testing.expectf(t, ok == (want >= 0) && (!ok || abs(h.t - want) < 1e-3), "round %d: hit %v at %v, the surface is at %v", round, ok, h.t, want)
+			if ok do met += 1
+		}
+	}
+	testing.expectf(t, met > 100, "enough of them met something: %d", met)
+}
+
+@(test)
+a_boolean_keeps_its_first_256_pieces :: proc(t: ^testing.T) {
+	// Balls in a row, looked at from the far end: the last one is seen first, up to the most a ray
+	// can hold; the ones over that are left out and nothing else changes.
+	for count in ([]int{255, 256, 257, 300}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		grey := scene.add_material(&s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+		row := scene.add_node(&s, "Row", scene.Node_Kind(scene.CSG_Op.Union), {}, grey)
+		for i in 0 ..< count {
+			id := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.4}), {f32(i) * 2, 0, 0}, grey)
+			scene.find_node(&s, id).parent = row
+		}
+		h, ok := trace.hit_scene(&s, {{1000, 0, 0}, {-1, 0, 0}})
+		want := 1000 - (f32(min(count, 256) - 1) * 2 + 0.4)
+		testing.expectf(t, ok && abs(h.t - want) < 1e-2, "%d balls: hit %v at %v, want %v", count, ok, h.t, want)
+	}
 }
