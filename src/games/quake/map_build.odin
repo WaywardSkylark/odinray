@@ -170,8 +170,9 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 					brush.texture = m.own.name
 					size = {max(m.own.size.x, 1), max(m.own.size.y, 1)}
 				}
-				// Half a tile over, the pattern's middle is at the world's; a finer tile covers as much.
+				// Half a tile over, a tile's middle is at the start; a finer tile covers as much.
 				brush.texture_shift = {f32(size.x), f32(size.y)} / 2
+				brush.start = to_quake(s.start)
 				brush.texture_scale = levels.material_texture_scale(m) * levels.MATERIAL_TILE_SIZE / [2]f32{f32(size.x), f32(size.y)}
 			}
 		}

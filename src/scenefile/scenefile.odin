@@ -281,6 +281,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 	if s.level != {} {   // Quake without Light with odinray, the default, writes nothing
 		keys := scene.LEVEL_GAME_KEYS
 		wstr(w, fmt.tprintf("level game %s bake %s", keys[clamp(s.level.game, 0, len(keys) - 1)], "on" if s.level.bake else "off"))
+		if s.level.shape_patterns do wstr(w, " patterns shape")
 		wline(w)
 	}
 	if s.triangle_budget != 0 {
@@ -1353,15 +1354,17 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "", keep := false) -> (o
 			case "game-light": tmp.render_mode = .Game_Light
 			case:            fail(&r, fmt.tprintf("unknown render mode \"%s\"", r.fields[1]))
 			}
-		case "level":   // level game q1|q2|q3|oa|ut99|ut2004 bake on|off
-			if !need(&r, 5) || !words(&r, 1, "game") || !words(&r, 3, "bake") do break
+		case "level":   // level game q1|q2|q3|oa|ut99|ut2004 bake on|off [patterns shape]
+			by_shape := len(r.fields) > 5
+			if !need(&r, 7 if by_shape else 5) || !words(&r, 1, "game") || !words(&r, 3, "bake") do break
+			if by_shape && (!words(&r, 5, "patterns") || !words(&r, 6, "shape")) do break
 			game := -1
 			for k, i in scene.LEVEL_GAME_KEYS do if k == r.fields[2] do game = i
 			if game < 0 {
 				fail(&r, fmt.tprintf("unknown level game \"%s\"", r.fields[2]))
 				break
 			}
-			tmp.level = {game = game, bake = r.fields[4] == "on"}
+			tmp.level = {game = game, bake = r.fields[4] == "on", shape_patterns = by_shape}
 		case "polygon":
 			if !need(&r, 3) || !words(&r, 1, "budget") do break
 			v := integer(&r, 2)

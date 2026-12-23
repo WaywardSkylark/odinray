@@ -88,7 +88,7 @@ make_prop :: proc(xf: scene.Transform, m: ^scene.Mesh, material: int, surface: s
 }
 
 // Where the material's picture lies on the prop's corners (temp allocator): laid from the world along
-// each face's main axis, at the size and from the middle a wall's pattern has, so they match. Quake's
+// each face's main axis, at the size and from the place a wall's pattern has, so they match. Quake's
 // games turn it the other way than Unreal on the walls that face along x.
 prop_corners :: proc(p: ^Prop, m: Material, quake: bool) -> [dynamic]scene.Mesh_Corner {
 	out := make([dynamic]scene.Mesh_Corner, len(p.mesh.corners), context.temp_allocator)
@@ -99,7 +99,7 @@ prop_corners :: proc(p: ^Prop, m: Material, quake: bool) -> [dynamic]scene.Mesh_
 		n := scene.mesh_face_direction(p.mesh, p.mesh.positions[:], f)
 		x, y, z := abs(n.x), abs(n.y), abs(n.z)
 		for &c in out[f.first:][:f.count] {
-			at := (p.mesh.positions[c.vertex] + p.middle) / tile
+			at := (p.mesh.positions[c.vertex] + p.middle - p.start) / tile
 			if y >= x && y >= z {
 				c.uv = {at.x, at.z}
 			} else if x >= z {

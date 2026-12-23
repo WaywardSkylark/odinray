@@ -710,3 +710,83 @@ a_models_pictures_lie_on_its_walls_in_quake :: proc(t: ^testing.T) {
 		for ok, i in seen do testing.expectf(t, ok, "%s: side %d is in the level", game, i)
 	}
 }
+
+// The Level drawer's Pattern per shape: each shape's pattern has a tile's middle at the shape's own middle, in
+// every game's level, on walls, on what is left of a floor's plane and on a model kept whole. Without it, at the scene's.
+@(test)
+patterns_start_at_each_shape_when_asked :: proc(t: ^testing.T) {
+	SCALE :: f32(0.35)
+	middles := [4]scene.Vec3{{0.13, 1.21, -0.37}, {2.29, 1.4, -0.11}, {-2.33, 1.17, 0.19}, {0.41, -0.09, 0.53}}   // two boxes, an open one, a plane
+	for shape in ([]bool{false, true}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		s.level.shape_patterns = shape
+		mat := scene.add_material(&s, {color = {1, 1, 0}, roughness = 1, pattern = {kind = .Checker, color_b = {0, 0, 1}, scale = SCALE}})
+		for at in middles[:2] do scene.add_node(&s, "Block", scene.Shape(scene.Box{size = {1.1, 0.9, 0.7}}), at, mat)
+		open := scene.mesh_box({1, 1, 1})
+		ordered_remove(&open.faces, 0)
+		_ = add_model_node(&s, "Open", open, middles[2])
+		scene.add_node(&s, "Ground", scene.Shape(scene.Plane{}), middles[3], mat)
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		for way in ([]string{"q1", "q2", "q3", "q3 in Valve's form", ".unr", ".ut2", "UT99 .t3d", "UT2004 .t3d"}) {
+			imp: levels.Imported_Level
+			ok: bool
+			summary, why: string
+			switch way {
+			case ".unr", ".ut2":
+				data: []u8
+				if way == ".unr" do data = unreal.write_unr(&l, "DM-Test")
+				else do data, _ = unreal.write_ut2(&l, "DM-Test")
+				imp, ok, why = unreal.read_map_level(data)
+			case "UT99 .t3d", "UT2004 .t3d":
+				game := quake.Item_Game.UT99 if way == "UT99 .t3d" else .UT2004
+				text := unreal.write_t3d(&l, game, "test")
+				defer delete(text)
+				imp, summary, ok, why = unreal.read_t3d_level(text, game)
+			case:
+				made: quake.Map_Result
+				switch way {
+				case "q1": made = quake.build_map(&l, "")
+				case "q2": made = quake2.build_map(&l)
+				case "q3": made = quake3.build_map(&l)
+				case:
+					form := quake3.q3_map_format()
+					form.valve = true
+					made = quake.build_map_with_format(&l, form)
+				}
+				defer delete(made.text)
+				imp, summary, ok, why = quake.read_map_level(transmute([]u8)made.text)
+			}
+			defer levels.destroy_imported_level(&imp)
+			defer delete(summary)
+			defer delete(why)
+			if !testing.expectf(t, ok, "%s: %s", way, why) do continue
+			seen: [4]int
+			for m in imp.models do for f in m.faces {
+				corners := m.corners[f.first:][:f.count]
+				a, b, c := m.positions[corners[0].vertex], m.positions[corners[1].vertex], m.positions[corners[2].vertex]
+				n := linalg.normalize0(linalg.cross(b - a, c - a))
+				which := -1
+				for q, i in middles {
+					// the fronts of the boxes, and the top of the plane
+					at, off := linalg.vector_dot(a, n), linalg.vector_dot(q, n)
+					if i == 3 {
+						if abs(n.y) > 0.999 && abs(a.y - q.y) < 2e-3 do which = i
+					} else if abs(n.z) > 0.999 && abs(abs(at - off) - (0.35 if i < 2 else 0.5)) < 2e-3 && a.z > q.z && abs(a.x - q.x) < 0.6 {
+						which = i
+					}
+				}
+				if which < 0 do continue
+				seen[which] += 1
+				start := middles[which] if shape else 0
+				for k in corners {
+					q := (m.positions[k.vertex] - start) / (2 * SCALE)
+					off := k.uv - ([2]f32{q.x, q.z if which == 3 else -q.y} + 0.5)
+					testing.expectf(t, linalg.length(off - linalg.round(off)) < 5e-3, "%s, shape %d, each its own %v: %v off at %v", way, which, shape, off, m.positions[k.vertex])
+				}
+			}
+			for count, i in seen do testing.expectf(t, count > 0 || i == 2 && way != ".ut2", "%s: shape %d is found", way, i)
+		}
+	}
+}

@@ -149,7 +149,7 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		m := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		brushes += 1
 		fmt.sbprintf(w, "Begin Actor Class=Brush Name=Brush%d\n    CsgOper=CSG_Add\n", brushes)
-		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, m.own.name if m.own.name != "" else tex_name(tex_base, solid.material, game), material_texels(m, game), texture_size(m, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0)
+		write_brush(w, &pool, fmt.tprintf("Model%d", brushes), faces, m.own.name if m.own.name != "" else tex_name(tex_base, solid.material, game), material_texels(m, game), texture_size(m, game), PF_NOT_SOLID if solid.surface == .No_Collision else 0, to_v3(to_unreal(solid.start, game)))
 		strings.write_string(w, "End Actor\n")
 	}
 
@@ -305,7 +305,7 @@ box_faces :: proc(lo, hi: scene.Vec3) -> [6]quake.Map_Source_Face {
 // A Brush block: the convex solid of faces (Unreal space, outward), one polygon per face, wound
 // so Unreal's normal ((v1 - v0) x (v2 - v0) summed) points out.
 @(private)
-write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: [2]f32, size: [2]int, flags := u32(0)) {
+write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces: []quake.Map_Source_Face, texture: string, texels: [2]f32, size: [2]int, flags := u32(0), start := V3{}) {
 	if flags != 0 do fmt.sbprintf(w, "    PolyFlags=%d\n", flags)
 	fmt.sbprintf(w, "    MainScale=(SheerAxis=SHEER_ZX)\n    PostScale=(SheerAxis=SHEER_ZX)\n    Begin Brush Name=%s\n       Begin PolyList\n", model)
 	verts := quake.map_brush_vertices(faces)
@@ -321,7 +321,7 @@ write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces:
 		if flags != 0 do fmt.sbprintf(w, " Flags=%d", flags)
 		strings.write_byte(w, '\n')
 		origin := poly[0]
-		if texels.x > 0 && texels.y > 0 do origin = to_f32(pattern_origin(to_v3(f.normal), to_v3(u * texels.x), to_v3(v * texels.y), to_v3(poly[0]), size))
+		if texels.x > 0 && texels.y > 0 do origin = to_f32(pattern_origin(to_v3(f.normal), to_v3(u * texels.x), to_v3(v * texels.y), to_v3(poly[0]), size, start))
 		tu, tv := u * texels.x, v * texels.y
 		if laid do origin, tu, tv = f.point, f.u_axis, f.v_axis
 		write_vector(w, "Origin  ", origin)
@@ -364,13 +364,13 @@ weld_polygon :: proc(poly: []scene.Vec3) -> []scene.Vec3 {
 	return out[:]
 }
 
-// Where a face's texture starts, for it to lie as if laid from the world's middle, a tile's middle there,
-// as in Quake's games: so walls side by side match. u and v are its axes in texels to a unit,
+// Where a face's texture starts, for it to lie as if laid from `start`, a tile's middle there, as in Quake's
+// games: from the world's middle walls side by side match. u and v are its axes in texels to a unit,
 // at is a point of the face; the start given is the one nearest to it, whole tiles being the same.
 @(private)
-pattern_origin :: proc(n, u, v, at: V3, size: [2]int) -> V3 {
+pattern_origin :: proc(n, u, v, at: V3, size: [2]int, start: V3) -> V3 {
 	w, h := f64(size.x), f64(size.y)
-	s, t := -w / 2 - dot3(at, u), -h / 2 - dot3(at, v)
+	s, t := -w / 2 - dot3(at - start, u), -h / 2 - dot3(at - start, v)
 	return plane_point(n, u, v, at, s - math.round(s / w) * w, t - math.round(t / h) * h)
 }
 

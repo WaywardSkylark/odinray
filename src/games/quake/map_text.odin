@@ -153,8 +153,12 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 		tex_shift := brush.texture_shift
 		tex_scale := brush.texture_scale if brush.texture_scale.x > 0 else 1
 		strings.write_byte(b, ' ')
+		across, down := base_axes(n)
+		if brush.start != {} {
+			from := [2]f32{maths.dot(brush.start, across), maths.dot(brush.start, down)} / tex_scale
+			for &x, k in tex_shift do x = math.mod(x - from[k], 2 * x)   // twice the shift is a whole tile
+		}
 		if format.valve {
-			across, down := base_axes(n)
 			if f.laid {
 				tex_shift, tex_scale = f.shift, 1 / [2]f32{maths.length(f.u), maths.length(f.v)}
 				across, down = f.u * tex_scale.x, f.v * tex_scale.y

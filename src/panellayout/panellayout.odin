@@ -252,28 +252,30 @@ LEVEL_GROUP_Y :: CONTENT_Y + 116
 LEVEL_ITEM_Y :: CONTENT_Y + 136         // the whole width: a game's own names are up to 19 letters
 LEVEL_ITEM_ADD_Y :: CONTENT_Y + 156
 // Export:
-LEVEL_LOOK_Y :: CONTENT_Y + 40           // Game look: glass as the chosen game shows it
-LEVEL_LIGHT_Y :: CONTENT_Y + 60          // Game light: an imported level in its own baked light
-LEVEL_FOLDER_Y :: CONTENT_Y + 81
+LEVEL_SWITCH_H :: 14                      // the three switches under the game
+LEVEL_LOOK_Y :: CONTENT_Y + 38           // Game look: glass as the chosen game shows it
+LEVEL_LIGHT_Y :: CONTENT_Y + 53          // Game light: an imported level in its own baked light
+LEVEL_PATTERN_Y :: CONTENT_Y + 68        // Pattern per shape: where exported patterns start
+LEVEL_FOLDER_Y :: CONTENT_Y + 83
 LEVEL_FOLDER_BTN_W :: 62
 LEVEL_FOLDER_PATH_Y :: LEVEL_FOLDER_Y + 5   // beside the Folder... button
-LEVEL_BAKE_Y :: CONTENT_Y + 102            // Light with odinray (Quake III Arena and OpenArena)
+LEVEL_BAKE_Y :: CONTENT_Y + 104            // Light with odinray (Quake III Arena and OpenArena)
 LEVEL_BAKE_H :: 16
-LEVEL_EXPORT_Y :: CONTENT_Y + 122
+LEVEL_EXPORT_Y :: CONTENT_Y + 124
 LEVEL_EXPORT_H :: 18
-LEVEL_STATUS_Y :: CONTENT_Y + 144
-LEVEL_DETAIL_Y :: CONTENT_Y + 154
+LEVEL_STATUS_Y :: CONTENT_Y + 146
+LEVEL_DETAIL_Y :: CONTENT_Y + 156
 // Things: the game surface for the selected plain shape, under the items.
 LEVEL_SURFACE_Y :: CONTENT_Y + 180
 LEVEL_SURFACE_H :: 18
 LEVEL_SURFACE_LABEL_Y :: LEVEL_SURFACE_Y + 5
 LEVEL_SURFACE_LABEL_W :: 46
 LEVEL_SURFACE_LABEL :: "Surface"
-LEVEL_PLAY_Y :: CONTENT_Y + 166
+LEVEL_PLAY_Y :: CONTENT_Y + 168
 LEVEL_PLAY_H :: 18
 LEVEL_ENGINE_BTN_W :: 62
-LEVEL_ENGINE_PATH_Y :: CONTENT_Y + 186
-LEVEL_PLAY_MESSAGE_Y :: CONTENT_Y + 198
+LEVEL_ENGINE_PATH_Y :: CONTENT_Y + 188
+LEVEL_PLAY_MESSAGE_Y :: CONTENT_Y + 200
 LEVEL_FOOT_Y :: LEVEL_PLAY_MESSAGE_Y
 
 // Paint tab rows: the "Painting on" card first, then the colour field, the brush-size buttons

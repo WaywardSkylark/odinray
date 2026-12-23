@@ -29,6 +29,16 @@ level_game_and_bake_round_trip_through_the_scene_file :: proc(t: ^testing.T) {
 	testing.expectf(t, ok, "reads back: %s", msg)
 	testing.expect_value(t, back.level, scene.Level_Settings{game = 2, bake = true})
 
+	testing.expect(t, !strings.contains(text, "patterns"), "patterns that go on, the default, write nothing")
+	s.level.shape_patterns = true
+	shaped := scenefile.write(&s)
+	defer delete(shaped)
+	third: scene.Scene
+	defer scene.destroy(&third)
+	ok, msg = scenefile.read(shaped, &third)
+	testing.expectf(t, ok, "reads back: %s", msg)
+	testing.expect_value(t, third.level, s.level)
+
 	s.level = {game = 3}
 	oa := scenefile.write(&s)
 	defer delete(oa)

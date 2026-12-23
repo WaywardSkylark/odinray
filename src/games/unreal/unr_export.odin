@@ -76,6 +76,7 @@ Unr_Brush :: struct {
 	flags: u32,
 	metal: bool,
 	size:  [2]int,   // its texture's, in texels; 0 is a tile's
+	start: V3,       // where its pattern starts
 	laid:  []Unr_Laid,   // each face's own picture, when it has any
 }
 
@@ -198,11 +199,11 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		decor := solid.surface == .No_Collision
 		if decor do flags = flags &~ PF_SEMISOLID | PF_NOT_SOLID
 		texels, size := material_texels(material, game), texture_size(material, game)
-		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material), size = size, laid = laid[:]}, texels, tex)
+		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material), size = size, start = to_v3(to_unreal(solid.start, game)), laid = laid[:]}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
-			p.surf = unr_surf(u, actor, i, p, texels, tex, size, flags)
+			p.surf = unr_surf(u, actor, i, p, texels, tex, size, flags, to_v3(to_unreal(solid.start, game)))
 			u.surfs[p.surf].solid = si
 			if size != levels.MATERIAL_TILE_SIZE do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(levels.material_texture_scale(material), game))   // as fine as on a 64-texel tile
 			if on := laid[i]; on.size != {} {
@@ -564,12 +565,12 @@ room_slab :: proc(lo, hi: V3, k: int) -> Csg_Brush {
 
 // A surface for face i of a brush actor, p being the face as seen from the air.
 @(private)
-unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: [2]f32, tex: int, size: [2]int, flags := u32(0)) -> int {
+unr_surf :: proc(u: ^Unr, actor, i: int, p: Csg_Poly, texels: [2]f32, tex: int, size: [2]int, flags := u32(0), start := V3{}) -> int {
 	n := p.plane.n
 	tu, tv := texture_axes(scene.Vec3{f32(n.x), f32(n.y), f32(n.z)})
 	au, av := to_v3(tu) * f64(texels.x), to_v3(tv) * f64(texels.y)
 	append(&u.surfs, Unr_Surf{
-		actor = actor, brush_poly = i, base = pattern_origin(n, au, av, p.pts[0], size), normal = n,
+		actor = actor, brush_poly = i, base = pattern_origin(n, au, av, p.pts[0], size, start), normal = n,
 		u = au, v = av, tex = tex, flags = flags, solid = -1,
 		size = size,
 	})
@@ -630,7 +631,7 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: [2]f32, tex: int) -> int {
 		tu, tv := texture_axes(scene.Vec3{f32(p.plane.n.x), f32(p.plane.n.y), f32(p.plane.n.z)})
 		au, av := to_v3(tu * texels.x), to_v3(tv * texels.y)
 		base := p.pts[0]
-		if texels.x > 0 && texels.y > 0 do base = pattern_origin(p.plane.n, au, av, base, b.size if b.size.x > 0 else levels.MATERIAL_TILE_SIZE)
+		if texels.x > 0 && texels.y > 0 do base = pattern_origin(p.plane.n, au, av, base, b.size if b.size.x > 0 else levels.MATERIAL_TILE_SIZE, b.start)
 		if b.metal do base, au, av = unr_metal_axes(p.plane, lo, hi)
 		tex := tex
 		if len(b.laid) > 0 && b.laid[i].size != {} do base, au, av, tex = b.laid[i].base, b.laid[i].u, b.laid[i].v, u.textures[b.laid[i].material]
