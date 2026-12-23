@@ -239,11 +239,17 @@ picture_read :: proc(name: string, max_side: int) -> (w, h, full_w, full_h: int,
 // When it can't be read, m is a plain box that keeps the name, so a scene saved again still has it.
 @(private = "file")
 model_read :: proc(name: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	m, ok, message = model_open(name)
+	if ok do return
+	at, _, known := ref_parts(name)
+	m = scene.mesh_box(scene.Vec3(CORES[at].model_units if known else 1))
+	m.source, m.saved = strings.clone(name), m.version
+	return
+}
+
+@(private = "file")
+model_open :: proc(name: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	at, path, known := ref_parts(name)
-	defer if !ok {
-		m = scene.mesh_box(scene.Vec3(CORES[at].model_units if known else 1))
-		m.source, m.saved = strings.clone(name), m.version
-	}
 	if !known do return {}, false, "it names a game odinray doesn't know"
 	if why := trouble(at); why != "" do return {}, false, why
 	made: scene.Mesh

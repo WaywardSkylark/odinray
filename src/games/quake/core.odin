@@ -124,7 +124,8 @@ each_miptex :: proc(data: []u8, ending: string, user: rawptr, got: proc(user: ra
 	if !ok do return
 	for i in 0 ..< header.lumps {
 		l := read_wad2_lump(data, i) or_continue
-		if l.kind != 'D' || l.compression != 0 || l.size < 40 do continue
+		// 'D' in Quake's own files; 'C' is what later tools, and odinray, write
+		if (l.kind != 'D' && l.kind != 'C') || l.compression != 0 || l.size < 40 do continue
 		b := data[l.offset:][:l.size]
 		m := Miptex_Info{name = l.name, width = int(read_le32(b, 16)), height = int(read_le32(b, 20))}
 		at := int(read_le32(b, 24))

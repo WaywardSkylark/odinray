@@ -77,7 +77,9 @@ core_path :: proc(file: string, p: ^Package, e: ^Export) -> string {
 
 @(private = "file")
 is_picture :: proc(p: ^Package, e: ^Export) -> bool {
-	return strings.has_suffix(strings.to_lower(export_class(p, e), context.temp_allocator), "texture")
+	class := strings.to_lower(export_class(p, e), context.temp_allocator)
+	// a scripted one is drawn while the game runs: there is no picture in the file
+	return strings.has_suffix(class, "texture") && class != "scriptedtexture" && class != "triggeredtexture"
 }
 
 @(private = "file")
