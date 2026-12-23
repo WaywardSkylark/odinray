@@ -199,18 +199,15 @@ shadow_direct :: proc(fs: ^Flat_Scene, r: Ray) -> bool {
 
 @(private)
 hit_copy :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
+	best, found := hit_plain(fs, r, t_min)
 	if fs.has_csg {
-		best, found := csg_hit(fs, r, t_min)
-		for sh in fs.shapes {
-			h, ok := hit_flat(sh, r, t_min)
-			if ok && (!found || h.t < best.t) {
-				best = h
-				best.node = sh.node
-				found = true
-			}
-		}
-		return best, found
+		if h, ok := csg_hit(fs, r, t_min, best.t if found else INF); ok do return h, true
 	}
+	return best, found
+}
+
+@(private)
+hit_plain :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 	if !fs.use_bvh do return hit_direct(fs, r, t_min)
 	best, found := hit_bvh(fs, r, t_min)
 	for sh in fs.planes {

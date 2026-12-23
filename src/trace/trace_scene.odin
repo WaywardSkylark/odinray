@@ -123,41 +123,26 @@ visible_node :: proc(s: ^scene.Scene, n: scene.Node) -> bool {
 	return true
 }
 
+// Whether the node is a boolean's operand: then the boolean draws it.
+@(private)
+in_boolean :: proc(s: ^scene.Scene, n: scene.Node) -> bool {
+	for up := n.parent; up != 0; {
+		p := scene.find_node(s, up)
+		if p == nil do break
+		if _, is_op := p.kind.(scene.CSG_Op); is_op && !p.reference do return true
+		up = p.parent
+	}
+	return false
+}
+
+// Every shape no boolean touches.
 @(private)
 flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 	out: [dynamic]Flat_Shape
 	for &n in s.nodes {
-		if !visible_node(s, n) do continue
+		if !visible_node(s, n) || in_boolean(s, n) do continue
 		if _, is_group := n.kind.(scene.Group); is_group do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op do continue
-		x := scene.node_world_xform(s, &n)
-		sh, ok := flat_shape_x(n, x, s)
-		if ok do append(&out, sh)
-	}
-	return out
-}
-
-@(private)
-flatten_meshes :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
-	out: [dynamic]Flat_Shape
-	for &n in s.nodes {
-		if !visible_node(s, n) do continue
-		shape, is_shape := n.kind.(scene.Shape)
-		if !is_shape do continue
-		if _, is_mesh := shape.(scene.Mesh_Ref); !is_mesh do continue
-		// Meshes are not boolean operands: skip a mesh parented under a CSG op
-		// rather than drawing it uncut inside the boolean.
-		in_boolean := false
-		for up := n.parent; up != 0; {
-			p := scene.find_node(s, up)
-			if p == nil do break
-			if _, is_op := p.kind.(scene.CSG_Op); is_op && !p.reference {
-				in_boolean = true
-				break
-			}
-			up = p.parent
-		}
-		if in_boolean do continue
 		x := scene.node_world_xform(s, &n)
 		sh, ok := flat_shape_x(n, x, s)
 		if ok do append(&out, sh)
@@ -265,36 +250,6 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 			snap.scene.csg_order = cb.order
 			snap.scene.csg_direct = cb.direct
 		}
-		snap.scene.use_bvh = false
-		mesh_shapes := flatten_meshes(s)
-		snap.scene.shapes = make([]Flat_Shape, len(mesh_shapes))
-		for sh, i in mesh_shapes do snap.scene.shapes[i] = sh
-		delete(mesh_shapes)
-		snap.scene.planes = nil
-		snap.scene.bvh = nil
-		snap.scene.order = nil
-		snap.scene.has_sun = false
-		if len(s.lights) > 0 {
-			snap.scene.has_sun = true
-			snap.scene.sun_dir = maths.normalize(s.lights[0].dir)
-			snap.scene.sun_color = s.lights[0].color
-		}
-		snap.scene.sky = s.sky
-		snapshot_sky_image(&snap.scene, s.sky)
-		snap.scene.camera = s.camera
-		for n in snap.scene.nodes {
-			if n.op != .Leaf do continue
-			if n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0 do snap.scene.has_emitters = true
-			if n.shape.transmission > 0 do snap.scene.has_glass = true
-		}
-		for sh in snap.scene.shapes {
-			if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
-			if sh.transmission > 0 do snap.scene.has_glass = true
-		}
-		apply_patterns(&snap.scene)
-		own_heightfields(&snap.scene, cache)
-		own_meshes(&snap.scene, s, mesh_cache)
-		return snap
 	}
 	if eff_bvh {
 		snap.scene.shapes = make([]Flat_Shape, bounded)
@@ -329,6 +284,11 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	for sh in snap.scene.planes {
 		if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do snap.scene.has_emitters = true
 		if sh.transmission > 0 do snap.scene.has_glass = true
+	}
+	for n in snap.scene.nodes {
+		if n.op != .Leaf do continue
+		if n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0 do snap.scene.has_emitters = true
+		if n.shape.transmission > 0 do snap.scene.has_glass = true
 	}
 	apply_patterns(&snap.scene)
 	own_heightfields(&snap.scene, cache)

@@ -2023,3 +2023,46 @@ an_empty_mesh_does_not_blank_the_render :: proc(t: ^testing.T) {
 	mid := out[16 * 32 + 16]
 	testing.expectf(t, (mid >> 16 & 255) > (mid & 255), "the middle pixel shows the red ball, got %x", mid)
 }
+
+@(test)
+a_boolean_leaves_the_other_shapes_as_they_are :: proc(t: ^testing.T) {
+	// Terrain once vanished from the raytraced picture when the scene had a boolean anywhere.
+	add_things :: proc(s: ^scene.Scene) {
+		m := scene.add_material(s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+		samples := make([]f32, 9 * 9)
+		for &v in samples do v = 1
+		scene.add_node(s, "Terrain", scene.Shape(scene.Heightfield{res = {9, 9}, samples = samples, size = {8, 1, 8}}), {0, 0, 0}, m)
+		for i in 0 ..< 6 do scene.add_node(s, "Ball", scene.Shape(scene.Sphere{radius = 0.4}), {f32(i) - 2.5, 2, 0}, m)
+		group := scene.add_node(s, "Group", scene.Group{}, {0, 0, 2}, m)
+		scene.add_node(s, "In group", scene.Shape(scene.Box{size = {1, 1, 1}}), {0, 2, 0}, m)
+		s.nodes[len(s.nodes) - 1].parent = group
+		scene.add_node(s, "Ground", scene.Shape(scene.Plane{}), {0, -1, 0}, m)
+	}
+	plain, cut: scene.Scene
+	defer scene.destroy(&plain)
+	defer scene.destroy(&cut)
+	add_things(&plain)
+	add_things(&cut)
+	// The boolean stands aside, in a group moved there: a block with a hole down the middle.
+	group := scene.add_node(&cut, "Moved", scene.Group{}, {20, 0, 0}, 0)
+	op := scene.add_node(&cut, "Cut", scene.CSG_Op.Difference, {0, 1, 0}, 0)
+	block := scene.add_node(&cut, "Block", scene.Shape(scene.Box{size = {2, 2, 2}}), {}, 0)
+	hole := scene.add_node(&cut, "Hole", scene.Shape(scene.Cylinder{radius = 0.5, height = 3}), {}, 0)
+	for &n in cut.nodes {
+		if n.id == op do n.parent = group
+		if n.id == block || n.id == hole do n.parent = op
+	}
+	down := scene.Vec3{0, -1, 0}
+	terrain := 0
+	for i in 0 ..< 60 {
+		from := scene.Vec3{f32(i % 12) - 5.5, 6, f32(i / 12) - 1.3}
+		a, aok := trace.hit_scene(&plain, {from, down})
+		b, bok := trace.hit_scene(&cut, {from, down})
+		testing.expectf(t, aok && bok && a.t == b.t && a.node == b.node && a.normal == b.normal && a.shadow_normal == b.shadow_normal, "from %v: %v at %v, with a boolean elsewhere %v at %v", from, a.node, a.t, b.node, b.t)
+		if a.node == 1 do terrain += 1
+	}
+	testing.expectf(t, terrain > 10, "some of them met the terrain: %d", terrain)
+	rim, _ := trace.hit_scene(&cut, {{20.8, 6, 0}, down})
+	through, _ := trace.hit_scene(&cut, {{20, 6, 0}, down})
+	testing.expectf(t, abs(rim.t - 4) < 1e-3 && abs(through.t - 7) < 1e-3, "the block is met at 4, through its hole the ground at 7: %v, %v", rim.t, through.t)
+}

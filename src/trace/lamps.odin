@@ -9,8 +9,8 @@ import "src:scene"
 @(private)
 direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u64) -> Vec3 {
 	count := 0
-	for sh in fs.shapes do if sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 do count += 1
-	for n in fs.nodes do if n.op == .Leaf && (n.shape.emission.x > 0 || n.shape.emission.y > 0 || n.shape.emission.z > 0) do count += 1
+	for &sh in fs.shapes do if glows(&sh) do count += 1
+	for &n in fs.nodes do if n.op == .Leaf && glows(&n.shape) do count += 1
 	if count == 0 do return {}
 	samples := max(1, fs.lamp_samples)
 	out := Vec3{}
@@ -19,31 +19,28 @@ direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u6
 }
 
 @(private)
+glows :: proc(sh: ^Flat_Shape) -> bool { return sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 }
+
+// The pick-th glowing thing, in the order direct_emitters counts them: the shapes, then the parts of booleans.
+@(private)
+emitter_at :: proc(fs: ^Flat_Scene, pick: int) -> Flat_Shape {
+	left := pick
+	for &sh in fs.shapes do if glows(&sh) {
+		if left == 0 do return sh
+		left -= 1
+	}
+	for &n in fs.nodes do if n.op == .Leaf && glows(&n.shape) {
+		if left == 0 do return n.shape
+		left -= 1
+	}
+	return {}
+}
+
+@(private)
 direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: int, sample: u64) -> Vec3 {
 	pick := int(maths.rng_f32(rng) * f32(count))
 	if pick >= count do pick = count - 1
-	index := 0
-	sh: Flat_Shape
-	for candidate in fs.shapes {
-		if candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0 {
-			if index == pick {
-				sh = candidate
-				break
-			}
-			index += 1
-		}
-	}
-	for n in fs.nodes {
-		if n.op != .Leaf do continue
-		candidate := n.shape
-		if candidate.emission.x > 0 || candidate.emission.y > 0 || candidate.emission.z > 0 {
-			if index == pick {
-				sh = candidate
-				break
-			}
-			index += 1
-		}
-	}
+	sh := emitter_at(fs, pick)
 
 	if sh.kind == .Sphere {
 		to := sh.center - p
@@ -276,6 +273,7 @@ same_emitter :: proc(a, b: Flat_Shape) -> bool {
 emitter_occluded :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32, emitter: Flat_Shape) -> bool {
 	// The scene BVH/CSG test knows every occluder. If the nearest hit is the emitter itself,
 	// it is not an occluder; compare its distance with a direct emitter hit.
+	count_ray(.Shadow)
 	h, ok := hit_copy(fs, Ray{o, d}, 1e-4)
 	if !ok || h.t >= distance - 1e-4 do return false
 	eh, eok := hit_flat(emitter, Ray{o, d}, 1e-4)
@@ -438,6 +436,7 @@ lamp_vis :: proc(fs: ^Flat_Scene, o, d: Vec3, distance: f32) -> Vec3 {
 	if fs.no_shadows do return vis
 	from, left := o, distance
 	for _ in 0 ..< 4 {
+		count_ray(.Shadow)
 		h, ok := hit_copy(fs, Ray{from, d}, 1e-4)
 		if !ok || h.t >= left - 1e-4 do return vis
 		if h.transmission <= 0 do return {}
