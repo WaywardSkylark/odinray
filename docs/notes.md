@@ -4,14 +4,13 @@ How odinray is built and why. The roadmap is in [roadmap.md](roadmap.md).
 
 ## Scope
 
-Scene building with primitives, booleans and terrain, plus a progressive CPU renderer that stays
-usable on a weak computer.
+Scene building with primitives, booleans and terrain, and a CPU raytracer that shows a picture at
+once and keeps improving it, usable on a weak computer.
 
-Polygon editing, rigging and texture painting; OBJ, glTF and the Quake model formats; then
-terrain and playable Quake levels.
+Polygon editing, rigging and texture painting; OBJ, glTF and the Quake model formats; playable levels
+for the Quake games, Unreal Tournament and UT2004.
 
-**Not doing:** a GPU renderer, mesh booleans, a node editor, a macro or scripting
-language in the scene file.
+**Not doing:** a GPU renderer, mesh booleans, a macro or scripting language in the scene file.
 
 ## Decisions
 
@@ -23,13 +22,14 @@ language in the scene file.
   Odin's own `core/` and `vendor/` folders are the reference to read before using a library call,
   because the language still changes monthly.
 - **Packages:** a folder is a package and packages can't import in a circle, so the compiler holds
-  the rule that the engine never touches the interface. The order is maths, then scene (with terrain),
-  then raster, trace, meshio and scenefile, then ui, then main. Only `platform` and `sound` import SDL. Project packages
-  are imported as `src:maths` and so on (`-collection:src=src` in `build.sh`).
+  the rule that the engine never touches the interface. The order is maths and terrain, then scene, then texture, then
+  raster, trace, paint, meshio, levels and scenefile, then main, which also draws the window with ui. Only
+  `platform` and `sound` import SDL. Project packages are imported as `src:maths` and so on (`-collection:src=src` in `build.sh`).
 - **Game support lives apart from the core.** Each game gets its own package under `src/games/`
-  (`quake`, `quake2` and `quake3` today). Formats, shader scripts, entity names and unit conversions stay there;
+  (`quake`, `quake2` and `quake3`, which OpenArena shares, and `unreal` for both Unreal games; `gamecore` is
+  what the Library asks of each). Formats, shader scripts, entity names and unit conversions stay there;
   their results reach the rest of the program as plain settings and meshes, worked out when a file
-  loads. The core packages (scene, raster, trace, texture, ui) never name a game. Level work goes in
+  loads. The core packages (scene, raster, trace, texture, ui) import none of them. Level work goes in
   its own `levels` package, which hands plain meshes to the rest of the program.
 - **Files stay small where they can.** A file that grows crowded is split by topic before more is
   added; `main.odin` is the exception still waiting for that.
@@ -45,7 +45,6 @@ language in the scene file.
 ## Known limits
 
 - The viewport keeps a linear copy of each texture at 16 bytes per texel.
-- A painted texture keeps a raw pointer into the scene.
-- glTF blend-mode transparency draws solid; an imported model has one colour.
+- An imported model gets one material; its groups keep their own pictures.
 - When painting starts on a model whose texture layout reuses one area on several faces (models made before 1.0.0, or imported that way), odinray lays the texture out again so every face has its own area, and carries the picture already on it across so it looks the same. Ctrl+Z puts the old layout back. The model's file is rewritten with the new layout when the scene is saved.
-- Settings (sounds, colours, the Level drawer's game folder and engine) are kept in `~/.local/share/odinray/odinray/settings.txt` on Linux and `%APPDATA%\odinray\odinray\settings.txt` on Windows. `tools/install-desktop.sh` puts the program in `~/.local/opt/odinray`.
+- Settings (everything on the Settings page) are kept in `~/.local/share/odinray/odinray/settings.txt` on Linux and `%APPDATA%\odinray\odinray\settings.txt` on Windows. `tools/install-desktop.sh` puts the program in `~/.local/opt/odinray`.

@@ -1,6 +1,7 @@
 # Roadmap: meshes, models and levels
 
-Polygon editing comes first, terrain second. Each part starts small and is built to carry more.
+What odinray set out to do, how far it is, and what may come next. Everything in the table is in the
+current release.
 
 ## Goals
 
@@ -11,6 +12,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 5. A late-90s, Y2K-era interface style, with its own palette and art.
 6. Playable levels for Quake, Quake II, Quake III Arena and OpenArena, modelled, lit and compiled
    in odinray.
+7. Playable maps for Unreal Tournament and UT2004.
 
 ## Design choices
 
@@ -34,7 +36,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | Step | What | State |
 |---|---|---|
 | 1 | Mesh type, OBJ read and write, mesh nodes in the scene file, `--import` | Done |
-| 2 | Both renderers draw meshes, measured up to 500,000 triangles | Done (viewport timing at 50,000 still to come) |
+| 2 | Both renderers draw meshes, measured up to 500,000 triangles | Done |
 | 3 | Edit mode: select points, edges and faces; move them; undo | Done |
 | 4 | First tools: extrude, inset, delete, split an edge, join points; make a mesh from a primitive | Done |
 | 5 | Saving an edited mesh; OBJ export from the window | Done |
@@ -43,14 +45,17 @@ Polygon editing comes first, terrain second. Each part starts small and is built
 | 8 | Textures on meshes in both renderers | Done |
 | 9 | Paint on the model | Done: Paint (in the Surface tab), brush mark, undo, painted pictures saved beside the scene |
 | 10 | Rigging: bones, weights, posing | Done: bones, automatic weights, weight brush, posing, glTF skins and animations |
-| 11 | Terrain sculpting, then Quake levels: Quake, Quake II, then Quake III and OpenArena | Done: terrain sculpting and settings; playable level export for all four games, with game items, jump pads, teleporters, curved patches, glass and bot navigation; Quake III lightmaps baked by odinray's own raytracer; the map compilers on Windows; opening compiled .bsp levels (also from inside .pak and .pk3 files) and .map files |
-| 12 | The interface: a late-90s look of its own (goal 5) | Done in 1.0.0: a toy-box layout with picture tools, a stamp tray and a helper; its own pixel font, icons, pointers and sounds; Sky and Mint colour schemes |
-| 13 | Unreal Tournament and UT2004 | Opening both games' maps from their packages (walls, textures, lights, static meshes, UT2004 terrain); `.t3d` maps both ways with pickups, jump pads and teleporters; maps written as `.unr` (UT99) and `.ut2` (UT2004), lit and textured, playable without UnrealEd, with paths for bots |
+| 11 | Terrain sculpting, then levels for Quake, Quake II, Quake III and OpenArena | Done: playable export for all four, with game items, jump pads, teleporters, curved walls, glass, models and bots; light baked by odinray's own raytracer for Quake III and OpenArena; the map compilers on Linux and Windows; opening `.bsp` levels (also inside `.pak` and `.pk3` files) and `.map` files |
+| 12 | The interface: a late-90s look of its own (goal 5) | Done in 1.0.0: a toy-box layout with picture tools, a stamp tray and a helper; its own pixel font, icons, pointers and sounds. In 1.5.0 the tools moved to the top, their settings to the right, and there are four looks: Pop, Plotter, Comet and Picnic |
+| 13 | Unreal Tournament and UT2004 | Done: opening both games' maps (walls, textures, lights, UT2004's static meshes and terrain); `.t3d` maps both ways; `.unr` and `.ut2` maps written ready to play, lit and textured, with glass, models, jump pads, teleporters and paths for bots |
+| 14 | Library and Build | Done: models, pictures, materials and scenes from your folders and from the games you own; copies, pipes, springs, stairs and smooth shapes that stay editable |
+| 15 | Safety | Done: autosave, recovery after a crash, opening damaged scene files, checking a model for faults |
 
 ## Next
 
-- Unreal: UT2004's `.ut2` maps, glass and metal, UT2004 terrain.
-- Other games through the same game/core split: Half-Life and Source games.
+Making what is there better comes before anything new. Ideas for later, not promised:
+
+- Other games: Half-Life and the Source games.
 
 ## Design notes
 
@@ -62,6 +67,7 @@ Polygon editing comes first, terrain second. Each part starts small and is built
   baking) by running the GPL map compilers that `tools/get-tools` fetches (qbsp, vis and light for
   Quake and Quake II, q3map2 and bspc for Quake III), so a level is playable in one step. Quake III levels also carry curved
   patches and lightmaps. Levels are tested in open-source engines.
+- **Unreal maps** need no compiler: odinray writes `.unr` and `.ut2` itself, light included.
 - **OpenArena** is its own target: a level made for it loads in OpenArena using only OpenArena's
   files.
 - **Game data** never goes in the repo or ships with odinray; tests that need a game's files skip

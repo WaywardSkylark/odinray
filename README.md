@@ -11,24 +11,33 @@ If it suits what you want to make, enjoy it.
 
 ## What it is good at
 
-- **Building with simple shapes:** spheres, boxes, tubes, cones, rings, booleans and sculpted hills,
-  dropped in with a click and changed by dragging.
+- **Building with simple shapes:** spheres, boxes, tubes, rings, cones, booleans and sculpted hills,
+  dropped in with a click and changed by dragging. **Build** makes rows and circles of copies, pipes,
+  springs and stairs from a few numbers you can change later.
 - **Rendering on any computer:** the raytracer runs on the processor and gets cleaner the longer it
-  runs, with soft shadows, glowing lamps, glass, metal and a painted sky.
-- **Models:** edit the shape of a mesh, paint straight onto it, give it bones and pose it. Opens and
-  saves OBJ, glTF, and the Quake model formats (MDL, MD2, MD3).
+  runs, with soft shadows, lamps, glass, metal and a painted sky, or a cartoon look.
+- **Models:** edit the shape of a mesh, paint straight onto it, give it bones, pose and animate it.
+  Opens and saves OBJ, glTF and the Quake model formats (MDL, MD2, MD3), and exports a rigged model
+  as a Quake III or OpenArena player.
 - **Quake levels:** turns a scene into a playable level for Quake, Quake II, Quake III Arena or
-  OpenArena, with player starts, weapons and pickups, curved surfaces, glass, bots for Quake III and
-  OpenArena, and lighting baked by odinray's own raytracer if you want it.
-- **Unreal Tournament maps:** opens Unreal Tournament and UT2004 maps to look at, light and render,
-  writes a scene as a `.t3d` map for either game's editor, and as a `.unr` or `.ut2` map that
-  plays as it is, lit and textured.
-- **Friendly to start with:** picture buttons, a helper that says what to do next, and a late-90s
-  look of its own.
+  OpenArena, with pickups, jump pads, teleporters, glass and your own models in it. Quake III and
+  OpenArena levels get bots, and odinray's own raytracer can light them.
+- **Unreal Tournament maps:** writes maps that play as they are for Unreal Tournament (`.unr`) and
+  UT2004 (`.ut2`), lit, textured and with paths for bots, and a `.t3d` for either game's editor.
+- **What you already have:** opens compiled levels and maps from all six games to look at, light and
+  render, and its **Library** finds models and pictures in your own folders and in the games you own.
+- **Friendly to start with:** picture buttons, a helper that says what to do next, autosave, and a
+  late-90s look of its own with four colour schemes.
 
 ## Getting it
 
-odinray is built from source:
+**Windows:** download `odinray-VERSION-windows-x64.zip` from the
+[latest release](https://github.com/WaywardSkylark/odinray/releases/latest), unzip it anywhere and
+run `odinray.exe`. The programs that compile Quake levels come with it.
+
+**Linux:** build it from source. There is no ready-made download.
+
+## Building from source
 
 1. Get the code: `git clone https://github.com/WaywardSkylark/odinray` and go into the folder.
 2. Install [Odin](https://odin-lang.org/docs/install/), the release named in `ODIN_VERSION`, and put
@@ -39,11 +48,11 @@ odinray is built from source:
      it to your application menu.
    - **Windows:** `build.bat`, then `odinray.exe`. SDL3 comes with Odin.
 
-Making game levels (**Export level** and **Game!**) also needs the map compilers, which are
-separate programs. `tools/get-tools.sh` (Linux) or
+Making levels for the Quake games (**Export level** and **Game!**) also needs the map compilers, which
+are separate programs. `tools/get-tools.sh` (Linux) or
 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` (Windows, from the odinray
 folder) fetches and builds them into `tools/bin`; [tools/README.md](tools/README.md) lists what
-that needs. Everything else works without them.
+that needs. Everything else works without them, Unreal maps too.
 
 `./build.sh test` (or `build.bat test`) runs the self-test. It fails if the tests take over ten minutes: one of them hangs.
 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-windows.ps1` writes

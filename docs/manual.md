@@ -2,7 +2,8 @@
 
 odinray is a small 3D modeler with a raytracer. You build a scene from simple shapes, paint and
 pose models, and it renders a picture of it that gets sharper the longer you leave it. It can
-also turn a scene into a level for Quake, Quake II, Quake III Arena or OpenArena.
+also turn a scene into a level for Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament
+(UT99) or UT2004.
 
 ## Getting started
 
@@ -58,7 +59,7 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
   along.
 - **Shortcuts** at the foot of the right panel include shapes in Add, material stamps and paint
-  colours in Surface, and render quality in Render. On a short screen, hover a material chip for its name.
+  colours in Surface, and render quality in Render. They show while the tray is open. On a short screen, hover a material chip for its name.
 - **Tray** at the bottom holds the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
@@ -186,7 +187,7 @@ folders, each with **Choose...** and **Default**, which goes back to beside the 
   player models in `Games/<game>/Models` (`Games/Quake III Arena/Maps`, for example), and OBJ
   files in `Models`. odinray makes these folders the first time it writes into them.
 
-Clear goes back to beside the scene. Both are remembered between sessions on this computer, not
+Both are remembered between sessions on this computer, not
 in the scene. If a chosen folder is gone, the export stops and says so rather than writing
 somewhere else. An export still only replaces files odinray made, in whichever folder it
 writes. Play finds the level where it was written, and the command line still takes its own
@@ -204,8 +205,6 @@ The drawer has:
 - **Import whole player**: shown when the file chosen last is a Quake III player's lower.md3,
   upper.md3 or head.md3: brings in all three joined, so playing the legs carries the body and
   head. Choosing one of those files in Import... already does this.
-
-Player starts, game items, the level room, jump pads and teleporters are in the **Level** drawer.
 - **Lamp**: a light two units above where the camera is looking, shown in the view as a wire bulb
   in its colour. It lights the render with soft shadows and the view too, and becomes a light in
   exported levels. Click the bulb to select it and drag to move it; set its light in Light > Lamps.
@@ -218,6 +217,8 @@ Player starts, game items, the level room, jump pads and teleporters are in the 
   undo step; **Cancel** or Esc leaves without making anything.
 - **Build...**: copies, smooth shapes, pipes, springs and stairs. See [Build](#build).
 - **Library...**: your folders of models, materials, pictures and scenes. See [Library](#library).
+
+Player starts, game items, the level room, jump pads and teleporters are in the **Level** drawer.
 
 ## Library
 
@@ -308,7 +309,7 @@ The Shape drawer moves, sizes and turns the selected thing.
   name, Esc cancels.
 - The ground is selected from the Things shelf, not by clicking it in the view, and has no Scale,
   Turn or Tilt. Player starts, jump pads, teleporters and arrivals have X, Y, Z and Turn only.
-- Clicking one part of a group, such as the Level room, selects the whole group. **Take apart**
+- Clicking one part of a group, such as the Level room, selects the whole group. **Ungroup**
   splits it into its parts.
 - **X**, **Y**, **Z**: drag left or right on the letter to move the thing along that axis; or click
   the letter or the number, type a new one and press Enter (Esc keeps the old one).
@@ -455,14 +456,14 @@ After **Extrude**, **Inset**, **Flip** or **Subdivide** on faces, pick other fac
 
 The Surface tool sets how the selected thing's outside looks. Its top line chooses one of three
 parts: **Material** (colour, shine and pattern), **Picture** (a picture on it, drawn or from a
-file, and tiles) and **Paint** (a brush on a model). The tray shows ready-made materials on
-Material, and the paint colours on Picture and Paint.
+file, and tiles) and **Paint** (a brush on a model). The foot of the right panel shows ready-made
+materials on Material, and the paint colours on Picture and Paint.
 
 ### Material
 
 - **Preset...**, or a stamp in the right panel, makes it a ready-made material. The list has plastic,
   rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint and lamp; the
-  tray holds Plastic, Rubber, Ceramic, Chrome, Gold, Copper, Glass, Car and Lamp.
+  stamps are Plastic, Rubber, Ceramic, Chrome, Gold, Copper, Glass, Car and Lamp.
 - **Hue** picks the colour round the rainbow, **Vivid** how strong it is,
   **Light** how bright.
 - **Matte** runs from polished (0) to dull (1), **Metal** makes it a metal, **Clear** makes it
@@ -529,14 +530,14 @@ before Places, Edit flat or Tiles (a picture on its material needs nothing).
   **Fit** shows all of it again. **Pencil** draws with the brush, **Line** draws a straight line
   from where you press to where you let go, **Fill** fills an area of one colour, and **Pick
   colour** takes a pixel's colour for the paint. They use the colour, brush size, **Soft** and **Opacity**
-  that the drawer shows while it is open (the same as the Paint part's), and the tray's colours. Every stroke shows on the model at once and is one undo step.
+  that the drawer shows while it is open (the same as the Paint part's), and the paint colours at the foot of the right panel. Every stroke shows on the model at once and is one undo step.
   **Repeat** shows the picture 3 by 3, to check that its edges meet without a seam;
   **Outlines** shows where the faces sit; **16 colours** and **256 colours** bring the picture
   down to that many. **Done** closes it.
 - **Tiles** textures a model from one small sheet of square tiles. Click a tile on the sheet,
   then click faces of the model (or drag across several): each face shows the whole tile.
   **Turn** and **Mirror** change the faces just done and the next ones; **Size** sets the tile to
-  8, 16 or 32 pixels. Drag on the big tile to draw its pixels in the paint colour (the tray's colours pick it). **Lay flat**
+  8, 16 or 32 pixels. Drag on the big tile to draw its pixels in the paint colour (the swatches at the foot of the right panel pick it). **Lay flat**
   spreads one tile over a stretch of faces: click where its top left, top right and bottom left
   corners go. **Load tile picture...** uses your own picture (8 to 256 pixels a side) as the
   sheet, and **16 colours** / **256 colours** bring the sheet down to that many.
@@ -603,7 +604,7 @@ The Light drawer has three parts, chosen with the buttons at its top: **Sun**, *
 How Render! makes the picture. **Render!** in the title bar (or R) traces it; Back, R or Esc stops
 a render at any point.
 
-- **Draft**, **Normal** and **Fine** choose the quality (the tray has them as stamps too): Draft
+- **Draft**, **Normal** and **Fine** choose the quality (they are stamps at the foot of the right panel too): Draft
   is fast and blocky, Normal is the usual picture, Fine takes about four times longer and cleans
   up lamp light.
 - **Size** chooses how big the render is: the same as the view, 2x or 4x the view, or 1280 x 720,
@@ -690,7 +691,7 @@ below for what goes in it.
   see **Export folders**) while you keep working. The drawer shows each step;
   **Cancel** stops it: a compiler is stopped at once, and odinray's own lighting step finishes
   first.
-  - Export only replaces files it made. If a `.map`, `.bsp`, `.wad`, `.aas` or `.pk3` with the
+  - Export only replaces files it made. If a `.map`, `.bsp`, `.wad`, `.aas`, `.pk3`, `.t3d`, `.unr` or `.ut2` with the
     scene's name is already there and odinray did not write it, the export stops and says so:
     save the scene under another name, or move that file. Levels exported by odinray 1.0 count as
     not its own once; delete or move their old `.map`.
@@ -734,7 +735,7 @@ odinray draws a picture at its own size, whatever that is. A game gets a materia
 when it can: a side the game can't take becomes the next smaller one it can, each pixel the average of what
 it covers, and the export's message says how many pictures were scaled down. A side under 64 becomes 64. The
 picture covers the same part of the wall at any size; a bigger one is only finer. A pattern without a picture
-is a 64 x 64 texture. A material made of nodes gets the size of its finest picture.
+is a 64 x 64 texture.
 
 In Quake and Quake II a side is also at most 128 times the picture's **Size** (128 at 1, 256 from 2 up),
 because these games cut their walls and store their light by the texel: finer ones make a big level more than they can load.
@@ -791,7 +792,8 @@ Each import is one undo step.
 
 ## Quake levels
 
-- Add a Player start from the Level drawer's Things; without one, the point the camera looks at is used.
+- Add a Player start from the Level drawer's Things; without one, the level starts where the camera
+  looks, or on the nearest floor with room for a player.
   Its Turn is the way the player faces.
 - Jump pads and teleporters are exported for every game, each with the arrival it points at. A
   Quake level you import does not bring its pads and teleporters back (an Unreal map does).
@@ -826,8 +828,8 @@ Each import is one undo step.
   become many-sided solids (12 around by 6 rings) and cylinders and cones 16-sided ones; Quake
   III Arena and OpenArena make them smooth curved surfaces instead, with a solid core so players
   can't slip through. Terrain becomes sloped blocks, at most 8 x 8 per terrain so the level stays
-  inside the games' limits. Tori, booleans, meshes and jump pads or
-  teleporters with no arrival are left out, with one message naming them.
+  inside the games' limits. Models go in as walls (see **Models** under Level). Rings (tori), booleans,
+  and jump pads or teleporters with no arrival are left out, with one message naming them.
 - Lights: a glowing shape becomes a light about as strong as it is in odinray's own render
   (the Level room's lamp comes out at 600). A glowing sphere becomes only its light; glowing
   boxes, cylinders and cones stay solid and put their light just outside. A Lamp becomes a light
@@ -892,7 +894,7 @@ UT2004. odinray does not play them: that happens in the game.
   destination, which faces the way the destination is turned.
 - Sizes: one odinray unit is 48 Unreal units in UT99 and 60 in UT2004, whose maps are 1.25 times
   bigger.
-- Textures are named, not written: `odinray_<name>_m0`, `_m1` and so on in UT99, and
+- In the `.t3d`, textures are named, not written: `odinray_<name>_m0`, `_m1` and so on in UT99, and
   `odinray_<name>.m0` (a package and a texture) in UT2004. Import textures with those names in
   UnrealEd, or replace them there.
 - Import... with a `.t3d` file brings the map in: each brush as a mesh, with its lights, player
@@ -959,7 +961,7 @@ A pickup a game doesn't have comes back as the one it was swapped for.
 - `./odinray myscene.odinray` opens a scene file.
 - `--save other.odinray` writes the scene to a file and exits (with `--shot` or `--level` it does
   those too, then exits).
-- `--import FILE` brings a model, a `.bsp` level, a `.map` or `.t3d` file or an archive entry
+- `--import FILE` brings a model, a `.bsp` level, a `.map`, `.t3d`, `.unr` or `.ut2` file or an archive entry
   (`archive.pk3:maps/x.bsp`) into the scene first.
 - `--shot picture.png` draws the scene to a PNG without opening a window. Add `--trace` to
   raytrace it, `--size 1280x720` to choose the size (640x360 if you don't say), `--panel` to
@@ -978,9 +980,9 @@ A pickup a game doesn't have comes back as the one it was swapped for.
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
 - `--palette pop`, `plotter`, `comet` or `picnic` chooses the look for this run. Old Sky and Mint settings open as Pop.
-- `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, or `ut99` and `ut2004` for an
-  Unreal `.t3d`) exports a level and exits; the
+- `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, `ut99` or `ut2004`, which
+  write the Unreal files named under **Unreal maps** beside `out`) exports a level and exits; the
   scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder
   (Quake and Quake II levels need it for their colours), and
   `--bake` lights a Quake III Arena or OpenArena level with odinray's raytracer.
-- An unknown option prints the list of options.
+- `--version` prints the version, and `--help` the list of all options.
