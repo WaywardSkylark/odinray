@@ -296,5 +296,5 @@ mesh_surface :: proc(sh: Flat_Shape, rng: ^maths.Rng) -> (hit: Hit, area: f32, o
 	hit.point = sh.center + mul4(sh.rot, p * sh.scale)
 	hit.normal = normalize_or(mul4(sh.rot, div3(n, sh.scale)), n)
 	hit.uv = uv
-	return hit, total * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+	return hit, total * stretch(sh, maths.cross(tri.v1 - tri.v0, tri.v2 - tri.v0)), true
 }

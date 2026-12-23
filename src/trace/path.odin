@@ -38,12 +38,17 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	if depth > 0 do count_ray(.Bounce)
 	h, ok := hit_copy(fs, r, 1e-4)
 	if !ok do return sky_color_at(fs, r.dir)
-	lamp := h.emission != {}   // a glow the lamps know of
 	graph_hit(fs, &h, rng)
 	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
-		if fs.bake && depth == 1 && lamp do return {}   // the bake's first ray: direct_emitters already counted it
 		return apply_haze(fs, h.emission, h.t)
 	}
+	return path_light(fs, r, h, rng, sample, depth, can_diffuse, seen)
+}
+
+// What the surface that the ray hit sends back; it doesn't glow itself.
+@(private)
+path_light :: proc(fs: ^Flat_Scene, r: Ray, h: Hit, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool, seen: ^Seen = nil) -> Vec3 {
+	h := h
 	h.color = pattern_color(h)
 
 	original_n := h.normal
