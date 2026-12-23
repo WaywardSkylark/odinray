@@ -629,6 +629,8 @@ below for what goes in it.
 
 - **Player start**: where the player begins in an exported level, placed on the ground where the
   camera is looking. Its Turn in the Shape drawer is the way it faces.
+  Without one, a level starts where the camera looks, or when something stands there, on the nearest
+  floor with room for a player.
 - **Level room**: a closed room (8 x 4 x 8 inside, about 256 x 128 x 256 Quake units) with a glowing
   ball for light and a player start, grouped so it moves as one: a quick start for a level. One undo step.
 - **Jump pad** and **Teleporter**: placed on the floor where the camera is looking, each with
