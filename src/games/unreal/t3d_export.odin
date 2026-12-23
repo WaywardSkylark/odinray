@@ -71,15 +71,21 @@ unreal_light :: proc(brightness: f32, game: quake.Item_Game) -> (bright, radius:
 	return
 }
 
+// The path a level's files share: out_path without its .bsp, .t3d, .unr or .ut2.
+level_base :: proc(out_path: string) -> string {
+	lower := strings.to_lower(out_path, context.temp_allocator)
+	for ending in ([]string{".bsp", ".t3d", ".unr", ".ut2"}) do if strings.has_suffix(lower, ending) do return out_path[:len(out_path) - 4]
+	return out_path
+}
+
 // Export a level as <stem>.t3d beside out_path (a .bsp, .t3d, .unr or .ut2 path), and as a map the
 // game plays without UnrealEd: <stem>.unr, or <stem>.ut2 lit by baker. On success message lists what was left out
 // ("" when nothing); either way the caller owns it.
 export_level :: proc(lvl: ^levels.Level, out_path: string, game: quake.Item_Game, baker := levels.Lightmap_Baker{}) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
-	base := out_path
-	lower := strings.to_lower(base, context.temp_allocator)
-	if strings.has_suffix(lower, ".t3d") || strings.has_suffix(lower, ".unr") || strings.has_suffix(lower, ".ut2") do base = base[:len(base) - 4]
-	out_dir, stem, out_ok, out_msg := quake.level_output(base)
+	named := out_path
+	if base := level_base(out_path); base != out_path do named = strings.concatenate({base, ".bsp"}, context.temp_allocator)   // else a folder called base is taken for the place
+	out_dir, stem, out_ok, out_msg := quake.level_output(named)
 	if !out_ok do return false, out_msg
 	path, _ := filepath.join({out_dir, strings.concatenate({stem, ".t3d"}, context.temp_allocator)}, context.temp_allocator)
 	if os.exists(path) {
