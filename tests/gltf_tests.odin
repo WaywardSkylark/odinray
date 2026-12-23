@@ -245,3 +245,15 @@ gltf_smooth_flags_survive_import_export_import :: proc(t: ^testing.T) {
 	for f in back2.faces do if f.smooth do smooth2 += 1
 	testing.expectf(t, smooth2 == 10 && len(back2.faces) == 12, "flags survive a second cycle: %d of %d smooth", smooth2, len(back2.faces))
 }
+
+@(test)
+gltf_says_how_metal_every_material_is :: proc(t: ^testing.T) {
+	box := scene.mesh_box({2, 2, 2})
+	defer scene.mesh_destroy(&box)
+	bare, ok, _ := meshio.write_glb(box)   // nothing known of its material
+	defer delete(bare)
+	testing.expect(t, ok && strings.contains(string(bare), `"metallicFactor":0,`) && strings.contains(string(bare), `"material":0`), "not metal, when nobody said so")
+	bytes, wok, _ := meshio.write_glb(box, scene.Vec3{1, 0, 0}, &meshio.Nodes_Bake{metal = 0.75, roughness = 0.25})
+	defer delete(bytes)
+	testing.expect(t, wok && strings.contains(string(bytes), `"metallicFactor":0.75,"roughnessFactor":0.25,"baseColorFactor":[1,0,0,1]`), "a plain material's own values")
+}

@@ -151,14 +151,14 @@ export_mesh_gltf :: proc(s: ^scene.Scene, m: ^scene.Mesh, n: ^scene.Node) -> str
 		return fmt.bprintf(edit_message_buf[:], "%s exists: pick Export > Model as glTF again to replace it", path)
 	}
 	export_armed = ""
-	color: Maybe(scene.Vec3)
 	ok: bool
 	message: string
 	if node_material(s, n) {
 		ok, message = meshio.save_glb_nodes(path, m^, s.materials[int(n.material)], scene.node_world_xform(s, n))
 	} else {
-		if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
-		ok, message = meshio.save_glb(path, m^, color)
+		plain := scene.Material{color = m.import_color if m.has_import_color else {1, 1, 1}, roughness = 1}
+		if int(n.material) >= 0 && int(n.material) < len(s.materials) do plain = s.materials[int(n.material)]
+		ok, message = meshio.save_glb(path, m^, plain.color, &meshio.Nodes_Bake{metal = plain.metal, roughness = plain.roughness})
 	}
 	if !ok do return fmt.bprintf(edit_message_buf[:], "COULD NOT WRITE %s: %s", path, message)
 	if message != "" do return fmt.bprintf(edit_message_buf[:], "wrote %s: %s", path, message)

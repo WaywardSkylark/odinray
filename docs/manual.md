@@ -130,7 +130,7 @@ first when there are unsaved changes. Esc or a click outside closes the menu.
 | Row | Writes |
 |-----|--------|
 | Model as OBJ | the selected model or plain shape as `<name>.obj` (as Save OBJ in edit mode) |
-| Model as glTF | the same as `<name>.glb`, in the thing's colour |
+| Model as glTF | the same as `<name>.glb`, with the thing's colour, metal and roughness |
 | Player | the selected rigged model as a Quake III or OpenArena player, as **Export player** in Rig |
 | Picture | what the picture shows, as F12 does |
 | Level | the level for the Level drawer's game, as **Export level** does |
