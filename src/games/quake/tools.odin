@@ -332,7 +332,8 @@ compile_bspc_aas :: proc(root, bsp_rel, aas_rel: string) -> (aas: []u8, ok: bool
 	aas_path, path_err := filepath.join({root, aas_rel}, context.temp_allocator)
 	if path_err != .None do return nil, false, fmt.aprintf("bad build folder %s", root)
 	_ = os.remove(aas_path)
-	args := [2]string{"-bsp2aas", bsp_rel}
+	// Else it goes by the sides it finds drawn: a model's have none, nor has any brush after q3map2 -meta.
+	args := [3]string{"-forcesidesvisible", "-bsp2aas", bsp_rel}
 	if tool_ok, tool_msg := run_tool(bspc, "bspc", args[:], root); !tool_ok do return nil, false, tool_msg
 	data, rerr := os.read_entire_file(aas_path, context.allocator)
 	if rerr != nil do return nil, false, fmt.aprintf("bspc did not write %s", aas_rel)
