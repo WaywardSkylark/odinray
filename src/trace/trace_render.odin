@@ -117,6 +117,7 @@ pass_task :: proc(task: thread.Task) {
 		i := sync.atomic_add(&job.next_tile, 1)
 		if i >= job.total do break
 		render_tile(job, snap, i)
+		count_flush()   // before the tile counts as done, so a finished pass has all its rays
 		sync.atomic_add(&job.tiles_done, 1)
 	}
 	sync.atomic_sub(&job.refs, 1)
@@ -143,6 +144,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jx := f32(x) + maths.rng_f32(&rng)
 				jy := f32(y) + maths.rng_f32(&rng)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				count_ray(.Camera)
 				snap.partial[y * snap.w + x] += radiance(fs, ray, &rng, u64(job.sample))
 				// The outline's id picture: the thing under the pixel's centre, found once.
 				// resolve may read a pixel while it is written; either value is a whole id.
@@ -172,6 +174,7 @@ render_tile :: proc(job: ^PassJob, snap: ^Snapshot, index: int) {
 				jx := f32(bx) + maths.rng_f32(&rng) * f32(bw)
 				jy := f32(by) + maths.rng_f32(&rng) * f32(bh)
 				ray := scene.camera_ray(fs.camera, jx / f32(snap.w), jy / f32(snap.h), aspect)
+				count_ray(.Camera)
 				c := radiance(fs, ray, &rng, u64(job.sample))
 				for yy in ry0 ..< ry1 {
 					for xx in rx0 ..< rx1 do snap.partial[yy * snap.w + xx] += c

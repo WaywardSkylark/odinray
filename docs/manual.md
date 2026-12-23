@@ -942,6 +942,14 @@ A pickup a game doesn't have comes back as the one it was swapped for.
 - `--profile` draws the scene along a fixed path (the first picture, one turn of the camera round it,
   and its first thing being moved), prints the same figures as the **Speed** box for each, and exits.
   `--size` chooses the picture size.
+- `--trace-bench` measures the raytracer: eight fixed scenes (or the ones you name), five runs of 30
+  seconds each. For each it prints the time to build, the time a pass takes, millions of rays a
+  second, and how far the picture is from a finished one after 1, 2, 5, 10 and 30 seconds, then the
+  same as JSON. The number to compare is the error at the same time. The first run makes the finished
+  pictures, about four minutes a scene, and keeps them in `trace-refs`; delete that folder when
+  scenes or the light change. `--runs 1 --seconds 5` is a quick look. Run it from odinray's own
+  folder, with nothing else going on: the last column is how many cores other programs used
+  (Linux only).
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
 - `--palette sky` or `--palette mint` chooses the panel colours for this run.

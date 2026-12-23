@@ -14,6 +14,7 @@ shadow_vis :: proc(fs: ^Flat_Scene, p, n: Vec3, eps: f32, dir: Vec3) -> Vec3 {
 	if fs.no_shadows do return vis
 	o := p + n * eps
 	for _ in 0 ..< 4 {
+		count_ray(.Shadow)
 		h, ok := hit_copy(fs, Ray{o, dir}, 1e-4)
 		if !ok do break
 		if h.transmission <= 0 do return {0, 0, 0}

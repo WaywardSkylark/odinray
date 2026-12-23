@@ -35,6 +35,7 @@ coat_reflection :: proc(h: Hit, d, n: Vec3, rng: ^maths.Rng) -> (dir: Vec3, F: f
 @(private)
 trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
 	if depth >= MAX_BOUNCES do return {}
+	if depth > 0 do count_ray(.Bounce)
 	h, ok := hit_copy(fs, r, 1e-4)
 	if !ok do return sky_color_at(fs, r.dir)
 	lamp := h.emission != {}   // a glow the lamps know of
@@ -147,7 +148,8 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 	out := Vec3{}
 	ray := r
 	cel := scene.cel_bands(fs.sky)
-	for _ in 0 ..< MAX_BOUNCES {
+	for bounce in 0 ..< MAX_BOUNCES {
+		if bounce > 0 do count_ray(.Bounce)
 		h, ok := hit_copy(fs, ray, 1e-4)
 		if !ok {
 			out += throughput * sky_color_at(fs, ray.dir)

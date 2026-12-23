@@ -54,6 +54,9 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --trace          with --shot: raytrace it instead of using the viewport
   --size WxH       the picture size (default 640x360); the window opens at twice this
   --profile        draw SCENE along a fixed camera path, print how long each part took, and exit
+  --trace-bench [SCENE...]  measure the raytracer on fixed scenes (or these), print a table and JSON, and exit
+  --runs N         with --trace-bench: how many times each scene is measured (default 5)
+  --seconds N      with --trace-bench: how long each time (default 30)
   --splash         with --shot: draw the startup splash
   --tab1           with --panel: show Surface's Material part
   --tab2           with --panel: show the Add tab
@@ -1393,6 +1396,9 @@ main :: proc() {
 	use_trace := false
 	with_panel := false
 	with_profile := false
+	with_bench := false
+	bench_runs, bench_seconds := 5, 30
+	bench_scenes := make([dynamic]string, context.temp_allocator)
 	shot_splash := false
 	palette_given := false   // --palette wins over the settings file
 	tab_asked := false       // a --tab choice opens the drawer even if it was folded
@@ -1408,6 +1414,17 @@ main :: proc() {
 			return
 		case "--profile":
 			with_profile = true
+		case "--trace-bench":
+			with_bench = true
+		case "--runs", "--seconds":
+			n, ok := strconv.parse_int(args[i + 1] if i + 1 < len(args) else "")
+			if !ok || n < 1 || n > 1000 {
+				fmt.eprintf("odinray: %s wants a number from 1 to 1000\n", args[i])
+				os.exit(2)
+			}
+			if args[i] == "--runs" do bench_runs = n
+			else do bench_seconds = n
+			i += 1
 		case "--trace":
 			use_trace = true
 		case "--draft":   // raytrace at half size: about four times faster, blockier
@@ -1499,7 +1516,9 @@ main :: proc() {
 				fmt.eprintf("odinray: unknown option %s\n%s", args[i], USAGE)
 				os.exit(2)
 			}
-			if scene_path == "" {
+			if with_bench {
+				append(&bench_scenes, args[i])
+			} else if scene_path == "" {
 				scene_path = args[i]
 			} else if level_game != "" && level_out == "" {
 				level_out = args[i]
@@ -1516,6 +1535,8 @@ main :: proc() {
 		set_game_folders(&settings, string(game_buf[:game_len]))
 		delete(path)
 	} else do set_game_folders(&{}, string(game_buf[:game_len]))
+
+	if with_bench do os.exit(0 if trace_bench(bench_scenes[:], w, h, quality, bench_runs, bench_seconds) else 1)
 
 	s: scene.Scene
 	start_notice: string   // what the scene file on the command line opened without
