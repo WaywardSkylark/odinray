@@ -140,7 +140,7 @@ ut2_lights :: proc(u: ^Unr, lvl: ^levels.Level) {
 		hue, sat := light_hue(l.color)
 		at := to_unreal(l.position, u.game)
 		o, actor := unr_actor(u, "Light", fmt.tprintf("Light%d", i), at)
-		append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 25 * (f64(radius) + 1), cone = -2})
+		append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 25 * (f64(radius) + 1), bright = f64(bright), cone = -2})
 		put_byte(w, o, "LightHue", hue)
 		put_byte(w, o, "LightSaturation", sat)
 		put_float(w, o, "LightBrightness", bright)
@@ -162,10 +162,11 @@ ut2_lights :: proc(u: ^Unr, lvl: ^levels.Level) {
 	lo, hi := lvl.lo, lvl.hi
 	at := to_unreal({(lo.x + hi.x) / 2, hi.y + WORLD_MARGIN / 2, (lo.z + hi.z) / 2}, u.game)
 	o, actor := unr_actor(u, "Sunlight", "Sunlight0", at, "Gameplay")
-	append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 4 * HALF_WORLD, cone = -2, sun = to_v3(maths.normalize(to_unreal_dir(lvl.sun.dir)))})   // reaches everywhere
+	bright := clamp(math.round(top * UT2_SUN_BRIGHT), 1, 255)
+	append(&u.lights, Unr_Light{actor = actor, at = to_v3(at), reach = 4 * HALF_WORLD, bright = f64(bright), cone = -2, sun = to_v3(maths.normalize(to_unreal_dir(lvl.sun.dir)))})   // reaches everywhere
 	put_byte(w, o, "LightHue", hue)
 	put_byte(w, o, "LightSaturation", sat)
-	put_float(w, o, "LightBrightness", clamp(math.round(top * UT2_SUN_BRIGHT), 1, 255))
+	put_float(w, o, "LightBrightness", bright)
 	aim(w, o, -lvl.sun.dir)
 	put_end(w, o)
 	append(&u.actors, actor)

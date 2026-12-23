@@ -17,6 +17,7 @@ Unr_Light :: struct {
 	actor: int,   // object reference of its actor
 	at:    V3,
 	reach: f64,
+	bright: f64,   // LightBrightness, for UT2004's models
 	aim:   V3,    // a spotlight's way (unit)
 	sun:   V3,    // the way to it (unit), for one so far that it is the same everywhere
 	cone:  f64,   // the cosine of its cone's half-angle; below -1 for a light all round
