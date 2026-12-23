@@ -19,7 +19,7 @@ PATH_CAP :: 1024
 
 Settings :: struct {
 	enabled: bool,
-	palette: [16]u8,   // "sky" or "mint"; empty means the default
+	palette: [16]u8,   // panel look key; empty means the default
 	palette_len: int,
 	game_folder: [PATH_CAP]u8,
 	game_folder_len: int,

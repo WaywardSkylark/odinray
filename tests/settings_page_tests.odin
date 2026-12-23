@@ -125,7 +125,7 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 		testing.expectf(t, c.labels_cut == 0, "%v: %q is cut", size, c.label_cut)
 		testing.expect(t, app.settings_page.scroll > 0, "the wheel goes down the list")
 
-		// Mint lies over the next row's own list button: the click picks it and does nothing else.
+		// Plotter lies over the next row's own list button: the click picks it and does nothing else.
 		press :: proc(c: ^ui.Context, x, y: int) {
 			for k in 0 ..< 3 {
 				c.pointer = {x = x, y = y, down = k == 0, pressed = k == 0, released = k == 1}
@@ -139,7 +139,7 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 		list_x := r.x + r.w - 12 - app.SETTINGS_DEFAULT_W - 60
 		press(&c, list_x, row)
 		press(&c, list_x, row + 9 + ui.ROW_H + ui.ROW_H / 2)
-		testing.expect(t, ui.current_palette() == 1 && c.open_id == 0, "Mint is picked, and no other list opens")
+		testing.expect(t, ui.current_palette() == 1 && c.open_id == 0, "Plotter is picked, and no other list opens")
 		app.set_palette_choice(0)
 		// The last list of a full page scrolls up to show whole.
 		app.settings_page.scroll = 0

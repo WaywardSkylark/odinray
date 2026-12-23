@@ -150,7 +150,7 @@ Type in **Search** to find a setting by its name or by what it is for; the list 
 group. **Default** at the end of a row puts that setting back as it was at first; it can be pressed
 only when the setting has been changed.
 
-- **Display and render**: the panels' **Colours**, Sky (the usual blue) or Mint (green), and the
+- **Display and render**: the panels' **Look** (Pop by default, Plotter, Comet or Picnic), and the
   **Render quality** and **Render size**, which are also in the Render drawer.
 - **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show, and
   the interface's **Sounds**.
@@ -963,7 +963,7 @@ A pickup a game doesn't have comes back as the one it was swapped for.
   (Linux only).
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
-- `--palette sky` or `--palette mint` chooses the panel colours for this run.
+- `--palette pop`, `plotter`, `comet` or `picnic` chooses the look for this run. Old Sky and Mint settings open as Pop.
 - `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, or `ut99` and `ut2004` for an
   Unreal `.t3d`) exports a level and exits; the
   scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder, and

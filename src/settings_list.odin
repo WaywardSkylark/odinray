@@ -41,8 +41,8 @@ Setting :: struct {
 }
 
 SETTINGS := [?]Setting{
-	{name = "Colours", help = "The colours of the panels. The view keeps its own.", group = .Display,
-		choices = {"Sky", "Mint"}, get = proc() -> int { return ui.current_palette() }, set = set_palette_choice},
+	{name = "Look", help = "Panel colours, buttons and spacing.", group = .Display,
+		choices = ui.PALETTE_NAMES[:], get = proc() -> int { return ui.current_palette() }, set = set_palette_choice},
 	{name = "Render quality", help = "Draft is quick and blocky, Fine is slow and clean.", group = .Display,
 		choices = {"Draft", "Normal", "Fine"}, standard = int(trace.Quality.Normal), get = proc() -> int { return int(quality) }, set = set_render_quality},
 	{name = "Render size", help = "How big Render! makes the picture. Bigger is slower.", group = .Display,

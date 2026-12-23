@@ -68,7 +68,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --tab8           with --panel: show Surface's Picture part
   --tab9           with --panel: show the Render tab
   --keys           with --panel: show the F1 keys help
-  --palette NAME   panel colours for this run: sky (the default) or mint
+  --palette NAME   panel look for this run: pop (default), plotter, comet or picnic
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
   --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), and OUT.unr or OUT.ut2 (ready to play), and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
@@ -120,13 +120,13 @@ play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Render tab
-FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Colours: Sky"}
+FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Look: Pop"}
 
 // The File menu's labels with the Sounds and Colours items showing the current settings.
 file_menu_labels :: proc(labels: ^[8]string) {
 	labels^ = FILE_MENU_LABELS
 	labels[6] = "Sounds: On" if sound.is_enabled() else "Sounds: Off"
-	labels[7] = "Colours: Mint" if ui.current_palette() == 1 else "Colours: Sky"
+	labels[7] = fmt.tprintf("Look: %s", ui.PALETTE_NAMES[ui.current_palette()])
 }
 
 // Paint tab brush settings and the stroke currently being dragged in the viewport.
@@ -1439,9 +1439,9 @@ main :: proc() {
 			with_panel = true
 		case "--splash":   // with --shot: draw the startup splash
 			shot_splash = true
-		case "--palette":   // the panel colours for this run: sky or mint
+		case "--palette":   // the panel look for this run
 			if i + 1 >= len(args) || ui.palette_index(args[i + 1]) < 0 {
-				fmt.eprintf("odinray: --palette needs sky or mint\n%s", USAGE)
+				fmt.eprintf("odinray: --palette needs a look name\n%s", USAGE)
 				os.exit(2)
 			}
 			i += 1
@@ -2243,7 +2243,7 @@ main :: proc() {
 				changed = true
 				status_at = {}
 			} else if plan.immediate.kind == .Next_Palette {
-				// The panel colours, Sky or Mint, kept in the settings file.
+				// The chosen look, kept in the settings file.
 				pick := (ui.current_palette() + 1) % len(ui.PALETTE_KEYS)
 				ui.set_palette(pick)
 				settings_path := sound.settings_path()

@@ -136,7 +136,7 @@ level_things_add_markers_and_the_games_items :: proc(t: ^testing.T) {
 	testing.expect(t, h.at == at + 1, "as one undo step")
 
 	// Both parts fit their words at 1280x720, in both colour schemes.
-	for palette in 0 ..< 2 {
+	for palette in 0 ..< len(ui.LOOKS) {
 		old := ui.current_palette()
 		ui.set_palette(palette)
 		defer ui.set_palette(old)

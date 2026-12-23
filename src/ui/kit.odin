@@ -7,7 +7,6 @@ import "core:math"
 
 import "core:fmt"
 import "core:strconv"
-import "core:strings"
 import "src:sound"
 
 Pointer :: struct {
@@ -100,60 +99,6 @@ Colors :: struct {
 	editing: u32,   // a field while you type in it
 }
 
-// The panel palette in use: Sky unless the settings file or --palette chooses Mint.
-COLORS := PALETTE_SKY
-
-PALETTE_SKY :: Colors{
-	// A bright late-90s edutainment palette of our own: pale blue desktop, chunky
-	// cornflower controls, orange selection and lemon hover.
-	background = 0x004FC8C0,
-	border     = 0x00103038,
-	text       = 0x00101820,
-	dim        = 0x00203840,
-	hover      = 0x00E8FF4F,
-	pressed    = 0x00FF4F9A,
-	accent     = 0x00FF8A00,
-	bevel_light = 0x00EFFFFF,
-	bevel_dark  = 0x00285058,
-	title       = 0x005A2A9A,
-	title_left  = 0x005A2A9A,
-	title_right = 0x00D02080,
-	title_text  = 0x00FFFFFF,
-	button      = 0x00FFD84F,
-	field       = 0x00FFF6D8,
-	key         = 0x00103040,
-	editing     = 0x00FFFFFF,
-}
-
-// Mint: green panels, peach buttons.
-PALETTE_MINT :: Colors{
-	background = 0x004CC890, border = 0x000A2018, text = 0x000A2018, dim = 0x000A2A1C,
-	hover = 0x00FFF07A, pressed = 0x00FF7FBF, accent = 0x00FF9A3A,
-	bevel_light = 0x00E0FFF0, bevel_dark = 0x00186A48,
-	title = 0x000A4A3A, title_left = 0x000A4A3A, title_right = 0x00B0381A, title_text = 0x00FFFFFF,
-	button = 0x00FFD0A0, field = 0x00F0FFF6, key = 0x000A2A1C, editing = 0x00FFFFFF,
-}
-
-PALETTES := [2]Colors{PALETTE_SKY, PALETTE_MINT}
-PALETTE_NAMES := [2]string{"Sky", "Mint"}
-PALETTE_KEYS := [2]string{"sky", "mint"}   // as written in the settings file and given to --palette
-
-// The palette named by key ("sky" or "mint", any case), or -1.
-palette_index :: proc(key: string) -> int {
-	for k, i in PALETTE_KEYS do if strings.equal_fold(k, key) do return i
-	return -1
-}
-
-set_palette :: proc(index: int) {
-	if index >= 0 && index < len(PALETTES) do COLORS = PALETTES[index]
-}
-
-// Which palette is in use, or 0 when COLORS has been changed by hand.
-current_palette :: proc() -> int {
-	for p, i in PALETTES do if p == COLORS do return i
-	return 0
-}
-
 ROW_H :: 11
 PAD :: 4
 
@@ -212,11 +157,13 @@ draw_bevel :: proc(c: ^Context, clip: Rect, r: Rect, face: u32, raised: bool) {
 	if !raised {
 		light, dark = dark, light
 	}
-	fill_at(c, clip, r.x, r.y, r.w, 2, light)
-	fill_at(c, clip, r.x, r.y, 2, r.h, light)
-	fill_at(c, clip, r.x, r.y + r.h - 2, r.w, 2, dark)
-	fill_at(c, clip, r.x + r.w - 2, r.y, 2, r.h, dark)
+	edge := current_look().bevel
+	fill_at(c, clip, r.x, r.y, r.w, edge, light)
+	fill_at(c, clip, r.x, r.y, edge, r.h, light)
+	fill_at(c, clip, r.x, r.y + r.h - edge, r.w, edge, dark)
+	fill_at(c, clip, r.x + r.w - edge, r.y, edge, r.h, dark)
 	draw_border(c, clip, r, COLORS.border)
+	face_finish(c, clip, r, face)
 }
 
 // A two-colour title bar: saturated purple to magenta, with a one-pixel lime seam.
@@ -231,7 +178,7 @@ draw_title_bar :: proc(c: ^Context, clip: Rect, r: Rect, title: string, text_y: 
 		col := u32(lr + (rr - lr) * t) << 16 | u32(lg + (rg - lg) * t) << 8 | u32(lb + (rb - lb) * t)
 		fill_at(c, clip, x0 + x, y0, 1, h, col)
 	}
-	fill_at(c, clip, x0, y0 + h - 1, w, 1, COLORS.hover)
+	title_edge(c, clip, {x0, y0, w, h})
 	if title == "" do return
 	tx := x0 + 2
 	if ic := icon_for("odinray"); ic != nil {

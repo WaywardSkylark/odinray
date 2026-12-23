@@ -210,9 +210,9 @@ budget_len: int
 panel_selected: scene.Node_ID
 TOP_BAR_SELECTED_FROM_PANEL :: scene.Node_ID(0xFFFFFFFF)
 
-TRIANGLE_WARNING_COLOR :: 0x00FF4F4F
+TRIANGLE_WARNING_COLOR :: 0x00FFEB8A
 
-// A triangle count's colour in the title bar: bright warning red past a live budget, normal
+// A triangle count's colour in the title bar: bright warning yellow past a live budget, normal
 // title text within it or when the budget is off.
 triangle_count_color :: proc(count, budget: int) -> u32 {
 	if budget > 0 && count > budget do return TRIANGLE_WARNING_COLOR
@@ -337,11 +337,13 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 
 // The tool column. While a shape is being edited the tools wait, greyed, with Shape chosen.
 draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
-	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
-	ui.fill_at(c, clip, 0, panellayout.TOP_H, panellayout.TOOL_W, bottom - panellayout.TOP_H, ui.COLORS.bevel_dark)
+	ui.backdrop(c, {0, panellayout.TOP_H, panellayout.TOOL_W, bottom - panellayout.TOP_H})
 	for name, i in panellayout.PANEL_TAB_NAMES {
 		r := panellayout.tool_rect(i)
+		inset := ui.current_look().gap - 3
+		r.x += inset
+		r.w -= 2*inset
 		if r.y + r.h > bottom do break
 		chosen := panellayout.TAB_SHAPE == i if editing else panel_tab == i
 		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], panellayout.PANEL_TAB_LABELS[i], chosen, enabled = !editing || chosen) {
@@ -532,11 +534,10 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	shown_hint := hint
 	if warning != "" do shown_hint = warning
 	defer if warning != "" do delete(warning, context.temp_allocator)
-	clip := ui.viewport(c)
 	ty := panellayout.tray_top(c.h, tray_open)
 	r := ui.Rect{0, ty, c.w, c.h - ty}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	ui.draw_bevel(c, clip, r, ui.COLORS.bevel_dark, true)
+	ui.backdrop(c, r)
 	// Its fold button, at the right end: v folds it to a strip, ^ on the strip brings it back.
 	fold := ui.Rect{c.w - 18, ty + 1, 14, 10} if !tray_open else ui.Rect{c.w - 18, ty + 3, 14, 12}
 	if ui.block_button(c, ID_TRAY_FOLD, fold, "^" if !tray_open else "v") do set_folds(drawer = drawer_open, tray = !tray_open, shelf = shelf_open)

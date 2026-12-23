@@ -109,11 +109,11 @@ palettes_are_named_and_kept_in_the_settings_file :: proc(t: ^testing.T) {
 	old := ui.COLORS
 	defer ui.COLORS = old
 	testing.expect_value(t, ui.palette_index("sky"), 0)
-	testing.expect_value(t, ui.palette_index("Mint"), 1)
+	testing.expect_value(t, ui.palette_index("Mint"), 0)
 	testing.expect_value(t, ui.palette_index("grape"), -1)
 	ui.set_palette(1)
 	testing.expect_value(t, ui.current_palette(), 1)
-	testing.expect(t, ui.COLORS.background != ui.PALETTE_SKY.background, "Mint changes the panel colour")
+	testing.expect(t, ui.COLORS.background != ui.LOOKS[0].wall, "Plotter changes the panel colour")
 	ui.set_palette(0)
 	testing.expect_value(t, ui.current_palette(), 0)
 
