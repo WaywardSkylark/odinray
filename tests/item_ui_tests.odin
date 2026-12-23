@@ -215,7 +215,8 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	testing.expect(t, node.xform.scale == scale_before, "item Scale is unchanged")
 	testing.expect(t, node.xform.rotation == rot_before, "item Turn and Tilt are unchanged")
 	testing.expectf(t, h.at == at_before, "those drags add no undo step, at %d", h.at)
-	c.open_id, c.overlay.active, c.modal = 0, false, false   // a press on the Kind row opened its list
+	ui.menu_close(&c)   // a press on the Kind row opened its list
+	ui.overlays(&c)     // the frame's end, as in the window: the button is up, so the click is over
 
 	// Delete uses remove_node and is undoable.
 	item_ui_clear_pointer(&c)

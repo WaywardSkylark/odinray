@@ -49,7 +49,7 @@ page_frame :: proc(p: ^Page, pointer: ui.Pointer) {
 	c := &p.c
 	c.pointer = pointer
 	c.over, p.hovered = false, false
-	names := []string{"One", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"}
+	names := []string{"The first of eight", "Two", "Three", "Four", "Five", "Six", "Seven", "Eight"}   // 88 high, wider than 80
 	under(p, 100)
 	switch p.kind {
 	case .Dropdown: p.choice = ui.dropdown(c, 7, 5, 5, 120, 18, names, p.choice)
@@ -89,7 +89,7 @@ an_open_list_has_the_pointer :: proc(t: ^testing.T) {
 		p.c = {framebuffer = fb, w = W, h = H}
 
 		// Rows (or the picker's square) over the button, the slider and the list.
-		for y in ([3]int{40, 81, 120}) {
+		for y in ([3]int{40, 81, 100}) {
 			page_open(&p)
 			testing.expectf(t, is_open(&p), "%v opens", kind)
 			page_frame(&p, {x = 80, y = y})
@@ -107,7 +107,7 @@ an_open_list_has_the_pointer :: proc(t: ^testing.T) {
 		}
 
 		// Outside: left or right, on each of the three, it only shuts.
-		for y in ([3]int{40, 81, 120}) do for right in ([2]bool{false, true}) {
+		for y in ([3]int{40, 81, 100}) do for right in ([2]bool{false, true}) {
 			page_open(&p)
 			choice, color := p.choice, p.color
 			page_frame(&p, {x = 220, y = y, wheel = -1})
