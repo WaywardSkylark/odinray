@@ -176,8 +176,9 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		for &p, i in b.polys {
 			p.surf = unr_surf(u, actor, i, p, texels, tex, flags)
 			u.surfs[p.surf].solid = si
-			u.surfs[p.surf].size = own_size(material)
-			if material.own.name != "" do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(material.own.scale, game))   // as fine as on a tile
+			size := texture_size(material, game)
+			u.surfs[p.surf].size = size
+			if size != levels.MATERIAL_TILE_SIZE do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(levels.material_texture_scale(material), game))   // as fine as on a 64-texel tile
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
 		if unr_shines(material) do for p in b.polys {
@@ -449,13 +450,14 @@ unr_metal_axes :: proc(plane: Bsp_Plane, lo, hi: V3) -> (base, u, v: V3) {
 @(private)
 unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Material) -> int {
 	if m.own.name != "" && !(w.ue2 && m.transmission > 0) do return unr_own_texture(w, m.own.name)
-	tile := levels.render_material_tile(m, levels.MATERIAL_TILE_SIZE)
+	size := levels.tile_size(m, UT2004_TILES if w.ue2 else UT99_TILES)
+	tile := levels.render_material_tile(m, size)
 	defer delete(tile)
 	if m.transmission > 0 {
 		opacity := quake3.q3_glass_opacity(m.transmission)
 		if w.ue2 {
 			for i := 3; i < len(tile); i += 4 do tile[i] = u8(math.round(255 * opacity))
-			pic := unr_texture(w, fmt.tprintf("%sPic", name), levels.MATERIAL_TILE_SIZE, tile, alpha = true)
+			pic := unr_texture(w, fmt.tprintf("%sPic", name), size, tile, alpha = true)
 			shader := pw_export(w, pw_class(w, "Engine", "Shader"), name, RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
 			o := pw_data(w, shader)
 			put_object(w, o, "Diffuse", unr_own_texture(w, m.own.name) if m.own.name != "" else pic)
@@ -466,7 +468,7 @@ unr_material_texture :: proc(w: ^Package_Writer, name: string, m: levels.Materia
 		for &b, i in tile do if i % 4 != 3 do b = u8(f32(b) * opacity)
 	}
 	if unr_shines(m) do unr_metal_tile(tile, levels.MATERIAL_TILE_SIZE)
-	return unr_texture(w, name, levels.MATERIAL_TILE_SIZE, tile)
+	return unr_texture(w, name, size, tile)
 }
 
 // "Package.Group.Name" as a texture of another package.

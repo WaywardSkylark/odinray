@@ -136,6 +136,7 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 
 q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
 	return quake.Map_Format{
+		tiles = Q3_TILES,
 		write_texture_name = q3_write_texture_name,
 		write_face_tail = q3_write_face_tail,
 		write_worldspawn_keys = q3_write_worldspawn_keys,

@@ -249,6 +249,10 @@ tex_name :: proc(base: string, material: int, game: quake.Item_Game) -> string {
 	return fmt.tprintf("%s%sm%d", base, sep, material)
 }
 
+// The sizes the textures can have.
+UT99_TILES :: levels.Tile_Rule{max = 256, powers = true}
+UT2004_TILES :: levels.Tile_Rule{max = 1024, powers = true}
+
 // A 64-texel tile spans 2 * scale odinray units, as on the other games' maps.
 @(private)
 texels_per_unit :: proc(scale: f32, game: quake.Item_Game) -> f32 {
@@ -258,13 +262,13 @@ texels_per_unit :: proc(scale: f32, game: quake.Item_Game) -> f32 {
 // The same along each side of a material's texture, which may be one of the game's own.
 @(private)
 material_texels :: proc(m: levels.Material, game: quake.Item_Game) -> [2]f32 {
-	size := own_size(m)
+	size := texture_size(m, game)
 	return texels_per_unit(levels.material_texture_scale(m), game) * [2]f32{f32(size.x), f32(size.y)} / levels.MATERIAL_TILE_SIZE
 }
 
 @(private)
-own_size :: proc(m: levels.Material) -> [2]int {
-	if m.own.name == "" do return levels.MATERIAL_TILE_SIZE
+texture_size :: proc(m: levels.Material, game: quake.Item_Game) -> [2]int {
+	if m.own.name == "" do return levels.tile_size(m, UT2004_TILES if game == .UT2004 else UT99_TILES)
 	return {max(m.own.size.x, 1), max(m.own.size.y, 1)}
 }
 

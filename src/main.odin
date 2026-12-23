@@ -347,7 +347,9 @@ export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, pr
 	ok, message = export_level_description(&lvl, game, out_path, game_dir, progress, baker)
 	if ok {
 		warning := export_marker_note(s, context.allocator)
-		for note in ([]string{levels.picture_note(&lvl, context.temp_allocator), levels.graph_note(&lvl, context.temp_allocator)}) do if note != "" {
+		rule: levels.Tile_Rule
+		for key, i in scene.LEVEL_GAME_KEYS do if key == game do rule = GAME_TEXTURES[i].tiles
+		for note in ([]string{levels.picture_note(&lvl, rule, context.temp_allocator), levels.graph_note(&lvl, rule, context.temp_allocator)}) do if note != "" {
 			both := combine_export_message(note, warning, context.temp_allocator)
 			delete(warning)
 			warning = strings.clone(both)

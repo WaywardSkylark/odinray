@@ -8,6 +8,7 @@ import "src:levels"
 
 Q1_MIPTEX_SIZE :: 64
 Q1_WAD_MIPTEX_NAME :: 16
+Q1_TILES :: levels.Tile_Rule{max = 256, dense = 2}
 
 WAD2_Header :: struct {
 	lumps:      int,
@@ -95,20 +96,20 @@ append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name
 	name_buf: [Q1_WAD_MIPTEX_NAME]u8
 	copy_lump_name(name_buf[:], name)
 	append(out, ..name_buf[:])
-	append_le32(out, Q1_MIPTEX_SIZE)
-	append_le32(out, Q1_MIPTEX_SIZE)
+	full := levels.tile_size(material, Q1_TILES)
+	append_le32(out, u32(full.x))
+	append_le32(out, u32(full.y))
 	offs: [4]u32
 	off := u32(40)
 	for level in 0 ..< 4 {
 		offs[level] = off
-		size := Q1_MIPTEX_SIZE >> uint(level)
-		off += u32(size * size)
+		off += u32((full.x >> uint(level)) * (full.y >> uint(level)))
 	}
 	for o in offs do append_le32(out, o)
 	for level in 0 ..< 4 {
-		size := Q1_MIPTEX_SIZE >> uint(level)
+		size := [2]int{full.x >> uint(level), full.y >> uint(level)}
 		tile := levels.render_material_tile(material, size)
-		for i in 0 ..< size * size {
+		for i in 0 ..< size.x * size.y {
 			append(out, palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal))
 		}
 		delete(tile)
@@ -117,7 +118,7 @@ append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name
 	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = size})
 }
 
-// One 64x64 miptex per level material (pattern tile or flat colour), plus the seal's "sky", in a WAD2 file.
+// One miptex per level material (its picture or pattern, or a flat colour), plus the seal's "sky", in a WAD2 file.
 build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	out: [dynamic]u8
 	entries: [dynamic]Wad_Entry

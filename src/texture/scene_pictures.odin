@@ -14,6 +14,7 @@ Scene_Picture :: struct {
 	bytes:    int,          // its pixels, without the view's own copies
 	uses:     int,          // things that show it
 	material: bool,         // on a material: a game gets it as a small tile
+	scales:   [2]f32,       // the smallest and the biggest size it has on materials
 	last:     scene.Node_ID,   // the thing counted last
 }
 
@@ -23,7 +24,7 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 	list := make([dynamic]Scene_Picture, context.temp_allocator)
 	by_name := make(map[string]int, context.temp_allocator)
 	by_tex := make(map[^Texture]int, context.temp_allocator)
-	add :: proc(list: ^[dynamic]Scene_Picture, by_name: ^map[string]int, by_tex: ^map[^Texture]int, name, path: string, node: scene.Node_ID, material := false) {
+	add :: proc(list: ^[dynamic]Scene_Picture, by_name: ^map[string]int, by_tex: ^map[^Texture]int, name, path: string, node: scene.Node_ID, scale := f32(0)) {
 		if name == "" do return
 		at, known := by_name[name]
 		if !known {
@@ -48,7 +49,10 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 			by_name[name] = at
 		}
 		p := &list[at]
-		p.material |= material
+		if scale > 0 {
+			p.scales = {min(p.scales[0], scale), max(p.scales[1], scale)} if p.material else scale
+			p.material = true
+		}
 		if p.uses == 0 || p.last != node do p.uses += 1
 		p.last = node
 	}
@@ -57,7 +61,7 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 		if int(n.material) >= 0 && int(n.material) < len(s.materials) {
 			for p in scene.material_pictures(&s.materials[n.material]) {
 				name := scene.picture_name(p.picture)
-				add(&list, &by_name, &by_tex, name, name, n.id, material = true)
+				add(&list, &by_name, &by_tex, name, name, n.id, p.scale if p.scale > 0 else 1)
 			}
 		}
 		shape, is_shape := n.kind.(scene.Shape)

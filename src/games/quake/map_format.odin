@@ -77,6 +77,7 @@ Map_Teleport :: struct {
 Map_Format :: struct {
 	// Write the texture token for material index (material < 0 means the seal's sky texture).
 	write_texture_name: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder),
+	tiles:              levels.Tile_Rule,   // the sizes its textures can have
 	names_own_textures: bool,   // a face can name a texture of the game's own (levels.Own_Texture)
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).

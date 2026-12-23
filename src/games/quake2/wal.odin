@@ -11,7 +11,8 @@ import "src:games/quake"
 
 Q2_WAL_WIDTH :: 64
 Q2_WAL_HEADER_SIZE :: 100
-Q2_WAL_SIZE :: 5540
+Q2_WAL_SIZE :: 5540   // of one 64 x 64
+Q2_TILES :: levels.Tile_Rule{max = 256, dense = 2}   // its OpenGL renderer shows no more
 Q2_SURF_SKY :: u32(4)
 Q2_SURF_NODRAW :: u32(0x80)
 
@@ -39,27 +40,28 @@ build_wal :: proc(texture_name: string, color: scene.Vec3, pal: quake.Palette, f
 	return out
 }
 
-// Build one 64x64 WAL for a material, quantizing its pattern tile per mip level. Flat
-// materials take the same solid-index path as build_wal so their bytes stay unchanged.
+// Build a material's WAL: its picture or pattern at each mip level, matched to the palette. Flat
+// materials are build_wal's.
 build_wal_material :: proc(texture_name: string, material: levels.Material, pal: quake.Palette, flags: u32 = 0) -> []u8 {
-	out := make([]u8, Q2_WAL_SIZE, context.allocator)
+	if !levels.patterned(material) do return build_wal(texture_name, material.color, pal, flags)
+	full := levels.tile_size(material, Q2_TILES)
+	offsets: [4]int
+	end := Q2_WAL_HEADER_SIZE
+	for &off, level in offsets {
+		off = end
+		end += (full.x >> uint(level)) * (full.y >> uint(level))
+	}
+	out := make([]u8, end, context.allocator)
 	n := min(len(texture_name), 31)
 	for i in 0 ..< n do out[i] = texture_name[i]
-	quake.write_le32(out, 32, Q2_WAL_WIDTH)
-	quake.write_le32(out, 36, Q2_WAL_WIDTH)
-	offsets := [4]u32{100, 4196, 5220, 5476}
-	for off, i in offsets do quake.write_le32(out, 40 + i * 4, off)
+	quake.write_le32(out, 32, u32(full.x))
+	quake.write_le32(out, 36, u32(full.y))
+	for off, i in offsets do quake.write_le32(out, 40 + i * 4, u32(off))
 	quake.write_le32(out, 88, flags)
-	if !levels.patterned(material) {
-		pixel := quake.palette_index(material.color, pal)
-		for i in Q2_WAL_HEADER_SIZE ..< Q2_WAL_SIZE do out[i] = pixel
-		return out
-	}
-	for level in 0 ..< 4 {
-		size := Q2_WAL_WIDTH >> uint(level)
+	for base, level in offsets {
+		size := [2]int{full.x >> uint(level), full.y >> uint(level)}
 		tile := levels.render_material_tile(material, size)
-		base := int(offsets[level])
-		for i in 0 ..< size * size {
+		for i in 0 ..< size.x * size.y {
 			out[base + i] = quake.palette_index_rgb(tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2], pal)
 		}
 		delete(tile)

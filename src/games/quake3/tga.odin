@@ -9,6 +9,7 @@ import "src:scene"
 import "src:levels"
 
 TGA_DEFAULT_SIZE :: 64
+Q3_TILES :: levels.Tile_Rule{max = 1024, powers = true}
 
 tga_max_size :: 4096
 
@@ -57,17 +58,15 @@ build_solid_tga :: proc(color: scene.Vec3, width := TGA_DEFAULT_SIZE, height := 
 	return encode_tga(rgb, w, h)
 }
 
-// Uncompressed 24-bit TGA for a material: patterned tiles are rendered square in true colour;
-// flat materials and non-square requests use the solid-colour path unchanged.
-build_material_tga :: proc(m: levels.Material, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
-	w := tga_dim(width)
-	h := tga_dim(height)
-	if !levels.patterned(m) || w != h do return build_solid_tga(m.color, w, h)
-	tile := levels.render_material_tile(m, w)
-	rgb := make([dynamic]u8, 0, w * h * 3)
-	for i in 0 ..< w * h do append(&rgb, tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2])
-	delete(tile)
-	return encode_tga(rgb, w, h)
+// Uncompressed 24-bit TGA of a material's picture, pattern or flat colour, in true colour.
+build_material_tga :: proc(m: levels.Material) -> []u8 {
+	if !levels.patterned(m) do return build_solid_tga(m.color)
+	size := levels.tile_size(m, Q3_TILES)
+	tile := levels.render_material_tile(m, size)
+	defer delete(tile)
+	rgb := make([dynamic]u8, 0, size.x * size.y * 3)
+	for i in 0 ..< size.x * size.y do append(&rgb, tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2])
+	return encode_tga(rgb, size.x, size.y)
 }
 
 // A small self-contained reflection map: low sky above, a horizon band, dark ground below.
