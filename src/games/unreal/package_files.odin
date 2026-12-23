@@ -6,6 +6,8 @@ package unreal
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "core:time"
+import "src:games/gamecore"
 
 // The game's folders that hold packages a map can draw from, and the endings read in them.
 PACKAGE_FOLDERS :: [4]string{"Textures", "StaticMeshes", "Maps", "System"}
@@ -23,8 +25,9 @@ package_index_destroy :: proc(idx: ^Package_Index) {
 	idx^ = nil
 }
 
-// Add every package file below one game root; the first file found for a name is kept.
-package_index_add_root :: proc(idx: ^Package_Index, root: string) {
+// Add every package file below one game root; the first file found for a name is kept. added: gets
+// each one's path, size and date (temp memory).
+package_index_add_root :: proc(idx: ^Package_Index, root: string, added: ^[dynamic]gamecore.Source = nil) {
 	if root == "" || !os.is_dir(root) do return
 	subs, serr := os.read_all_directory_by_path(root, context.temp_allocator)
 	if serr != nil do return
@@ -42,6 +45,7 @@ package_index_add_root :: proc(idx: ^Package_Index, root: string) {
 				key := strings.to_lower(f.name[:len(f.name) - len(ext)], context.temp_allocator)
 				if key in idx do continue
 				idx[strings.clone(key)] = strings.clone(f.fullpath)
+				if added != nil do append(added, gamecore.Source{f.fullpath, f.size, time.to_unix_nanoseconds(f.modification_time)})
 			}
 		}
 	}

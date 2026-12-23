@@ -14,6 +14,12 @@ Asset :: struct {
 	kind: Kind,
 }
 
+// A file the list of a game's things comes from, as the disk has it.
+Source :: struct {
+	path:       string,
+	size, time: i64,
+}
+
 // Called for each thing listed; the path is only good during the call.
 Found :: proc(user: rawptr, a: Asset)
 
@@ -25,6 +31,10 @@ Core :: struct {
 	close:   proc(files: rawptr),
 	// List what one more archive or package holds: call it with 0, 1, 2... until it says done.
 	list:    proc(files: rawptr, step: int, found: Found, user: rawptr) -> (done: bool),
+	// The files that list reads or names, without opening them (temp memory); none when this isn't
+	// the game's folder. list_by_source: step n lists the n-th of them, and that one alone.
+	sources: proc(folder: string) -> []Source,
+	list_by_source: bool,
 	// A picture as RGBA, top row first; the caller owns rgba. max_side: a smaller size will do when
 	// the game has one stored (0: the full size). full_w and full_h are the picture's own size.
 	picture: proc(files: rawptr, path: string, max_side: int) -> (w, h, full_w, full_h: int, rgba: []u8, ok: bool),

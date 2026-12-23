@@ -1635,6 +1635,7 @@ main :: proc() {
 		os.exit(1)
 	}
 	defer platform.close(&win)
+	defer games.list_stop()   // keeps what a listing under way has found
 	pictures_view = &view
 	defer pictures_view = nil
 	pictures_check_opened(&s)

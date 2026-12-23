@@ -7,6 +7,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
+import "core:time"
 
 // An archive a game opened: its entries by number, and how to read one (the caller owns the bytes).
 Archive :: struct {
@@ -106,6 +107,27 @@ files_destroy :: proc(f: ^Files) {
 	delete(f.entries)
 	delete(f.by_name)
 	f^ = {}
+}
+
+// The files with these endings in a data folder and the folders in it, for Core.sources.
+folder_sources :: proc(dir: string, endings: []string) -> []Source {
+	walk :: proc(out: ^[dynamic]Source, dir: string, endings: []string, depth: int) {
+		if depth > LOOSE_DEPTH_MAX do return
+		infos, err := os.read_all_directory_by_path(dir, context.temp_allocator)
+		if err != nil do return
+		for i in infos {
+			if len(out) >= LOOSE_FILES_MAX do return
+			if i.type == .Directory {
+				walk(out, i.fullpath, endings, depth + 1)
+				continue
+			}
+			_, ending := split_ending(i.name)
+			if slice.contains(endings, ending) do append(out, Source{i.fullpath, i.size, time.to_unix_nanoseconds(i.modification_time)})
+		}
+	}
+	out := make([dynamic]Source, context.temp_allocator)
+	if dir != "" do walk(&out, dir, endings, 0)
+	return out[:]
 }
 
 // The game's data folder `sub` inside the chosen folder, or the chosen folder itself when it is

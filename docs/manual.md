@@ -243,6 +243,8 @@ Games and compilers.
 | UT2004 | textures in its packages | static meshes |
 
 - Search finds them by name, by folder and by game: "quake ii models", "utx".
+- The first look through a big game can take minutes on a slow disk. odinray keeps what it found in
+  `lists`, beside its settings file, and after that reads only files that are new or changed.
 - They stay in the game's files. A saved scene names the game and the file, so whoever opens it needs
   the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
   model's place; saving keeps the name.

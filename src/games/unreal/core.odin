@@ -15,12 +15,12 @@ import "src:scene"
 CORE_UT99 :: gamecore.Core{
 	code = "ut99", name = "UT99",
 	model_units = 1,   // read at odinray's size
-	open = ut99_open, close = core_close, list = core_list, picture = core_picture, model = core_model, level_name = core_level_name,
+	open = ut99_open, close = core_close, list = core_list, sources = ut99_sources, list_by_source = true, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 CORE_UT2004 :: gamecore.Core{
 	code = "ut2004", name = "UT2004",
 	model_units = 1,
-	open = ut2004_open, close = core_close, list = core_list, picture = core_picture, model = core_model, level_name = core_level_name,
+	open = ut2004_open, close = core_close, list = core_list, sources = ut2004_sources, list_by_source = true, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 
 @(private = "file")
@@ -52,6 +52,25 @@ core_open :: proc(folder, code, own: string) -> (files: rawptr, why: string) {
 	f.names = names[:]
 	return f, ""
 }
+
+@(private = "file")
+ut99_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, "botpack") }
+@(private = "file")
+ut2004_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, "xgame") }
+
+@(private = "file")
+core_sources :: proc(folder, own: string) -> []gamecore.Source {
+	context.allocator = context.temp_allocator
+	idx: Package_Index
+	out: [dynamic]gamecore.Source
+	package_index_add_root(&idx, strings.trim_space(folder), &out)
+	if package_index_find(idx, own) == "" do return nil
+	slice.sort_by(out[:], proc(a, b: gamecore.Source) -> bool { return package_key(a.path) < package_key(b.path) })   // the order core_list goes in
+	return out[:]
+}
+
+@(private = "file")
+package_key :: proc(path: string) -> string { return strings.to_lower(filepath.stem(path), context.temp_allocator) }
 
 @(private = "file")
 core_close :: proc(files: rawptr) {
