@@ -246,7 +246,7 @@ model_read :: proc(name: string) -> (m: scene.Mesh, ok: bool, message: string) {
 	if ok do return
 	at, _, known := ref_parts(name)
 	m = scene.mesh_box(scene.Vec3(CORES[at].model_units if known else 1))
-	m.source, m.saved = strings.clone(name), m.version
+	m.source, m.saved, m.stand_in = strings.clone(name), m.version, true
 	return
 }
 

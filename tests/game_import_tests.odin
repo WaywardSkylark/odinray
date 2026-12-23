@@ -503,3 +503,26 @@ names_of_game_files_are_not_paths :: proc(t: ^testing.T) {
 		testing.expect_value(t, back.meshes[0].source, MODEL)
 	}
 }
+
+// A game's model goes into a level as any model does. While its game is missing the box that stands
+// in for it does not: the message says which model isn't there.
+@(test)
+a_stand_in_box_is_not_a_wall :: proc(t: ^testing.T) {
+	gi_begin(t, "standin")
+	defer gi_end()
+	for changed in ([]bool{false, true}) {
+		s := scene.default_scene()
+		defer scene.destroy(&s)
+		m, ok, _ := meshio.game_model_read(texture.GAME_FILE + "q3,models/box/leaf.md3")
+		testing.expect(t, !ok)
+		if changed do m.version += 1
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = strings.clone("Leaf"), kind = scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, m)}), xform = scene.IDENTITY})
+		plain := scene.default_scene()
+		defer scene.destroy(&plain)
+		lvl, without := levels.describe_scene(&s), levels.describe_scene(&plain)
+		defer levels.destroy_level(&lvl)
+		defer levels.destroy_level(&without)
+		if changed do testing.expect(t, len(lvl.solids) > len(without.solids), "changed by hand it is the scene's own model")
+		else do testing.expectf(t, len(lvl.solids) == len(without.solids) && len(lvl.props) == 0 && strings.contains(lvl.skipped_message, "Leaf (its model is missing)"), "%s", lvl.skipped_message)
+	}
+}

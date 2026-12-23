@@ -70,6 +70,7 @@ Mesh :: struct {
 	groups:    [dynamic]string,
 	version:   u64,      // bumped on every change, so renderers know when to rebuild what they cache
 	saved:     u64,      // the version that is in the file; different means there are unsaved changes
+	stand_in:  bool,     // a box in place of a model whose file can't be read just now
 	// Animation, kept whole from the model files that have it. `positions` is frame 0, the one
 	// shown and edited; `frames` holds frames 1 and on, each as long as `positions`.
 	frames:       [dynamic][dynamic]Vec3,
@@ -201,6 +202,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.posed, ..m.posed[:])
 	out.recipe = recipe_clone(m.recipe)
 	out.library = strings.clone(m.library)
+	out.stand_in = m.stand_in
 	return out
 }
 

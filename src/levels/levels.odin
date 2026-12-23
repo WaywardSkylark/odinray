@@ -571,12 +571,14 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			case scene.Mesh_Ref:
 				before := len(l.solids)
 				why := "its model is missing"
-				if m := scene.find_mesh(s, sh.mesh); m != nil do why = add_model(&l, xf, m, mi, surface)
+				model := scene.find_mesh(s, sh.mesh)
+				if model != nil && model.stand_in && model.version == model.saved do model = nil   // changed by hand, it is the scene's own
+				if model != nil do why = add_model(&l, xf, model, mi, surface)
 				if why != "" {
 					l.skipped.meshes += 1
 					why = fmt.tprintf("%s (%s)", n.name, why)
 					append(&left_out, why)
-					if m := scene.find_mesh(s, sh.mesh); m != nil do append(&l.props, make_prop(xf, m, mi, surface, why))
+					if model != nil do append(&l.props, make_prop(xf, model, mi, surface, why))
 				}
 				// a light inside its own solid would light nothing: over the model then
 				if emits {
