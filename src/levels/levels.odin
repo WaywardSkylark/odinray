@@ -115,9 +115,20 @@ Level :: struct {
 	lo, hi:          scene.Vec3,   // world-space bounds of solids, spawns and lights
 	skipped:         Skipped_Counts,
 	skipped_message: string,
+	props:           [dynamic]Prop,
 	models_left_out: string,   // the part of it about models, for a game with a message of its own
 	terrain_prisms:  int,
 	asset_dir:       string,   // set by an export from the level's file name; see asset_dir()
+}
+
+// A model that can't be made of solids, for a game that takes models as they are. The mesh is one
+// part at the size and turn it has in the level, around `middle`.
+Prop :: struct {
+	why:      string,   // "Tree (it isn't closed: 14 open edges)"
+	mesh:     scene.Mesh,
+	middle:   scene.Vec3,
+	material: int,
+	surface:  scene.Game_Surface,
 }
 
 destroy_level :: proc(l: ^Level) {
@@ -131,6 +142,11 @@ destroy_level :: proc(l: ^Level) {
 	delete(l.lights)
 	delete(l.skipped_message)
 	delete(l.models_left_out)
+	for &p in l.props {
+		scene.mesh_destroy(&p.mesh)
+		delete(p.why)
+	}
+	delete(l.props)
 }
 
 @(private)
@@ -425,7 +441,6 @@ collect_light :: proc(l: ^Level, position, emission: scene.Vec3, area: f32 = 0) 
 }
 
 // "models left out: Tree (it isn't closed: 14 open edges), ..." or "".
-@(private)
 models_message :: proc(left_out: []string) -> string {
 	SHOWN :: 4
 	if len(left_out) == 0 do return ""
@@ -550,7 +565,9 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 				if m := scene.find_mesh(s, sh.mesh); m != nil do why = add_model(&l, xf, m, mi, surface)
 				if why != "" {
 					l.skipped.meshes += 1
-					append(&left_out, fmt.tprintf("%s (%s)", n.name, why))
+					why = fmt.tprintf("%s (%s)", n.name, why)
+					append(&left_out, why)
+					if m := scene.find_mesh(s, sh.mesh); m != nil do append(&l.props, make_prop(xf, m, mi, surface, why))
 				}
 				// a light inside its own solid would light nothing: over the model then
 				if emits {

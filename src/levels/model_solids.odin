@@ -6,6 +6,8 @@ package levels
 import "core:fmt"
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
+import "core:strings"
 import "src:maths"
 import "src:scene"
 
@@ -47,6 +49,25 @@ add_model :: proc(l: ^Level, xf: scene.Transform, m: ^scene.Mesh, material: int,
 	for p in at do include_point(l, p)
 	l.have_geometry = true
 	return ""
+}
+
+@(private)
+make_prop :: proc(xf: scene.Transform, m: ^scene.Mesh, material: int, surface: scene.Game_Surface, why: string) -> Prop {
+	p := Prop{why = strings.clone(why), mesh = scene.mesh_clone(m^), material = material, surface = surface}
+	lo, hi := scene.Vec3(math.F32_MAX), scene.Vec3(-math.F32_MAX)
+	for v, i in scene.mesh_points(m^) {
+		at := xf_point(xf, v)
+		p.mesh.positions[i] = at
+		lo, hi = linalg.min(lo, at), linalg.max(hi, at)
+	}
+	if len(p.mesh.positions) > 0 do p.middle = (lo + hi) / 2
+	for &v in p.mesh.positions do v -= p.middle
+	mirrored := xf.scale.x * xf.scale.y * xf.scale.z < 0
+	for &f in p.mesh.faces {
+		f.group = 0
+		if mirrored do slice.reverse(p.mesh.corners[f.first:][:f.count])
+	}
+	return p
 }
 
 // A face's corners, without repeated points.
