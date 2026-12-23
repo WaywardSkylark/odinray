@@ -45,7 +45,7 @@ separate programs. `tools/get-tools.sh` (Linux) or
 folder) fetches and builds them into `tools/bin`; [tools/README.md](tools/README.md) lists what
 that needs. Everything else works without them.
 
-`./build.sh test` (or `build.bat test`) runs the self-test.
+`./build.sh test` (or `build.bat test`) runs the self-test. It fails if the tests take over ten minutes: one of them hangs.
 `powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-windows.ps1` writes
 `dist\odinray-VERSION-windows-x64.zip`: the program with SDL3.dll, the map compilers, the
 examples, the licences and the docs, ready to unzip and run.
