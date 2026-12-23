@@ -171,11 +171,14 @@ curve_point :: proc(c: ^levels.Curve, p, n: scene.Vec3) -> (at, normal: scene.Ve
 
 // A picture (w x h, `channels` bytes a texel, red first) as DXT1 blocks (temp allocator). A block's
 // two colours are the two of its texels furthest from each other. One narrower than a block is
-// drawn out to its size.
+// drawn out to its size. DXT1 keeps few shades, more of green than of red and blue: with keep_hue
+// each end is the shade above or below, by channel, that tints the block least (64 times the work).
 @(private)
-dxt1_encode :: proc(pixels: []u8, w, h: int, channels := 3) -> []u8 {
-	pack :: proc(c: [3]int) -> u16 { return u16((c.r * 31 + 127) / 255) << 11 | u16((c.g * 63 + 127) / 255) << 5 | u16((c.b * 31 + 127) / 255) }
+dxt1_encode :: proc(pixels: []u8, w, h: int, channels := 3, keep_hue := false) -> []u8 {
+	most := [3]int{31, 63, 31}
+	pack :: proc(c: [3]int) -> u16 { return u16(c.r) << 11 | u16(c.g) << 5 | u16(c.b) }
 	out := make([dynamic]u8, 0, max(w, 4) * max(h, 4) / 2, context.temp_allocator)
+	last: [16][3]int
 	for by := 0; by < h; by += 4 do for bx := 0; bx < w; bx += 4 {
 		texels: [16][3]int
 		ends: [2][3]int
@@ -188,28 +191,49 @@ dxt1_encode :: proc(pixels: []u8, w, h: int, channels := 3) -> []u8 {
 				if e := d.r * d.r + d.g * d.g + d.b * d.b; e > far do far, ends = e, {t, other}
 			}
 		}
-		c0, c1 := pack(ends[0]), pack(ends[1])
-		if c0 < c1 do c0, c1 = c1, c0   // the larger first: four colours, none see-through
-		w_u16(&out, c0)
-		w_u16(&out, c1)
-		bits: u32
-		if c0 != c1 {
+		if len(out) > 0 && texels == last {   // most of a page is empty
+			for _ in 0 ..< 8 do append(&out, out[len(out) - 8])
+			continue
+		}
+		last = texels
+		best_c0, best_c1: u16
+		best_bits: u32
+		best := max(int)
+		for way in 0 ..< (64 if keep_hue else 1) {
+			shades: [2][3]int
+			for &c, e in shades do for k in 0 ..< 3 {
+				if keep_hue do c[k] = min(ends[e][k] * most[k] / 255 + way >> uint(3 * e + k) & 1, most[k])
+				else do c[k] = (ends[e][k] * most[k] + 127) / 255
+			}
+			c0, c1 := pack(shades[0]), pack(shades[1])
+			if c0 < c1 do c0, c1 = c1, c0   // the larger first: four colours, none see-through
 			a, b := rgb565(c0), rgb565(c1)
 			table: [4][3]int
 			for k in 0 ..< 3 {
 				p, q := int(a[k]), int(b[k])
 				table[0][k], table[1][k], table[2][k], table[3][k] = p, q, (2 * p + q) / 3, (p + 2 * q) / 3
 			}
+			bits: u32
+			total := 0
 			for t, i in texels {
-				best, best_d := 0, max(int)
-				for c, j in table {
+				nearest, near := 0, max(int)
+				for c, j in table[:4 if c0 != c1 else 1] {
 					d := c - t
-					if e := d.r * d.r + d.g * d.g + d.b * d.b; e < best_d do best, best_d = j, e
+					e := d.r * d.r + d.g * d.g + d.b * d.b
+					if keep_hue {
+						rg, gb, br := d.r - d.g, d.g - d.b, d.b - d.r
+						e += 4 * (rg * rg + gb * gb + br * br)   // a tint shows more than a shade
+					}
+					if e < near do nearest, near = j, e
 				}
-				bits |= u32(best) << uint(2 * i)
+				bits |= u32(nearest) << uint(2 * i)
+				total += near
 			}
+			if total < best do best, best_c0, best_c1, best_bits = total, c0, c1, bits
 		}
-		w_u32(&out, bits)
+		w_u16(&out, best_c0)
+		w_u16(&out, best_c1)
+		w_u32(&out, best_bits)
 	}
 	return out[:]
 }

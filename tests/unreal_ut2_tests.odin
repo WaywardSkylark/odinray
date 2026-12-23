@@ -314,6 +314,34 @@ ut2_map_pages_hold_the_bakers_light :: proc(t: ^testing.T) {
 	testing.expect(t, !done, "a stopped bake writes nothing")
 }
 
+// Grey light stays grey on a page, though its format keeps fewer shades of red and blue than of green.
+@(test)
+ut2_map_pages_keep_grey_light_grey :: proc(t: ^testing.T) {
+	lvl := level()
+	defer levels.destroy_level(&lvl)
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for q, i in points do out[i] = 0.002 + 0.02 * abs(q.x) + 0.01 * abs(q.z)
+		return true
+	}
+	data, done := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake})
+	testing.expect(t, done, "written")
+	p, ok := open_map(t, data)
+	defer unreal.destroy_package(&p)
+	if !ok do return
+	w, wok := read_world(&p, unreal.find_export(&p, "Model", "Model0"))
+	testing.expect(t, wok, "the compiled level")
+	worst, lit := 0, 0
+	for g in w.pages do for size, i in ([2]int{512, 256}) {
+		pic := unreal.decode_pixels(.DXT1, size, size, g.blocks[i])
+		for at := 0; at < len(pic); at += 4 {
+			r, g, b := int(pic[at]), int(pic[at + 1]), int(pic[at + 2])
+			if r + g + b > 0 do lit += 1
+			worst = max(worst, max(r, g, b) - min(r, g, b))
+		}
+	}
+	testing.expectf(t, lit > 1000 && worst <= 3, "%d lit places, at most %d between a grey's red, green and blue", lit, worst)
+}
+
 @(test)
 ut2_export_file_beside_the_t3d_and_never_over_a_stranger :: proc(t: ^testing.T) {
 	lvl := level()
