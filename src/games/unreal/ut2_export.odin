@@ -401,7 +401,7 @@ write_ut2_model :: proc(u: ^Unr, world, world_polys, level: int, lit: ^Ut2_Light
 		w_u32(o, u32(cache))
 		w_u32(o, u32(cache >> 32))
 		w_i32(o, 1)     // revision
-		for blocks in ([2][]u8{dxt1_encode(page, UT2_PAGE, UT2_PAGE), dxt1_encode(half_rgb(page, UT2_PAGE), UT2_PAGE / 2, UT2_PAGE / 2)}) {
+		for blocks in ([2][]u8{dxt1_encode(page, UT2_PAGE, UT2_PAGE, keep_hue = true), dxt1_encode(half_rgb(page, UT2_PAGE), UT2_PAGE / 2, UT2_PAGE / 2, keep_hue = true)}) {
 			// where these bytes end: the game skips to it without reading them
 			append(&w.exports[world - 1].fixups, len(o))
 			w_u32(o, u32(len(o) + 4 + index_size(len(blocks)) + len(blocks)))
