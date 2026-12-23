@@ -58,7 +58,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	testing.expect(t, sel == a, "choosing a tool keeps the selection")
 
 	// A chip on the shelf selects its thing: Crate is the second chip.
-	shelf_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W / 2
+	shelf_x := panellayout.SHELF_W / 2
 	chip_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_STEP + panellayout.SHELF_ROW_H / 2
 	sel = frame_click(&c, &s, &h, sel, shelf_x, chip_y)
 	testing.expectf(t, sel == b, "clicking the Crate chip selects it, got %d", sel)
@@ -120,7 +120,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 		linalg.length(scene.node_world_xform(&s, scene.find_node(&s, b)).position - crate_at) < 1e-4, "grouped things stay where they were")
 	// On the shelf the group is one row, folded; its + opens it to show what it holds.
 	testing.expectf(t, len(app.shelf_rows(&s, "")) == 2, "Box and the folded group, got %d rows", len(app.shelf_rows(&s, "")))
-	list_x := 640 - panellayout.SHELF_W + 3
+	list_x := 3
 	row_fold_x := list_x + 1 + 4   // the fold arrow at the left of a top-level row
 	group_y := panellayout.SHELF_ROW_Y + panellayout.SHELF_ROW_STEP + 9
 	sel = frame_click(&c, &s, &h, sel, row_fold_x, group_y)
@@ -161,10 +161,10 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	app.want_file_action = {}
 
 	// The fold button folds the shelf and gives the picture its room.
-	fold_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W - 20 + 7
+	fold_x := panellayout.SHELF_W - 20 + 7
 	_ = frame_click(&c, &s, &h, sel, fold_x, panellayout.TOOLS_BOTTOM + 4 + 7)
 	testing.expect(t, !app.shelf_open, "the > button folds the shelf")
-	testing.expect(t, !app.ui_covers(600, 200, 640, 360), "with the shelf folded its old place is picture")
+	testing.expect(t, !app.ui_covers(60, 200, 640, 360), "with the shelf folded its old place is picture")
 }
 
 @(test)
@@ -178,8 +178,8 @@ frame_covers_only_the_interface :: proc(t: ^testing.T) {
 	v := panellayout.view_rect(w, h, true)
 	testing.expect(t, !app.ui_covers(v.x, v.y, w, h), "the picture's top left corner is picture")
 	testing.expect(t, !app.ui_covers(v.x + v.w - 1, v.y + v.h - 1, w, h), "the picture's bottom right corner is picture")
-	testing.expect(t, app.ui_covers(v.x - 1, v.y + 10, w, h), "left of the picture is the drawer")
-	testing.expect(t, app.ui_covers(v.x + v.w, v.y + 10, w, h), "right of the picture is the shelf")
+	testing.expect(t, app.ui_covers(v.x - 1, v.y + 10, w, h), "left of the picture is Things")
+	testing.expect(t, app.ui_covers(v.x + v.w, v.y + 10, w, h), "right of the picture is the drawer")
 	testing.expect(t, app.ui_covers(v.x + 10, v.y - 1, w, h), "above the picture is the title bar")
 	testing.expect(t, app.ui_covers(v.x + 10, v.y + v.h, w, h), "below the picture is the tray")
 }

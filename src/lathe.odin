@@ -109,7 +109,7 @@ pad_line :: proc(c: ^ui.Context, clip: ui.Rect, x0, y0, x1, y1: int, colour: u32
 // The lathe drawer. Returns the new selection: the model on Done, else `selected`.
 lathe_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 	third := (W - 4) / 3

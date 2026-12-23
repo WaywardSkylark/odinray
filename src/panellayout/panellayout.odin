@@ -48,14 +48,16 @@ TOOL_Y :: TOP_H + 1
 
 // The drawer: the chosen tool's controls, under a double-size heading.
 PANEL_W :: 150   // the drawer's width; its rows are PANEL_W - 8 wide
-DRAWER_X :: 0
+// Constants describe the minimum window. Wider windows anchor every row to the right.
+DRAWER_X :: MIN_W - PANEL_W
+content_x :: proc(w: int) -> int { return w - PANEL_W + 4 }
 HEADING_Y :: TOP_H + 6
 CONTENT_Y :: 58  // the first row of the tool's own controls
 CONTENT_X :: DRAWER_X + 4
 CONTENT_W :: PANEL_W - 8
 
-// The Things shelf on the right edge, which folds down to a strip.
-SHELF_W :: 88
+// The Things shelf on the left edge, which folds down to a strip.
+SHELF_W :: 118
 SHELF_FOLDED_W :: 14
 SHELF_SEARCH_Y :: TOOLS_BOTTOM + 20   // the search box above the list
 SHELF_SEARCH_H :: 14
@@ -436,8 +438,8 @@ shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W 
 // The part of the window the picture shows through: right of the drawer (or of the tool column
 // when the drawer is folded), left of the shelf, between the title bar and the tray (or its strip).
 view_rect :: proc(w, h: int, shelf_open: bool, drawer_open := true, tray_open := true) -> ui.Rect {
-	x := DRAWER_X + (PANEL_W if drawer_open else 0)
-	return {x, TOOLS_BOTTOM, max(w - shelf_w(shelf_open) - x, 0), max(tray_top(h, tray_open) - TOOLS_BOTTOM, 0)}
+	x := shelf_w(shelf_open)
+	return {x, TOOLS_BOTTOM, max(w - (PANEL_W if drawer_open else 0) - x, 0), max(tray_top(h, tray_open) - TOOLS_BOTTOM, 0)}
 }
 
 TRAY_FOLDED_H :: 12   // the folded tray: a strip with the button that brings it back

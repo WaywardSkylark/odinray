@@ -87,7 +87,7 @@ level_things_add_markers_and_the_games_items :: proc(t: ^testing.T) {
 	fb := make([]u32, W * H)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = W, h = H, pointer = {x = -1, y = -1}}
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	mid :: panellayout.LEVEL_ROW_H / 2
 
 	start := scene.find_node(&s, level_click(&c, &s, &h, X + 10, panellayout.LEVEL_START_Y + mid))

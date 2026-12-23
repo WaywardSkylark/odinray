@@ -81,7 +81,7 @@ parse_shape_target :: proc(text: string) -> (triangles: int, ok: bool) {
 // drag commits once on release, and the target field fits the shape to the typed triangle count
 // as one undo step.
 shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	y := panellayout.SHAPE_QUALITY_Y
 	h := panellayout.SHAPE_QUALITY_H
 
@@ -95,7 +95,7 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	target_len := &ui_state.len
 	current := scene.shape_detail_segments(n.detail)
 	shown := ui_state.quality_drag_value if ui_state.quality_drag_active else current
-	sides_x, sides_y := panellayout.SHAPE_SIDES_X, panellayout.SHAPE_SIDES_Y
+	sides_x, sides_y := (panellayout.SHAPE_SIDES_X + c.w - panellayout.MIN_W), panellayout.SHAPE_SIDES_Y
 	sides_w := panellayout.SHAPE_QUALITY_W
 	now := ui.drag_number(c, SHAPE_SIDES_FIELD_ID, sides_x, sides_y, sides_w, h,
 		panellayout.SHAPE_QUALITY_LABEL, f32(shown),
@@ -114,9 +114,9 @@ shape_round_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Hi
 	}
 	ui.tooltip(c, sides_x, sides_y, sides_w, h, SHAPE_SIDES_TIP)
 
-	label_x := panellayout.SHAPE_TARGET_LABEL_X
+	label_x := (panellayout.SHAPE_TARGET_LABEL_X + c.w - panellayout.MIN_W)
 	ui.label(c, label_x, y + (h - ui.GLYPH_H) / 2, panellayout.SHAPE_TARGET_LABEL, true)
-	field_x := panellayout.SHAPE_TARGET_FIELD_X
+	field_x := (panellayout.SHAPE_TARGET_FIELD_X + c.w - panellayout.MIN_W)
 	field_w := panellayout.SHAPE_TARGET_FIELD_W
 	field_rect := ui.Rect{field_x, y, field_w, h}
 	was_focused := c.focus_id == TRI_TARGET_FIELD_ID
@@ -147,7 +147,7 @@ shape_reference_toggle :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.
 	n := scene.find_node(s, selected)
 	if n == nil || n.hidden do return
 	on := n.reference
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	now := ui.toggle(c, REFERENCE_TOGGLE_ID, X, panellayout.SHAPE_REFERENCE_Y,
 		panellayout.SHAPE_REFERENCE_W, panellayout.SHAPE_REFERENCE_H,
 		panellayout.SHAPE_REFERENCE_LABEL, on)
@@ -172,7 +172,7 @@ set_item_kind :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_I
 
 shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 	// Several things chosen with Ctrl+click on the shelf: they can be grouped.
@@ -599,8 +599,8 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	}
 	if n := scene.find_node(s, selected); n != nil {
 		if _, is_mesh := mesh_ref_of(n); is_mesh {   // where a round shape has its Sides
-			if ui.button(c, CHECK_BUTTON_ID, panellayout.SHAPE_SIDES_X, panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Check") do check_open(selected)
-			ui.tooltip(c, panellayout.SHAPE_SIDES_X, panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Look for holes, backward faces and other faults, and mend them")
+			if ui.button(c, CHECK_BUTTON_ID, (panellayout.SHAPE_SIDES_X + c.w - panellayout.MIN_W), panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Check") do check_open(selected)
+			ui.tooltip(c, (panellayout.SHAPE_SIDES_X + c.w - panellayout.MIN_W), panellayout.SHAPE_REFERENCE_Y, panellayout.SHAPE_QUALITY_W, panellayout.SHAPE_REFERENCE_H, "Look for holes, backward faces and other faults, and mend them")
 		}
 	}
 	shape_reference_toggle(c, s, history, selected)
@@ -611,7 +611,7 @@ shape_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 // cone, Radius for a sphere; nothing for other things. The numbers are the size as shown, the
 // shape's own size times its scale, so they match what the picture shows.
 shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	shape, is_shape := v.kind.(scene.Shape)
 	if !is_shape do return
@@ -643,7 +643,7 @@ shape_size_row :: proc(c: ^ui.Context, v: ^scene.Node_Values, y: int) {
 // then Turn and Tilt to aim a spot. Its colour, brightness, size and spot are in Light > Lamps.
 // Dragging a field is one undo step.
 lamp_controls :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 	v := scene.node_values(scene.find_node(s, selected))

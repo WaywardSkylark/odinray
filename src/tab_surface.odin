@@ -30,7 +30,7 @@ surface_show :: proc(part: Surface_Part) {
 paint_mode_on :: proc() -> bool { return panel_tab == panellayout.TAB_SURFACE && surface_part == .Paint && !edit.on }
 
 surface_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	// The parts along the top, each as wide as its name needs; the chosen one is orange.
 	widths := [Surface_Part]int{.Material = 54, .Picture = 46, .Paint = W - ui.SHADOW - 54 - 46}

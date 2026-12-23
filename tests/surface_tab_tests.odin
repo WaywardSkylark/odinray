@@ -61,7 +61,7 @@ surface_tab_holds_material_picture_and_paint :: proc(t: ^testing.T) {
 	// The parts along the top choose what shows under them; every label fits.
 	xs := [app.Surface_Part]int{.Material = 20, .Picture = 70, .Paint = 120}
 	for want in app.Surface_Part {
-		x := panellayout.CONTENT_X + xs[want]
+		x := panellayout.content_x(c.w) + xs[want]
 		click(&c, x, part_y, surface)
 		testing.expectf(t, app.surface_part == want, "the part button at x %d chooses %v, got %v", x, want, app.surface_part)
 		c.labels_cut = 0
@@ -72,12 +72,12 @@ surface_tab_holds_material_picture_and_paint :: proc(t: ^testing.T) {
 
 	// Paint's Picture card sends a painter to the Picture part for Edit flat and Places.
 	app.paint_kind, app.texture_kind = .Picture, .Tiles
-	click(&c, panellayout.CONTENT_X + 40, fix_y, surface)
+	click(&c, panellayout.content_x(c.w) + 40, fix_y, surface)
 	testing.expect(t, app.surface_part == .Picture && app.texture_kind == .Picture, "Edit flat, Places... opens the Picture part")
 	testing.expect(t, !app.tiles_mode() && !app.paint_mode_on(), "One picture neither tiles nor paints")
 
 	// Edit flat opens there, and shows only while Surface > Picture is on.
-	click(&c, panellayout.CONTENT_X + panellayout.CONTENT_W - 30, fix_y, surface)
+	click(&c, panellayout.content_x(c.w) + panellayout.CONTENT_W - 30, fix_y, surface)
 	testing.expect(t, app.flat.open && app.flat_shown(), "Edit flat... opens the editor in the Picture part")
 	c.labels_cut = 0
 	surface(&c)
@@ -87,11 +87,11 @@ surface_tab_holds_material_picture_and_paint :: proc(t: ^testing.T) {
 	app.surface_part = .Material
 	testing.expect(t, !app.flat_shown(), "on Material too")
 	app.surface_part = .Picture
-	click(&c, panellayout.CONTENT_X + panellayout.CONTENT_W - 30, fix_y, surface)
+	click(&c, panellayout.content_x(c.w) + panellayout.CONTENT_W - 30, fix_y, surface)
 	testing.expect(t, !app.flat.open, "Edit flat... again closes it")
 
 	// Tiles: the card's second button; then a click on the model tiles faces.
-	click(&c, panellayout.CONTENT_X + 100, panellayout.PAINT_CARD_Y + 8, surface)
+	click(&c, panellayout.content_x(c.w) + 100, panellayout.PAINT_CARD_Y + 8, surface)
 	testing.expect(t, app.texture_kind == .Tiles && app.tiles_mode(), "Tiles makes clicks on the model tile faces")
 	c.labels_cut = 0
 	surface(&c)
@@ -106,7 +106,7 @@ surface_tab_holds_material_picture_and_paint :: proc(t: ^testing.T) {
 	scene.set_material(&s, &h, 0, m, false)
 	app.surface_part = .Material
 	link_y := panellayout.SURFACE_Y + ui.COLOR_FIELD_H + 4 + 80 + 5
-	click(&c, panellayout.CONTENT_X + 40, link_y, surface)
+	click(&c, panellayout.content_x(c.w) + 40, link_y, surface)
 	testing.expect(t, app.surface_part == .Picture && app.texture_kind == .Picture, "Pattern: a picture... opens the Picture part")
 	testing.expect(t, s.materials[0].pattern.kind == .Picture, "and leaves the picture on")
 }

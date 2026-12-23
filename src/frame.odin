@@ -353,7 +353,7 @@ draw_tool_row :: proc(c: ^ui.Context, editing: bool) {
 
 // The selected tab supplies the heading. The panel keeps its full control height.
 draw_drawer :: proc(c: ^ui.Context) {
-	r := ui.Rect{panellayout.DRAWER_X, panellayout.TOOLS_BOTTOM, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOOLS_BOTTOM}
+	r := ui.Rect{c.w - panellayout.PANEL_W, panellayout.TOOLS_BOTTOM, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, ui.viewport(c), r, ui.COLORS.background, true)
 }
@@ -364,18 +364,18 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	selected := selected
 	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
-	x := c.w - panellayout.shelf_w(shelf_open)
+	x := 0
 	r := ui.Rect{x, panellayout.TOOLS_BOTTOM, panellayout.shelf_w(shelf_open), bottom - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
 	if !shelf_open {
-		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14}, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
+		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14}, ">") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
 		ui.tooltip(c, x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
 		return selected
 	}
 	ui.text_at(c, clip, x + 6, panellayout.TOOLS_BOTTOM + 7, "THINGS", ui.COLORS.text)
 	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOOLS_BOTTOM + 4, 14, 14}
-	if ui.block_button(c, ID_FOLD, fold, ">") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
+	if ui.block_button(c, ID_FOLD, fold, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
 
 	search := ui.Rect{x + 4, panellayout.SHELF_SEARCH_Y, panellayout.SHELF_W - 8, panellayout.SHELF_SEARCH_H}

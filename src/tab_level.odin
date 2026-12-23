@@ -13,7 +13,6 @@ import "src:ui"
 
 import "src:panellayout"
 
-LIST_TIP_X :: panellayout.DRAWER_X + panellayout.PANEL_W + ui.PAD   // the lists' tips go past the drawer, off the list above
 
 Level_Part :: enum { Things, Export }
 level_part: Level_Part              // which part of the Level drawer shows under Game
@@ -33,7 +32,7 @@ level_surface_shape :: proc(n: ^scene.Node) -> bool {
 
 level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 
@@ -166,7 +165,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 // it take no clicks and show no hints.
 level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, game: int) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	H :: panellayout.LEVEL_ROW_H
 	game_name := game_display_name(game_code_for_index(game))
@@ -242,7 +241,7 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	// The two lists last, the item list before the group list so the group list opens over it.
 	if len(items) > 0 {
 		level_item = ui.dropdown(c, LEVEL_ITEM_ID, X, panellayout.LEVEL_ITEM_Y, W, H, names[:len(items)], level_item)
-		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name), beside = LIST_TIP_X)
+		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name))
 	}
 	group_names: [len(Item_Group)]string
 	for name, g in ITEM_GROUP_NAMES do group_names[int(g)] = name
@@ -251,7 +250,7 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		level_item_group = Item_Group(group)
 		level_item = 0
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_GROUP_Y, W, H, "Which kind of pickup: health, armour, weapons, ammo or power-ups", beside = LIST_TIP_X)
+	ui.tooltip(c, X, panellayout.LEVEL_GROUP_Y, W, H, "Which kind of pickup: health, armour, weapons, ammo or power-ups")
 	return selected
 }
 

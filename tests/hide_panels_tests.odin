@@ -44,10 +44,10 @@ panels_fold_and_the_view_takes_their_room :: proc(t: ^testing.T) {
 	sel = fold_click(&c, &s, &h, sel, add.x + add.w / 2, add.y + add.h / 2)
 	testing.expect(t, !app.drawer_open && app.panel_tab == panellayout.TAB_ADD, "a click on Add, already on, folds the drawer")
 	v := app.view_area(W, H)
-	testing.expect(t, v.x == 0 && v.w == open.w + panellayout.PANEL_W, "the view takes the drawer's room")
+	testing.expect(t, v.x == open.x && v.w == open.w + panellayout.PANEL_W, "the view takes the drawer's room")
 	lens := app.view_lens(W, H)
-	testing.expectf(t, abs(lens[0] - f32(0) / W) < 1e-6, "and so does the camera's lens: %v", lens)
-	inside := [2]int{0 + 30, panellayout.CONTENT_Y + 20}
+	testing.expectf(t, abs(lens[0] - f32(open.x) / W) < 1e-6, "and so does the camera's lens: %v", lens)
+	inside := [2]int{W - 30, panellayout.CONTENT_Y + 20}
 	testing.expect(t, !app.ui_covers(inside.x, inside.y, W, H), "where the drawer was is picture: a click there goes to the view")
 	c.pointer = {x = inside.x, y = inside.y}
 	c.time = 100

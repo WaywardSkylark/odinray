@@ -57,7 +57,7 @@ box_size_fields_in_the_shape_drawer :: proc(t: ^testing.T) {
 	fb := make([]u32, 200 * 400)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 200, h = 400, pointer = {x = -1, y = -1}}
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 	third, half := W / 3, W / 2

@@ -232,7 +232,7 @@ menus_over_the_view :: proc(t: ^testing.T) {
 	testing.expect(t, app.want_save_picture && c.open_id == 0, "the row acts and the menu shuts")
 
 	// The shelf's right-click menu, opened low in the shelf, where its list goes up from the pointer.
-	sx, sy := PW - panellayout.SHELF_W + 20, panellayout.SHELF_ROW_Y + 5
+	sx, sy := 20, panellayout.SHELF_ROW_Y + 5
 	for low in ([2]bool{false, true}) {
 		yy := v.y + v.h - 20 if low else sy
 		frame(&c, &s, &h, {x = sx, y = yy, right_pressed = true})

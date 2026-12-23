@@ -61,7 +61,7 @@ shelf_names_fit_or_tip :: proc(t: ^testing.T) {
 	}
 	testing.expectf(t, r.w - 7 >= ui.text_width("Ceiling"), "Ceiling fits a %d px row", r.w)
 	testing.expect(t, tip(fb, r, "Ceiling") == "", "a name that fits needs no tooltip")
-	testing.expect(t, tip(fb, r, "Wall - north side") == "Wall - north side", "a cut name shows whole in a tooltip")
+	testing.expect(t, tip(fb, r, "Wall - north side with a number 17") == "Wall - north side with a number 17", "a cut name shows whole in a tooltip")
 	testing.expect(t, tip(fb, r, "Box") == "", "a short name keeps its icon and needs no tooltip")
 }
 

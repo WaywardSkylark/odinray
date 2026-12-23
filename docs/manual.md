@@ -22,13 +22,13 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   it (blank or `off` turns the budget off; it is saved with the scene).
 - **Tool row** across the top. Choose Add, Shape, Surface, Rig, Light, Render or Level.
   While editing a shape, only Shape is available.
-- **Drawer** on the left. Shape and Surface ask you to click a thing first when nothing is selected. Click the
+- **Drawer** on the right. Shape and Surface ask you to click a thing first when nothing is selected. Click the
   tool that is already on to fold the drawer away for a bigger picture; click any tool to open
   it again on that tool. Editing a shape's points, and anything else that needs the drawer,
   opens it.
-- **Things shelf** (right): everything in the scene, each with a little picture (shapes
-  in their own colour); click one to select it, and use the mouse wheel when the list is long. The `>`
-  button folds the shelf away for a bigger picture, and `<` brings it back. The shelf is a tree:
+- **Things shelf** (left): everything in the scene, each with a little picture (shapes
+  in their own colour); click one to select it, and use the mouse wheel when the list is long. The `<`
+  button folds the shelf away for a bigger picture, and `>` brings it back. The shelf is a tree:
   what a group or boolean holds sits indented under it, and the arrow at a row's left folds it
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their

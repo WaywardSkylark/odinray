@@ -1229,7 +1229,7 @@ open_box_rect :: proc(w, h: int) -> ui.Rect {
 
 draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false, game: Game_View_State = .Off) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 

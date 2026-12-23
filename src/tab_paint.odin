@@ -37,7 +37,7 @@ paint_swatch :: proc(i: int) -> [3]f32 { return ui.linear_from_hex(ui.PRESET_SRG
 
 paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	clip := ui.viewport(c)
 
@@ -96,7 +96,7 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 // Colour, Brush size, Soft and Opacity, under the card: the brush that paints the model, and
 // that Edit flat draws with.
 brush_rows :: proc(c: ^ui.Context) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
 

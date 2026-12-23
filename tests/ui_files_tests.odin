@@ -209,7 +209,7 @@ frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
 	for open in ([2]bool{true, false}) {
 		v := panellayout.view_rect(w, h, open)
 		testing.expectf(t, v.w >= 300 && v.h >= 240, "the picture keeps a sensible size, got %dx%d", v.w, v.h)
-		testing.expectf(t, v.x + v.w + panellayout.shelf_w(open) == w, "the shelf sits on the right edge")
+		testing.expectf(t, v.x == panellayout.shelf_w(open) && v.x+v.w+panellayout.PANEL_W == w, "the shelf sits on the left edge")
 	}
 	// The top bar's left buttons clear each other and the right ones.
 	testing.expect(t, panellayout.TOP_FILE_X + panellayout.TOP_FILE_W + ui.SHADOW <= panellayout.TOP_UNDO_X, "File clears Undo")
