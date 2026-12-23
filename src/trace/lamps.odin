@@ -8,45 +8,32 @@ import "src:scene"
 
 @(private)
 direct_emitters :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u64) -> Vec3 {
-	count := 0
-	for &sh in fs.shapes do if glows(&sh) do count += 1
-	for &n in fs.nodes do if n.op == .Leaf && glows(&n.shape) do count += 1
-	if count == 0 do return {}
+	if len(fs.emitters) == 0 do return {}
 	samples := max(1, fs.lamp_samples)
 	out := Vec3{}
-	for _ in 0 ..< samples do out += direct_emitter_one(fs, p, n, rng, count, sample)
+	for _ in 0 ..< samples {
+		light, _, _ := direct_emitter_one(fs, p, n, rng, sample)
+		out += light
+	}
 	return out / f32(samples)
 }
 
 @(private)
 glows :: proc(sh: ^Flat_Shape) -> bool { return sh.emission.x > 0 || sh.emission.y > 0 || sh.emission.z > 0 }
 
-// The pick-th glowing thing, in the order direct_emitters counts them: the shapes, then the parts of booleans.
+// One sample of the light that reaches p, facing n, straight from the glowing shapes. facing: how much
+// p and the spot it came from face each other, the two cosines over the distance squared.
 @(private)
-emitter_at :: proc(fs: ^Flat_Scene, pick: int) -> Flat_Shape {
-	left := pick
-	for &sh in fs.shapes do if glows(&sh) {
-		if left == 0 do return sh
-		left -= 1
-	}
-	for &n in fs.nodes do if n.op == .Leaf && glows(&n.shape) {
-		if left == 0 do return n.shape
-		left -= 1
-	}
-	return {}
-}
-
-@(private)
-direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: int, sample: u64) -> Vec3 {
-	pick := int(maths.rng_f32(rng) * f32(count))
-	if pick >= count do pick = count - 1
-	sh := emitter_at(fs, pick)
+direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, sample: u64) -> (light: Vec3, facing: f32, pick: int) {
+	count := len(fs.emitters)
+	pick = min(int(maths.rng_f32(rng) * f32(count)), count - 1)
+	sh := fs.emitters[pick]^
 
 	if sh.kind == .Sphere {
 		to := sh.center - p
 		d2 := dot(to, to)
-		radius := sh.params.x * max(abs(sh.scale.x), max(abs(sh.scale.y), abs(sh.scale.z)))
-		if d2 <= radius * radius * 1.0001 do return {}
+		radius := ball_radius(sh)
+		if d2 <= radius * radius * 1.0001 do return
 		d := math.sqrt(d2)
 		axis := to / d
 		cos_alpha := math.sqrt(max(0, 1 - (radius * radius) / d2))
@@ -60,24 +47,37 @@ direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: 
 		b := maths.cross(axis, t)
 		dir := maths.normalize(axis * cos_theta + t * (sin_theta * math.cos(phi)) + b * (sin_theta * math.sin(phi)))
 		cos_s := dot(n, dir)
-		if cos_s <= 0 do return {}
-		if emitter_occluded(fs, p + n * surface_offset(p), dir, max(0, d - radius), sh) do return {}
-		return sh.emission * (cos_s * 2 * math.PI * (1 - cos_alpha) / math.PI * f32(count))
+		if cos_s <= 0 do return
+		if emitter_occluded(fs, p + n * surface_offset(p), dir, max(0, d - radius), sh) do return
+		light = sh.emission * (cos_s * 2 * math.PI * (1 - cos_alpha) / math.PI * f32(count))
+		return light, ball_facing(sh, p, n, dir), pick
 	}
 
 	hit, area, ok := emitter_surface(sh, p, rng, sample)
-	if !ok do return {}
+	if !ok do return
 	to := hit.point - p
 	d2 := dot(to, to)
-	if d2 < 1e-8 do return {}
+	if d2 < 1e-8 do return
 	d := math.sqrt(d2)
 	dir := to / d
 	cos_s := dot(n, dir)
 	cos_l := dot(hit.normal, -dir)
-	if cos_s <= 0 || cos_l <= 0 do return {}
-	if emitter_occluded(fs, p + n * surface_offset(p), dir, d, sh) do return {}
-	return sh.emission * (area * cos_s * cos_l / (math.PI * d2) * f32(count))
+	if cos_s <= 0 || cos_l <= 0 do return
+	if emitter_occluded(fs, p + n * surface_offset(p), dir, d, sh) do return
+	light = sh.emission * (area * cos_s * cos_l / (math.PI * d2) * f32(count))
+	return light, cos_s * cos_l / d2, pick
+}
 
+@(private)
+ball_radius :: proc(sh: Flat_Shape) -> f32 { return sh.params.x * max(abs(sh.scale.x), max(abs(sh.scale.y), abs(sh.scale.z))) }
+
+// facing (see direct_emitter_one) for the nearest point of a ball along dir.
+@(private)
+ball_facing :: proc(sh: Flat_Shape, p, n, dir: Vec3) -> f32 {
+	to, radius := sh.center - p, ball_radius(sh)
+	along := dot(to, dir)
+	half := math.sqrt(max(0, radius * radius - max(0, dot(to, to) - along * along)))
+	return max(dot(n, dir), 0) * half / radius / max((along - half) * (along - half), 1e-12)
 }
 
 // How many times larger the shape's scale makes a bit of its surface that faces n before scaling.

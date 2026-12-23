@@ -292,6 +292,11 @@ make_snapshot :: proc(w, h: int, s: ^scene.Scene, edit: u64, spare: ^Snapshot, u
 	// After the meshes are attached: a mesh's box comes from its data, and without it every
 	// mesh got an empty box and the tree hid them all.
 	if eff_bvh do snap.scene.bvh, snap.scene.order = build_bvh(snap.scene.shapes)
+	emitters := make([dynamic]^Flat_Shape)
+	for &sh in snap.scene.shapes do if glows(&sh) do append(&emitters, &sh)
+	for &n in snap.scene.nodes do if n.op == .Leaf && glows(&n.shape) do append(&emitters, &n.shape)
+	delete(snap.scene.emitters)
+	snap.scene.emitters = emitters[:]
 	return snap
 }
 
@@ -314,6 +319,7 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.graphs)
 	delete(s.scene.graph_materials)
 	delete(s.scene.lamps)
+	delete(s.scene.emitters)
 	delete(s.scene.sky_tex.pixels)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)

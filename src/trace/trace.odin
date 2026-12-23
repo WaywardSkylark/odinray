@@ -107,6 +107,7 @@ Flat_Scene :: struct {
 	use_bvh:   bool,
 	has_sun:   bool,
 	has_emitters: bool,
+	emitters:  []^Flat_Shape,   // the glowing shapes, then the glowing parts of booleans
 	diffuse_bounce: bool,
 	bake:      bool,   // lightmap bake: the sky arrives only through rays that escape (see bake_prepare)
 	no_shadows: bool,  // Prelight without shadows: the sun and lamps reach every point that faces them
