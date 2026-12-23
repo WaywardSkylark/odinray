@@ -235,16 +235,14 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	best := f32(1e30)
 	best_tri := -1
 	bu, bv := f32(0), f32(0)
-	stack: [64]int
-	sp := 0
-	if len(g.bvh) > 0 { stack[0] = 0; sp = 1 }
-	for sp > 0 {
-		sp -= 1
-		node := g.bvh[stack[sp]]
-		if !aabb_hit(AABB{node.min, node.max}, lr, best) do continue
+	b := box_ray(lr)
+	walk: Walk = ---
+	walk_start(&walk, g.bvh, b, best)
+	for {
+		node := &g.bvh[walk_next(&walk, best) or_break]
 		if node.left < 0 {
 			for k in node.start ..< node.start + node.count {
-				tri := g.tris[g.order[k]]
+				tri := &g.tris[g.order[k]]
 				e1 := tri.v1 - tri.v0; e2 := tri.v2 - tri.v0
 				pv := maths.cross(lr.dir, e2)
 				det := dot(e1, pv)
@@ -269,9 +267,8 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 					best = t; best_tri = g.order[k]; bu = u; bv = v
 				}
 			}
-		} else if sp + 2 <= len(stack) {
-			stack[sp] = node.left; sp += 1
-			stack[sp] = node.right; sp += 1
+		} else {
+			walk_into(&walk, g.bvh, node, b, best)
 		}
 	}
 	if best_tri < 0 do return {}, false

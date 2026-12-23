@@ -227,23 +227,17 @@ csg_hit_index :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32, t_max: f32 = INF) -> 
 	best_n: Vec3
 	shape_index := -1
 	if len(fs.csg_bvh) > 0 {
-		stack: [64]int
-		sp := 0
-		stack[sp] = 0
-		sp += 1
-		for sp > 0 {
-			sp -= 1
-			node := fs.csg_bvh[stack[sp]]
-			if !aabb_hit(AABB{node.min, node.max}, r, best) do continue
+		b := box_ray(r)
+		walk: Walk = ---
+		walk_start(&walk, fs.csg_bvh, b, best)
+		for {
+			node := &fs.csg_bvh[walk_next(&walk, best) or_break]
 			if node.left < 0 {
 				for k in node.start ..< node.start + node.count {
 					csg_consider(fs, fs.csg_order[k], r, t_min, &best, &best_n, &shape_index)
 				}
-			} else if sp + 2 <= len(stack) {
-				stack[sp] = node.left
-				sp += 1
-				stack[sp] = node.right
-				sp += 1
+			} else {
+				walk_into(&walk, fs.csg_bvh, node, b, best)
 			}
 		}
 	} else {

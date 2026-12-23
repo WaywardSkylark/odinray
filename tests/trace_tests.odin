@@ -4,6 +4,7 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:strings"
 import "core:testing"
 import "core:time"
 import "src:maths"
@@ -2065,4 +2066,59 @@ a_boolean_leaves_the_other_shapes_as_they_are :: proc(t: ^testing.T) {
 	rim, _ := trace.hit_scene(&cut, {{20.8, 6, 0}, down})
 	through, _ := trace.hit_scene(&cut, {{20, 6, 0}, down})
 	testing.expectf(t, abs(rim.t - 4) < 1e-3 && abs(through.t - 7) < 1e-3, "the block is met at 4, through its hole the ground at 7: %v, %v", rim.t, through.t)
+}
+
+@(test)
+the_tree_finds_what_testing_everything_finds :: proc(t: ^testing.T) {
+	// A bumpy model of a few thousand triangles, against each of its triangles in turn; some rays
+	// run exactly along an axis, where a box test divides by nothing.
+	m: scene.Mesh
+	AROUND :: 48
+	UP :: 24
+	append(&m.groups, strings.clone("bumpy"))
+	for y in 0 ..= UP do for x in 0 ..< AROUND {
+		a, b := f32(x) / AROUND * math.TAU, (f32(y) + 0.5) / (UP + 1) * math.PI
+		append(&m.positions, scene.Vec3{math.cos(a) * math.sin(b), math.cos(b), math.sin(a) * math.sin(b)} * (1 + 0.2 * math.sin(a * 5) * math.sin(b * 7)))
+	}
+	for y in 0 ..< UP do for x in 0 ..< AROUND {
+		p, q := u32(y * AROUND + x), u32(y * AROUND + (x + 1) % AROUND)
+		scene.mesh_add_face(&m, {p, q, q + AROUND})
+		scene.mesh_add_face(&m, {p, q + AROUND, p + AROUND})
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	grey := scene.add_material(&s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+	id := scene.add_mesh(&s, m)
+	scene.add_node(&s, "Bumpy", scene.Shape(scene.Mesh_Ref{mesh = id}), {}, grey)
+	rng := maths.rng_seed(7)
+	met := 0
+	for i in 0 ..< 300 {
+		to := scene.Vec3{maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5} * 1.8
+		from := scene.Vec3{maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5, maths.rng_f32(&rng) - 0.5} * 8
+		dir := maths.normalize(to - from)
+		if i % 4 == 0 {   // along an axis
+			dir = {}
+			dir[i / 4 % 3] = 1 if i % 8 == 0 else -1
+			from = to - dir * 4
+		}
+		nearest := f32(1e30)
+		for f in s.meshes[0].faces {
+			p: [3]scene.Vec3
+			for k in 0 ..< 3 do p[k] = s.meshes[0].positions[s.meshes[0].corners[int(f.first) + k].vertex]
+			e1, e2 := p[1] - p[0], p[2] - p[0]
+			pv := maths.cross(dir, e2)
+			det := maths.dot(e1, pv)
+			if abs(det) < 1e-12 do continue
+			tv := from - p[0]
+			u := maths.dot(tv, pv) / det
+			qv := maths.cross(tv, e1)
+			v := maths.dot(dir, qv) / det
+			d := maths.dot(e2, qv) / det
+			if u >= -1e-4 && v >= -1e-4 && u + v <= 1 + 1e-4 && d >= 1e-4 do nearest = min(nearest, d)
+		}
+		h, ok := trace.hit_scene(&s, {from, dir})
+		testing.expectf(t, ok == (nearest < 1e30) && (!ok || abs(h.t - nearest) < 1e-3), "ray %d: the tree says %v at %v, all triangles %v", i, ok, h.t, nearest)
+		if ok do met += 1
+	}
+	testing.expectf(t, met > 100, "enough of them met it: %d", met)
 }
