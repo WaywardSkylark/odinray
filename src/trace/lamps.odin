@@ -80,6 +80,12 @@ direct_emitter_one :: proc(fs: ^Flat_Scene, p, n: Vec3, rng: ^maths.Rng, count: 
 
 }
 
+// How many times larger the shape's scale makes a bit of its surface that faces n before scaling.
+@(private)
+stretch :: proc(sh: Flat_Shape, n: Vec3) -> f32 {
+	return abs(sh.scale.x * sh.scale.y * sh.scale.z) * maths.length(div3(n, sh.scale)) / maths.length(n)
+}
+
 @(private)
 emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -> (hit: Hit, area: f32, ok: bool) {
 	local: Vec3
@@ -110,7 +116,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		area = cap_area + side_half
 		hit.point = sh.center + mul4(sh.rot, local * sh.scale)
 		hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
-		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+		return hit, area * stretch(sh, normal), true
 	}
 	if sh.kind == .Box {
 		h := sh.params * 0.5
@@ -161,7 +167,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 			area = visible_area
 			hit.point = sh.center + mul4(sh.rot, local * sh.scale)
 			hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
-			return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+			return hit, area * stretch(sh, normal), true
 		}
 	}
 	// Below the base and inside the cone's slope carried on downwards, only the base can be seen.
@@ -176,7 +182,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 		area = math.PI * R * R
 		hit.point = sh.center + mul4(sh.rot, local * sh.scale)
 		hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
-		return hit, area * abs(sh.scale.x * sh.scale.y * sh.scale.z), true
+		return hit, area * stretch(sh, normal), true
 	}
 	switch sh.kind {
 	case .Mesh:
@@ -260,7 +266,7 @@ emitter_surface :: proc(sh: Flat_Shape, p: Vec3, rng: ^maths.Rng, sample: u64) -
 	}
 	hit.point = sh.center + mul4(sh.rot, local * sh.scale)
 	hit.normal = normalize_or(mul4(sh.rot, div3(normal, sh.scale)), normal)
-	area *= abs(sh.scale.x * sh.scale.y * sh.scale.z)
+	area *= stretch(sh, normal)
 	return hit, area, true
 }
 

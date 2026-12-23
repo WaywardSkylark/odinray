@@ -128,3 +128,24 @@ a_glowing_boolean_leaves_a_glowing_ball_its_light :: proc(t: ^testing.T) {
 	testing.expectf(t, abs(both.x - ball.x) < 0.1 * ball.x, "the ball's light beside the boolean: %v, alone %v", both.x, ball.x)
 	testing.expectf(t, abs(both.z - boolean.z) < 0.1 * boolean.z, "the boolean's light beside the ball: %v, alone %v", both.z, boolean.z)
 }
+
+// A lamp made larger by its scale lights as one that was built that large.
+@(test)
+a_scaled_glowing_box_lights_as_its_true_size :: proc(t: ^testing.T) {
+	light :: proc(size, scale: scene.Vec3) -> (sum: f32) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		glow := scene.add_material(&s, {color = {1, 1, 1}, emission = {5, 5, 5}, roughness = 1})
+		id := scene.add_node(&s, "Lamp", scene.Shape(scene.Box{size = size}), {0.5, 3, 0}, glow)
+		scene.find_node(&s, id).xform.scale = scale
+		b := trace.bake_prepare(&s, 256)
+		defer trace.bake_free(b)
+		for i in 0 ..< 16 do sum += trace.bake_point(b, {0, 0, 0}, {0, 1, 0}, u64(i)).x / 16
+		return
+	}
+	for scale in ([]scene.Vec3{{2, 2, 2}, {3, 1, 0.5}}) {
+		size := scene.Vec3{0.5, 0.5, 0.5}
+		built, scaled := light(size * scale, {1, 1, 1}), light(size, scale)
+		testing.expectf(t, abs(scaled - built) < 0.03 * built, "scale %v: light %.4f, built that size %.4f", scale, scaled, built)
+	}
+}
