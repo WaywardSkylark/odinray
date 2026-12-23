@@ -12,12 +12,12 @@ import "src:texture"
 CORE_Q3 :: gamecore.Core{
 	code = "q3", name = "Quake III Arena",
 	model_units = quake.Q1_SCALE,
-	open = q3_open, close = core_close, list = core_list, picture = core_picture, model = core_model, level_name = core_level_name,
+	open = q3_open, close = core_close, list = core_list, sources = q3_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 CORE_OA :: gamecore.Core{
 	code = "oa", name = "OpenArena",
 	model_units = quake.Q1_SCALE,
-	open = oa_open, close = core_close, list = core_list, picture = core_picture, model = core_model, level_name = core_level_name,
+	open = oa_open, close = core_close, list = core_list, sources = oa_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 
 @(private = "file")
@@ -42,6 +42,16 @@ core_open :: proc(folder, code, sub: string) -> (files: rawptr, why: string) {
 	f.code = code
 	gamecore.files_add_dir(&f.files, dir, ".pk3", pk3_archive_open)
 	return f, ""
+}
+
+@(private = "file")
+q3_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, "baseq3") }
+@(private = "file")
+oa_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, "baseoa") }
+
+@(private = "file")
+core_sources :: proc(folder, sub: string) -> []gamecore.Source {
+	return gamecore.folder_sources(gamecore.data_folder(folder, sub, ".pk3"), {".pk3", ".tga", ".jpg", ".jpeg", ".png", ".md3"})
 }
 
 @(private = "file")

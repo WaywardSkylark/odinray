@@ -9,6 +9,7 @@ import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
+import "core:time"
 import app "src:."
 import "src:games"
 import "src:games/gamecore"
@@ -186,11 +187,12 @@ gi_set :: proc(t: ^testing.T, root, code: string) -> (at: int, folder: string) {
 }
 
 @(private = "file")
-gi_list :: proc(at: int) -> []string {
+gi_list :: proc(at: int, keep := "") -> []string {
 	out := make([dynamic]string, context.temp_allocator)
+	for !games.list_ready(at, keep) do time.sleep(time.Millisecond)
 	for step := 0; !games.list(at, step, proc(user: rawptr, a: gamecore.Asset) {
 		append((^[dynamic]string)(user), fmt.tprintf("%v %s", a.kind, a.path))
-	}, &out); step += 1 {}
+	}, &out, keep); step += 1 {}
 	slice.sort(out[:])
 	return out[:]
 }
@@ -525,4 +527,96 @@ a_stand_in_box_is_not_a_wall :: proc(t: ^testing.T) {
 		if changed do testing.expect(t, len(lvl.solids) > len(without.solids), "changed by hand it is the scene's own model")
 		else do testing.expectf(t, len(lvl.solids) == len(without.solids) && len(lvl.props) == 0 && strings.contains(lvl.skipped_message, "Leaf (its model is missing)"), "%s", lvl.skipped_message)
 	}
+}
+
+// A game's list is kept: a package with the size and date it had isn't read again, only one that was
+// added or changed. To see which are read, one package is spoiled without its date showing it.
+@(test)
+a_games_list_is_kept_until_its_files_change :: proc(t: ^testing.T) {
+	root := gi_begin(t, "kept")
+	defer gi_end()
+	keep := fmt.tprintf("%s/lists", root)
+	package_with :: proc(t: ^testing.T, path: string, names: []string) {
+		p := up_new(69)
+		for name in names do up_texture(&p, name, 0, {{4, 4}}, 200, up_palette(&p))
+		gi_write(t, path, up_bytes(&p))
+	}
+	same :: proc(t: ^testing.T, got: []string, want: ..string, loc := #caller_location) {
+		testing.expectf(t, slice.equal(got, want), "%v", got, loc = loc)
+	}
+	DOT, BRICK :: "Picture System/botpack.u#Dot", "Picture Textures/Walls.utx#Brick"
+	at, folder := gi_set(t, root, "ut99")
+	same(t, gi_list(at, keep), DOT, BRICK)
+
+	walls, more := fmt.tprintf("%s/Textures/Walls.utx", folder), fmt.tprintf("%s/Textures/More.utx", folder)
+	info, _ := os.stat(walls, context.temp_allocator)
+	games.close_all()   // Windows does not let a file that is open be changed
+	gi_write(t, walls, make([]u8, info.size, context.temp_allocator))
+	testing.expect(t, os.change_times(walls, info.modification_time, info.modification_time) == nil)
+	again :: proc(at: int, folder: string) {   // as when odinray starts
+		games.set_folder(at, "")
+		games.set_folder(at, folder)
+	}
+	again(at, folder)
+	same(t, gi_list(at, keep), DOT, BRICK)
+	package_with(t, more, {"Tile"})
+	again(at, folder)
+	same(t, gi_list(at, keep), DOT, "Picture Textures/More.utx#Tile", BRICK)
+	games.close_all()
+	package_with(t, more, {"Tile", "Wood"})
+	again(at, folder)
+	same(t, gi_list(at, keep), DOT, "Picture Textures/More.utx#Tile", "Picture Textures/More.utx#Wood", BRICK)
+	games.close_all()
+	testing.expect(t, os.remove(more) == nil)
+	again(at, folder)
+	same(t, gi_list(at, keep), DOT, BRICK)
+	same(t, gi_list(at, keep), DOT, BRICK)
+
+	// a kept file that was cut short is no list: everything is read, the spoiled package too
+	kept, _ := os.read_entire_file(fmt.tprintf("%s/ut99.list", keep), context.temp_allocator)
+	gi_write(t, fmt.tprintf("%s/ut99.list", keep), kept[:len(kept) - 6])
+	again(at, folder)
+	same(t, gi_list(at, keep), DOT)
+
+	// a game that lists all its files as one is read again as a whole
+	q2, q2_folder := gi_set(t, root, "q2")
+	first := gi_list(q2, keep)
+	again(q2, q2_folder)
+	testing.expect(t, len(first) > 2 && slice.equal(gi_list(q2, keep), first))
+	gi_write(t, fmt.tprintf("%s/baseq2/pak1.pak", q2_folder), gi_pak({{"pics/new.pcx", gi_pcx()}}))
+	again(q2, q2_folder)
+	testing.expect_value(t, len(gi_list(q2, keep)), len(first) + 1)
+}
+
+// A listing that is left keeps the files it has read; the next one reads only the rest.
+@(test)
+a_listing_left_halfway_goes_on_next_time :: proc(t: ^testing.T) {
+	root := gi_begin(t, "halfway")
+	defer gi_end()
+	keep := fmt.tprintf("%s/lists", root)
+	at, folder := gi_set(t, root, "ut99")   // opens it, before there is more in its folder
+	for name in ([]string{"Ash", "Birch", "Cedar", "Zebra"}) {
+		p := up_new(69)
+		up_texture(&p, name, 0, {{4, 4}}, 200, up_palette(&p))
+		gi_write(t, fmt.tprintf("%s/Textures/%s.utx", folder, name), up_bytes(&p))
+	}
+	stops := [2]proc(){games.list_stop, games.close_all}
+	for stop, i in stops {
+		for !games.list_ready(at, keep) do time.sleep(time.Millisecond)
+		for step in 0 ..< 3 + i do testing.expect(t, !games.list(at, step, proc(_: rawptr, _: gamecore.Asset) {}, nil, keep))
+		stop()
+		// ash.utx is read by now, zebra.utx, the last, is not
+		text, _ := os.read_entire_file(fmt.tprintf("%s/ut99.list", keep), context.temp_allocator)
+		testing.expect(t, strings.contains(string(text), "#Ash") && !strings.contains(string(text), "ebra"))
+	}
+	whole := gi_list(at)
+	testing.expect_value(t, len(whole), 6)
+	ash := fmt.tprintf("%s/Textures/Ash.utx", folder)
+	info, _ := os.stat(ash, context.temp_allocator)
+	gi_write(t, ash, make([]u8, info.size, context.temp_allocator))
+	testing.expect(t, os.change_times(ash, info.modification_time, info.modification_time) == nil)
+	games.close_all()   // let go of the package as it was
+	testing.expect_value(t, len(gi_list(at)), 5)   // read anew, the spoiled one is empty
+	got := gi_list(at, keep)
+	testing.expectf(t, slice.equal(got, whole), "%v", got)
 }

@@ -11,7 +11,7 @@ import "src:texture"
 CORE :: gamecore.Core{
 	code = "q2", name = "Quake II",
 	model_units = quake.Q1_SCALE,
-	open = core_open, close = core_close, list = core_list, picture = core_picture, model = core_model, level_name = core_level_name,
+	open = core_open, close = core_close, list = core_list, sources = core_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 
 @(private = "file")
@@ -34,6 +34,11 @@ core_open :: proc(folder: string) -> (files: rawptr, why: string) {
 		return nil, "its colours (pics/colormap.pcx) can't be read"
 	}
 	return f, ""
+}
+
+@(private = "file")
+core_sources :: proc(folder: string) -> []gamecore.Source {
+	return gamecore.folder_sources(gamecore.data_folder(folder, "baseq2", ".pak"), {".pak", ".wal", ".pcx", ".tga", ".jpg", ".png", ".md2"})
 }
 
 @(private = "file")

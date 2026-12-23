@@ -115,6 +115,7 @@ library_forget :: proc() {
 		os.read_directory_iterator_destroy(&library.it)
 		os.close(library.file)
 	}
+	games.list_stop()
 	library.listing, library.listed, library.dir_at = false, false, 0
 	library.game, library.game_step = 0, 0
 	for i in library.items {
@@ -216,11 +217,10 @@ library_list :: proc(budget := LIBRARY_LIST_TIME) -> bool {
 		if time.since(start) > budget do return true
 	}
 	for library.game < len(games.CORES) {
-		done := games.trouble(library.game) != ""
-		if !done {
-			done = games.list(library.game, library.game_step, library_found_in_game, nil)
-			library.game_step += 1
-		}
+		keep := "" if folds_settings_path == "" else fmt.tprintf("%s/lists", filepath.dir(folds_settings_path))
+		if library.game_step == 0 && !games.list_ready(library.game, keep) do return false
+		done := games.list(library.game, library.game_step, library_found_in_game, nil, keep)
+		library.game_step += 1
 		if done do library.game, library.game_step = library.game + 1, 0
 		if time.since(start) > budget do return true
 	}

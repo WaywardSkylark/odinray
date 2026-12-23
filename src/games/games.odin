@@ -20,7 +20,7 @@ import "src:texture"
 CORES := [?]gamecore.Core{quake.CORE, quake2.CORE, quake3.CORE_Q3, quake3.CORE_OA, unreal.CORE_UT99, unreal.CORE_UT2004}
 
 // A game's folder and its files, opened when first asked for.
-@(private = "file")
+@(private)
 Place :: struct {
 	folder: string,
 	files:  rawptr,
@@ -28,9 +28,9 @@ Place :: struct {
 	why:    string,   // why the folder can't be used
 	tried:  bool,
 }
-@(private = "file")
+@(private)
 places: [len(CORES)]Place
-@(private = "file")
+@(private)
 lock: sync.Mutex   // pictures are read on more than one thread
 
 @(init, private = "file")
@@ -70,6 +70,8 @@ close_all :: proc() {
 	sync.mutex_lock(&lock)
 	defer sync.mutex_unlock(&lock)
 	for i in 0 ..< len(CORES) do place_close(i)
+	kept_end()
+	look_drop()
 }
 
 @(private = "file")
@@ -104,25 +106,47 @@ trouble :: proc(at: int) -> string {
 	return ""
 }
 
-// List what one more file of the game holds; see gamecore.Core.
-list :: proc(at, step: int, found: gamecore.Found, user: rawptr) -> (done: bool) {
+// List what one more file of the game holds; see gamecore.Core. keep: the folder where lists are kept
+// between runs (kept.odin), "" for not at all. A game whose list is still right isn't even opened.
+list :: proc(at, step: int, found: gamecore.Found, user: rawptr, keep := "") -> (done: bool) {
 	sync.mutex_lock(&lock)
 	defer sync.mutex_unlock(&lock)
-	files: rawptr
-	{
-		context.allocator = texture.cache_allocator()
-		files = place_open(at)
+	folder := places[at].folder
+	if folder == "" do return true
+	if step == 0 {
+		kept_end()
+		if keep != "" && kept_begin(at, folder, keep) {
+			context.allocator = texture.cache_allocator()
+			place_close(at)   // it may have been opened before its files changed
+		}
 	}
-	if files == nil do return true
-	caller := context.allocator
+	Back :: struct { found: gamecore.Found, user: rawptr, allocator: runtime.Allocator, step: int, kept: bool }
+	back := Back{found, user, context.allocator, step, kept_on(at, folder)}
+	if back.kept {
+		assets, what := kept_step(step)
+		for a in assets do found(user, a)
+		switch what {
+		case .Known: return false
+		case .End:
+			kept_end()
+			return true
+		case .Read:
+		}
+	}
 	context.allocator = texture.cache_allocator()   // what the game keeps open is its own
-	Back :: struct { found: gamecore.Found, user: rawptr, allocator: runtime.Allocator }
-	back := Back{found, user, caller}
-	return CORES[at].list(files, step, proc(user: rawptr, a: gamecore.Asset) {
+	files := place_open(at)
+	if files == nil do return true
+	done = CORES[at].list(files, step, proc(user: rawptr, a: gamecore.Asset) {
 		b := (^Back)(user)
+		if b.kept do kept_add(b.step, a)
 		context.allocator = b.allocator
 		b.found(b.user, a)
 	}, &back)
+	if back.kept {
+		kept_read_whole(step, done)
+		if done do kept_end()
+	}
+	return
 }
 
 // The name a scene keeps for a thing in a game's files: which game, and where in it.
