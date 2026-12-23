@@ -60,6 +60,7 @@ trace_bench :: proc(names: []string, w, h: int, quality: trace.Quality, runs, se
 	}
 	for name, i in names {
 		message: string
+		defer delete(message)
 		ok: bool
 		if scenes[i], ok, message = bench_scene(name); !ok {
 			fmt.eprintf("odinray: %s: %s\n", name, message)
@@ -257,12 +258,12 @@ cpu_times :: proc() -> (all, own: f64) {
 	return all / TICKS, (number(fields[11]) + number(fields[12])) / TICKS
 }
 
-// A fixed scene by name, or a scene file.
+// A fixed scene by name, or a scene file. The caller deletes the message.
 bench_scene :: proc(name: string) -> (s: scene.Scene, ok: bool, message: string) {
 	switch name {
 	case "red-room", "hall", "lamp", "materials", "terrain":
 		path := fmt.tprintf("examples/%s.odinray", "hills" if name == "terrain" else name)
-		if !os.exists(path) do return {}, false, "its scene is in odinray's examples folder: run this from odinray's own folder"
+		if !os.exists(path) do return {}, false, strings.clone("its scene is in odinray's examples folder: run this from odinray's own folder")
 		ok, message = scenefile.load(path, &s)
 		return
 	case "model-500k", "shapes-cut", "glass":
