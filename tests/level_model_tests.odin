@@ -64,6 +64,9 @@ a_circle_of_pillars_is_twelve_solids :: proc(t: ^testing.T) {
 	for text, i in ([]string{q1.text, q2.text, q3.text}) {
 		testing.expectf(t, strings.count(text, "mat0") == 72, "Quake game %d has the twelve pillars' six sides: %d", i, strings.count(text, "mat0"))
 	}
+	at := strings.index(q1.text, "\"classname\" \"func_detail\"")
+	testing.expect(t, at > 0 && strings.count(q1.text[at:], "mat0") == 72, "as detail in Quake")
+	testing.expect(t, strings.count(q2.text, " 134217728 0 0\n") == 72 && strings.count(q3.text, " 134217728 0 0\n") == 72, "and in Quake II and III")
 	t3d := unreal.write_t3d(&l, .UT99, "")
 	defer delete(t3d)
 	testing.expectf(t, strings.count(t3d, "CsgOper=CSG_Add") == 12, "and the .t3d: %d", strings.count(t3d, "CsgOper=CSG_Add"))

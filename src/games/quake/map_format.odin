@@ -29,6 +29,7 @@ Map_Brush :: struct {
 	face_count:    int,
 	material:      int,   // material number, or -1 for the seal's sky texture
 	surface:       scene.Game_Surface,   // applied to every face of the brush
+	detail:        bool,   // solid, but the compiler's search for what sees what goes past it
 	texture_shift: f32,   // face texel offset for a patterned material; 0 is plain
 	texture_scale: f32,   // face texel scale; 0 means the default 1
 	transmission:  f32,   // the material's see-through share, for games that show glass
@@ -77,13 +78,16 @@ Map_Format :: struct {
 	write_texture_name: proc(material: int, surface: scene.Game_Surface, dir: string, b: ^strings.Builder),
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
-	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder),
+	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder),
 	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
 	worldspawn_class:      string,
 	// The brush entity that is seen but not touched, for No collision; "" keeps those brushes in the
 	// world, for a game whose textures or brushes say it themselves.
 	decoration_class:      string,
+	// The same for detail brushes, for a game whose faces can't say it (Quake's compiler puts them back
+	// into the world); "" leaves it to write_face_tail.
+	detail_class:          string,
 	player_start_class:    string,
 	secondary_player_class: string,   // optional second player class (e.g. Q3 info_player_start)
 	light_class:           string,

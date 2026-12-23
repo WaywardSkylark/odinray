@@ -24,14 +24,15 @@ q2_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 }
 
 @(private)
-q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder) {
+	more := Q2_CONTENTS_DETAIL if detail else 0
 	switch surface {
 	case .Ladder:
-		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_LADDER)
+		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_LADDER | more)
 	case .Water:
 		fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WATER, Q2_SURF_WARP)
 	case .Slick:
-		fmt.sbprintf(b, " 0 %d 0\n", Q2_SURF_SLICK)
+		fmt.sbprintf(b, " %d %d 0\n", more, Q2_SURF_SLICK)
 	case .No_Collision:
 		fmt.sbprintf(b, " %d 0 0\n", Q2_CONTENTS_MIST | Q2_CONTENTS_DETAIL)
 	case .Solid, .Left_Out:   // (what is left out never gets here)
@@ -40,9 +41,9 @@ q2_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game
 			strings.write_string(b, " 0 4 0\n")
 		case transmission > 0:
 			// Glass: window contents (solid, but vis sees through it) and the closer translucency step.
-			fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WINDOW, q2_glass_flags(transmission))
+			fmt.sbprintf(b, " %d %d 0\n", Q2_CONTENTS_WINDOW | more, q2_glass_flags(transmission))
 		case:
-			strings.write_string(b, " 0 0 0\n")
+			fmt.sbprintf(b, " %d 0 0\n", more)
 		}
 	}
 }

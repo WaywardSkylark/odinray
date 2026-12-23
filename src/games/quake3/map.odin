@@ -38,9 +38,9 @@ q3_write_texture_name :: proc(material: int, surface: scene.Game_Surface, dir: s
 }
 
 @(private)
-q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, b: ^strings.Builder) {
+q3_write_face_tail :: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder) {
 	_, _, _ = material, transmission, surface   // shaders, not face flags, carry contents/surface
-	strings.write_string(b, " 0 0 0\n")
+	strings.write_string(b, " 134217728 0 0\n" if detail else " 0 0 0\n")
 }
 
 @(private)

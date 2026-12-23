@@ -137,7 +137,7 @@ write_brush :: proc(b: ^strings.Builder, brush: Map_Brush, format: Map_Format) {
 		wfloat(b, tex_scale)
 		strings.write_byte(b, ' ')
 		wfloat(b, tex_scale)
-		format.write_face_tail(brush.material, brush.transmission, brush.surface, b)
+		format.write_face_tail(brush.material, brush.transmission, brush.surface, brush.detail, b)
 	}
 	strings.write_string(b, "}\n")
 }
@@ -158,6 +158,13 @@ write_point_entity :: proc(b: ^strings.Builder, class: string, origin: scene.Vec
 	strings.write_string(b, "\"\n\"origin\" \"")
 	wvec3(b, origin)
 	strings.write_string(b, "\"\n}\n")
+}
+
+// The entity a brush goes into, "" for the world.
+@(private)
+brush_class :: proc(brush: Map_Brush, format: Map_Format) -> string {
+	if brush.surface == .No_Collision && format.decoration_class != "" do return format.decoration_class
+	return format.detail_class if brush.detail else ""
 }
 
 write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string = "") {
@@ -196,20 +203,17 @@ write_entities :: proc(b: ^strings.Builder, bld: ^Map_Builder, wad_name: string 
 			}
 		}
 	}
-	decorations := 0
-	for brush in bld.brushes {
-		if brush.surface == .No_Collision && bld.format.decoration_class != "" {
-			decorations += 1
-			continue
-		}
-		write_brush(b, brush, bld.format)
-	}
+	for brush in bld.brushes do if brush_class(brush, bld.format) == "" do write_brush(b, brush, bld.format)
 	if bld.format.write_worldspawn_extra != nil do bld.format.write_worldspawn_extra(b, bld, bld.format.user_data)
 	strings.write_string(b, "}\n")
-	if decorations > 0 {
-		fmt.sbprintf(b, "{{\n\"classname\" \"%s\"\n", bld.format.decoration_class)
-		for brush in bld.brushes do if brush.surface == .No_Collision do write_brush(b, brush, bld.format)
-		strings.write_string(b, "}\n")
+	for class in ([]string{bld.format.decoration_class, bld.format.detail_class}) {
+		opened := false
+		for brush in bld.brushes do if class != "" && brush_class(brush, bld.format) == class {
+			if !opened do fmt.sbprintf(b, "{{\n\"classname\" \"%s\"\n", class)
+			opened = true
+			write_brush(b, brush, bld.format)
+		}
+		if opened do strings.write_string(b, "}\n")
 	}
 	for p in bld.players {
 		write_player_entity(b, bld.format.player_start_class, p)

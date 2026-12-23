@@ -34,6 +34,7 @@ Solid :: struct {
 	face_count: int,
 	material:   int,   // index into Level.materials, or -1 for a solid with no material
 	surface:    scene.Game_Surface,   // game collision/surface type, applied to every face
+	detail:     bool,   // part of a model: solid, but not worth a game's working out what can be seen past it
 }
 
 Spawn :: struct {

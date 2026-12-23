@@ -45,7 +45,10 @@ add_model :: proc(l: ^Level, xf: scene.Transform, m: ^scene.Mesh, material: int,
 	if solids, why = model_solids(m, at, same, own, mirrored, material, surface); why != "" {
 		if solids, why = model_solids(m, at, same, same, mirrored, material, surface); why != "" do return why
 	}
-	for solid in solids do record_solid(l, solid)
+	for &solid in solids {
+		solid.detail = true
+		record_solid(l, solid)
+	}
 	for p in at do include_point(l, p)
 	l.have_geometry = true
 	return ""
