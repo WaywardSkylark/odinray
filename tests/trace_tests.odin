@@ -2187,3 +2187,22 @@ a_lopsided_tree_still_finds_everything :: proc(t: ^testing.T) {
 	_, ok := trace.hit_scene(&s, {{-1, 1, 0}, {0, -1, 0}})
 	testing.expect(t, ok, "the heap is hit")
 }
+
+@(test)
+a_boolean_keeps_its_first_256_pieces :: proc(t: ^testing.T) {
+	// Balls in a row, looked at from the far end: the last one is seen first, up to the most a ray
+	// can hold; the ones over that are left out and nothing else changes.
+	for count in ([]int{255, 256, 257, 300}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		grey := scene.add_material(&s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+		row := scene.add_node(&s, "Row", scene.Node_Kind(scene.CSG_Op.Union), {}, grey)
+		for i in 0 ..< count {
+			id := scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 0.4}), {f32(i) * 2, 0, 0}, grey)
+			scene.find_node(&s, id).parent = row
+		}
+		h, ok := trace.hit_scene(&s, {{1000, 0, 0}, {-1, 0, 0}})
+		want := 1000 - (f32(min(count, 256) - 1) * 2 + 0.4)
+		testing.expectf(t, ok && abs(h.t - want) < 1e-2, "%d balls: hit %v at %v, want %v", count, ok, h.t, want)
+	}
+}
