@@ -109,14 +109,23 @@ borrowed: [dynamic]string
 
 texture_borrow_begin :: proc() { borrowing = true }
 
+// A picture went into the cache under this name. Its caller has set cache_allocator.
+@(private)
+borrow_note :: proc(name: string) {
+	if !borrowing do return
+	if borrowed == nil do borrowed = make([dynamic]string)
+	append(&borrowed, strings.clone(name))
+}
+
 // Take the pictures loaded since texture_borrow_begin out of the cache again. One that has another
 // name, or that is painted on, stays. Not while a render runs: its workers hold pictures.
 texture_borrow_end :: proc() {
 	sync.mutex_lock(&texture_lock)
 	defer sync.mutex_unlock(&texture_lock)
+	context.allocator = cache_allocator()
 	borrowing = false
 	for name in borrowed {
-		defer delete(name, runtime.heap_allocator())
+		defer delete(name)
 		tex, has := texture_cache[name]
 		if !has || tex.painted do continue
 		key, _ := delete_key(&texture_cache, name)
@@ -352,10 +361,7 @@ texture_load :: proc(path: string) -> (tex: ^Texture, ok: bool, message: string)
 	if !dok do return nil, false, dmsg
 	decoded_tex = share_same(decoded_tex)
 	texture_cache[strings.clone(key)] = decoded_tex
-	if borrowing {
-		if borrowed == nil do borrowed = make([dynamic]string, runtime.heap_allocator())
-		append(&borrowed, strings.clone(key, runtime.heap_allocator()))
-	}
+	borrow_note(key)
 	return decoded_tex, true, ""
 }
 
