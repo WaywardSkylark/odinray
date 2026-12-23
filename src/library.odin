@@ -36,7 +36,6 @@ LIBRARY_STEP_X :: LIBRARY_CELL_W + 4
 LIBRARY_STEP_Y :: LIBRARY_CELL_H + 4
 LIBRARY_GRID_Y :: panellayout.CONTENT_Y + 42
 LIBRARY_FOLDERS :: 1 + sound.LIBRARY_FOLDERS_MAX   // the odinray folder first
-LIBRARY_MATERIAL :: ".material.odinray"   // a ball in the material
 LIBRARY_ITEMS_MAX :: 20_000      // shortcut: files past this are not listed, page the list if a library outgrows it
 LIBRARY_DIRS_MAX :: 2000
 LIBRARY_DRAW_MAX :: 32 << 20     // shortcut: a bigger file gets no picture, since drawing it would hold the window up; draw on a thread to lift it
@@ -169,11 +168,11 @@ library_add_dir :: proc(path, category: string) {
 }
 
 library_kind :: proc(name: string) -> (kind: Library_Kind, stem: string, ok: bool) {
-	if path_has_suffix_ci(name, LIBRARY_MATERIAL) do return .Material, name[:len(name) - len(LIBRARY_MATERIAL)], true
 	stem = filepath.short_stem(name)
 	switch strings.to_lower(filepath.ext(name), context.temp_allocator) {
 	case ".obj", ".gltf", ".glb", ".md3", ".md2", ".mdl": return .Model, stem, true
 	case ".png", ".jpg", ".jpeg", ".tga", ".bmp":         return .Picture, stem, true
+	case scenefile.MATERIAL_EXT:                           return .Material, stem, true
 	case ".odinray":                                      return .Scene, stem, true
 	}
 	return
@@ -246,7 +245,7 @@ library_side_file :: proc(path: string, scenes: map[string]bool) -> bool {
 @(private = "file")
 library_sort :: proc() {
 	scenes := make(map[string]bool, context.temp_allocator)
-	for i in library.items do if path_has_suffix_ci(i.path, ".odinray") do scenes[i.path[:len(i.path) - len(".odinray")]] = true
+	for i in library.items do if i.kind == .Scene || i.kind == .Material do scenes[i.path[:len(i.path) - len(filepath.ext(i.path))]] = true
 	kept := 0
 	for i in library.items {
 		if i.kind in (bit_set[Library_Kind]{.Model, .Picture}) && library_side_file(i.path, scenes) {
@@ -414,11 +413,26 @@ library_look_at :: proc(s: ^scene.Scene) {
 	s.camera.target, s.camera.distance = focus.frame_camera(s.camera, lo, hi, LIBRARY_PIC_W, LIBRARY_PIC_H, 0.97)
 }
 
+// The first scene's ball in a material, with the camera on it.
+@(private = "file")
+library_ball :: proc(m: scene.Material) -> scene.Scene {
+	s := scene.default_scene()
+	s.nodes[0].hidden = true   // the ground
+	s.materials[s.nodes[1].material] = m
+	library_look_at(&s)
+	return s
+}
+
 // An item's file as a scene of its own; destroy it also when it failed.
 library_load :: proc(item: Library_Item) -> (s: scene.Scene, message: string, ok: bool) {
 	if item.kind == .Model {
 		id, why := import_model(&s, nil, item.path)
 		return s, why, id != 0
+	}
+	if item.kind == .Material {   // on a ball
+		m, read, why := scenefile.load_material(item.path)
+		s = library_ball(m)
+		return s, why, read
 	}
 	read, why := scenefile.load(item.path, &s, keep = true)
 	defer delete(why)
@@ -496,20 +510,22 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 		}
 		return on, true
 	}
+	if item.kind == .Material {
+		m, read, wrong := scenefile.load_material(item.path)
+		if !read {
+			library_say("could not use %s: %s", item.name, wrong)
+			return on, false
+		}
+		v := scene.node_values(n)
+		v.material = scene.add_material(s, m)
+		scene.set_node(s, h, on, v, false)
+		return on, true
+	}
 	from, why, loaded := library_load(item)
 	defer scene.destroy(&from)
 	if !loaded {
 		library_say("could not add %s: %s", item.name, why if why != "" else "there is nothing in it")
 		return on, false
-	}
-	if item.kind == .Material {
-		v := scene.node_values(n)
-		for shown in from.nodes do if !shown.hidden && int(shown.material) < len(from.materials) {
-			v.material = scene.add_material(s, from.materials[shown.material])
-			break
-		}
-		scene.set_node(s, h, on, v, false)
-		return on, true
 	}
 	for &m in from.meshes do library_own(&m, item.path)
 	id = library_put(s, h, &from, item.name, at)
@@ -534,11 +550,10 @@ library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) ->
 
 	clip := scene.default_scene()
 	defer scene.destroy(&clip)
-	if material_only {
-		if int(n.material) >= len(s.materials) do return "", false, "it has no material"
-		clip.nodes[0].hidden = true
-		clip.materials[clip.nodes[1].material] = s.materials[n.material]
-	} else {
+	material := scene.Material{}
+	if int(n.material) < len(s.materials) do material = s.materials[n.material]
+	else if material_only do return "", false, "it has no material"
+	if !material_only {
 		empty: scene.History
 		defer scene.history_destroy(&empty)
 		clear(&clip.materials)
@@ -551,18 +566,30 @@ library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) ->
 			library_own(&m, "")
 		}
 		if library_put(&clip, &empty, &part, n.name, {}) == 0 do return "", false, "there is nothing to save"
+		library_look_at(&clip)
 	}
-	library_look_at(&clip)
 
 	dir, _ := filepath.join({root, "Materials" if material_only else "Things"}, context.temp_allocator)
 	if err := os.make_directory_all(dir); err != nil && !os.is_dir(dir) do return "", false, fmt.tprintf("could not make the folder %s", dir)
 	stem := library_file_name(n.name)
 	name := stem
 	for k := 2; library_name_taken(dir, name); k += 1 do name = fmt.tprintf("%s %d", stem, k)
-	path = fmt.tprintf("%s/%s%s", dir, name, LIBRARY_MATERIAL if material_only else ".odinray")
-	base := path[:len(path) - len(".odinray")]
+	base := fmt.tprintf("%s/%s", dir, name)
+	if material_only {
+		if !library_keep_pictures(&material, fmt.tprintf("%s-picture1", base)) do return "", false, fmt.tprintf("could not save its pictures in %s", dir)
+		path = fmt.tprintf("%s%s", base, scenefile.MATERIAL_EXT)
+		if !scenefile.save_material(path, material) do return "", false, fmt.tprintf("could not save %s", path)
+		return path, true, ""
+	}
+	path = fmt.tprintf("%s.odinray", base)
+	pictures := true
 	for &m, i in clip.meshes do for &img, g in m.group_images {
-		own := library_keep_picture(img, fmt.tprintf("%s-mesh%d-group%d.png", base, i + 1, g)) or_continue
+		if !texture.texture_is_painted(img) do continue
+		own := fmt.tprintf("%s-mesh%d-group%d.png", base, i + 1, g)
+		if !library_keep_picture(img, own) {
+			pictures = false
+			continue
+		}
 		delete(img)
 		img = strings.clone(own)
 		if g < len(m.group_texture_paths) {
@@ -570,10 +597,8 @@ library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) ->
 			m.group_texture_paths[g] = strings.clone(own)
 		}
 	}
-	for &m, i in clip.materials do if m.pattern.kind == .Picture {
-		own := library_keep_picture(scene.picture_name(m.pattern.picture), fmt.tprintf("%s-picture%d.png", base, i + 1)) or_continue
-		m.pattern.picture = scene.picture_intern(own)
-	}
+	for &m, i in clip.materials do if !library_keep_pictures(&m, fmt.tprintf("%s-picture%d", base, i + 1)) do pictures = false
+	if !pictures do return "", false, fmt.tprintf("could not save its pictures in %s", dir)
 	if !meshio.save_scene_meshes(&clip, path, copy_only = true) || !scenefile.save(path, &clip) do return "", false, fmt.tprintf("could not save %s", path)
 	return path, true, ""
 }
@@ -581,12 +606,24 @@ library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) ->
 // A painted picture gets a file of its own, so painting on either copy leaves the other alone. Any
 // other picture stays where it is.
 @(private = "file")
-library_keep_picture :: proc(name, path: string) -> (own: string, kept: bool) {
-	if name == "" || !texture.texture_is_painted(name) do return
+library_keep_picture :: proc(name, path: string) -> bool {
 	tex := texture.texture_lookup(name)
-	if tex == nil do return
+	if tex == nil do return false
 	png := texture.texture_png(tex) or_return
-	return path, savefile.write(path, png) == nil
+	return savefile.write(path, png) == nil
+}
+
+// The same for each painted picture of a material: STEM.png, STEM-2.png and so on.
+@(private = "file")
+library_keep_pictures :: proc(m: ^scene.Material, stem: string) -> bool {
+	for p, i in scene.material_pictures(m) {
+		name := scene.picture_name(p.picture)
+		if !texture.texture_is_painted(name) do continue
+		own := fmt.tprintf("%s.png", stem) if i == 0 else fmt.tprintf("%s-%d.png", stem, i + 1)
+		library_keep_picture(name, own) or_return
+		p.picture = scene.picture_intern(own)
+	}
+	return true
 }
 
 // Whether a scene of this name, or side files of one, are in the folder.

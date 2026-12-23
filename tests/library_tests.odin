@@ -167,15 +167,33 @@ library_keeps_things_and_materials :: proc(t: ^testing.T) {
 	defer scene.history_destroy(&h)
 	ball := s.nodes[1].id
 	red := s.materials[s.nodes[1].material]
+	// Painted on, once in the pattern and once in the graph: each gets a file of its own.
+	painted := fmt.tprintf("libkeep painted %p", &s)
+	pixels := make([]u8, 2 * 2 * 4, runtime.heap_allocator())
+	for &v in pixels do v = 200
+	{
+		context.allocator = runtime.heap_allocator()   // the cache outlives this test
+		texture.texture_register_painted(painted, 2, 2, pixels)
+	}
+	red.pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern(painted)}
+	red.graph.count, red.graph.out[.Colour] = 1, 1
+	red.graph.nodes[0] = {kind = .Picture, pattern = red.pattern}
+	s.materials[s.nodes[1].material] = red
 	first, ok, why := app.library_keep(&s, ball, false)
 	testing.expectf(t, ok, "kept: %s", why)
 	second, ok2, _ := app.library_keep(&s, ball, false)
 	testing.expectf(t, ok2 && first != second && os.exists(first) && os.exists(second), "a second one gets a name of its own: %s", second)
 	look, ok3, _ := app.library_keep(&s, ball, true)
-	testing.expect(t, ok3 && strings.has_suffix(look, app.LIBRARY_MATERIAL), "its material")
+	testing.expect(t, ok3 && strings.has_suffix(look, scenefile.MATERIAL_EXT), "its material")
 
 	app.library_open()
 	list_all()
+	own, _, _ := scenefile.load_material(look)
+	for p in scene.material_pictures(&own) {
+		file := scene.picture_name(p.picture)
+		testing.expectf(t, file != painted && os.exists(file) && strings.contains(file, "Materials"), "its picture has its own file: %s", file)
+	}
+	testing.expect(t, len(scene.material_pictures(&own)) == 2 && s.materials[s.nodes[1].material] == red, "both pictures, and the scene's material is as it was")
 	testing.expectf(t, len(app.library.items) == 3, "all three are listed: %d", len(app.library.items))
 	for &item in app.library.items {
 		app.library_picture_make(&item)
@@ -188,12 +206,12 @@ library_keeps_things_and_materials :: proc(t: ^testing.T) {
 	room.materials[room.nodes[1].material].color = {0, 0, 1}
 	id, added := app.library_add(&room, &rh, app.library_find(first)^, {4, 0, 0}, 0)
 	n := scene.find_node(&room, id)
-	testing.expect(t, added && n != nil && len(room.nodes) == 3 && room.materials[n.material] == red, "the thing, in its own material, with no second ground")
+	testing.expect(t, added && n != nil && len(room.nodes) == 3 && room.materials[n.material].color == red.color, "the thing, in its own material, with no second ground")
 	target := room.nodes[1].id
 	_, on_nothing := app.library_add(&room, &rh, app.library_find(look)^, {}, 0)
 	testing.expect(t, !on_nothing, "a material needs a thing")
 	_, on := app.library_add(&room, &rh, app.library_find(look)^, {}, target)
-	testing.expect(t, on && room.materials[room.nodes[1].material] == red, "the material goes on the thing")
+	testing.expect(t, on && room.materials[room.nodes[1].material].color == red.color && room.materials[room.nodes[1].material].graph.count == 1, "the material goes on the thing")
 	scene.undo(&room, &rh)
 	testing.expect(t, room.materials[room.nodes[1].material].color == {0, 0, 1}, "one undo takes it off")
 	scenes := make(map[string]bool, context.temp_allocator)

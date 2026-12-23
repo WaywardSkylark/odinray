@@ -206,7 +206,7 @@ Player starts, game items, the level room, jump pads and teleporters are in the 
 ## Library
 
 **Library...** in the Add drawer shows what is in your library folders, each with a small picture:
-models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and materials.
+models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and materials (.odinmat).
 
 - **Folders** chooses where it looks: the odinray folder (File > Settings...) and up to four more.
 - Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
