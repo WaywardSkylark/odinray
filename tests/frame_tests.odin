@@ -162,7 +162,7 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 
 	// The fold button folds the shelf and gives the picture its room.
 	fold_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W - 20 + 7
-	_ = frame_click(&c, &s, &h, sel, fold_x, panellayout.TOP_H + 4 + 7)
+	_ = frame_click(&c, &s, &h, sel, fold_x, panellayout.TOOLS_BOTTOM + 4 + 7)
 	testing.expect(t, !app.shelf_open, "the > button folds the shelf")
 	testing.expect(t, !app.ui_covers(600, 200, 640, 360), "with the shelf folded its old place is picture")
 }

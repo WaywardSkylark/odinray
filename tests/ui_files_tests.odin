@@ -170,13 +170,13 @@ panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
 	tray := panellayout.tray_y(panellayout.MIN_H)
 	for name, i in want {
 		r := panellayout.tool_rect(i)
-		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.TOOL_W, "tool %s fits the column width", name)
+		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.MIN_W, "tool %s fits the row width", name)
 		testing.expectf(t, r.y >= panellayout.TOP_H && r.y + r.h + ui.SHADOW <= tray, "tool %s sits between the title bar and the tray", name)
 		label := panellayout.PANEL_TAB_LABELS[i]
 		testing.expectf(t, r.w - 4 >= ui.text_width(label), "tool %s label (%d px) fits %d px", label, ui.text_width(label), r.w - 4)
 		if i > 0 {
 			prev := panellayout.tool_rect(i - 1)
-			testing.expectf(t, prev.y + prev.h + ui.SHADOW <= r.y, "tool %s clears the one above it", name)
+			testing.expectf(t, prev.x + prev.w + ui.SHADOW <= r.x, "tool %s clears the one to its left", name)
 		}
 		testing.expectf(t, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]) <= panellayout.CONTENT_W - 2,
 			"the %s blurb fits the drawer (%d px)", name, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]))

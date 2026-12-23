@@ -1243,22 +1243,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
-	draw_tool_column(c, editing)
+	draw_tool_row(c, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, history, selected)
 	n = shown_node(s, selected)
-	if !drawer_open {
-		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
-	} else if editing {
-		draw_drawer(c, "EDIT", n.name if n != nil else "")
-	} else if library.on && panel_tab == library.tab {
-		draw_drawer(c, "LIBRARY", "Models and pictures")
-	} else if build.on && panel_tab == build.tab {
-		draw_drawer(c, "BUILD", "Numbers you can change")
-	} else {
-		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
-	}
+	if drawer_open do draw_drawer(c)
 	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
 	n = shown_node(s, selected)
 	if editing && drawer_open {

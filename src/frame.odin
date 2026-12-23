@@ -335,16 +335,11 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	ui.tooltip(c, game_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_GAME_W, panellayout.TOP_BUTTON_H, game_tips[game])
 }
 
-// The tool column. While a shape is being edited the tools wait, greyed, with Shape chosen.
-draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
-	bottom := panellayout.tray_top(c.h, tray_open)
-	ui.backdrop(c, {0, panellayout.TOP_H, panellayout.TOOL_W, bottom - panellayout.TOP_H})
+// Editing locks the other tools. Clicking the current tool still folds its panel.
+draw_tool_row :: proc(c: ^ui.Context, editing: bool) {
+	ui.backdrop(c, {0, panellayout.TOP_H, c.w, panellayout.TOOLS_BOTTOM - panellayout.TOP_H})
 	for name, i in panellayout.PANEL_TAB_NAMES {
-		r := panellayout.tool_rect(i)
-		inset := ui.current_look().gap - 3
-		r.x += inset
-		r.w -= 2*inset
-		if r.y + r.h > bottom do break
+		r := panellayout.tool_rect(i, c.w)
 		chosen := panellayout.TAB_SHAPE == i if editing else panel_tab == i
 		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], panellayout.PANEL_TAB_LABELS[i], chosen, enabled = !editing || chosen) {
 			// The tool already on, clicked again, folds the drawer away; any tool opens it.
@@ -352,19 +347,15 @@ draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
 			else do show_tool(panellayout.TAB_SHAPE if editing else i)
 		}
 		tip := fmt.tprintf("%s: click again to fold the drawer away for a bigger picture", name) if chosen && drawer_open else fmt.tprintf("Open the drawer on %s", name)
-		ui.tooltip(c, r.x, r.y, r.w, r.h, tip, beside = panellayout.DRAWER_X + (panellayout.PANEL_W if drawer_open else 0) + ui.PAD)
+		ui.tooltip(c, r.x, r.y, r.w, r.h, tip)
 	}
 }
 
-// The drawer's background and heading.
-draw_drawer :: proc(c: ^ui.Context, title, blurb: string) {
-	clip := ui.viewport(c)
-	r := ui.Rect{panellayout.DRAWER_X, panellayout.TOP_H, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOP_H}
+// The selected tab supplies the heading. The panel keeps its full control height.
+draw_drawer :: proc(c: ^ui.Context) {
+	r := ui.Rect{panellayout.DRAWER_X, panellayout.TOOLS_BOTTOM, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
-	ui.heading(c, panellayout.CONTENT_X + 2, panellayout.HEADING_Y, panellayout.CONTENT_W - 2, title, blurb)
-	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 4, panellayout.CONTENT_W, 1, ui.COLORS.bevel_dark)
-	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 3, panellayout.CONTENT_W, 1, ui.COLORS.bevel_light)
+	ui.draw_bevel(c, ui.viewport(c), r, ui.COLORS.background, true)
 }
 
 // The Things shelf: every shown node as a chip with its picture. A click selects it; a right-click
@@ -374,16 +365,16 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
 	x := c.w - panellayout.shelf_w(shelf_open)
-	r := ui.Rect{x, panellayout.TOP_H, panellayout.shelf_w(shelf_open), bottom - panellayout.TOP_H}
+	r := ui.Rect{x, panellayout.TOOLS_BOTTOM, panellayout.shelf_w(shelf_open), bottom - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
 	if !shelf_open {
-		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14}, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
-		ui.tooltip(c, x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
+		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14}, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
+		ui.tooltip(c, x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
 		return selected
 	}
-	ui.text_at(c, clip, x + 6, panellayout.TOP_H + 7, "THINGS", ui.COLORS.text)
-	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOP_H + 4, 14, 14}
+	ui.text_at(c, clip, x + 6, panellayout.TOOLS_BOTTOM + 7, "THINGS", ui.COLORS.text)
+	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOOLS_BOTTOM + 4, 14, 14}
 	if ui.block_button(c, ID_FOLD, fold, ">") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
 

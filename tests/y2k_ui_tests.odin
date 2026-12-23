@@ -95,8 +95,8 @@ display_font_is_sound :: proc(t: ^testing.T) {
 // A name too wide for the display font falls back to the body font; either way it must fit.
 @(test)
 tool_and_stamp_names_fit :: proc(t: ^testing.T) {
-	for name in panellayout.PANEL_TAB_LABELS {
-		fits := ui.display_width(name) <= panellayout.TOOL_BUTTON_W - 4 || ui.text_width(name) <= panellayout.TOOL_BUTTON_W - 2
+	for name, i in panellayout.PANEL_TAB_LABELS {
+		fits := ui.display_width(name) <= panellayout.tool_rect(i).w - 4 || ui.text_width(name) <= panellayout.tool_rect(i).w - 2
 		testing.expectf(t, fits, "the %s tool's name fits its button", name)
 	}
 	for st in app.ADD_STAMPS {

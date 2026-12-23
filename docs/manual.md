@@ -18,12 +18,11 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   the **File** menu, **Undo** and **Redo**, and on the right **Game!** (see **Seeing it as the
   game does** under Level), **Render!** (the same as R; it reads **Back** while the render shows)
   and **Keys** (the same as F1). In the middle it counts the scene's **Triangles** and the
-  selected thing's; type a number in **Budget** and the count turns red when the scene goes over
+  selected thing's; type a number in **Budget** and the count turns yellow when the scene goes over
   it (blank or `off` turns the budget off; it is saved with the scene).
-- **Tool column** (left): a big picture button for each tool: Add, Shape, Surface (its button
-  reads **Surf**), Rig, Light, Render (its button reads **Photo**) and Level. While you edit a shape's points the other tools are greyed out.
-- **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
-  controls. Shape and Surface ask you to click a thing first when nothing is selected. Click the
+- **Tool row** across the top. Choose Add, Shape, Surface, Rig, Light, Render or Level.
+  While editing a shape, only Shape is available.
+- **Drawer** on the left. Shape and Surface ask you to click a thing first when nothing is selected. Click the
   tool that is already on to fold the drawer away for a bigger picture; click any tool to open
   it again on that tool. Editing a shape's points, and anything else that needs the drawer,
   opens it.
