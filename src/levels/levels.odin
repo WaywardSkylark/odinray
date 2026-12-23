@@ -99,6 +99,7 @@ Curve :: struct {
 Skipped_Counts :: struct {
 	spheres, tori, booleans, meshes, planes: int,
 	unlinked: int,   // jump pads and teleporters whose arrival is gone
+	start_place: bool,   // no player start, and no floor with room for one
 }
 
 Describe_Options :: struct {
@@ -480,6 +481,11 @@ skipped_message :: proc(sk: Skipped_Counts, models := "") -> string {
 	add(&parts, sk.tori, "torus")
 	add(&parts, sk.booleans, "boolean")
 	add(&parts, sk.unlinked, "jump pad or teleporter with no arrival")
+	models := models
+	if sk.start_place {
+		NONE :: "no floor near where the camera looks has room for a player: the start is above everything"
+		models = NONE if models == "" else fmt.tprintf("%s; %s", models, NONE)
+	}
 	if len(parts) == 0 do return strings.clone(models) if models != "" else ""
 	b := strings.builder_make(context.allocator)
 	if models != "" do fmt.sbprintf(&b, "%s; ", models)
@@ -633,8 +639,8 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		case scene.CSG_Op:
 		}
 	}
-	// Projected plane slabs cover authored solids, curves, spawns, items and lights; the synthetic
-	// camera fallback spawn below does not stretch a lone plane away from its own origin. Pending
+	// Projected plane slabs cover authored solids, curves, spawns, items and lights; the made-up
+	// start below does not stretch a lone plane away from its own origin. Pending
 	// lights use their shape centres here; their resolved positions stay within the slab margin.
 	content_lo, content_hi := l.lo, l.hi
 	have_content := l.have_bounds
@@ -651,16 +657,6 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	}
 	for li in l.lights do plane_include(&content_lo, &content_hi, &have_content, li.position)
 	for pl in pending_lights do plane_include(&content_lo, &content_hi, &have_content, pl.xf.position)
-	if len(l.spawns) == 0 {
-		at := s.camera.target
-		// A spawn inside a solid or sphere leaves the bot compiler no open space to flood from:
-		// lift it above all content so the player drops onto the scene.
-		if have_content && spawn_blocked(&l, at) do at.y = content_hi.y + SPAWN_CLEARANCE
-		append(&l.spawns, Spawn{
-			position = at,
-			forward = camera_facing(s),
-		})
-	}
 	// Spawns and items are part of the content bounds even when there is no solid geometry. Add floor
 	// slabs first so a glowing solid resting on a plane sees the slab as blocked ground.
 	for sp in l.spawns do include_point(&l, sp.position)
@@ -674,6 +670,17 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 		include_point(&l, t.destination)
 	}
 	add_plane_slabs(&l, planes[:], content_lo, content_hi, have_content)
+	if len(l.spawns) == 0 {
+		at, found := start_place(&l, s.camera.target)
+		if !found {
+			// inside something the bot compilers have no open space to start from: over everything then
+			at = s.camera.target
+			if have_content do at.y = content_hi.y + SPAWN_CLEARANCE
+			l.skipped.start_place = true
+		}
+		append(&l.spawns, Spawn{position = at, forward = camera_facing(s)})
+		include_point(&l, at)
+	}
 	resolve_pending_lights(&l, pending_lights[:])
 	for li in l.lights do include_point(&l, li.position)
 

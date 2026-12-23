@@ -497,6 +497,53 @@ levels_default_spawn_leaves_a_sphere :: proc(t: ^testing.T) {
 	testing.expectf(t, len(lvl.spawns) == 1, "one fallback spawn, got %d", len(lvl.spawns))
 	if len(lvl.spawns) == 1 {
 		p := lvl.spawns[0].position
-		testing.expectf(t, level_near3(p, {0.6, 3, 0}), "fallback spawn moves above the sphere it was inside, got %v", p)
+		ball := scene.Vec3{1.1, 1, 0}
+		near := linalg.clamp(ball, p - {0.5, 0.75, 0.5}, p + {0.5, 1, 0.5})
+		testing.expectf(t, linalg.length(near - ball) > 0.97, "a player's box is clear of the ball it was inside, got %v", p)
+	}
+}
+
+// Without a player start the player stands where the camera looks, or on the floor nearest to it: in a
+// closed room not on the ceiling, whatever stands in the middle.
+@(test)
+levels_start_on_a_floor_of_the_room :: proc(t: ^testing.T) {
+	Middle :: enum { Empty, Crate, Sphere, Model, Low, Full }
+	for middle in Middle {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		mat := scene.add_material(&s, scene.Material{color = {0.5, 0.5, 0.5}, roughness = 1})
+		s.camera = scene.Camera{target = {0, 1, 0}, distance = 5, fov_y = math.to_radians_f32(45)}
+		// 8 x 4 x 8 inside, on a floor plane that goes on outside
+		scene.add_node(&s, "Floor", scene.Shape(scene.Plane{}), {}, mat)
+		scene.add_node(&s, "Ceiling", scene.Shape(scene.Box{size = {8.4, 0.2, 8.4}}), {0, 4.1, 0}, mat)
+		for d in ([]f32{-4.1, 4.1}) {
+			scene.add_node(&s, "Wall", scene.Shape(scene.Box{size = {0.2, 4, 8.4}}), {d, 2, 0}, mat)
+			scene.add_node(&s, "Wall", scene.Shape(scene.Box{size = {8.4, 4, 0.2}}), {0, 2, d}, mat)
+		}
+		switch middle {
+		case .Empty:
+		case .Crate: scene.add_node(&s, "Crate", scene.Shape(scene.Box{size = {2, 2, 2}}), {0, 1, 0}, mat)
+		case .Sphere: scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = 1}), {0, 1, 0}, mat)
+		case .Model:
+			open := scene.mesh_box({2, 2, 2})
+			ordered_remove(&open.faces, 2)
+			scene.add_node(&s, "Open", scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, open)}), {0, 1, 0}, mat)
+		case .Low: s.camera.target.y = 0
+		case .Full: scene.add_node(&s, "Rock", scene.Shape(scene.Box{size = {7.5, 3, 7.5}}), {0, 1.5, 0}, mat)
+		}
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		if !testing.expect_value(t, len(l.spawns), 1) do return
+		p := l.spawns[0].position
+		says := strings.contains(l.skipped_message, "above everything")
+		if middle == .Full {
+			testing.expectf(t, says && p.y > 4.2, "nowhere fits: over everything, and it says so: %v %s", p, l.skipped_message)
+			continue
+		}
+		testing.expectf(t, !says, "%v: %s", middle, l.skipped_message)
+		testing.expectf(t, abs(p.x) <= 3.5 && abs(p.z) <= 3.5, "%v: inside the room, clear of its walls: %v", middle, p)
+		if middle == .Empty do testing.expect(t, level_near3(p, {0, 1, 0}), "where the camera looks")
+		else do testing.expectf(t, abs(p.y - 0.75) < 1e-3, "%v: standing on the floor: %v", middle, p)
+		if middle != .Empty && middle != .Low do testing.expectf(t, max(abs(p.x), abs(p.z)) >= 1.5 - 1e-3 && max(abs(p.x), abs(p.z)) < 2.5, "%v: beside what is in the middle: %v", middle, p)
 	}
 }

@@ -170,6 +170,7 @@ models_that_bend_inwards_are_cut_into_solids :: proc(t: ^testing.T) {
 		l := levels.describe_scene(&s)
 		defer levels.destroy_level(&l)
 		testing.expect_value(t, l.skipped_message, "")
+		testing.expectf(t, abs(l.spawns[0].position.y - 2.75) < 1e-3, "the start, inside it, goes on top: %v", l.spawns[0].position)
 		testing.expectf(t, len(l.solids) >= 3 && len(l.solids) <= 5, "a cross is a few boxes: %d", len(l.solids))
 		for x in -3 ..= 3 do for z in -3 ..= 3 {
 			p := scene.Vec3{f32(x) + 0.1, 1, f32(z) + 0.1}
@@ -184,7 +185,7 @@ models_that_bend_inwards_are_cut_into_solids :: proc(t: ^testing.T) {
 	add_model_node(&s, "Dent", dented, {6, 1, 0})
 	l := levels.describe_scene(&s)
 	defer levels.destroy_level(&l)
-	testing.expect(t, l.skipped_message == "" && len(l.solids) > 1, "a dented box too")
+	testing.expect(t, l.models_left_out == "" && len(l.solids) > 1, "a dented box too")
 	testing.expect(t, solid_at(&l, {5.7, 0.7, -0.3}) && !solid_at(&l, {6.3, 1.3, 0.3}), "with its dent free")
 }
 
