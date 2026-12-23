@@ -22,6 +22,14 @@ Mesh_Vertex :: struct {
 	lit_at:     scene.Vec3,   // where its light is taken: a little inside its face, clear of the wall it touches
 }
 
+// The triangles of one material: they and their corners stand together in the mesh's lists.
+@(private = "file")
+Mesh_Part :: struct {
+	texture:            int,
+	first, count:       int,   // triangles
+	corners, corners_n: int,
+}
+
 // A box round some triangles: either two smaller boxes, the second right after the first, or triangles.
 @(private = "file")
 Tree_Box :: struct {
@@ -37,7 +45,7 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 	w := &u.w
 	left := make([dynamic]string, context.temp_allocator)
 	for &p, i in lvl.props {
-		verts, tris := prop_triangles(&p, lvl.materials[p.material] if p.material >= 0 && p.material < len(lvl.materials) else {})
+		verts, tris, parts := prop_triangles(&p, lvl.materials[p.material] if p.material >= 0 && p.material < len(lvl.materials) else {})
 		if len(tris) == 0 {
 			append(&left, p.why)
 			continue
@@ -46,11 +54,17 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 			append(&left, fmt.tprintf("%s; as a mesh: more than %d corners or triangles", p.why, UT2_MESH_CORNERS_MAX))
 			continue
 		}
+		// a part says with 16 bits where in the list of corners it starts
+		if parts[len(parts) - 1].first * 3 > UT2_MESH_CORNERS_MAX {
+			append(&left, fmt.tprintf("%s; as a mesh: more than %d triangles before its last picture", p.why, UT2_MESH_CORNERS_MAX / 3))
+			continue
+		}
+		materials := levels.prop_materials(lvl, &p)
+		for &part in parts do part.texture = u.textures[materials[part.texture]] if materials[part.texture] >= 0 && materials[part.texture] < len(u.textures) else u.world_tex
 		mesh := pw_export(w, pw_class(w, "Engine", "StaticMesh"), fmt.tprintf("OdinMesh%d", i), RF_LOAD_ALL | RF_PUBLIC | RF_STANDALONE)
 		light := pw_export(w, pw_class(w, "Engine", "StaticMeshInstance"), fmt.tprintf("StaticMeshInstance%d", i), RF_LOAD_ALL)
-		texture := u.textures[p.material] if p.material >= 0 && p.material < len(u.textures) else u.world_tex
 		solid := p.surface != .No_Collision && p.surface != .Water
-		write_static_mesh(u, mesh, verts, tris, texture, solid)
+		write_static_mesh(u, mesh, verts, tris, parts, solid)
 		write_mesh_light(u, lvl, light, &p, verts, baker) or_return
 
 		at := to_unreal(p.middle, u.game)
@@ -65,12 +79,14 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 	return left[:], true
 }
 
-// The prop's triangles and their corners: a flat face has its own, smooth ones share theirs.
+// The prop's triangles and their corners: a flat face has its own, smooth ones share theirs. They come by
+// part; a part's texture is the group it is of, for now.
 @(private = "file")
-prop_triangles :: proc(p: ^levels.Prop, material: levels.Material) -> (verts: []Mesh_Vertex, tris: [][3]int) {
+prop_triangles :: proc(p: ^levels.Prop, material: levels.Material) -> (verts: []Mesh_Vertex, tris: [][3]int, parts: []Mesh_Part) {
 	m := &p.mesh
 	corners := levels.prop_corners(p, material, false)
-	Key :: struct { vertex: u32, uv: [2]f32, face: int }
+	Key :: struct { vertex: u32, uv: [2]f32, face, group: int }
+	runs := make([dynamic]Mesh_Part, context.temp_allocator)
 	index := make(map[Key]int, context.temp_allocator)
 	out := make([dynamic]Mesh_Vertex, context.temp_allocator)
 	list := make([dynamic][3]int, context.temp_allocator)
@@ -79,33 +95,38 @@ prop_triangles :: proc(p: ^levels.Prop, material: levels.Material) -> (verts: []
 		n := scene.mesh_face_direction(m^, m.positions[:], f)
 		for c in m.corners[f.first:][:f.count] do round[c.vertex] += n
 	}
-	for f, face in m.faces {
-		if f.count < 3 do continue
-		normal := linalg.normalize0(scene.mesh_face_direction(m^, m.positions[:], f))
-		if normal == {} do continue
-		middle: scene.Vec3
-		for c in m.corners[f.first:][:f.count] do middle += m.positions[c.vertex] / f32(f.count)
-		buf := make([]u32, int(f.count - 2) * 3, context.temp_allocator)
-		for t in 0 ..< scene.mesh_face_triangles(m^, m.positions[:], f, buf) {
-			tri: [3]int
-			for k in 0 ..< 3 {
-				c := corners[buf[t * 3 + k]]
-				key := Key{c.vertex, c.uv, -1 if f.smooth else face}
-				at, had := index[key]
-				if !had {
-					at = len(out)
-					index[key] = at
-					pos := m.positions[c.vertex]
-					n := linalg.normalize0(round[c.vertex]) if f.smooth else normal
-					way := middle - pos
-					append(&out, Mesh_Vertex{pos, normal if n == {} else n, c.uv, pos + way * min(0.5, f32(UT2_LIFT_IN) / unreal_scale(.UT2004) / max(linalg.length(way), 1e-6))})
+	for group in 0 ..< max(len(p.pictures), 1) {
+		run := Mesh_Part{texture = group, first = len(list), corners = len(out)}
+		for f, face in m.faces {
+			if int(f.group) != group || f.count < 3 do continue
+			normal := linalg.normalize0(scene.mesh_face_direction(m^, m.positions[:], f))
+			if normal == {} do continue
+			middle: scene.Vec3
+			for c in m.corners[f.first:][:f.count] do middle += m.positions[c.vertex] / f32(f.count)
+			buf := make([]u32, int(f.count - 2) * 3, context.temp_allocator)
+			for t in 0 ..< scene.mesh_face_triangles(m^, m.positions[:], f, buf) {
+				tri: [3]int
+				for k in 0 ..< 3 {
+					c := corners[buf[t * 3 + k]]
+					key := Key{c.vertex, c.uv, -1 if f.smooth else face, group}
+					at, had := index[key]
+					if !had {
+						at = len(out)
+						index[key] = at
+						pos := m.positions[c.vertex]
+						n := linalg.normalize0(round[c.vertex]) if f.smooth else normal
+						way := middle - pos
+						append(&out, Mesh_Vertex{pos, normal if n == {} else n, c.uv, pos + way * min(0.5, f32(UT2_LIFT_IN) / unreal_scale(.UT2004) / max(linalg.length(way), 1e-6))})
+					}
+					tri[k] = at
 				}
-				tri[k] = at
+				append(&list, tri)
 			}
-			append(&list, tri)
 		}
+		run.count, run.corners_n = len(list) - run.first, len(out) - run.corners
+		if run.count > 0 do append(&runs, run)
 	}
-	return out[:], list[:]
+	return out[:], list[:], runs[:]
 }
 
 // The collision tree: each box halved across its longest side. Puts the triangles in the leaves' order.
@@ -151,7 +172,7 @@ collision_tree :: proc(points: [][3]f32, tris: [][3]int) -> []Tree_Box {
 }
 
 @(private = "file")
-write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]int, texture: int, solid: bool) {
+write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]int, parts: []Mesh_Part, solid: bool) {
 	w := &u.w
 	points := make([][3]f32, len(verts), context.temp_allocator)
 	lo, hi := ([3]f32)(max(f32)), ([3]f32)(min(f32))
@@ -159,14 +180,21 @@ write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]in
 		points[i] = to_unreal(v.at, u.game)
 		lo, hi = linalg.min(lo, points[i]), linalg.max(hi, points[i])
 	}
-	boxes := collision_tree(points, tris)
+	leaves := slice.clone(tris, context.temp_allocator)   // in the tree's order; the drawn ones stay by part
+	boxes := collision_tree(points, leaves)
+	part_of :: proc(parts: []Mesh_Part, corner: int) -> int {
+		for part, i in parts do if corner < part.corners + part.corners_n do return i
+		return 0
+	}
 
 	o := pw_data(w, ref)
 	entry := make([dynamic]u8, 0, 32, context.temp_allocator)
-	w_index(&entry, 1)
-	put_bool(w, &entry, "EnableCollision", solid)
-	put_object(w, &entry, "Material", texture)
-	put_end(w, &entry)
+	w_index(&entry, len(parts))
+	for part in parts {
+		put_bool(w, &entry, "EnableCollision", solid)
+		put_object(w, &entry, "Material", part.texture)
+		put_end(w, &entry)
+	}
 	prop_head(w, o, "Materials", .Array, len(entry))
 	append(o, ..entry[:])
 	put_end(w, o)
@@ -179,9 +207,11 @@ write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]in
 	bounds(o, lo, hi)
 	w_vec(o, (lo + hi) / 2)
 	w_f32(o, linalg.length(hi - lo) / 2)
-	w_index(o, 1)   // one section: all of it has one material
-	w_u32(o, 0)
-	for v in ([]int{0, 0, len(verts) - 1, len(tris), len(tris)}) do w_u16(o, u16(v))
+	w_index(o, len(parts))
+	for part in parts {
+		w_u32(o, 0)
+		for v in ([]int{part.first * 3, part.corners, part.corners + part.corners_n - 1, part.count, part.count}) do w_u16(o, u16(v))
+	}
 	bounds(o, lo, hi)
 
 	w_index(o, len(verts))
@@ -219,10 +249,10 @@ write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]in
 		w_u16(o, u16(b.count if b.leaf else b.first))
 		w_u16(o, u16(b.first if b.leaf else b.first + 1))
 	}
-	w_index(o, len(tris))
-	for t in tris {
+	w_index(o, len(leaves))
+	for t in leaves {
 		for v in t do w_u16(o, u16(v))
-		w_u16(o, 0)   // its section
+		w_u16(o, u16(part_of(parts, t[0])))
 	}
 
 	// The editor's own triangles, and before them where in the file they end.
@@ -237,7 +267,7 @@ write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]in
 			w_f32(o, verts[v].uv.y)
 		}
 		for _ in 0 ..< 3 do w_u32(o, 0xffffffff)
-		w_u32(o, 0)
+		w_u32(o, u32(part_of(parts, t[0])))
 		w_u32(o, 0)
 	}
 	v := u32(len(o))

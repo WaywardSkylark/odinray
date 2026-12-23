@@ -27,6 +27,7 @@ write_ut2 :: proc(lvl: ^levels.Level, title: string, baker := levels.Lightmap_Ba
 	w := &u.w
 	class_info := pw_class(w, "Engine", "LevelInfo")
 	class_volume := pw_class(w, "Engine", "DefaultPhysicsVolume")
+	for &p in lvl.props do _ = levels.prop_materials(lvl, &p)   // the pictures of models become materials, for the textures
 	unr_textures(&u, lvl, title)
 
 	u.info = pw_export(w, class_info, "LevelInfo0", RF_LOAD_ALL | RF_TRANSACTIONAL | RF_HAS_STACK)

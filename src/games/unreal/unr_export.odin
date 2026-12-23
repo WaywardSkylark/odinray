@@ -76,6 +76,28 @@ Unr_Brush :: struct {
 	flags: u32,
 	metal: bool,
 	size:  [2]int,   // its texture's, in texels; 0 is a tile's
+	laid:  []Unr_Laid,   // each face's own picture, when it has any
+}
+
+// A picture laid on a face as a model has it; size 0 for none.
+@(private)
+Unr_Laid :: struct {
+	base, u, v: V3,   // where it starts, and its axes in texels to a unit
+	size:       [2]int,
+	material:   int,
+}
+
+@(private)
+unr_laid :: proc(lvl: ^levels.Level, solid: ^levels.Solid, f: levels.Face, game: quake.Item_Game) -> Unr_Laid {
+	if f.skin == 0 do return {}
+	material := levels.face_material(lvl, solid, f)
+	size, skin := texture_size(lvl.materials[material], game), lvl.skins[f.skin - 1]
+	return {
+		base = to_v3(to_unreal(skin.origin - f.normal * maths.dot(skin.origin - f.point, f.normal), game)),   // on the face's own plane
+		u    = to_v3(to_unreal_dir(skin.u)) * f64(size.x) / f64(unreal_scale(game)),
+		v    = to_v3(to_unreal_dir(skin.v)) * f64(size.y) / f64(unreal_scale(game)),
+		size = size, material = material,
+	}
 }
 
 @(private)
@@ -116,6 +138,7 @@ unr_begin :: proc(lvl: ^levels.Level, game: quake.Item_Game) -> Unr {
 // Every material's picture as a texture inside the map, and one for the room's walls.
 @(private)
 unr_textures :: proc(u: ^Unr, lvl: ^levels.Level, title: string) {
+	levels.use_skins(lvl)
 	tex_base := levels.asset_dir_for_stem(title)
 	sky := lvl.background_color
 	if sky == {} do sky = {0.4, 0.55, 0.85}
@@ -160,8 +183,12 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 			append(&planes, Bsp_Plane{n, dot3(n, to_v3(to_unreal(f.point, game)))})
 		}
 		polys := make([dynamic]Csg_Poly, 0, len(planes), context.temp_allocator)
+		laid := make([dynamic]Unr_Laid, 0, len(planes), context.temp_allocator)
 		for pl, i in planes {
-			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 do append(&polys, Csg_Poly{pts = pts, plane = pl, surf = -1})
+			if pts := unr_weld(&u.pool, brush_face(planes[:], i)); len(pts) >= 3 {
+				append(&polys, Csg_Poly{pts = pts, plane = pl, surf = -1})
+				append(&laid, unr_laid(lvl, &solid, solid.faces[i], game))
+			}
 		}
 		if len(polys) < 4 do continue
 		tex := u.world_tex
@@ -171,16 +198,22 @@ unr_world :: proc(u: ^Unr, lvl: ^levels.Level) {
 		decor := solid.surface == .No_Collision
 		if decor do flags = flags &~ PF_SEMISOLID | PF_NOT_SOLID
 		texels, size := material_texels(material, game), texture_size(material, game)
-		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material), size = size}, texels, tex)
+		actor := unr_brush(u, Unr_Brush{name = fmt.tprintf("Brush%d", si + 2), oper = CSG_ADD, polys = polys[:], flags = flags, metal = unr_shines(material), size = size, laid = laid[:]}, texels, tex)
 		append(&u.actors, actor)
 		b := Csg_Brush{planes = planes[:], polys = polys[:], lo = polys[0].pts[0], hi = polys[0].pts[0], glass = flags & PF_SEMISOLID != 0}
 		for &p, i in b.polys {
 			p.surf = unr_surf(u, actor, i, p, texels, tex, size, flags)
 			u.surfs[p.surf].solid = si
 			if size != levels.MATERIAL_TILE_SIZE do u.surfs[p.surf].lumel = LUMEL_TEXELS / f64(texels_per_unit(levels.material_texture_scale(material), game))   // as fine as on a 64-texel tile
+			if on := laid[i]; on.size != {} {
+				s := &u.surfs[p.surf]
+				s.base, s.u, s.v, s.size, s.tex = on.base, on.u, on.v, on.size, u.textures[on.material]
+				s.lumel = LUMEL_TEXELS / f64(texels_per_unit(1, game))   // as on a plain wall
+			}
 			for q in p.pts do b.lo, b.hi = {min(b.lo.x, q.x), min(b.lo.y, q.y), min(b.lo.z, q.z)}, {max(b.hi.x, q.x), max(b.hi.y, q.y), max(b.hi.z, q.z)}
 		}
-		if unr_shines(material) do for p in b.polys {
+		if unr_shines(material) do for p, i in b.polys {
+			if laid[i].size != {} do continue
 			s := &u.surfs[p.surf]
 			s.base, s.u, s.v = unr_metal_axes(p.plane, b.lo, b.hi)
 			s.lumel = LUMEL_TEXELS / f64(texels.x)
@@ -599,6 +632,8 @@ unr_brush :: proc(u: ^Unr, b: Unr_Brush, texels: [2]f32, tex: int) -> int {
 		base := p.pts[0]
 		if texels.x > 0 && texels.y > 0 do base = pattern_origin(p.plane.n, au, av, base, b.size if b.size.x > 0 else levels.MATERIAL_TILE_SIZE)
 		if b.metal do base, au, av = unr_metal_axes(p.plane, lo, hi)
+		tex := tex
+		if len(b.laid) > 0 && b.laid[i].size != {} do base, au, av, tex = b.laid[i].base, b.laid[i].u, b.laid[i].v, u.textures[b.laid[i].material]
 		w_index(o, len(p.pts))
 		w_vec(o, to_f32(base))
 		w_vec(o, to_f32(p.plane.n))

@@ -92,13 +92,15 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 	}
 	seen_variants := make(map[[2]int]bool)
 	defer delete(seen_variants)
-	for solid in lvl.solids {
-		key, ok := q3_surface_variant_key(solid.material, solid.surface)
+	for &solid in lvl.solids do for i in -1 ..< solid.face_count {   // its material, then its faces' own pictures
+		if i >= 0 && solid.faces[i].skin == 0 do continue
+		material := solid.material if i < 0 else levels.face_material(lvl, &solid, solid.faces[i])
+		key, ok := q3_surface_variant_key(material, solid.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
 		m: levels.Material
-		if solid.material >= 0 && solid.material < len(lvl.materials) do m = lvl.materials[solid.material]
-		write_surface_variant_shader(&b, dir, solid.material, solid.surface, m)
+		if material >= 0 && material < len(lvl.materials) do m = lvl.materials[material]
+		write_surface_variant_shader(&b, dir, material, solid.surface, m)
 	}
 	for curve in lvl.curves {
 		key, ok := q3_surface_variant_key(curve.material, curve.surface)
@@ -108,11 +110,11 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		if curve.material >= 0 && curve.material < len(lvl.materials) do m = lvl.materials[curve.material]
 		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m)
 	}
-	for p in lvl.props {
-		key, ok := q3_surface_variant_key(p.material, p.surface)
+	for &p in lvl.props do for material in levels.prop_materials(lvl, &p) {
+		key, ok := q3_surface_variant_key(material, p.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
-		if p.material < len(lvl.materials) do write_surface_variant_shader(&b, dir, p.material, p.surface, lvl.materials[p.material])
+		if material < len(lvl.materials) do write_surface_variant_shader(&b, dir, material, p.surface, lvl.materials[material])
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")

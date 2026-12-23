@@ -22,6 +22,7 @@ Material :: struct {
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
 	own:          Own_Texture,   // in place of a pattern: a texture the game has already
+	model:        bool,   // its picture is a model's own: tinted by the colour, as the renderer does
 }
 
 // A texture that stays in the game's files: a level only says its name.
@@ -34,6 +35,7 @@ Own_Texture :: struct {
 Face :: struct {
 	normal: scene.Vec3,
 	point:  scene.Vec3,
+	skin:   int,   // 0, or 1 + its place in Level.skins: a picture of the model's own
 }
 
 // A convex solid, given by its outward face planes in world space.
@@ -109,6 +111,9 @@ Describe_Options :: struct {
 Level :: struct {
 	materials:       [dynamic]Material,
 	solids:          [dynamic]Solid,
+	skins:           [dynamic]Skin,     // the models' own pictures on the solids' faces
+	skins_unread:    [dynamic]string,   // the ones that can't be read
+	skins_used:      bool,              // by the game written: see use_skins
 	curves:          [dynamic]Curve,
 	spawns:          [dynamic]Spawn,
 	items:           [dynamic]Level_Item,
@@ -140,12 +145,16 @@ Prop :: struct {
 	middle:   scene.Vec3,
 	material: int,
 	surface:  scene.Game_Surface,
-	skinned:  []bool,   // the faces with a picture of the model's own: they keep its places
+	pictures: [dynamic]u32,      // by its faces' group: 0 for the material (the first), else a picture of its own
+	unread:   [dynamic]string,   // its pictures that can't be read
 }
 
 destroy_level :: proc(l: ^Level) {
 	delete(l.materials)
 	delete(l.solids)
+	delete(l.skins)
+	for name in l.skins_unread do delete(name)
+	delete(l.skins_unread)
 	delete(l.curves)
 	delete(l.spawns)
 	delete(l.items)
@@ -157,7 +166,9 @@ destroy_level :: proc(l: ^Level) {
 	for &p in l.props {
 		scene.mesh_destroy(&p.mesh)
 		delete(p.why)
-		delete(p.skinned)
+		delete(p.pictures)
+		for name in p.unread do delete(name)
+		delete(p.unread)
 	}
 	delete(l.props)
 }
@@ -462,11 +473,20 @@ models_message :: proc(left_out: []string) -> string {
 	return fmt.aprintf("models left out: %s and %d more", names, len(left_out) - SHOWN)
 }
 
+@(private)
+add_to_models_message :: proc(l: ^Level, more: string) {
+	if more == "" do return
+	models := l.models_left_out
+	l.models_left_out = strings.join({models, more} if models != "" else {more}, "; ")
+	delete(models)
+}
+
 // Name the models a game leaves out after all, in place of the ones that can't be solids.
 name_models_left_out :: proc(l: ^Level, left_out: []string) {
 	delete(l.models_left_out)
 	delete(l.skipped_message)
 	l.models_left_out = models_message(left_out)
+	add_to_models_message(l, unread_message(l))
 	l.skipped_message = skipped_message(l.skipped, l.models_left_out)
 }
 

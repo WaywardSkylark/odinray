@@ -13,15 +13,29 @@ CUT_MAX_PARTS :: 64
 V :: [3]f64
 
 @(private = "file")
-Cut_Plane :: struct { n: V, d: f64 }   // inside where dot(n, p) <= d
+Cut_Plane :: struct { n: V, d: f64, skin: Skin }   // inside where dot(n, p) <= d
 
 @(private = "file")
 Cut_Poly :: struct { pts: []V, plane: int }
 
+// A model's triangles, three points each, with their places on the picture each triangle has (0: none).
+@(private)
+Cut_Skin :: struct {
+	points:   [dynamic]scene.Vec3,
+	places:   [dynamic][2]f32,
+	pictures: [dynamic]u32,
+}
+
+@(private)
+cut_skin :: proc(triangles: int) -> Cut_Skin {
+	return {make([dynamic]scene.Vec3, 0, triangles * 3, context.temp_allocator), make([dynamic][2]f32, 0, triangles * 3, context.temp_allocator), make([dynamic]u32, 0, triangles, context.temp_allocator)}
+}
+
 // The convex parts of the closed skin made of the triangles, three points each and outwards by
 // their order; or why there are none. Parts and message use the temp allocator.
 @(private)
-cut_convex :: proc(triangles: []scene.Vec3, material: int, surface: scene.Game_Surface) -> (parts: []Solid, why: string) {
+cut_convex :: proc(skin: Cut_Skin, material: int, surface: scene.Game_Surface, skins: ^[dynamic]Skin) -> (parts: []Solid, why: string) {
+	triangles := skin.points[:]
 	TOO_MANY :: "it bends too much to cut into 64 convex parts"
 	if len(triangles) / 3 > 20_000 do return nil, TOO_MANY
 	EPS :: 1e-4   // a level unit is 32 to 60 game units: well under what a game tells apart
@@ -51,8 +65,12 @@ cut_convex :: proc(triangles: []scene.Vec3, material: int, surface: scene.Game_S
 				break
 			}
 		}
-		if at < 0 {
+		picture, places := skin.pictures[i / 3], skin.places[i:][:3]
+		if at >= 0 {
+			if q := &planes[at]; !skin_fits(q.skin, picture, triangles[i:][:3], places) do q.skin = {}
+		} else {
 			at = len(planes)
+			pl.skin = fit_skin(picture, triangles[i:][:3], places)
 			append(&planes, pl)
 		}
 		append(&polys, Cut_Poly{pts, at})
@@ -100,7 +118,7 @@ cut_convex :: proc(triangles: []scene.Vec3, material: int, surface: scene.Game_S
 			case f <= EPS:  append(&back, p)
 			case b >= -EPS: append(&front, p)
 			case:
-				append(&front, Cut_Poly{cut_poly(p.pts, {-pl.n, -pl.d}), p.plane})
+				append(&front, Cut_Poly{cut_poly(p.pts, {n = -pl.n, d = -pl.d}), p.plane})
 				append(&back, Cut_Poly{cut_poly(p.pts, pl), p.plane})
 			}
 		}
@@ -120,7 +138,7 @@ cut_convex :: proc(triangles: []scene.Vec3, material: int, surface: scene.Game_S
 		sides := make([dynamic]Cut_Plane, 0, len(path), context.temp_allocator)
 		add_side: for s in path {
 			q := planes[s.plane]
-			if s.front do q = {-q.n, -q.d}
+			if s.front do q = {n = -q.n, d = -q.d}   // where it was cut
 			for &have in sides do if linalg.dot(have.n, q.n) > 0.999999 && abs(have.d - q.d) < 2 * EPS do continue add_side
 			append(&sides, q)
 		}
@@ -142,7 +160,7 @@ cut_convex :: proc(triangles: []scene.Vec3, material: int, surface: scene.Game_S
 			if len(face) < 3 || abs(area) < 1e-8 do continue   // (a plane the part doesn't reach)
 			cell += abs(area) * (q.d - linalg.dot(q.n, (lo + hi) / 2)) / 3
 			if solid.face_count >= MAX_SOLID_FACES do return nil, "a part of it has more than 64 sides"
-			solid.faces[solid.face_count] = {{f32(q.n.x), f32(q.n.y), f32(q.n.z)}, {f32(mid.x), f32(mid.y), f32(mid.z)}}
+			solid.faces[solid.face_count] = {{f32(q.n.x), f32(q.n.y), f32(q.n.z)}, {f32(mid.x), f32(mid.y), f32(mid.z)}, keep_skin(skins, q.skin)}
 			solid.face_count += 1
 		}
 		if solid.face_count < 4 || cell < 1e-8 do thin = true

@@ -157,6 +157,7 @@ picture_tile :: proc(m: Material, w, h: int, span: f32, out: []u8) {
 			sum += scene.pattern_color(m.color, m.pattern, {(u - 0.5) * span, 0, (v - 0.5) * span}, {0, 1, 0})
 		}
 		c := sum / f32(kx * ky)
+		if m.model do c *= m.color
 		i := (y * w + x) * 4
 		out[i], out[i + 1], out[i + 2], out[i + 3] = u8(maths.to_srgb8(c.x)), u8(maths.to_srgb8(c.y)), u8(maths.to_srgb8(c.z)), 255
 	}

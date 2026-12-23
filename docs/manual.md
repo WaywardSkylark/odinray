@@ -659,8 +659,9 @@ below for what goes in it.
   holes in its skin), with its faces looking outwards. A piece that bends inwards is cut into convex
   parts, up to 64, and a model has up to 256 parts of up to 64 sides each. Quake III Arena,
   OpenArena and UT2004 (its `.ut2`, not its `.t3d`) take a model that doesn't fit as it is, with its
-  triangles stopping players; the other games leave it out, and the export names it and says why. A model's walls take its material's colour or
-  pattern, laid as on walls, not its own pictures.
+  triangles stopping players; the other games leave it out, and the export names it and says why. A model
+  shows its own pictures in every game, as walls or taken as it is; one that can't be read is named and
+  the material is there instead, as it is on a side the picture bends over.
 
 **Export**:
 
