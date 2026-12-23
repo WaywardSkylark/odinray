@@ -235,7 +235,7 @@ a_models_pattern_lies_as_on_walls :: proc(t: ^testing.T) {
 			}
 		}
 
-		// UT2004: as the faces of the block, a brush, which start at a corner of their own
+		// UT2004: as the faces of the block, a brush
 		data, _ := unreal.write_ut2(&l, "DM-Test")
 		p, read, message := unreal.read_package(data)
 		defer unreal.destroy_package(&p)
@@ -254,6 +254,9 @@ a_models_pattern_lies_as_on_walls :: proc(t: ^testing.T) {
 			found := false
 			for po in block do if linalg.dot(po.normal, mesh.normals[a]) > 0.99 {
 				found = true
+				at := mesh.positions[a] + unreal.to_unreal(l.props[0].middle, .UT2004) - po.base
+				start := mesh.uvs[a] - {linalg.dot(at, po.texture_u), linalg.dot(at, po.texture_v)} / 64
+				testing.expectf(t, linalg.length(start - linalg.round(start)) < 2e-3, "UT2004: they start together, whole tiles apart: %v", start)
 				for j in 1 ..< 3 {
 					b := int(mesh.indices[k + j])
 					way := mesh.positions[b] - mesh.positions[a]
@@ -263,5 +266,91 @@ a_models_pattern_lies_as_on_walls :: proc(t: ^testing.T) {
 			}
 			testing.expect(t, found, "a face of the block looks the same way")
 		}
+	}
+}
+
+// Walls side by side in an Unreal level carry their pattern on from one to the next: it lies from the
+// world's middle, also a texture of the game's own, whatever its size, in the map and in the .t3d.
+@(test)
+unreal_walls_side_by_side_match :: proc(t: ^testing.T) {
+	block :: proc(l: ^levels.Level, lo, hi: scene.Vec3, material: int) {
+		s := levels.Solid{face_count = 6, material = material}
+		for k in 0 ..< 6 {
+			n: scene.Vec3
+			n[k / 2] = 1 if k % 2 == 0 else -1
+			s.faces[k] = {normal = n, point = hi if k % 2 == 0 else lo}
+		}
+		append(&l.solids, s)
+	}
+	fraction :: proc(v: [2]f32) -> f32 { return linalg.length(v - linalg.round(v)) }
+	for game in ([]quake.Item_Game{.UT99, .UT2004}) do for own in ([]bool{false, true}) {
+		l: levels.Level
+		defer levels.destroy_level(&l)
+		m := levels.Material{color = {1, 1, 0}, pattern = {kind = .Checker, color_b = {0, 0, 1}, scale = 0.3}}
+		if own do m = {color = {1, 1, 0}, own = {"Walls.Brick", {128, 32}, 0.7}}
+		size := [2]f32{128, 32} if own else {64, 64}
+		tile := f32(1.4 if own else 0.6)
+		append(&l.materials, m)
+		block(&l, {0.2, 0.1, 0}, {1.3, 2, 0.5}, 0)
+		block(&l, {1.3, 0.1, 0}, {3.1, 1.7, 0.5}, 0)
+		l.lo, l.hi, l.have_bounds = {0, 0, 0}, {4, 3, 2}, true
+
+		data: []u8
+		if game == .UT99 do data = unreal.write_unr(&l, "DM-Test")
+		else do data, _ = unreal.write_ut2(&l, "DM-Test")
+		p, read, message := unreal.read_package(data)
+		defer unreal.destroy_package(&p)
+		defer delete(message)
+		if !testing.expect(t, read, "the map reads") do return
+		edge := unreal.to_unreal({1.3, 1, 0.5}, game)
+		front := unreal.to_unreal_dir({0, 0, 1})
+		want := [2]f32{1.3 / tile, -1 / tile} + 0.5
+		walls := 0
+		for b in unreal.read_brushes(&p) do if b.name == "Brush2" || b.name == "Brush3" do for po in b.polys {
+			on := linalg.dot(scene.Vec3(po.vertices[0] - po.base), scene.Vec3(po.normal))
+			testing.expectf(t, abs(on) < 0.01, "the start is a point of the face: %v off", on)
+			if linalg.dot(scene.Vec3(po.normal), front) < 0.99 do continue
+			walls += 1
+			d := scene.Vec3(edge) - scene.Vec3(po.base)
+			at := [2]f32{linalg.dot(d, scene.Vec3(po.texture_u)), linalg.dot(d, scene.Vec3(po.texture_v))} / size
+			testing.expectf(t, fraction(at - want) < 2e-3, "%v %s: %v at the shared edge, wanted %v", game, b.name, at, want)
+		}
+		testing.expect_value(t, walls, 2)
+
+		// the compiled level's own surfaces, which the game draws
+		world, _ := unreal.read_model(&p, unreal.find_export(&p, "Model", "Model0"))
+		drawn := 0
+		for s in world.surfs {
+			base, n := scene.Vec3(world.points[s.base]), scene.Vec3(world.vectors[s.normal])
+			d := scene.Vec3(edge) - base
+			if linalg.dot(n, front) < 0.99 || abs(linalg.dot(d, n)) > 0.01 do continue
+			drawn += 1
+			at := [2]f32{linalg.dot(d, scene.Vec3(world.vectors[s.texture_u])), linalg.dot(d, scene.Vec3(world.vectors[s.texture_v]))} / size
+			testing.expectf(t, fraction(at - want) < 2e-3, "%v drawn: %v at the shared edge, wanted %v", game, at, want)
+		}
+		testing.expect_value(t, drawn, 2)
+
+		// the .t3d, read back: its places count in tiles of 64 texels
+		text := unreal.write_t3d(&l, game, "test")
+		defer delete(text)
+		imp, summary, ok, why := unreal.read_t3d_level(text, game)
+		defer levels.destroy_imported_level(&imp)
+		defer delete(summary)
+		defer delete(why)
+		testing.expectf(t, ok, "%s", why)
+		corners := 0
+		for model in imp.models do for f in model.faces {
+			flat := true
+			for c in model.corners[f.first:][:f.count] do if abs(model.positions[c.vertex].z - 0.5) > 1e-3 do flat = false
+			if !flat do continue
+			for c in model.corners[f.first:][:f.count] {
+				q := model.positions[c.vertex]
+				if abs(q.x - 1.3) > 1e-3 do continue
+				corners += 1
+				at := c.uv * 64 / size
+				testing.expectf(t, fraction(at - [2]f32{q.x / tile, -q.y / tile} - 0.5) < 3e-3, "%v .t3d: %v at %v", game, at, q)
+			}
+		}
+		testing.expect_value(t, corners, 4)
 	}
 }
