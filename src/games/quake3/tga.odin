@@ -62,7 +62,7 @@ build_solid_tga :: proc(color: scene.Vec3, width := TGA_DEFAULT_SIZE, height := 
 build_material_tga :: proc(m: levels.Material, width := TGA_DEFAULT_SIZE, height := TGA_DEFAULT_SIZE) -> []u8 {
 	w := tga_dim(width)
 	h := tga_dim(height)
-	if m.pattern.kind == .None || w != h do return build_solid_tga(m.color, w, h)
+	if !levels.patterned(m) || w != h do return build_solid_tga(m.color, w, h)
 	tile := levels.render_material_tile(m, w)
 	rgb := make([dynamic]u8, 0, w * h * 3)
 	for i in 0 ..< w * h do append(&rgb, tile[i * 4 + 0], tile[i * 4 + 1], tile[i * 4 + 2])

@@ -162,7 +162,7 @@ build_map_with_format :: proc(lvl: ^levels.Level, format: Map_Format, wad_name: 
 		if s.material >= 0 && s.material < len(lvl.materials) {
 			m := lvl.materials[s.material]
 			brush.transmission = m.transmission
-			if m.pattern.kind != .None {
+			if levels.patterned(m) {
 				brush.texture_shift = levels.material_texture_shift(m)
 				brush.texture_scale = levels.material_texture_scale(m)
 			}

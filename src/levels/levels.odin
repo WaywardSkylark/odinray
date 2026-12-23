@@ -20,6 +20,7 @@ Material :: struct {
 	pattern:      scene.Pattern,
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
+	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
 }
 
 Face :: struct {
@@ -456,7 +457,12 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
 	l.background_horizon = s.sky.horizon
-	for m in s.materials do append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal})
+	glows := make([]scene.Vec3, len(s.materials), context.temp_allocator)
+	for &m, i in s.materials {
+		append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal, graph = m.graph})
+		glows[i] = m.emission
+		if m.graph.count > 0 do glows[i] = graph_average(&l.materials[i], m)
+	}
 	planes: [dynamic]Plane_Info
 	planes.allocator = context.allocator
 	defer delete(planes)
@@ -481,7 +487,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 			emission: scene.Vec3
 			emits := false
 			if orig_mi >= 0 && orig_mi < len(s.materials) {
-				emission = s.materials[orig_mi].emission
+				emission = glows[orig_mi]
 				emits = max(emission.x, max(emission.y, emission.z)) > 1e-5
 			}
 			mi := orig_mi

@@ -105,17 +105,32 @@ export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 		m, owned := export_mesh_of(s, n)
 		if m == nil do return
 		edit_message = export_mesh(m, n.name) if row == .Model_OBJ else export_mesh_gltf(s, m, n)
+		if row == .Model_OBJ do edit_message = nodes_left_out(s, n, edit_message)
 		if owned do scene.mesh_destroy(m)
 	case .Player:
 		ref, is_mesh := mesh_ref_of(n)
 		if !is_mesh do return
 		if m := scene.find_mesh(s, ref.mesh); m != nil {
-			edit_message = rig_export_player(s, n, m^)
+			edit_message = nodes_left_out(s, n, rig_export_player(s, n, m^))
 			rig_player_for, rig_player_status = selected, edit_message   // Rig's own line says it too
 		}
 	case .Picture: want_save_picture = true
 	case .Level:   want_export = true
 	}
+}
+
+// Whether a thing's material is made of nodes.
+@(private = "file")
+node_material :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	i := int(n.material)
+	return i >= 0 && i < len(s.materials) && s.materials[i].graph.count > 0
+}
+
+// An export's message, saying so when its format has no place for the material's nodes.
+@(private = "file")
+nodes_left_out :: proc(s: ^scene.Scene, n: ^scene.Node, message: string) -> string {
+	if !node_material(s, n) || !(strings.has_prefix(message, "wrote ") || strings.has_prefix(message, "Wrote ")) do return message
+	return fmt.bprintf(edit_message_buf[:], "%s", fmt.tprintf("%s, without its material's nodes (glTF keeps them, as pictures)", message))
 }
 
 @(private = "file")
@@ -147,8 +162,15 @@ export_mesh_gltf :: proc(s: ^scene.Scene, m: ^scene.Mesh, n: ^scene.Node) -> str
 	}
 	export_armed = ""
 	color: Maybe(scene.Vec3)
-	if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
-	ok, message := meshio.save_glb(path, m^, color)
+	ok: bool
+	message: string
+	if node_material(s, n) {
+		ok, message = meshio.save_glb_nodes(path, m^, s.materials[int(n.material)], scene.node_world_xform(s, n))
+	} else {
+		if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
+		ok, message = meshio.save_glb(path, m^, color)
+	}
 	if !ok do return fmt.bprintf(edit_message_buf[:], "COULD NOT WRITE %s: %s", path, message)
+	if message != "" do return fmt.bprintf(edit_message_buf[:], "wrote %s: %s", path, message)
 	return fmt.bprintf(edit_message_buf[:], "wrote %s", path)
 }
