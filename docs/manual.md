@@ -660,8 +660,9 @@ below for what goes in it.
   parts, up to 64, and a model has up to 256 parts of up to 64 sides each. Quake III Arena,
   OpenArena and UT2004 (its `.ut2`, not its `.t3d`) take a model that doesn't fit as it is, with its
   triangles stopping players; the other games leave it out, and the export names it and says why. A model taken as it is
-  shows its own pictures; one that can't be read is named and the material is there instead. A model's
-  walls take its material's colour or pattern, laid as on walls, not its own pictures.
+  shows its own pictures, and so do a model's walls in UT99 and UT2004; one that can't be read is named
+  and the material is there instead, as it is on a side the picture bends over. In the Quake games a
+  model's walls take its material's colour or pattern, laid as on walls, not its own pictures.
 
 **Export**:
 

@@ -143,6 +143,8 @@ write_t3d :: proc(lvl: ^levels.Level, game: quake.Item_Game, tex_base: string) -
 		faces := make([]quake.Map_Source_Face, solid.face_count, context.temp_allocator)
 		for f, i in solid.faces[:solid.face_count] {
 			faces[i] = {normal = maths.normalize(to_unreal_dir(f.normal)), point = to_unreal(f.point, game)}
+			// a model's own picture: the point is then where it starts, on the same plane
+			if on := unr_laid(lvl, &solid, f, game); on.size != {} do faces[i] = {normal = faces[i].normal, point = to_f32(on.base), u_axis = to_f32(on.u), v_axis = to_f32(on.v), texture = tex_name(tex_base, on.material, game)}
 		}
 		m := lvl.materials[solid.material] if solid.material >= 0 && solid.material < len(lvl.materials) else levels.Material{}
 		brushes += 1
@@ -314,15 +316,18 @@ write_brush :: proc(w: ^strings.Builder, pool: ^Weld_Pool, model: string, faces:
 		if len(poly) < 3 do continue
 		u, v := texture_axes(f.normal)
 		strings.write_string(w, "          Begin Polygon")
-		if texture != "" do fmt.sbprintf(w, " Texture=%s", texture)
+		laid := f.texture != ""
+		if laid || texture != "" do fmt.sbprintf(w, " Texture=%s", f.texture if laid else texture)
 		if flags != 0 do fmt.sbprintf(w, " Flags=%d", flags)
 		strings.write_byte(w, '\n')
 		origin := poly[0]
 		if texels.x > 0 && texels.y > 0 do origin = to_f32(pattern_origin(to_v3(f.normal), to_v3(u * texels.x), to_v3(v * texels.y), to_v3(poly[0]), size))
+		tu, tv := u * texels.x, v * texels.y
+		if laid do origin, tu, tv = f.point, f.u_axis, f.v_axis
 		write_vector(w, "Origin  ", origin)
 		write_vector(w, "Normal  ", f.normal)
-		write_vector(w, "TextureU", u * texels.x)
-		write_vector(w, "TextureV", v * texels.y)
+		write_vector(w, "TextureU", tu)
+		write_vector(w, "TextureV", tv)
 		for p in poly do write_vector(w, "Vertex  ", p)
 		strings.write_string(w, "          End Polygon\n")
 	}

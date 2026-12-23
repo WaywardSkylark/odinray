@@ -35,6 +35,7 @@ Own_Texture :: struct {
 Face :: struct {
 	normal: scene.Vec3,
 	point:  scene.Vec3,
+	skin:   int,   // 0, or 1 + its place in Level.skins: a picture of the model's own
 }
 
 // A convex solid, given by its outward face planes in world space.
@@ -110,6 +111,9 @@ Describe_Options :: struct {
 Level :: struct {
 	materials:       [dynamic]Material,
 	solids:          [dynamic]Solid,
+	skins:           [dynamic]Skin,     // the models' own pictures on the solids' faces
+	skins_unread:    [dynamic]string,   // the ones that can't be read
+	skins_used:      bool,              // by the game written: see use_skins
 	curves:          [dynamic]Curve,
 	spawns:          [dynamic]Spawn,
 	items:           [dynamic]Level_Item,
@@ -148,6 +152,9 @@ Prop :: struct {
 destroy_level :: proc(l: ^Level) {
 	delete(l.materials)
 	delete(l.solids)
+	delete(l.skins)
+	for name in l.skins_unread do delete(name)
+	delete(l.skins_unread)
 	delete(l.curves)
 	delete(l.spawns)
 	delete(l.items)
@@ -466,16 +473,20 @@ models_message :: proc(left_out: []string) -> string {
 	return fmt.aprintf("models left out: %s and %d more", names, len(left_out) - SHOWN)
 }
 
+@(private)
+add_to_models_message :: proc(l: ^Level, more: string) {
+	if more == "" do return
+	models := l.models_left_out
+	l.models_left_out = strings.join({models, more} if models != "" else {more}, "; ")
+	delete(models)
+}
+
 // Name the models a game leaves out after all, in place of the ones that can't be solids.
 name_models_left_out :: proc(l: ^Level, left_out: []string) {
 	delete(l.models_left_out)
 	delete(l.skipped_message)
 	l.models_left_out = models_message(left_out)
-	if unread := unread_message(l); unread != "" {
-		models := l.models_left_out
-		l.models_left_out = strings.join({models, unread} if models != "" else {unread}, "; ")
-		delete(models)
-	}
+	add_to_models_message(l, unread_message(l))
 	l.skipped_message = skipped_message(l.skipped, l.models_left_out)
 }
 

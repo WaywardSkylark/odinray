@@ -2,9 +2,11 @@
 // Models in exported levels: each closed, convex piece is a solid; what can't be one is named.
 package tests
 
+import "core:fmt"
 import "core:math"
 import "core:math/linalg"
 import "core:os"
+import "core:strconv"
 import "core:strings"
 import "core:testing"
 import app "src:."
@@ -451,5 +453,179 @@ a_model_kept_whole_has_its_pictures :: proc(t: ^testing.T) {
 		}
 		testing.expect_value(t, len(l.materials), 2)
 		testing.expectf(t, strings.count(l.skipped_message, "gone.png") == 1, "the lost one is named once: %s", l.skipped_message)
+	}
+}
+
+// A model that becomes walls shows its own pictures in Unreal's games as it does in the render: on each side
+// in the places its corners say, however it is turned, stretched, mirrored or cut into parts, in the
+// brushes, the drawn world and the .t3d. A side no flat laying fits has the material, as do the games before.
+@(test)
+a_models_pictures_lie_on_its_walls :: proc(t: ^testing.T) {
+	good := strings.concatenate({test_temp_path(t), "/wall.png"}, context.temp_allocator)
+	testing.expect(t, app.save_png(good, {0xFF4020, 0x20FF40, 0x4020FF, 0xFFFFFF}, 2, 2), "a picture")
+	Side :: struct { points: [3]scene.Vec3, places: [3][2]f32, normal: scene.Vec3, pictured: bool }
+	sides := make([dynamic]Side, context.temp_allocator)
+	s: scene.Scene
+	defer scene.destroy(&s)
+	scene.add_material(&s, {color = {1, 0.5, 0.25}, roughness = 1})
+
+	// plain box, box with spoilt sides, and an L that is cut into parts
+	for kind in 0 ..< 3 {
+		m: scene.Mesh
+		if kind < 2 {
+			m = scene.mesh_box({1, 2, 3})
+		} else {
+			L := [6][2]f32{{0, 0}, {3, 0}, {3, 1}, {1, 1}, {1, 2}, {0, 2}}
+			append(&m.groups, strings.clone("l"))
+			for z in ([]f32{0, 1}) do for p in L do append(&m.positions, scene.Vec3{p.x, p.y, z})
+			scene.mesh_add_face(&m, {6, 7, 8, 9, 10, 11})
+			scene.mesh_add_face(&m, {5, 4, 3, 2, 1, 0})
+			for k in u32(0) ..< 6 do scene.mesh_add_face(&m, {k, (k + 1) % 6, (k + 1) % 6 + 6, k + 6})
+		}
+		clear(&m.group_images)
+		append(&m.group_images, strings.clone(good), strings.clone("nowhere/gone.png"))
+		append(&m.groups, strings.clone("lost"))
+		plain := make(map[int]bool, context.temp_allocator)
+		if kind == 1 {
+			// one side as two triangles whose pictures don't run on, one with no area on the picture, one lost
+			f := m.faces[0]
+			ids := [4]u32{m.corners[f.first].vertex, m.corners[f.first + 1].vertex, m.corners[f.first + 2].vertex, m.corners[f.first + 3].vertex}
+			m.faces[0].count = 3
+			scene.mesh_add_face(&m, {ids[0], ids[2], ids[3]})
+			m.faces[2].group = 1
+			for i in ([]int{0, 1, 2, len(m.faces) - 1}) do plain[i] = true
+		}
+		for f, i in m.faces {
+			a, n := m.positions[m.corners[f.first].vertex], scene.mesh_face_normal(m, i)
+			across := linalg.normalize(m.positions[m.corners[f.first + 1].vertex] - a)
+			down := linalg.cross(n, across)
+			turn := f32(i) * 0.7 + 0.3
+			for &c in m.corners[f.first:][:f.count] {
+				d := m.positions[c.vertex] - a
+				x, y := linalg.dot(d, across) * 0.4, linalg.dot(d, down) * 0.9
+				c.uv = {x * math.cos(turn) - y * math.sin(turn) + 0.2 + f32(i) * 0.31, x * math.sin(turn) + y * math.cos(turn) - 1.6}
+				if kind == 1 && i == 1 do c.uv = {c.uv.x, 0.5}
+			}
+		}
+		id := add_model_node(&s, "Model", m, {f32(kind) * 6 - 6, 3, 0.5})
+		n := scene.find_node(&s, id)
+		n.xform.rotation = linalg.quaternion_from_euler_angles_f32(0.3, 0.8, -0.2, .XYZ)
+		n.xform.scale = {-1.5, 0.8, 1} if kind != 1 else {1, 1, 1}
+		for f, i in m.faces {
+			tris := make([]u32, int(f.count - 2) * 3, context.temp_allocator)
+			for k in 0 ..< scene.mesh_face_triangles(m, m.positions[:], f, tris) {
+				side := Side{pictured = i not_in plain}
+				for j in 0 ..< 3 {
+					c := m.corners[tris[k * 3 + j]]
+					side.points[j] = n.xform.position + linalg.quaternion_mul_vector3(n.xform.rotation, m.positions[c.vertex] * n.xform.scale)
+					side.places[j] = c.uv
+				}
+				side.normal = linalg.normalize(linalg.cross(side.points[1] - side.points[0], side.points[2] - side.points[0]))
+				if n.xform.scale.x < 0 do side.normal = -side.normal
+				append(&sides, side)
+			}
+		}
+	}
+
+	// A piece of wall in the level, checked against the model's sides at their middles and near their corners.
+	Wall :: struct { points: []scene.Vec3, normal, base, u, v: scene.Vec3, pictured: bool }
+	check :: proc(t: ^testing.T, sides: []Side, w: Wall, size: f32, what: string, seen: []bool) {
+		for side, i in sides {
+			if linalg.dot(side.normal, w.normal) < 0.9999 || abs(linalg.dot(side.points[0] - w.points[0], w.normal)) > 2e-3 do continue
+			for weights in ([]scene.Vec3{{1, 1, 1} / 3, {0.8, 0.1, 0.1}, {0.1, 0.8, 0.1}, {0.1, 0.1, 0.8}}) {
+				q, want: scene.Vec3
+				for k in 0 ..< 3 {
+					q += side.points[k] * weights[k]
+					want.xy += side.places[k] * weights[k]
+				}
+				left, right := false, false
+				for p, k in w.points {
+					next := w.points[(k + 1) % len(w.points)]
+					turn := linalg.dot(linalg.cross(next - p, q - p), w.normal) / linalg.length(next - p)
+					if turn > 1e-4 do left = true
+					if turn < -1e-4 do right = true
+				}
+				if left && right do continue   // not on this piece
+				if weights.x == weights.y && weights.y == weights.z do seen[i] = true
+				testing.expectf(t, w.pictured == side.pictured, "%s: side %d has the picture: %v", what, i, w.pictured)
+				if !w.pictured || !side.pictured do continue
+				at := [2]f32{linalg.dot(q - w.base, w.u), linalg.dot(q - w.base, w.v)} / size
+				off := at - want.xy
+				testing.expectf(t, linalg.length(off - linalg.round(off)) < 6e-3, "%s: side %d has %v of the picture at %v, the model %v", what, i, at, q, want.xy)
+			}
+		}
+	}
+	for game in ([]quake.Item_Game{.UT99, .UT2004}) {
+		l := levels.describe_scene(&s)
+		defer levels.destroy_level(&l)
+		testing.expectf(t, len(l.props) == 0 && len(l.solids) > 3, "all are walls, one of them cut: %d", len(l.solids))
+		testing.expect(t, len(l.materials) == 1 && !strings.contains(l.skipped_message, "gone.png"), "a game that can't lay them hears nothing of them")
+		data: []u8
+		if game == .UT99 {
+			data = unreal.write_unr(&l, "DM-Test")
+		} else {
+			data, _ = unreal.write_ut2(&l, "DM-Test")
+		}
+		testing.expect_value(t, len(l.materials), 2)
+		testing.expectf(t, strings.count(l.skipped_message, "gone.png") == 1, "%v: the lost one is named once: %s", game, l.skipped_message)
+		size := f32(levels.tile_size(l.materials[1], unreal.UT99_TILES if game == .UT99 else unreal.UT2004_TILES).x)
+		p, read, message := unreal.read_package(data)
+		defer unreal.destroy_package(&p)
+		defer delete(message)
+		if !testing.expect(t, read, "the map reads") do return
+		wall :: proc(points: [][3]f32, normal, base, u, v: [3]f32, pictured: bool, game: quake.Item_Game) -> Wall {
+			w := Wall{points = make([]scene.Vec3, len(points), context.temp_allocator), normal = unreal.from_unreal_dir(normal), base = unreal.from_unreal(base, game), pictured = pictured}
+			for q, i in points do w.points[i] = unreal.from_unreal(q, game)
+			w.u, w.v = unreal.from_unreal_dir(u) * unreal.unreal_scale(game), unreal.from_unreal_dir(v) * unreal.unreal_scale(game)
+			return w
+		}
+		PICTURE :: "odinray_dm_test_m1"
+
+		seen := make([]bool, len(sides), context.temp_allocator)
+		for b in unreal.read_brushes(&p) do if b.name != "Brush" && b.name != "Brush1" do for po in b.polys {
+			check(t, sides[:], wall(po.vertices, po.normal, po.base, po.texture_u, po.texture_v, unreal.ref_name(&p, po.texture) == PICTURE, game), size, fmt.tprintf("%v brush", game), seen)
+		}
+		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is in a brush", game, i)
+
+		clear_seen :: proc(seen: []bool) { for &x in seen do x = false }
+		clear_seen(seen)
+		world, _ := unreal.read_model(&p, unreal.find_export(&p, "Model", "Model0"))
+		for n in world.nodes do if n.count > 2 {
+			sf := world.surfs[n.surf]
+			points := make([][3]f32, n.count, context.temp_allocator)
+			for &q, i in points do q = world.points[world.verts[n.vert_pool + i]]
+			check(t, sides[:], wall(points, world.vectors[sf.normal], world.points[sf.base], world.vectors[sf.texture_u], world.vectors[sf.texture_v], unreal.ref_name(&p, sf.texture) == PICTURE, game), size, fmt.tprintf("%v drawn", game), seen)
+		}
+		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is drawn", game, i)
+
+		clear_seen(seen)
+		text := unreal.write_t3d(&l, game, "odinray_dm_test")
+		defer delete(text)
+		points := make([dynamic][3]f32, context.temp_allocator)
+		base, n, u, v: [3]f32
+		pictured := false
+		lines := text
+		vector :: proc(line: string) -> (out: [3]f32) {
+			for part, i in strings.split(strings.trim_space(line[strings.index_byte(line, ' '):]), ",", context.temp_allocator) do if i < 3 {
+				out[i], _ = strconv.parse_f32(strings.trim_prefix(part, "+"))
+			}
+			return
+		}
+		for raw in strings.split_lines_iterator(&lines) {
+			line := strings.trim_space(raw)
+			switch {
+			case strings.has_prefix(line, "Begin Polygon"):
+				clear(&points)
+				pictured = strings.contains(line, "m1")
+			case strings.has_prefix(line, "Origin"):   base = vector(line)
+			case strings.has_prefix(line, "Normal"):   n = vector(line)
+			case strings.has_prefix(line, "TextureU"): u = vector(line)
+			case strings.has_prefix(line, "TextureV"): v = vector(line)
+			case strings.has_prefix(line, "Vertex"):   append(&points, vector(line))
+			case strings.has_prefix(line, "End Polygon"):
+				check(t, sides[:], wall(points[:], n, base, u, v, pictured, game), size, fmt.tprintf("%v .t3d", game), seen)
+			}
+		}
+		for ok, i in seen do testing.expectf(t, ok, "%v: side %d is in the .t3d", game, i)
 	}
 }
