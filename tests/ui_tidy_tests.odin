@@ -21,6 +21,10 @@ delete_in_edit_mode_removes_the_picks_as_one_step :: proc(t: ^testing.T) {
 	mat := scene.add_material(&s, scene.Material{color = {0.7, 0.6, 0.5}})
 	mid := scene.add_mesh(&s, scene.mesh_box({2, 2, 2}))
 	id := scene.add_node(&s, "Box", scene.Shape(scene.Mesh_Ref{mesh = mid}), {0, 0, 0}, mat)
+	defer {   // the picks are program-wide: a later test must not write to this one's memory
+		delete(app.edit.selected)
+		app.edit.selected = {}
+	}
 	app.edit_enter(&s, id)
 	defer if app.edit.on do app.edit_leave()
 
