@@ -137,6 +137,7 @@ lamps_export_as_light_entities :: proc(t: ^testing.T) {
 	// 20 brightness at LAMP_LIGHT * 300 light per brightness
 	testing.expectf(t, strings.contains(q1.text, "\"light\" \"222\"") && strings.contains(q1.text, "\"_color\" \"255 128 0\""),
 		"Quake gets a light with the lamp's brightness and colour:\n%s", q1.text)
+	testing.expect(t, strings.count(q1.text, "\"delay\" \"2\"\n\"wait\" \"1.083\"") == 2, "Quake's lights fade with the square of the distance, as in the render")
 	q3 := quake3.build_map(&lvl)
 	defer delete(q3.text)
 	testing.expectf(t, strings.contains(q3.text, "\"target\" \"odinray_spot_1\"") && strings.contains(q3.text, "\"targetname\" \"odinray_spot_1\"") &&

@@ -111,6 +111,8 @@ Q1_GOLDEN_MAP :: `// Written by odinray; export replaces this file.
 "classname" "light"
 "origin" "32 0 38.4"
 "light" "348"
+"delay" "2"
+"wait" "1.083"
 "_color" "255 128 0"
 }
 `
