@@ -33,7 +33,7 @@ coat_reflection :: proc(h: Hit, d, n: Vec3, rng: ^maths.Rng) -> (dir: Vec3, F: f
 }
 
 @(private)
-trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
+trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool, seen: ^Seen = nil) -> Vec3 {
 	if depth >= MAX_BOUNCES do return {}
 	if depth > 0 do count_ray(.Bounce)
 	h, ok := hit_copy(fs, r, 1e-4)
@@ -70,11 +70,22 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 		if dot(refl_dir, geo) < 0 do refl_dir = maths.normalize(reflected(r.dir, geo))
 		// A ray still inside glass at the bounce limit takes the sky along its way out instead of
 		// black, which left dark dots; other surfaces keep black so no sky leaks into closed rooms.
-		glass_ray :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool) -> Vec3 {
+		glass_ray :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth: int, can_diffuse: bool, seen: ^Seen) -> Vec3 {
 			if depth >= MAX_BOUNCES do return sky_color_at(fs, r.dir)
-			return trace_path(fs, r, rng, sample, depth, can_diffuse)
+			return trace_path(fs, r, rng, sample, depth, can_diffuse, seen)
 		}
-		refl := glass_ray(fs, Ray{h.point + geo * eps, refl_dir}, rng, sample, depth + 1, can_diffuse)
+		// The filter goes by the picture that is the stronger here; where both show, by neither.
+		through, mirrored := seen, seen
+		if seen != nil {
+			seen_through(fs, seen, h, h.color)
+			if F < 0.5 {
+				seen.mirror += seen.color * F
+				seen.color *= 1 - F
+				mirrored = nil
+			} else do through = nil
+			if F > 0.2 && F < 0.8 do through, mirrored = nil, nil
+		}
+		refl := glass_ray(fs, Ray{h.point + geo * eps, refl_dir}, rng, sample, depth + 1, can_diffuse, mirrored)
 		k := 1 - eta * eta * (1 - cos_i * cos_i)
 		if k < 0 do return apply_haze(fs, h.color * refl, h.t)
 		refr := eta * r.dir + n * (eta * cos_i - math.sqrt(k))
@@ -88,7 +99,7 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 			F = fresnel_schlick(cos_g, f0)
 			refr = eta * r.dir + geo * (eta * cos_g - math.sqrt(k))
 		}
-		trans := glass_ray(fs, Ray{h.point - geo * eps, maths.normalize(refr)}, rng, sample, depth + 1, can_diffuse)
+		trans := glass_ray(fs, Ray{h.point - geo * eps, maths.normalize(refr)}, rng, sample, depth + 1, can_diffuse, through)
 		return apply_haze(fs, h.color * (refl * F + trans * (1 - F)), h.t)
 	}
 
@@ -98,10 +109,12 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 			d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
 			if dot(d, n) <= 0 do d = reflected(r.dir, n)
 		}
-		return apply_haze(fs, h.color * trace_path(fs, Ray{h.point + n * eps, d}, rng, sample, depth + 1, can_diffuse), h.t)
+		further := seen_metal(fs, seen, h, n)
+		return apply_haze(fs, h.color * trace_path(fs, Ray{h.point + n * eps, d}, rng, sample, depth + 1, can_diffuse, further), h.t)
 	}
 
 	coat_dir, coat_f, coated := coat_reflection(h, r.dir, n, rng)
+	if seen != nil do seen_surface(fs, seen, h, n, h.color * (1 - coat_f) + coat_f, coated)
 	coat := Vec3{}
 	if coated do coat = trace_path(fs, Ray{h.point + n * eps, coat_dir}, rng, sample, depth + 1, can_diffuse)
 
@@ -143,7 +156,8 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 // The old iterative loop is still the fastest path for scenes with no glass and no
 // diffuse bounce; the recursive path exists for reflection/refraction and option 3.
 @(private)
-radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
+radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, seen: ^Seen = nil) -> Vec3 {
+	seen := seen
 	throughput := Vec3{1, 1, 1}
 	out := Vec3{}
 	ray := r
@@ -171,6 +185,10 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 		body := throughput
 		coat_dir, coat_f, coated := coat_reflection(h, ray.dir, n, rng)
 		if coated do throughput *= 1 - coat_f
+		if seen != nil && h.transmission <= 0 && h.metal <= 0 {
+			seen_surface(fs, seen, h, n, h.color * (1 - coat_f) + coat_f, coated)
+			seen = nil
+		}
 		if cel > 0 && h.transmission <= 0 && h.metal <= 0 {
 			// The cartoon look: the same lights as below, added up first and then cut into steps.
 			lit := Vec3{}
@@ -215,6 +233,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 				d = maths.normalize(d + random_unit(rng) * (h.roughness * h.roughness))
 				if dot(d, n) <= 0 do d = reflected(ray.dir, n)
 			}
+			seen = seen_metal(fs, seen, h, n)
 			ray = Ray{h.point + n * eps, d}
 			throughput *= h.color
 		} else {
@@ -225,7 +244,7 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> 
 }
 
 @(private)
-radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64) -> Vec3 {
-	if !fs.has_glass && !fs.diffuse_bounce do return radiance_loop(fs, r, rng, sample)
-	return trace_path(fs, r, rng, sample, 0, true)
+radiance :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, seen: ^Seen = nil) -> Vec3 {
+	if !fs.has_glass && !fs.diffuse_bounce do return radiance_loop(fs, r, rng, sample, seen)
+	return trace_path(fs, r, rng, sample, 0, true, seen)
 }

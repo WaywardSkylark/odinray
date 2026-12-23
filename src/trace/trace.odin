@@ -3,6 +3,7 @@
 package trace
 
 import "core:math/linalg"
+import "core:sync"
 import "core:thread"
 import "src:maths"
 import "src:scene"
@@ -190,6 +191,10 @@ Snapshot :: struct {
 	accum:   []Vec3,   // completed passes, owned by the main thread
 	partial: []Vec3,   // the pass in flight, written only by workers
 	ids:     []u32,    // the node under each pixel's centre, 0 for sky; filled by the first full pass when the outline is on
+	guides:  []Guide,  // the noise filter's (clean.odin), empty until it is wanted: what each pixel shows,
+	noise:   []f32,    // how noisy it still is,
+	work:    [2][]Vec3,
+	shown:   []Vec3,   // and the last filtered picture, owned by the main thread
 	edit:    u64,      // the edit_count this copy was made from
 	generation: u64,   // the scene identity this copy was made from
 	height_cache: ^[dynamic]Height_Cache,
@@ -213,6 +218,11 @@ PassJob :: struct {
 	sample: int,  // full-sample index, for the low-discrepancy sun disk
 	block: int,
 	total: int,
+
+	clean_first, clean_rounds: int,   // the rounds of clean_tile after the pass, 0 for none
+	clean_strength: f32,
+	trace_ns, clean_ns: i64,   // atomic: the workers' time on each
+	wake:  sync.Futex,     // changes when a round is done
 
 	next_tile:  int,   // atomic
 	tiles_done: int,   // atomic
@@ -239,6 +249,9 @@ Renderer :: struct {
 	passes:      int,   // samples shown by resolve: one coarse look, or full passes
 	full_samples: int,  // completed block=1 passes; the coarse looks do not count
 	max_passes:  int,
+	clean:       bool,   // filter the noise out of a picture that isn't finished yet
+	shown_pass:  int,    // the pass whose filtered picture is in snap.shown, 0 for none
+	traced_ns, pass_ns, clean_ns: i64,   // the workers' time on passes since the last filtering, on the last pass, and on that filtering
 	seed:        u64,
 	diffuse_bounce: bool,
 	has_glass: bool,
