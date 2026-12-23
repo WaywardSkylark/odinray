@@ -3,51 +3,76 @@ package trace
 
 import "src:maths"
 
-// Partition around a median, not a full sort: the build only needs a balanced split.
+// The tree over `order[start:end]`, whose boxes are in `boxes`. It splits where the two halves cost a
+// ray least: a half's chance of being entered (its surface) times what is in it, tried at BINS - 1 places
+// along the widest side. A leaf holds at most `leaf` things.
 @(private)
-select_median :: proc(order: []int, centroids: []Vec3, axis, k: int) {
-	lo, hi := 0, len(order) - 1
-	for lo < hi {
-		pivot := centroids[order[(lo + hi) / 2]][axis]
-		i, j := lo, hi
-		for i <= j {
-			for i <= hi && centroids[order[i]][axis] < pivot do i += 1
-			for j >= lo && centroids[order[j]][axis] > pivot do j -= 1
-			if i <= j {
-				order[i], order[j] = order[j], order[i]
-				i += 1
-				j -= 1
-			}
-		}
-		if k <= j {
-			hi = j
-		} else if k >= i {
-			lo = i
-		} else {
-			return
-		}
+build_tree :: proc(boxes: []AABB, order: []int, start, end, leaf: int, nodes: ^[dynamic]BVH_Node, depth := 0) -> int {
+	BINS :: 16
+	MAX_DEPTH :: 32   // from here on halves by number, so the walk's list of boxes (64) can't overflow
+	Bin :: struct { box: AABB, count: int }
+	NOTHING :: AABB{{INF, INF, INF}, {-INF, -INF, -INF}}
+	bounds, middles := NOTHING, NOTHING
+	for i in order[start:end] {
+		b := boxes[i]
+		c := b.min + b.max
+		bounds = aabb_union(bounds, b)
+		middles = {{min(middles.min.x, c.x), min(middles.min.y, c.y), min(middles.min.z, c.z)}, {max(middles.max.x, c.x), max(middles.max.y, c.y), max(middles.max.z, c.z)}}
 	}
-}
-
-@(private)
-build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, centroids: []Vec3, boxes: []AABB, start, end: int, nodes: ^[dynamic]BVH_Node) -> int {
-	bounds := boxes[order[start]]
-	for k in start + 1 ..< end do bounds = aabb_union(bounds, boxes[order[k]])
 	self := len(nodes^)
-	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = end - start})
-	if end - start <= 4 do return self
+	count := end - start
+	append(nodes, BVH_Node{min = bounds.min, max = bounds.max, left = -1, right = -1, start = start, count = count})
+	if count <= 2 do return self
 
-	size := bounds.max - bounds.min
+	surface :: proc(b: AABB) -> f32 {
+		d := b.max - b.min
+		return d.x * d.y + d.y * d.z + d.z * d.x
+	}
+	size := middles.max - middles.min
 	axis := 0
 	if size.y > size.x do axis = 1
 	if size.z > size[axis] do axis = 2
-	mid := start + (end - start) / 2
-	select_median(order[start:end], centroids, axis, mid - start)
-	left := build_bvh_node(shapes, order, centroids, boxes, start, mid, nodes)
-	right := build_bvh_node(shapes, order, centroids, boxes, mid, end, nodes)
-	nodes^[self].left = left
-	nodes^[self].right = right
-	nodes^[self].count = 0
+	mid := start + count / 2
+	if size[axis] > 0 && depth < MAX_DEPTH {
+		from, per := middles.min[axis], BINS / size[axis]
+		bin_of :: #force_inline proc(b: ^AABB, axis: int, from, per: f32) -> int {
+			return clamp(int((b.min[axis] + b.max[axis] - from) * per), 0, BINS - 1)
+		}
+		bins: [BINS]Bin
+		for &b in bins do b.box = NOTHING
+		for i in order[start:end] {
+			b := &bins[bin_of(&boxes[i], axis, from, per)]
+			b.box = aabb_union(b.box, boxes[i])
+			b.count += 1
+		}
+		right_cost: [BINS]f32
+		side, n := NOTHING, 0
+		for k := BINS - 1; k > 0; k -= 1 {
+			if bins[k].count > 0 do side, n = aabb_union(side, bins[k].box), n + bins[k].count
+			right_cost[k] = surface(side) * f32(n) if n > 0 else 0
+		}
+		side, n = NOTHING, 0
+		best, at := INF, 0
+		for k in 1 ..< BINS {
+			if bins[k - 1].count > 0 do side, n = aabb_union(side, bins[k - 1].box), n + bins[k - 1].count
+			if n == 0 || n == count do continue
+			if cost := surface(side) * f32(n) + right_cost[k]; cost < best do best, at = cost, k
+		}
+		// Looking into two more boxes costs about as much as testing one more thing.
+		if whole := surface(bounds); count <= leaf && best + whole >= whole * f32(count) do return self
+		if at > 0 {
+			mid = start
+			for k in start ..< end do if bin_of(&boxes[order[k]], axis, from, per) < at {
+				order[k], order[mid] = order[mid], order[k]
+				mid += 1
+			}
+		}
+	} else if count <= leaf {
+		return self
+	}
+	left := build_tree(boxes, order, start, mid, leaf, nodes, depth + 1)
+	right := build_tree(boxes, order, mid, end, leaf, nodes, depth + 1)
+	nodes[self].left, nodes[self].right, nodes[self].count = left, right, 0
 	return self
 }
 
@@ -55,16 +80,13 @@ build_bvh_node :: proc(shapes: []Flat_Shape, order: []int, centroids: []Vec3, bo
 build_bvh :: proc(shapes: []Flat_Shape) -> (nodes: []BVH_Node, order: []int) {
 	if len(shapes) == 0 do return
 	order = make([]int, len(shapes))
-	centroids := make([]Vec3, len(shapes))
 	boxes := make([]AABB, len(shapes))
 	for i in 0 ..< len(shapes) {
 		order[i] = i
-		centroids[i] = shapes[i].center
 		boxes[i] = shape_bounds(shapes[i])
 	}
 	dyn: [dynamic]BVH_Node
-	_ = build_bvh_node(shapes, order, centroids, boxes, 0, len(shapes), &dyn)
-	delete(centroids)
+	_ = build_tree(boxes, order, 0, len(shapes), 4, &dyn)
 	delete(boxes)
 	nodes = dyn[:]
 	return

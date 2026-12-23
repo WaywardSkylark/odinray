@@ -2163,3 +2163,27 @@ shadows_that_stop_early_are_the_same_shadows :: proc(t: ^testing.T) {
 		testing.expectf(t, differ == 0, "boolean %v: %d of %d pixels differ", boolean, differ, len(quick))
 	}
 }
+
+@(test)
+a_lopsided_tree_still_finds_everything :: proc(t: ^testing.T) {
+	// Balls each a half bigger and farther than the last split off one at a time, the deepest tree there
+	// is; and a heap of balls in one spot, which nothing can split.
+	s: scene.Scene
+	defer scene.destroy(&s)
+	grey := scene.add_material(&s, {color = {0.5, 0.5, 0.5}, roughness = 1})
+	x := f32(0.05)
+	ids: [44]scene.Node_ID
+	for &id in ids {
+		id = scene.add_node(&s, "Ball", scene.Shape(scene.Sphere{radius = x * 0.1}), {x, 0, 0}, grey)
+		x *= 1.5
+	}
+	for _ in 0 ..< 50 do scene.add_node(&s, "Heap", scene.Shape(scene.Sphere{radius = 0.01}), {-1, 0, 0}, grey)
+	x = 0.05
+	for id, i in ids {
+		h, ok := trace.hit_scene(&s, {{x, x, 0}, {0, -1, 0}})
+		testing.expectf(t, ok && h.node == u32(id), "ball %d at %v: hit %v, node %v of %v", i, x, ok, h.node, id)
+		x *= 1.5
+	}
+	_, ok := trace.hit_scene(&s, {{-1, 1, 0}, {0, -1, 0}})
+	testing.expect(t, ok, "the heap is hit")
+}

@@ -52,43 +52,6 @@ mesh_tri_bounds :: proc(t: Mesh_Tri) -> AABB {
 }
 
 @(private)
-mesh_bvh_build :: proc(tris: []Mesh_Tri, order: []int, start, end: int, out: ^[dynamic]BVH_Node) -> int {
-	lo := Vec3{1e30, 1e30, 1e30}
-	hi := Vec3{-1e30, -1e30, -1e30}
-	for k in start ..< end {
-		b := mesh_tri_bounds(tris[order[k]])
-		lo = {min(lo.x, b.min.x), min(lo.y, b.min.y), min(lo.z, b.min.z)}
-		hi = {max(hi.x, b.max.x), max(hi.y, b.max.y), max(hi.z, b.max.z)}
-	}
-	self := len(out^)
-	append(out, BVH_Node{min = lo, max = hi, left = -1, right = -1, start = start, count = end - start})
-	if end - start <= 8 do return self
-	axis := 0
-	size := hi - lo
-	if size.y > size.x do axis = 1
-	if size.z > size[axis] do axis = 2
-	split := (lo[axis] + hi[axis]) * 0.5
-	left_i, right_i := start, end - 1
-	for left_i <= right_i {
-		a := tris[order[left_i]]
-		ca := (a.v0[axis] + a.v1[axis] + a.v2[axis]) / 3
-		if ca < split {
-			left_i += 1
-		} else {
-			order[left_i], order[right_i] = order[right_i], order[left_i]
-			right_i -= 1
-		}
-	}
-	mid := left_i
-	if mid == start || mid == end do mid = (start + end) / 2
-	left := mesh_bvh_build(tris, order, start, mid, out)
-	right := mesh_bvh_build(tris, order, mid, end, out)
-	out^[self].left = left
-	out^[self].right = right
-	return self
-}
-
-@(private)
 build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	g := new(Mesh_Geometry)
 	pts := scene.mesh_points(m^)   // the animation frame on show
@@ -153,7 +116,10 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	delete(smooth)
 	if len(g.tris) > 0 {
 		bvh_dyn: [dynamic]BVH_Node
-		_ = mesh_bvh_build(g.tris, g.order, 0, len(g.tris), &bvh_dyn)
+		boxes := make([]AABB, len(g.tris))
+		defer delete(boxes)
+		for &t, i in g.tris do boxes[i] = mesh_tri_bounds(t)
+		_ = build_tree(boxes, g.order, 0, len(g.tris), 8, &bvh_dyn)
 		g.bvh = bvh_dyn[:]
 		for t in g.tris {
 			b := mesh_tri_bounds(t)
