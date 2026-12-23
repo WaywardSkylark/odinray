@@ -73,8 +73,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	defer delete(res.text)
 	props, entities, left_out := q3_props(lvl)
 	map_text := strings.concatenate({res.text, entities}, context.temp_allocator)
-	delete(lvl.models_left_out)
-	lvl.models_left_out = levels.models_message(left_out)
+	levels.name_models_left_out(lvl, left_out)
 	map_file := strings.concatenate({stem, ".map"}, context.temp_allocator)
 	map_path, _ := filepath.join({out_dir, map_file}, context.temp_allocator)
 	if os.write_entire_file(map_path, transmute([]u8)map_text) != nil {

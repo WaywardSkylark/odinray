@@ -523,6 +523,6 @@ a_stand_in_box_is_not_a_wall :: proc(t: ^testing.T) {
 		defer levels.destroy_level(&lvl)
 		defer levels.destroy_level(&without)
 		if changed do testing.expect(t, len(lvl.solids) > len(without.solids), "changed by hand it is the scene's own model")
-		else do testing.expectf(t, len(lvl.solids) == len(without.solids) && len(lvl.props) == 0 && strings.contains(lvl.skipped_message, "Leaf (its model is missing)"), "%s", lvl.skipped_message)
+		else do testing.expectf(t, len(lvl.solids) == len(without.solids) && len(lvl.props) == 1 && len(lvl.props[0].mesh.faces) == 0 && strings.contains(lvl.skipped_message, "Leaf (its model is missing)"), "%s", lvl.skipped_message)
 	}
 }

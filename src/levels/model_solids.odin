@@ -64,6 +64,13 @@ make_prop :: proc(xf: scene.Transform, m: ^scene.Mesh, material: int, surface: s
 		lo, hi = linalg.min(lo, at), linalg.max(hi, at)
 	}
 	if len(p.mesh.positions) > 0 do p.middle = (lo + hi) / 2
+	if math.is_nan(p.middle.x + p.middle.y + p.middle.z) || math.is_inf(p.middle.x + p.middle.y + p.middle.z) || strings.contains(why, "a broken point") {
+		// no game can place it: only its name is kept
+		p.middle = {}
+		clear(&p.mesh.positions)
+		clear(&p.mesh.faces)
+		return p
+	}
 	for &v in p.mesh.positions do v -= p.middle
 	mirrored := xf.scale.x * xf.scale.y * xf.scale.z < 0
 	for &f in p.mesh.faces {

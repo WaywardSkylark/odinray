@@ -61,6 +61,10 @@ write_ut2 :: proc(lvl: ^levels.Level, title: string, baker := levels.Lightmap_Ba
 		append(&u.items, actor)
 	}
 
+	left_out := ut2_props(&u, lvl, baker) or_return
+	lvl.props_written = len(lvl.props) - len(left_out)
+	levels.name_models_left_out(lvl, left_out)
+
 	first_point := ut2_paths(&u, nav_build(lvl, u.brushes, game))
 	o = pw_data(w, u.info)
 	put_state_frame(o, class_info)
