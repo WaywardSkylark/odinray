@@ -74,7 +74,7 @@ places_prepare :: proc(s: ^scene.Scene, history: ^scene.History, mesh: scene.Mes
 
 // The editor, in place of the Picture drawer below the card.
 places_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	Y :: panellayout.PAINT_COLOR_Y
 	VIEW :: 86

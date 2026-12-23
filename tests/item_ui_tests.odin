@@ -123,7 +123,7 @@ item_ui_shape_kind_dropdown_rename_one_action :: proc(t: ^testing.T) {
 
 	// Open the Kind dropdown with a click on its control.
 	// the whole width: it lists the Level drawer's game's pickups (Quake's here) by their own names
-	control_x := panellayout.CONTENT_X + panellayout.CONTENT_W / 2
+	control_x := panellayout.content_x(c.w) + panellayout.CONTENT_W / 2
 	control_y := panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2
 	item_ui_press(&c, control_x, control_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
@@ -184,11 +184,11 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	// Drag the X label: the item moves and the whole drag is one undo step.
 	x_y := panellayout.ITEM_X_Y + panellayout.ITEM_ROW_H / 2
 	at_before := h.at
-	item_ui_press(&c, panellayout.CONTENT_X + 6, x_y)
+	item_ui_press(&c, panellayout.content_x(c.w) + 6, x_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
-	c.pointer = ui.Pointer{x = panellayout.CONTENT_X + 16, y = x_y, down = true}
+	c.pointer = ui.Pointer{x = panellayout.content_x(c.w) + 16, y = x_y, down = true}
 	_ = app.shape_tab(&c, &s, &h, id, node)
-	item_ui_release(&c, panellayout.CONTENT_X + 16, x_y)
+	item_ui_release(&c, panellayout.content_x(c.w) + 16, x_y)
 	_ = app.shape_tab(&c, &s, &h, id, node)
 	node = scene.find_node(&s, id)
 	testing.expectf(t, abs(node.xform.position.x - 0.2) < 1e-4,
@@ -204,11 +204,11 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 	rot_before := node.xform.rotation
 	// Where Scale and Tilt used to sit; the Kind row is a list the whole width now.
 	for y in ([2]int{panellayout.ITEM_KIND_Y + panellayout.ITEM_ROW_H / 2, panellayout.CONTENT_Y + 115}) {
-		item_ui_press(&c, panellayout.CONTENT_X + 6, y)
+		item_ui_press(&c, panellayout.content_x(c.w) + 6, y)
 		_ = app.shape_tab(&c, &s, &h, id, node)
-		c.pointer = ui.Pointer{x = panellayout.CONTENT_X + 26, y = y, down = true}
+		c.pointer = ui.Pointer{x = panellayout.content_x(c.w) + 26, y = y, down = true}
 		_ = app.shape_tab(&c, &s, &h, id, node)
-		item_ui_release(&c, panellayout.CONTENT_X + 26, y)
+		item_ui_release(&c, panellayout.content_x(c.w) + 26, y)
 		_ = app.shape_tab(&c, &s, &h, id, node)
 	}
 	node = scene.find_node(&s, id)
@@ -220,7 +220,7 @@ item_ui_shape_position_and_delete :: proc(t: ^testing.T) {
 
 	// Delete uses remove_node and is undoable.
 	item_ui_clear_pointer(&c)
-	del_x := panellayout.CONTENT_X + (panellayout.PANEL_W - 8) / 2
+	del_x := panellayout.content_x(c.w) + (panellayout.PANEL_W - 8) / 2
 	del_y := panellayout.ITEM_DELETE_Y + panellayout.ITEM_ROW_H / 2
 	at_del := h.at
 	item_ui_press(&c, del_x, del_y)

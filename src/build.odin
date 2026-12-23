@@ -133,7 +133,7 @@ build_number :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, i
 // A pipe's pad and rows: draw its points, seen from above.
 @(private = "file")
 build_pipe :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, id: scene.Mesh_ID) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	pad := ui.Rect{X, BUILD_ROWS_Y, W, BUILD_PAD_H}
 	ui.fill_at(c, pad, pad.x, pad.y, pad.w, pad.h, ui.COLORS.field)
@@ -217,7 +217,7 @@ build_pipe :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, id:
 // The Build drawer. Returns the selection: the new thing when one was made.
 build_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	if c.pointer.pressed || !c.pointer.down do build.folding = false
 	third := (W - 4) / 3

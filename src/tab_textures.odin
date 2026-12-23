@@ -28,7 +28,7 @@ textures_show :: proc(kind: Texture_Kind) {
 tiles_mode :: proc() -> bool { return panel_tab == panellayout.TAB_SURFACE && surface_part == .Picture && texture_kind == .Tiles && !edit.on }
 
 textures_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	clip := ui.viewport(c)
 
@@ -148,7 +148,7 @@ picture_size_lines :: proc(c: ^ui.Context, game: int, p: scene.Pattern, x, y, w:
 // how big it shows.
 @(private = "file")
 material_picture_rows :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	Y :: panellayout.PAINT_COLOR_Y
 	m := s.materials[n.material]

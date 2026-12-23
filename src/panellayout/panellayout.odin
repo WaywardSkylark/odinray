@@ -41,26 +41,25 @@ top_budget_field_x :: proc(w: int) -> int { return top_game_x(w) - TOP_STATS_GAP
 top_budget_label_x :: proc(w: int) -> int { return top_budget_field_x(w) - TOP_STATS_GAP - TOP_BUDGET_LABEL_W }
 top_stats_w :: proc(w: int) -> int { return max(top_budget_label_x(w) - TOP_STATS_GAP - TOP_STATS_X, 0) }
 
-// The tool column: one big picture button per tool, top to bottom.
-TOOL_W :: 44
-TOOL_X :: 3
-TOOL_BUTTON_W :: TOOL_W - 8
-TOOL_STEP :: 36       // the tools fit above the tray at MIN_H
-TOOL_BUTTON_H :: 33
-TOOL_Y :: TOP_H + 3
+// Horizontal tools above the whole workspace. Content begins just below them.
+TOOLS_BOTTOM :: 56
+TOOL_BUTTON_H :: 32
+TOOL_Y :: TOP_H + 1
 
 // The drawer: the chosen tool's controls, under a double-size heading.
 PANEL_W :: 150   // the drawer's width; its rows are PANEL_W - 8 wide
-DRAWER_X :: TOOL_W
+// Constants describe the minimum window. Wider windows anchor every row to the right.
+DRAWER_X :: MIN_W - PANEL_W
+content_x :: proc(w: int) -> int { return w - PANEL_W + 4 }
 HEADING_Y :: TOP_H + 6
 CONTENT_Y :: 58  // the first row of the tool's own controls
 CONTENT_X :: DRAWER_X + 4
 CONTENT_W :: PANEL_W - 8
 
-// The Things shelf on the right edge, which folds down to a strip.
-SHELF_W :: 88
+// The Things shelf on the left edge, which folds down to a strip.
+SHELF_W :: 118
 SHELF_FOLDED_W :: 14
-SHELF_SEARCH_Y :: TOP_H + 20   // the search box above the list
+SHELF_SEARCH_Y :: TOOLS_BOTTOM + 20   // the search box above the list
 SHELF_SEARCH_H :: 14
 SHELF_ROW_Y :: SHELF_SEARCH_Y + SHELF_SEARCH_H + 4
 SHELF_ROW_H :: 19
@@ -222,7 +221,7 @@ TAB_RENDER :: 5
 TAB_LEVEL :: 6
 PANEL_TAB_NAMES := [7]string{"Add", "Shape", "Surface", "Rig", "Light", "Render", "Level"}
 // The names on the tool buttons, which are narrower than the drawer's heading.
-PANEL_TAB_LABELS := [7]string{"Add", "Shape", "Surf", "Rig", "Light", "Photo", "Level"}
+PANEL_TAB_LABELS := [7]string{"Add", "Shape", "Surface", "Rig", "Light", "Render", "Level"}
 PANEL_TAB_ICONS := [7]ui.Icon{.Add, .Shape, .Look, .Rig, .Sky, .Draft, .Level}
 // One line under each tool's heading saying what it is for.
 PANEL_TAB_BLURBS := [7]string{
@@ -420,10 +419,13 @@ RIG_EXPORT_Y :: CONTENT_Y + 181
 
 
 
-// The rectangle of tool button `index` in the tool column.
-tool_rect :: proc(index: int) -> ui.Rect {
-	if index < 0 || index >= len(PANEL_TAB_NAMES) do return {}
-	return {TOOL_X, TOOL_Y + index * TOOL_STEP, TOOL_BUTTON_W, TOOL_BUTTON_H}
+// All seven hit boxes and their shadows fit even at the minimum width.
+tool_rect :: proc(index: int, w := MIN_W) -> ui.Rect {
+	n :: len(PANEL_TAB_NAMES)
+	if index < 0 || index >= n do return {}
+	gap := ui.current_look().gap
+	x := index*w/n + gap
+	return {x, TOOL_Y, (index+1)*w/n - x - gap, TOOL_BUTTON_H}
 }
 
 // The tray's top edge in a window h pixels high.
@@ -435,17 +437,26 @@ shelf_w :: proc(open: bool) -> int { return SHELF_W if open else SHELF_FOLDED_W 
 // The part of the window the picture shows through: right of the drawer (or of the tool column
 // when the drawer is folded), left of the shelf, between the title bar and the tray (or its strip).
 view_rect :: proc(w, h: int, shelf_open: bool, drawer_open := true, tray_open := true) -> ui.Rect {
-	x := DRAWER_X + (PANEL_W if drawer_open else 0)
-	return {x, TOP_H, max(w - shelf_w(shelf_open) - x, 0), max(tray_top(h, tray_open) - TOP_H, 0)}
+	x := shelf_w(shelf_open)
+	return {x, TOOLS_BOTTOM, max(w - (PANEL_W if drawer_open else 0) - x, 0), max(tray_top(h, tray_open) - TOOLS_BOTTOM, 0)}
 }
 
 TRAY_FOLDED_H :: 12   // the folded tray: a strip with the button that brings it back
 
 // The tray's top, open or folded.
-tray_top :: proc(h: int, open: bool) -> int { return h - (TRAY_H if open else TRAY_FOLDED_H) }
+tray_top :: proc(h: int, open: bool) -> int { return tray_y(h) if open else h - TRAY_FOLDED_H }
 
-// The x of stamp `i` in the tray.
-stamp_x :: proc(i: int) -> int { return 6 + i * STAMP_STEP }
+// Three stamps per row in the property panel. Smaller windows use one row of
+// colour chips for materials, leaving Own copy and the pattern scale unobstructed.
+stamp_rect :: proc(w, h, index, rows: int) -> ui.Rect {
+	return {content_x(w) + index%3 * 48, tray_y(h) - (rows-index/3)*37, STAMP_W, STAMP_H}
+}
 
-// How many stamps fit in the tray beside the helper in a window w pixels wide.
-stamp_room :: proc(w: int) -> int { return max((w - HELPER_MIN_W - 6) / STAMP_STEP, 0) }
+material_rect :: proc(w,h,index: int) -> ui.Rect {
+	if tray_y(h) >= 410 do return stamp_rect(w,h,index,3)
+	return {content_x(w)+index*16, tray_y(h)-18, 14, 15}
+}
+
+swatch_rect :: proc(w,h,index: int) -> ui.Rect {
+	return {content_x(w)+index*14, tray_y(h)-30, 12, 26}
+}

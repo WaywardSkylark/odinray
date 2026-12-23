@@ -84,7 +84,7 @@ tiles_redo_last :: proc(s: ^scene.Scene, history: ^scene.History) {
 
 // The Tiles view of Surface > Picture, below its card.
 tiles_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	Y :: panellayout.PAINT_COLOR_Y
 	SHEET_BOX :: 64

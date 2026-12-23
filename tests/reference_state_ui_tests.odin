@@ -204,7 +204,7 @@ reference_shelf_rows_markers_tooltip_and_selection :: proc(t: ^testing.T) {
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
 	_ = app.draw_shelf(&c, &s, nil, 0)
 
-	list_x := 640 - panellayout.SHELF_W + 3
+	list_x := 3
 	list_w := panellayout.SHELF_W - 6
 	chip_x := list_x + 1
 	chip_w := list_w - 2 - ui.SHADOW
@@ -249,7 +249,7 @@ reference_shelf_rows_markers_tooltip_and_selection :: proc(t: ^testing.T) {
 	app.shelf_open = true
 	app.shelf_query_len = 0
 	pc := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	shelf_x := 640 - panellayout.SHELF_W + panellayout.SHELF_W / 2
+	shelf_x := panellayout.SHELF_W / 2
 	row_click_y := row0_y + panellayout.SHELF_ROW_H / 2
 	pc.pointer = ui.Pointer{x = shelf_x, y = row_click_y, down = true, pressed = true}
 	pc.modal = false

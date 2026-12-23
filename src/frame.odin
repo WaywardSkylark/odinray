@@ -210,9 +210,9 @@ budget_len: int
 panel_selected: scene.Node_ID
 TOP_BAR_SELECTED_FROM_PANEL :: scene.Node_ID(0xFFFFFFFF)
 
-TRIANGLE_WARNING_COLOR :: 0x00FF4F4F
+TRIANGLE_WARNING_COLOR :: 0x00FFEB8A
 
-// A triangle count's colour in the title bar: bright warning red past a live budget, normal
+// A triangle count's colour in the title bar: bright warning yellow past a live budget, normal
 // title text within it or when the budget is off.
 triangle_count_color :: proc(count, budget: int) -> u32 {
 	if budget > 0 && count > budget do return TRIANGLE_WARNING_COLOR
@@ -335,14 +335,11 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 	ui.tooltip(c, game_x, panellayout.TOP_BUTTON_Y, panellayout.TOP_GAME_W, panellayout.TOP_BUTTON_H, game_tips[game])
 }
 
-// The tool column. While a shape is being edited the tools wait, greyed, with Shape chosen.
-draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
-	clip := ui.viewport(c)
-	bottom := panellayout.tray_top(c.h, tray_open)
-	ui.fill_at(c, clip, 0, panellayout.TOP_H, panellayout.TOOL_W, bottom - panellayout.TOP_H, ui.COLORS.bevel_dark)
+// Editing locks the other tools. Clicking the current tool still folds its panel.
+draw_tool_row :: proc(c: ^ui.Context, editing: bool) {
+	ui.backdrop(c, {0, panellayout.TOP_H, c.w, panellayout.TOOLS_BOTTOM - panellayout.TOP_H})
 	for name, i in panellayout.PANEL_TAB_NAMES {
-		r := panellayout.tool_rect(i)
-		if r.y + r.h > bottom do break
+		r := panellayout.tool_rect(i, c.w)
 		chosen := panellayout.TAB_SHAPE == i if editing else panel_tab == i
 		if ui.picture_button(c, ID_TOOL + i, r, panellayout.PANEL_TAB_ICONS[i], panellayout.PANEL_TAB_LABELS[i], chosen, enabled = !editing || chosen) {
 			// The tool already on, clicked again, folds the drawer away; any tool opens it.
@@ -350,19 +347,15 @@ draw_tool_column :: proc(c: ^ui.Context, editing: bool) {
 			else do show_tool(panellayout.TAB_SHAPE if editing else i)
 		}
 		tip := fmt.tprintf("%s: click again to fold the drawer away for a bigger picture", name) if chosen && drawer_open else fmt.tprintf("Open the drawer on %s", name)
-		ui.tooltip(c, r.x, r.y, r.w, r.h, tip, beside = panellayout.DRAWER_X + (panellayout.PANEL_W if drawer_open else 0) + ui.PAD)
+		ui.tooltip(c, r.x, r.y, r.w, r.h, tip)
 	}
 }
 
-// The drawer's background and heading.
-draw_drawer :: proc(c: ^ui.Context, title, blurb: string) {
-	clip := ui.viewport(c)
-	r := ui.Rect{panellayout.DRAWER_X, panellayout.TOP_H, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOP_H}
+// The selected tab supplies the heading. The panel keeps its full control height.
+draw_drawer :: proc(c: ^ui.Context) {
+	r := ui.Rect{c.w - panellayout.PANEL_W, panellayout.TOOLS_BOTTOM, panellayout.PANEL_W, panellayout.tray_top(c.h, tray_open) - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
-	ui.heading(c, panellayout.CONTENT_X + 2, panellayout.HEADING_Y, panellayout.CONTENT_W - 2, title, blurb)
-	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 4, panellayout.CONTENT_W, 1, ui.COLORS.bevel_dark)
-	ui.fill_at(c, clip, panellayout.CONTENT_X, panellayout.CONTENT_Y - 3, panellayout.CONTENT_W, 1, ui.COLORS.bevel_light)
+	ui.draw_bevel(c, ui.viewport(c), r, ui.COLORS.background, true)
 }
 
 // The Things shelf: every shown node as a chip with its picture. A click selects it; a right-click
@@ -371,18 +364,18 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	selected := selected
 	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
-	x := c.w - panellayout.shelf_w(shelf_open)
-	r := ui.Rect{x, panellayout.TOP_H, panellayout.shelf_w(shelf_open), bottom - panellayout.TOP_H}
+	x := 0
+	r := ui.Rect{x, panellayout.TOOLS_BOTTOM, panellayout.shelf_w(shelf_open), bottom - panellayout.TOOLS_BOTTOM}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
 	ui.draw_bevel(c, clip, r, ui.COLORS.background, true)
 	if !shelf_open {
-		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14}, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
-		ui.tooltip(c, x + 2, panellayout.TOP_H + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
+		if ui.block_button(c, ID_FOLD, {x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14}, ">") do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)
+		ui.tooltip(c, x + 2, panellayout.TOOLS_BOTTOM + 4, panellayout.SHELF_FOLDED_W - 6, 14, "Show the Things shelf")
 		return selected
 	}
-	ui.text_at(c, clip, x + 6, panellayout.TOP_H + 7, "THINGS", ui.COLORS.text)
-	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOP_H + 4, 14, 14}
-	if ui.block_button(c, ID_FOLD, fold, ">") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
+	ui.text_at(c, clip, x + 6, panellayout.TOOLS_BOTTOM + 7, "THINGS", ui.COLORS.text)
+	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOOLS_BOTTOM + 4, 14, 14}
+	if ui.block_button(c, ID_FOLD, fold, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
 
 	search := ui.Rect{x + 4, panellayout.SHELF_SEARCH_Y, panellayout.SHELF_W - 8, panellayout.SHELF_SEARCH_H}
@@ -391,7 +384,8 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		ui.text_at(c, search, search.x + ui.PAD, search.y + (search.h - ui.GLYPH_H) / 2, "Find", ui.COLORS.dim)
 	}
 	ui.tooltip(c, search.x, search.y, search.w, search.h, "Type part of a name to show only the things it fits")
-	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - panellayout.SHELF_ROW_Y - 3}
+	quick_access(c, s, selected, x+4, bottom-QUICK_H, r.w-8)
+	list := ui.Rect{x + 3, panellayout.SHELF_ROW_Y, panellayout.SHELF_W - 6, bottom - QUICK_H - panellayout.SHELF_ROW_Y - 3}
 	rows := shelf_rows(s, string(shelf_query_buf[:shelf_query_len]))
 	shown := len(rows)
 	content := shown * panellayout.SHELF_ROW_STEP
@@ -427,8 +421,11 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 			rename_shown = true
 			continue
 		}
-		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), n.name, chosen) {
-			if c.pointer.ctrl && selected != 0 && n.id != selected {
+		reserve := SHELF_REFERENCE_DX if r.reference else (SHELF_ANIMATED_DX if r.animated else 0)
+		label := shelf_label(n.name, chip.w-7-reserve)
+		if label != n.name do ui.tooltip(c, chip.x, chip.y, chip.w, chip.h, n.name, &list)
+		if ui.thing_chip(c, ID_THING + row, chip, list, node_icon(n), node_tint(s, n), label, chosen) {
+			if (c.pointer.ctrl || view_options.add) && selected != 0 && n.id != selected {
 				// Ctrl+click adds the thing to the selection, or takes it out again.
 				if selected_also_for != selected do clear(&selected_also)
 				selected_also_for = selected
@@ -532,26 +529,28 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	shown_hint := hint
 	if warning != "" do shown_hint = warning
 	defer if warning != "" do delete(warning, context.temp_allocator)
-	clip := ui.viewport(c)
 	ty := panellayout.tray_top(c.h, tray_open)
 	r := ui.Rect{0, ty, c.w, c.h - ty}
 	if ui.inside(r, c.pointer.x, c.pointer.y) do c.over = true
-	ui.draw_bevel(c, clip, r, ui.COLORS.bevel_dark, true)
+	ui.backdrop(c, r)
 	// Its fold button, at the right end: v folds it to a strip, ^ on the strip brings it back.
 	fold := ui.Rect{c.w - 18, ty + 1, 14, 10} if !tray_open else ui.Rect{c.w - 18, ty + 3, 14, 12}
 	if ui.block_button(c, ID_TRAY_FOLD, fold, "^" if !tray_open else "v") do set_folds(drawer = drawer_open, tray = !tray_open, shelf = shelf_open)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Show the tray" if !tray_open else "Fold the tray away for a bigger picture")
-	if !tray_open do return selected
-	room := panellayout.stamp_room(c.w)
-	used := 0
-	used_x := 0   // where the paint swatches end, which are narrower than stamps
-	stamp :: proc(i, ty: int) -> ui.Rect { return {panellayout.stamp_x(i), ty + panellayout.STAMP_Y_IN, panellayout.STAMP_W, panellayout.STAMP_H} }
-	if !editing {
+	if !tray_open {
+		feedback.open = false
+		draw_feedback(c,shown_hint)
+		return selected
+	}
+	if feedback.open {
+		draw_log(c,&feedback,ty)
+		return selected
+	}
+	if drawer_open && !editing && !library.on && !build.on && !lathe.on {
 		switch panel_tab {
 		case panellayout.TAB_ADD:
 			for st, i in ADD_STAMPS {
-				if i >= room do break
-				sr := stamp(i, ty)
+				sr := panellayout.stamp_rect(c.w, c.h, i, 3)
 				if ui.picture_button(c, ID_STAMP + i, sr, st.icon, st.label) {
 					if id := add_stamp_shape(s, history, i); id != 0 {
 						selected = id
@@ -559,47 +558,49 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					}
 				}
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, st.hint)
-				used = i + 1
 			}
 		case panellayout.TAB_SURFACE:
 			if surface_part != .Material {
 				// Paint, Edit flat and the tile sheet draw in the paint colour.
 				for i in 0 ..< panellayout.PAINT_SWATCH_COUNT {
-					sx := 6 + i * panellayout.PAINT_SWATCH_STEP
-					if sx + panellayout.PAINT_SWATCH_STEP + panellayout.HELPER_MIN_W > c.w do break
-					sr := ui.Rect{sx, ty + panellayout.STAMP_Y_IN, panellayout.PAINT_SWATCH_W, panellayout.STAMP_H}
+					sr := panellayout.swatch_rect(c.w, c.h, i)
 					col := paint_swatch(i)
 					chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
 					if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
-					used_x = sx + panellayout.PAINT_SWATCH_STEP
 				}
 			} else if n != nil && int(n.material) < len(s.materials) {
 				for p, i in TRAY_PRESETS {
-					if i >= room do break
 					m := MATERIAL_PRESETS[p.preset]
-					sr := stamp(i, ty)
-					if ui.ball_stamp(c, ID_BALL + i, sr, p.shown, p.name) {
+					sr := panellayout.material_rect(c.w, c.h, i)
+					picked := false
+					if sr.h < panellayout.STAMP_H {
+						picked = ui.colour_block(c, ID_BALL+i, sr, p.shown, false)
+					} else {
+						picked = ui.ball_stamp(c, ID_BALL+i, sr, p.shown, p.name)
+					}
+					if picked {
 						scene.set_material(s, history, n.material, m)
 					}
 					ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, fmt.tprintf("Make it %s", MATERIAL_PRESET_NAMES[p.preset + 1]))
-					used = i + 1
 				}
 			}
 		case panellayout.TAB_RENDER:
 			names, hints := QUALITY_NAMES, QUALITY_HINTS
 			icons := [3]ui.Icon{.Draft, .Normal, .Fine}
 			for name, i in names {
-				if i >= room do break
-				sr := stamp(i, ty)
+				sr := panellayout.stamp_rect(c.w, c.h, i, 1)
 				if ui.picture_button(c, ID_STAMP + i, sr, icons[i], name, int(quality) == i) do quality = trace.Quality(i)
 				ui.tooltip(c, sr.x, sr.y, sr.w, sr.h, hints[i])
-				used = i + 1
 			}
 		}
 	}
-	bx := panellayout.stamp_x(used) + (4 if used > 0 else 0)
-	if used_x > 0 do bx = used_x + 4
-	ui.speech_bubble(c, {bx, ty + 5, c.w - bx - 22, panellayout.TRAY_H - 9}, shown_hint)
+	draw_feedback(c, shown_hint)
+	log := ui.Rect{c.w-82,c.h-32,53,18}
+	if ui.block_button(c, ID_LOG, log, "Log", enabled = feedback.count > 0 || feedback.tip.n > 0) {
+		feedback.open = true
+		feedback.index = 0 if feedback.count > 0 else -1
+		feedback.page = 0
+	}
 	return selected
 }
 

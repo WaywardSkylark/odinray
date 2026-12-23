@@ -144,12 +144,12 @@ tile_texturing_a_model :: proc(t: ^testing.T) {
 	fb := make([]u32, pw * ph)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = pw, h = ph}
-	c.pointer = {x = panellayout.CONTENT_X + 27, y = panellayout.PAINT_COLOR_Y + 27, down = true, pressed = true}
+	c.pointer = {x = panellayout.content_x(c.w) + 27, y = panellayout.PAINT_COLOR_Y + 27, down = true, pressed = true}
 	app.tiles_panel(&c, &s, &h, nil)
 	testing.expect(t, app.tile_pick == 5, "a click on the sheet picks the tile under it")
-	c.pointer = {x = panellayout.CONTENT_X + 1, y = panellayout.PAINT_COLOR_Y + 1, down = false}
+	c.pointer = {x = panellayout.content_x(c.w) + 1, y = panellayout.PAINT_COLOR_Y + 1, down = false}
 	app.tiles_panel(&c, &s, &h, nil)
-	testing.expect(t, fb[(panellayout.PAINT_COLOR_Y + 5) * pw + panellayout.CONTENT_X + 5] != 0, "the sheet is drawn")
+	testing.expect(t, fb[(panellayout.PAINT_COLOR_Y + 5) * pw + panellayout.content_x(c.w) + 5] != 0, "the sheet is drawn")
 
 	steps := h.at
 	testing.expect(t, app.tiles_put(&s, &h, id, 0, merge = false), "the first tile goes on")

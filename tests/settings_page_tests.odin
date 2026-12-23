@@ -125,7 +125,7 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 		testing.expectf(t, c.labels_cut == 0, "%v: %q is cut", size, c.label_cut)
 		testing.expect(t, app.settings_page.scroll > 0, "the wheel goes down the list")
 
-		// Mint lies over the next row's own list button: the click picks it and does nothing else.
+		// Plotter lies over the next row's own list button: the click picks it and does nothing else.
 		press :: proc(c: ^ui.Context, x, y: int) {
 			for k in 0 ..< 3 {
 				c.pointer = {x = x, y = y, down = k == 0, pressed = k == 0, released = k == 1}
@@ -139,22 +139,25 @@ settings_page_fits_and_clicks :: proc(t: ^testing.T) {
 		list_x := r.x + r.w - 12 - app.SETTINGS_DEFAULT_W - 60
 		press(&c, list_x, row)
 		press(&c, list_x, row + 9 + ui.ROW_H + ui.ROW_H / 2)
-		testing.expect(t, ui.current_palette() == 1 && c.open_id == 0, "Mint is picked, and no other list opens")
+		testing.expect(t, ui.current_palette() == 1 && c.open_id == 0, "Plotter is picked, and no other list opens")
 		app.set_palette_choice(0)
-		// The last list of a full page scrolls up to show whole.
-		app.settings_page.scroll = 0
-		for tries := 0; c.open_id == 0 && tries < 300; tries += 1 {   // the page keeps the scroll within the list
-			app.settings_page.scroll += 7
-			app.draw_settings_page(&c)
-			press(&c, list_x, r.y + r.h - 20)
-			if c.open_id != 0 {
-				for _ in 0 ..< 2 do app.draw_settings_page(&c)
-				o := c.overlay
-				testing.expectf(t, o.rect.y + o.rect.h + o.count * ui.ROW_H <= o.clip.y + o.clip.h, "the whole list shows: %v in %v", o.rect, o.clip)
-			}
+		// Place Autosave at the bottom without clicking through other rows. Changing
+		// the fold switches while searching for a list would move the page itself.
+		rows := app.settings_rows()
+		y_offset := app.SETTINGS_HEAD_H
+		for entry, i in rows {
+			setting := app.SETTINGS[entry.setting]
+			if i == 0 || setting.group != app.SETTINGS[rows[i-1].setting].group do y_offset += app.SETTINGS_GROUP_H
+			if setting.group == .Autosave do break
+			y_offset += app.SETTINGS_ROW_H
+			if setting.path != nil do y_offset += app.SETTINGS_PATH_H
 		}
+		app.settings_page.scroll = y_offset - (r.h - 28)
+		press(&c, list_x, r.y + r.h - 18)
 		testing.expect(t, c.open_id != 0, "a list near the bottom was opened")
-		c.open_id, c.overlay = 0, {}
+		o := c.overlay
+		testing.expectf(t, o.rect.y + o.rect.h + o.count * ui.ROW_H <= o.clip.y + o.clip.h, "the whole list shows: %v in %v", o.rect, o.clip)
+		ui.menu_close(&c)
 
 		// The Speed box's switch and its Default, clicked where they are drawn.
 		app.settings_open_at(.Speed)

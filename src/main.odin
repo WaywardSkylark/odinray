@@ -68,7 +68,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine]
   --tab8           with --panel: show Surface's Picture part
   --tab9           with --panel: show the Render tab
   --keys           with --panel: show the F1 keys help
-  --palette NAME   panel colours for this run: sky (the default) or mint
+  --palette NAME   panel look for this run: pop (default), plotter, comet or picnic
   --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
   --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), and OUT.unr or OUT.ut2 (ready to play), and exit
   --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
@@ -120,13 +120,13 @@ play_at: time.Time   // when the last frame was shown
 import_buf: [160]u8   // the last model or map chosen with Import...
 import_len: int
 quality := trace.Quality.Normal   // raytracing preset, chosen on the Render tab
-FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Colours: Sky"}
+FILE_MENU_LABELS :: [8]string{"File", "New  (Ctrl+N)", "Open...  (Ctrl+O)", "Save  (Ctrl+S)", "Save as...", "Import...", "Sounds: On", "Look: Pop"}
 
 // The File menu's labels with the Sounds and Colours items showing the current settings.
 file_menu_labels :: proc(labels: ^[8]string) {
 	labels^ = FILE_MENU_LABELS
 	labels[6] = "Sounds: On" if sound.is_enabled() else "Sounds: Off"
-	labels[7] = "Colours: Mint" if ui.current_palette() == 1 else "Colours: Sky"
+	labels[7] = fmt.tprintf("Look: %s", ui.PALETTE_NAMES[ui.current_palette()])
 }
 
 // Paint tab brush settings and the stroke currently being dragged in the viewport.
@@ -1229,7 +1229,7 @@ open_box_rect :: proc(w, h: int) -> ui.Rect {
 
 draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, dirty: bool = false, hint: string = "", rendering: bool = false, game: Game_View_State = .Off) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 
@@ -1243,22 +1243,12 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
-	draw_tool_column(c, editing)
+	draw_tool_row(c, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, history, selected)
 	n = shown_node(s, selected)
-	if !drawer_open {
-		// Folded: only the tool column; the drawer's controls take no clicks and show no tips.
-	} else if editing {
-		draw_drawer(c, "EDIT", n.name if n != nil else "")
-	} else if library.on && panel_tab == library.tab {
-		draw_drawer(c, "LIBRARY", "Models and pictures")
-	} else if build.on && panel_tab == build.tab {
-		draw_drawer(c, "BUILD", "Numbers you can change")
-	} else {
-		draw_drawer(c, strings.to_upper(panellayout.PANEL_TAB_NAMES[panel_tab], context.temp_allocator), panellayout.PANEL_TAB_BLURBS[panel_tab])
-	}
+	if drawer_open do draw_drawer(c)
 	selected = draw_tray(c, s, history, selected, n, hint if hint != "" else tool_hint(s, n, editing), editing)
 	n = shown_node(s, selected)
 	if editing && drawer_open {
@@ -1266,7 +1256,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		c.in_box = true
 		if check_box.open do selected = draw_check_box(c, s, history, selected)   // Save OBJ can open it
 		c.in_box = false
-		ui.overlays(c)
+		panel_overlays(c)
 		return selected
 	}
 	if lathe.on && panel_tab != panellayout.TAB_ADD do lathe_close()   // another tool leaves the lathe
@@ -1310,6 +1300,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	c.in_box = false
 	if show_help {
 		keys := [?]ui.Help_Pair{
+			{"Tool", tool_hint(s, n, editing)},
 			{"Drag", "empty space: turn the camera"},
 			{"Wheel", "move in or out"},
 			{"Click", "a shape: select it"},
@@ -1347,7 +1338,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 		v := view_area(c.w, c.h)
 		k := keys_box_rect(c.w, c.h)
 		c.in_box = true
-		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Keys", keys[:], &help_scroll)
+		ui.help_panel(c, 95, k.x, k.y, k.w, k.h, "Help and keys", keys[:], &help_scroll)
+		if ui.block_button(c, ID_HELP_CLOSE, {k.x+k.w-48,k.y+2,44,14}, "Close") do show_help = false
 		c.in_box = false
 	}
 	// A text field that is no longer on show must not keep the keyboard.
@@ -1361,7 +1353,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	// The edit panel's X/Y/Z fields (170-172) go when edit mode or its tab does; the Shape tab's own fields stay.
 	if c.number_focus && c.focus_id >= 170 && c.focus_id <= 172 && (!edit.on || panel_tab != panellayout.TAB_SHAPE || n == nil) do ui.clear_number_focus(c)
-	ui.overlays(c)   // open lists draw over everything else
+	panel_overlays(c)   // open lists draw over everything else
 	return selected
 }
 
@@ -1439,9 +1431,9 @@ main :: proc() {
 			with_panel = true
 		case "--splash":   // with --shot: draw the startup splash
 			shot_splash = true
-		case "--palette":   // the panel colours for this run: sky or mint
+		case "--palette":   // the panel look for this run
 			if i + 1 >= len(args) || ui.palette_index(args[i + 1]) < 0 {
-				fmt.eprintf("odinray: --palette needs sky or mint\n%s", USAGE)
+				fmt.eprintf("odinray: --palette needs a look name\n%s", USAGE)
 				os.exit(2)
 			}
 			i += 1
@@ -1542,7 +1534,7 @@ main :: proc() {
 
 	s: scene.Scene
 	start_notice: string   // what the scene file on the command line opened without
-	start_notice_buf: [160]u8
+	start_notice_buf: [1024]u8
 	if scene_path != "" {
 		if len(scene_path) > len(path_buf) - len(".odinray") - 1 {
 			fmt.eprintf("odinray: %s: path too long\n", scene_path)
@@ -1727,8 +1719,8 @@ main :: proc() {
 	quit_ctx := ui.Context{w = w, h = h}
 	dialog_path_buf: [PATH_CAP + 1]u8   // one more than fits, so a longer path is seen and refused
 	notice: string               // shown in the status line for a few seconds, e.g. after saving
-	notice_buf: [160]u8
-	notice_until: time.Time
+	notice_buf: [1024]u8
+	notice_until, logged_until: time.Time
 	if start_notice != "" do notice, notice_until = start_notice, time.time_add(time.now(), 15 * time.Second)
 	selected: scene.Node_ID      // 0 is nothing
 	marker_watch: Marker_Watch   // the selected marker and where it was last checked
@@ -2243,7 +2235,7 @@ main :: proc() {
 				changed = true
 				status_at = {}
 			} else if plan.immediate.kind == .Next_Palette {
-				// The panel colours, Sky or Mint, kept in the settings file.
+				// The chosen look, kept in the settings file.
 				pick := (ui.current_palette() + 1) % len(ui.PALETTE_KEYS)
 				ui.set_palette(pick)
 				settings_path := sound.settings_path()
@@ -2350,8 +2342,8 @@ main :: proc() {
 				if edit.on do edit_leave()
 				if message := game_compile_start(&s); message != "" {
 					game_view_finish(&game_view, false, message, game_key(&history))
-					notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", message)
-					notice_until = time.time_add(time.now(), 12 * time.Second)
+					notice = game_failure(message)
+					notice_until = time.time_add(time.now(), 4 * time.Second)
 					sound.play(.Error)
 				}
 			} else if was == .Compiling {
@@ -2366,7 +2358,7 @@ main :: proc() {
 		want_game_press = false   // a press under a dialog is dropped
 		if game_view.state == .Compiling && export_job_current_state(&game_job) != .Running {
 			state := export_job_current_state(&game_job)
-			message_buf: [256]u8
+			message_buf: [1024]u8
 			path_buf: [PATH_CAP]u8
 			message := export_job_message_copy(&game_job, message_buf[:])
 			ok := state == .Done
@@ -2379,9 +2371,9 @@ main :: proc() {
 			}
 			game_view_finish(&game_view, ok, message, game_key(&history))
 			if game_view.state == .Showing do rendering = false
-			if game_view.error_len > 0 {   // the compiler's own words, in the helper for a while
-				notice = fmt.bprintf(notice_buf[:], "Game! failed: %s", game_view_error(&game_view))
-				notice_until = time.time_add(time.now(), 12 * time.Second)
+			if game_view.error_len > 0 {   // keep the full diagnostic in the log
+				notice = game_failure(message)
+				notice_until = time.time_add(time.now(), 4 * time.Second)
 				sound.play(.Error)
 			}
 			game_drawn = false
@@ -2447,7 +2439,7 @@ main :: proc() {
 			status_at = {}
 		}
 		if input.connected_pick && edit.on {
-			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift)
+			edit_connected(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift || view_options.add)
 			status_at = {}
 		}
 		if focus_anim.active {
@@ -2473,7 +2465,7 @@ main :: proc() {
 		}
 		if input.pressed && edit.on do edit_commit_number(&panel, &s, &history)
 		if input.pressed && !over_panel && edit.on {
-			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift, mouse_ray, input.double_click)
+			edit_press(&s, int(input.mouse_x), int(input.mouse_y), w, h, input.shift || view_options.add, mouse_ray, input.double_click)
 		} else if input.pressed && !over_panel && paint_mode {
 			// Paint mode: a press on the selected model starts a stroke; a press anywhere else
 			// orbits.  It never selects, grabs or edits a shape.
@@ -2856,7 +2848,7 @@ main :: proc() {
 				other_grab = 0
 			} else {
 				// Every frame: a still pointer with a typed distance places it too. No change, no edit.
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok && (other_moved || p != hand.start) {
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok && (other_moved || p != hand.start) {
 					v := scene.node_values(n)
 					v.xform.position = p
 					scene.set_node(&s, &history, selected, v, dragging = other_moved)
@@ -2875,7 +2867,7 @@ main :: proc() {
 			edit.box_b = {int(input.mouse_x), int(input.mouse_y)}
 			edit.changed = true
 		} else if edit.grabbing && dragged {
-			edit_drag(&s, &history, mouse_ray, input.ctrl)
+			edit_drag(&s, &history, mouse_ray, input.ctrl || view_options.snap)
 		} else if rig_dragging && dragged && confirm_kind == .None {
 			// Pose drag: record each changed bone's original pose for one sparse undo step.
 			if m := scene.find_mesh(&s, rig_drag_mesh); m != nil && rig_drag_bone >= 0 && rig_drag_bone < len(m.bones) {
@@ -2930,7 +2922,7 @@ main :: proc() {
 			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
 			// Ctrl snaps the move; a typed number sets its length (see hand.odin).
 			if n := scene.find_node(&s, selected); n != nil {
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl else 0); ok {
+				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok {
 					v := scene.node_values(n)
 					v.xform.position = p
 					scene.set_node(&s, &history, selected, v, dragging = grab_moved)
@@ -3072,6 +3064,9 @@ main :: proc() {
 			notice_until = time.time_add(time.now(), 4 * time.Second)
 			status_at = {}
 		}
+		if notice == GAME_FAILED && panel_tab != feedback.game_tab {
+			notice_until, notice, status_at = {}, "", {}
+		}
 		if time.since(status_at) > 500 * time.Millisecond || (edit.on && edit.grabbing) || hand_on || focus_anim.active || paint_active.on || rig_weight_painting || sculpt_painting {
 			status_at = time.now()
 			mode: string
@@ -3084,6 +3079,10 @@ main :: proc() {
 			game_text := game_view_text(&game_view, game_key(&history), export_job_status_text(&game_job, game_job_buf[:]), game_text_buf[:])
 			if time.diff(time.now(), notice_until) > 0 {
 				status = notice
+				if notice_until != logged_until && notice != GAME_FAILED {
+					remember_message(&feedback, notice)
+					logged_until = notice_until
+				}
 			} else if hand_on && (grab_moved || other_grab != 0 || hand.typed_len > 0) {
 				status = hand_status(&hand, status_buf[:])
 			} else if game_text != "" {

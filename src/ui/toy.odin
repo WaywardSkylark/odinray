@@ -111,7 +111,7 @@ picture_button :: proc(c: ^Context, id: int, r: Rect, icon: Icon, name: string, 
 	}
 	draw_bevel(c, clip, b, face, !down)
 	label_h := GLYPH_H + 2 if name != "" else 0
-	draw_icon(c, b, icon, b.x + b.w / 2, b.y + (b.h - label_h) / 2 + 1, tint)
+	draw_icon(c, b, icon, b.x + b.w / 2, b.y + (b.h - label_h) / 2 + 1, tint if tint != 0 else current_look().tint)
 	if name != "" do centred_label(c, b, b.y + b.h - GLYPH_H - 3, name, COLORS.text if enabled else COLORS.dim)
 	return fired
 }
@@ -249,9 +249,9 @@ title_strip :: proc(c: ^Context, r: Rect) {
 			return u32(av + (bv - av) * t) << shift
 		}
 		col := mix(COLORS.title_left, COLORS.title_right, 16, t) | mix(COLORS.title_left, COLORS.title_right, 8, t) | mix(COLORS.title_left, COLORS.title_right, 0, t)
-		fill_at(c, clip, r.x + x, r.y, 1, r.h - 1, col)
+		fill_at(c, clip, r.x + x, r.y, 1, r.h, col)
 	}
-	fill_at(c, clip, r.x, r.y + r.h - 1, r.w, 1, COLORS.hover)
+	title_edge(c, clip, r)
 }
 
 // A chip on the Things shelf: the thing's picture and name. The chosen one is orange and pushed

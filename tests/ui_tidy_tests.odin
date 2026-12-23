@@ -56,10 +56,10 @@ file_menu_colours_row_names_the_palette_and_plans_the_switch :: proc(t: ^testing
 	labels: [8]string
 	ui.set_palette(0)
 	app.file_menu_labels(&labels)
-	testing.expect_value(t, labels[7], "Colours: Sky")
+	testing.expect_value(t, labels[7], "Look: Pop")
 	ui.set_palette(1)
 	app.file_menu_labels(&labels)
-	testing.expect_value(t, labels[7], "Colours: Mint")
+	testing.expect_value(t, labels[7], "Look: Plotter")
 	testing.expect(t, app.File_Action(7) == .Colours, "the last File menu row is Colours")
 	buf: [256]u8
 	plan := app.plan_file_action(.Colours, "", true, buf[:])

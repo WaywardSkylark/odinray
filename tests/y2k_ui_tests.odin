@@ -95,8 +95,8 @@ display_font_is_sound :: proc(t: ^testing.T) {
 // A name too wide for the display font falls back to the body font; either way it must fit.
 @(test)
 tool_and_stamp_names_fit :: proc(t: ^testing.T) {
-	for name in panellayout.PANEL_TAB_LABELS {
-		fits := ui.display_width(name) <= panellayout.TOOL_BUTTON_W - 4 || ui.text_width(name) <= panellayout.TOOL_BUTTON_W - 2
+	for name, i in panellayout.PANEL_TAB_LABELS {
+		fits := ui.display_width(name) <= panellayout.tool_rect(i).w - 4 || ui.text_width(name) <= panellayout.tool_rect(i).w - 2
 		testing.expectf(t, fits, "the %s tool's name fits its button", name)
 	}
 	for st in app.ADD_STAMPS {
@@ -106,14 +106,20 @@ tool_and_stamp_names_fit :: proc(t: ^testing.T) {
 
 @(test)
 palettes_are_named_and_kept_in_the_settings_file :: proc(t: ^testing.T) {
-	old := ui.COLORS
-	defer ui.COLORS = old
+	old := ui.current_palette()
+	defer ui.set_palette(old)
+	for l, i in ui.LOOKS {
+		ui.set_palette(i)
+		testing.expect_value(t, ui.current_palette(), i)
+		testing.expect_value(t, ui.current_look().key, l.key)
+		testing.expect(t, ui.COLORS == ui.look_colors(l), "the colours follow the active look")
+	}
 	testing.expect_value(t, ui.palette_index("sky"), 0)
-	testing.expect_value(t, ui.palette_index("Mint"), 1)
+	testing.expect_value(t, ui.palette_index("Mint"), 0)
 	testing.expect_value(t, ui.palette_index("grape"), -1)
 	ui.set_palette(1)
 	testing.expect_value(t, ui.current_palette(), 1)
-	testing.expect(t, ui.COLORS.background != ui.PALETTE_SKY.background, "Mint changes the panel colour")
+	testing.expect(t, ui.COLORS.background != ui.LOOKS[0].wall, "Plotter changes the panel colour")
 	ui.set_palette(0)
 	testing.expect_value(t, ui.current_palette(), 0)
 

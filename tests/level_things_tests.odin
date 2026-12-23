@@ -87,7 +87,7 @@ level_things_add_markers_and_the_games_items :: proc(t: ^testing.T) {
 	fb := make([]u32, W * H)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = W, h = H, pointer = {x = -1, y = -1}}
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	mid :: panellayout.LEVEL_ROW_H / 2
 
 	start := scene.find_node(&s, level_click(&c, &s, &h, X + 10, panellayout.LEVEL_START_Y + mid))
@@ -136,7 +136,7 @@ level_things_add_markers_and_the_games_items :: proc(t: ^testing.T) {
 	testing.expect(t, h.at == at + 1, "as one undo step")
 
 	// Both parts fit their words at 1280x720, in both colour schemes.
-	for palette in 0 ..< 2 {
+	for palette in 0 ..< len(ui.LOOKS) {
 		old := ui.current_palette()
 		ui.set_palette(palette)
 		defer ui.set_palette(old)

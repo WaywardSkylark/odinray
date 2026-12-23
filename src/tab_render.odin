@@ -18,7 +18,7 @@ QUALITY_HINTS :: [3]string{"Render fast and blocky", "Render at the usual qualit
 want_save_picture: bool   // Save picture was pressed: the main loop saves as for F12
 
 render_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	H :: panellayout.RENDER_ROW_H
 	LW :: panellayout.RENDER_LIST_LABEL_W

@@ -40,14 +40,14 @@ panels_fold_and_the_view_takes_their_room :: proc(t: ^testing.T) {
 	testing.expect(t, open == panellayout.view_rect(W, H, true), "all open: the view is where it always was")
 
 	// The drawer: the tool already on, clicked again, folds it; the view starts at the tool column.
-	add := panellayout.tool_rect(panellayout.TAB_ADD)
+	add := panellayout.tool_rect(panellayout.TAB_ADD, W)
 	sel = fold_click(&c, &s, &h, sel, add.x + add.w / 2, add.y + add.h / 2)
 	testing.expect(t, !app.drawer_open && app.panel_tab == panellayout.TAB_ADD, "a click on Add, already on, folds the drawer")
 	v := app.view_area(W, H)
-	testing.expect(t, v.x == panellayout.TOOL_W && v.w == open.w + panellayout.PANEL_W, "the view takes the drawer's room")
+	testing.expect(t, v.x == open.x && v.w == open.w + panellayout.PANEL_W, "the view takes the drawer's room")
 	lens := app.view_lens(W, H)
-	testing.expectf(t, abs(lens[0] - f32(panellayout.TOOL_W) / W) < 1e-6, "and so does the camera's lens: %v", lens)
-	inside := [2]int{panellayout.TOOL_W + 30, panellayout.CONTENT_Y + 20}
+	testing.expectf(t, abs(lens[0] - f32(open.x) / W) < 1e-6, "and so does the camera's lens: %v", lens)
+	inside := [2]int{W - 30, panellayout.CONTENT_Y + 20}
 	testing.expect(t, !app.ui_covers(inside.x, inside.y, W, H), "where the drawer was is picture: a click there goes to the view")
 	c.pointer = {x = inside.x, y = inside.y}
 	c.time = 100
@@ -58,7 +58,7 @@ panels_fold_and_the_view_takes_their_room :: proc(t: ^testing.T) {
 	testing.expect(t, s1.drawer_folded, "the fold is remembered in the settings file")
 
 	// Any tool opens it, on that tool.
-	look := panellayout.tool_rect(panellayout.TAB_SURFACE)
+	look := panellayout.tool_rect(panellayout.TAB_SURFACE, W)
 	sel = fold_click(&c, &s, &h, sel, look.x + look.w / 2, look.y + look.h / 2)
 	testing.expect(t, app.drawer_open && app.panel_tab == panellayout.TAB_SURFACE, "a click on Surface opens the drawer on Surface")
 	testing.expect(t, app.view_area(W, H) == open, "and the view gives the room back")

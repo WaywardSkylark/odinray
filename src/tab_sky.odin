@@ -109,7 +109,7 @@ draw_sky_dome :: proc(c: ^ui.Context, s: ^scene.Scene, r: ui.Rect, sun_dir: scen
 
 sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 
 	// The three parts, as buttons in a row; the chosen one is orange.
@@ -129,7 +129,7 @@ sky_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 }
 
 sun_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	k := s.sky
 	sun_dir := sky_sun_dir(s)
@@ -215,7 +215,7 @@ sun_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 }
 
 sky_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	k := s.sky
 	k.top = ui.color_field(c, SKY_TOP_ID, X, panellayout.SKY_TOP_Y, W, panellayout.SKY_TOP_LABEL, k.top)
@@ -244,7 +244,7 @@ scene_lamps :: proc(s: ^scene.Scene) -> []scene.Node_ID {
 }
 
 lamps_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	selected := selected
 	lamps := scene_lamps(s)
@@ -275,7 +275,7 @@ lamps_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 // The picked lamp's colour (hue and how vivid, with a swatch), brightness, size and spot.
 // Dragging a field is one undo step.
 lamp_settings :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	H :: panellayout.LAMP_ROW_H
 	n := scene.find_node(s, id)

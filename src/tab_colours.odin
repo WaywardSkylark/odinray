@@ -94,7 +94,7 @@ colour_radius :: proc(s: ^scene.Scene, point: scene.Vec3, view_w, view_h: int) -
 
 // The Colours view of Surface > Paint, below the card: the brush, then how Prelight bakes.
 colours_panel :: proc(c: ^ui.Context) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
 	ui.label(c, X, panellayout.PAINT_BRUSH_LABEL_Y, "Brush size", true)

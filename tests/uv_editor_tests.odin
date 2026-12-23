@@ -119,7 +119,7 @@ places_editor_on_a_model :: proc(t: ^testing.T) {
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = pw, h = ph}
 	app.places_grid = 0
-	vx, vy := panellayout.CONTENT_X + 10, panellayout.PAINT_COLOR_Y + 10
+	vx, vy := panellayout.content_x(c.w) + 10, panellayout.PAINT_COLOR_Y + 10
 	was := scene.find_mesh(&s, mid).corners[0].uv
 	steps = h.at
 	c.pointer = {x = vx, y = vy, down = true, pressed = true}

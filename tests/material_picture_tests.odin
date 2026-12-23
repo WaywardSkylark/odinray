@@ -163,7 +163,7 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 
 	// Draw...: a new 64 by 64 picture in the material's colour, and the editor open on it.
 	y := panellayout.PAINT_COLOR_Y + 14 + 5
-	x := panellayout.CONTENT_X + 62 + 2 + 5
+	x := panellayout.content_x(c.w) + 62 + 2 + 5
 	steps := h.at
 	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
 	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
@@ -177,10 +177,10 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 	app.flat = {}
 	steps = h.at
 	sy := y + 22
-	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 60, y = sy, down = true, pressed = true})
-	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 70, y = sy, down = true})
-	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 80, y = sy, down = true})
-	tex_tab(&c, &s, &h, id, {x = panellayout.CONTENT_X + 80, y = sy, released = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.content_x(c.w) + 60, y = sy, down = true, pressed = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.content_x(c.w) + 70, y = sy, down = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.content_x(c.w) + 80, y = sy, down = true})
+	tex_tab(&c, &s, &h, id, {x = panellayout.content_x(c.w) + 80, y = sy, released = true})
 	testing.expectf(t, s.materials[0].pattern.scale != p.scale && h.at == steps + 1, "Size changed %v -> %v in one undo step (%d)", p.scale, s.materials[0].pattern.scale, h.at - steps)
 	scene.undo(&s, &h)
 	testing.expect(t, s.materials[0].pattern.scale == p.scale, "and undo puts it back")
@@ -204,7 +204,7 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 
 	// Draw... again opens the same picture, not a new one.
 	app.flat = {}
-	x = panellayout.CONTENT_X + 62 + 2 + 5
+	x = panellayout.content_x(c.w) + 62 + 2 + 5
 	steps = h.at
 	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
 	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
@@ -212,7 +212,7 @@ textures_tab_draws_and_takes_off_a_picture :: proc(t: ^testing.T) {
 
 	// None takes the picture off.
 	app.flat = {}
-	x = panellayout.CONTENT_X + 62 + 44 + 4 + 5
+	x = panellayout.content_x(c.w) + 62 + 44 + 4 + 5
 	tex_tab(&c, &s, &h, id, {x = x, y = y, down = true, pressed = true})
 	tex_tab(&c, &s, &h, id, {x = x, y = y, released = true})
 	testing.expect(t, s.materials[0].pattern.kind == .None, "None takes it off")

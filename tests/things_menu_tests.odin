@@ -252,7 +252,7 @@ shelf_menu_and_rename_by_clicks :: proc(t: ^testing.T) {
 	fb := make([]u32, 640 * 360)
 	defer delete(fb)
 	c := ui.Context{framebuffer = fb, w = 640, h = 360, pointer = {x = -1, y = -1}}
-	chip_x := 640 - panellayout.SHELF_W + 3 + 10
+	chip_x := 3 + 10
 	row_y :: proc(row: int) -> int { return panellayout.SHELF_ROW_Y + row * panellayout.SHELF_ROW_STEP + 5 }
 	frame :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, sel: scene.Node_ID) -> scene.Node_ID {
 		if c.open_id == app.ID_THING_MENU do c.modal = true   // as draw_panel does

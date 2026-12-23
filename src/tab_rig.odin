@@ -14,7 +14,7 @@ import "src:panellayout"
 
 rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node) -> scene.Node_ID {
 	selected := selected
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	CY :: panellayout.CONTENT_Y
 	m: ^scene.Mesh
@@ -241,7 +241,7 @@ rig_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 
 // The Frame slider and Play, on the pose rows or the Player rows.
 rig_frame_row :: proc(c: ^ui.Context, s: ^scene.Scene, m: ^scene.Mesh, y: int) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	last := scene.mesh_last_key(m^)
 	slider_w := W - panellayout.RIG_PLAY_W - panellayout.RIG_BTN_GAP
@@ -263,7 +263,7 @@ rig_frame_row :: proc(c: ^ui.Context, s: ^scene.Scene, m: ^scene.Mesh, y: int) {
 
 // The Player rows: the frame, the move it starts, which bones make the parts, and Export.
 rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, n: ^scene.Node, id: scene.Mesh_ID, m: ^scene.Mesh) {
-	X :: panellayout.CONTENT_X
+	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	rig_frame_row(c, s, m, panellayout.RIG_PLAYER_FRAME_Y)
 

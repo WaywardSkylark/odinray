@@ -18,22 +18,26 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   the **File** menu, **Undo** and **Redo**, and on the right **Game!** (see **Seeing it as the
   game does** under Level), **Render!** (the same as R; it reads **Back** while the render shows)
   and **Keys** (the same as F1). In the middle it counts the scene's **Triangles** and the
-  selected thing's; type a number in **Budget** and the count turns red when the scene goes over
+  selected thing's; type a number in **Budget** and the count turns yellow when the scene goes over
   it (blank or `off` turns the budget off; it is saved with the scene).
-- **Tool column** (left): a big picture button for each tool: Add, Shape, Surface (its button
-  reads **Surf**), Rig, Light, Render (its button reads **Photo**) and Level. While you edit a shape's points the other tools are greyed out.
-- **Drawer** (beside the tools): the chosen tool's name, a line saying what it is for, and its
-  controls. Shape and Surface ask you to click a thing first when nothing is selected. Click the
+- **Tool row** across the top. Choose Add, Shape, Surface, Rig, Light, Render or Level.
+  While editing a shape, only Shape is available.
+- **Drawer** on the right. Shape and Surface ask you to click a thing first when nothing is selected. Click the
   tool that is already on to fold the drawer away for a bigger picture; click any tool to open
   it again on that tool. Editing a shape's points, and anything else that needs the drawer,
   opens it.
-- **Things shelf** (right): everything in the scene, each with a little picture (shapes
-  in their own colour); click one to select it, and use the mouse wheel when the list is long. The `>`
-  button folds the shelf away for a bigger picture, and `<` brings it back. The shelf is a tree:
+- **Things shelf** (left): everything in the scene, each with a little picture (shapes
+  in their own colour); click one to select it, and use the mouse wheel when the list is long. The `<`
+  button folds the shelf away for a bigger picture, and `>` brings it back. The shelf is a tree:
   what a group or boolean holds sits indented under it, and the arrow at a row's left folds it
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
-  parents.
+  parents. A long name keeps its beginning and end. Rest the pointer on it to read the whole name below.
+
+  **Actions** opens the selection menu. **View** can focus the selection, snap moves,
+  add to a selection on the shelf or in Edit shape, or lock the next edit drags to an axis.
+  Click a choice again to turn it off, or use **Reset controls**. **Help** shows a hint
+  for this tool and the key list. **Settings** opens the same page as File > Settings.
 
   Right-click a thing on the shelf for its menu; it acts on that thing, or on all of a Ctrl+click
   selection when you right-click one of them. Each item shows its key, and items that do not
@@ -53,14 +57,18 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   Each is one step for Ctrl+Z. The keys act on the selection whenever you are not typing in a box
   or editing a shape's points. A jump pad or teleporter copied, cut or deleted takes its arrival
   along.
-- **Tray** (bottom): stamps for the chosen tool (shapes in Add, ready-made materials and paint
-  colours in Surface, render quality in Render) and the helper, a little lamp whose speech
+- **Shortcuts** at the foot of the right panel include shapes in Add, material stamps and paint
+  colours in Surface, and render quality in Render. On a short screen, hover a material chip for its name.
+- **Tray** at the bottom holds the helper, a little lamp whose speech
   bubble says what you can do next and what just happened: how far a render has got, where a
   file was saved, or what went wrong. The `v` button at its right end folds it to a thin strip,
-  and `^` on the strip brings it back.
+  and `^` on the strip brings it back. Hints still show on that strip.
+- **Log** beside the helper opens the last eight notices in place of the helper. Use **Older**
+  and **Newer** to move through them, including the last hover hint at the newest end. The
+  page buttons show the rest of a long message. **Done** brings the helper back.
 - The picture grows into the room a folded panel leaves. odinray remembers which panels were
   folded and starts that way next time.
-- Rest the pointer on a button and a short hint says what it does.
+- Rest the pointer on a button to read its hint at the bottom of the window.
 - Every slider's number is a box too: click it, type a value and press Enter (Esc keeps the old one).
   A colour's swatch opens a picker: drag in the square or the rainbow, or click a ready colour.
 
@@ -150,7 +158,7 @@ Type in **Search** to find a setting by its name or by what it is for; the list 
 group. **Default** at the end of a row puts that setting back as it was at first; it can be pressed
 only when the setting has been changed.
 
-- **Display and render**: the panels' **Colours**, Sky (the usual blue) or Mint (green), and the
+- **Display and render**: the panels' **Look** (Pop by default, Plotter, Comet or Picnic), and the
   **Render quality** and **Render size**, which are also in the Render drawer.
 - **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show, and
   the interface's **Sounds**.
@@ -186,7 +194,7 @@ output path.
 
 ## Add
 
-The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the tray
+The **Sphere**, **Box**, **Tube**, **Ring**, **Cone**, **Mesh** and **Hills** stamps in the right panel
 add that shape where the camera is looking: a ball, a box, a cylinder, a torus, a cone, a box of
 faces you can edit point by point, or a landscape of hills you can sculpt.
 
@@ -452,7 +460,7 @@ Material, and the paint colours on Picture and Paint.
 
 ### Material
 
-- **Preset...**, or a stamp in the tray, makes it a ready-made material. The list has plastic,
+- **Preset...**, or a stamp in the right panel, makes it a ready-made material. The list has plastic,
   rubber, ceramic, chrome, steel, gold, bronze, copper, glass, obsidian, car paint and lamp; the
   tray holds Plastic, Rubber, Ceramic, Chrome, Gold, Copper, Glass, Car and Lamp.
 - **Hue** picks the colour round the rainbow, **Vivid** how strong it is,
@@ -471,7 +479,7 @@ Material, and the paint colours on Picture and Paint.
 - The card names the selected thing. A sphere, box, tube, ring or cone needs one
   press of **Make it paintable** first: it becomes a model, in one undo step. Things that can't
   take paint say so.
-- Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the tray (a narrow
+- Choose a colour with **Colour** (Hue, Vivid and Light) in the drawer or one of the big swatches in the right panel (a narrow
   window shows fewer), and a **Brush size** from the four dots (8, 16, 32 or 64 pixels across).
   **Soft** fades the brush's edge (0 is a hard edge) and **Opacity** sets how strongly each stroke
   covers.
@@ -703,7 +711,7 @@ temporary folder: the level beside your scene file is left alone, and the folder
 odinray closes.
 
 - While it compiles you can keep working. The helper shows each step, and the button reads
-  **Cancel** (Esc does the same). If a compiler fails, the helper says what it reported.
+  **Cancel** (Esc does the same). If preview fails, open **Log** for the compiler report. The short warning clears after four seconds or when you change tools.
 - While the compiled level shows, you can turn and zoom the camera, but editing waits: the
   drawer, the shelf, the stamps, File, Undo and Redo do nothing, and a click in the picture picks
   nothing.
@@ -965,7 +973,7 @@ A pickup a game doesn't have comes back as the one it was swapped for.
   (Linux only).
 - `--draft` raytraces at half size (fast and blocky, for slow computers) and `--fine` takes longer
   for a cleaner picture. Both work with or without `--shot`, and match the Draft and Fine stamps.
-- `--palette sky` or `--palette mint` chooses the panel colours for this run.
+- `--palette pop`, `plotter`, `comet` or `picnic` chooses the look for this run. Old Sky and Mint settings open as Pop.
 - `./odinray scene.odinray --level q1 out.bsp` (or `q2`, `q3`, `oa`, or `ut99` and `ut2004` for an
   Unreal `.t3d`) exports a level and exits; the
   scene file comes first. `--quake DIR` (or `--game-dir DIR`) points at the game folder, and

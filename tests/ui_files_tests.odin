@@ -170,13 +170,13 @@ panel_tab_order_labels_and_fit_within_360 :: proc(t: ^testing.T) {
 	tray := panellayout.tray_y(panellayout.MIN_H)
 	for name, i in want {
 		r := panellayout.tool_rect(i)
-		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.TOOL_W, "tool %s fits the column width", name)
+		testing.expectf(t, r.x >= 0 && r.x + r.w + ui.SHADOW <= panellayout.MIN_W, "tool %s fits the row width", name)
 		testing.expectf(t, r.y >= panellayout.TOP_H && r.y + r.h + ui.SHADOW <= tray, "tool %s sits between the title bar and the tray", name)
 		label := panellayout.PANEL_TAB_LABELS[i]
 		testing.expectf(t, r.w - 4 >= ui.text_width(label), "tool %s label (%d px) fits %d px", label, ui.text_width(label), r.w - 4)
 		if i > 0 {
 			prev := panellayout.tool_rect(i - 1)
-			testing.expectf(t, prev.y + prev.h + ui.SHADOW <= r.y, "tool %s clears the one above it", name)
+			testing.expectf(t, prev.x + prev.w + ui.SHADOW <= r.x, "tool %s clears the one to its left", name)
 		}
 		testing.expectf(t, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]) <= panellayout.CONTENT_W - 2,
 			"the %s blurb fits the drawer (%d px)", name, ui.text_width(panellayout.PANEL_TAB_BLURBS[i]))
@@ -209,7 +209,7 @@ frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
 	for open in ([2]bool{true, false}) {
 		v := panellayout.view_rect(w, h, open)
 		testing.expectf(t, v.w >= 300 && v.h >= 240, "the picture keeps a sensible size, got %dx%d", v.w, v.h)
-		testing.expectf(t, v.x + v.w + panellayout.shelf_w(open) == w, "the shelf sits on the right edge")
+		testing.expectf(t, v.x == panellayout.shelf_w(open) && v.x+v.w+panellayout.PANEL_W == w, "the shelf sits on the left edge")
 	}
 	// The top bar's left buttons clear each other and the right ones.
 	testing.expect(t, panellayout.TOP_FILE_X + panellayout.TOP_FILE_W + ui.SHADOW <= panellayout.TOP_UNDO_X, "File clears Undo")
@@ -217,12 +217,14 @@ frame_parts_fit_the_smallest_window :: proc(t: ^testing.T) {
 	right := panellayout.top_game_x(w)
 	testing.expect(t, panellayout.TOP_REDO_X + panellayout.TOP_REDO_W + ui.SHADOW <= right, "Redo clears Game!")
 	testing.expect(t, panellayout.TOP_BUTTON_Y + panellayout.TOP_BUTTON_H + ui.SHADOW <= panellayout.TOP_H, "the buttons stay in the title bar")
-	// Stamps sit inside the tray and leave the helper its room.
-	room := panellayout.stamp_room(w)
-	testing.expectf(t, room >= 9, "the tray holds at least nine stamps, got %d", room)
-	testing.expect(t, panellayout.stamp_x(room) + panellayout.HELPER_MIN_W <= w, "the helper keeps its room after the last stamp")
-	testing.expect(t, panellayout.STAMP_Y_IN + panellayout.STAMP_H + ui.SHADOW <= panellayout.TRAY_H, "stamps fit the tray's height")
-	testing.expect(t, panellayout.STAMP_W + ui.SHADOW <= panellayout.STAMP_STEP, "stamps clear each other")
+	for height in ([3]int{360,450,600}) {
+		for i in 0..<9 {
+			m := panellayout.material_rect(w,height,i)
+			testing.expect(t, m.y >= 298 && m.x+m.w+ui.SHADOW <= w && m.y+m.h+ui.SHADOW <= panellayout.tray_y(height), "materials clear Own copy and the helper")
+			r := panellayout.stamp_rect(w,height,i,3)
+			testing.expect(t, r.y > panellayout.ADD_LAST_Y+panellayout.ADD_BUTTON_H && r.x+r.w+ui.SHADOW <= w, "shape stamps fit below Add")
+		}
+	}
 }
 
 @(test)

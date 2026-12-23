@@ -41,19 +41,19 @@ Setting :: struct {
 }
 
 SETTINGS := [?]Setting{
-	{name = "Colours", help = "The colours of the panels. The view keeps its own.", group = .Display,
-		choices = {"Sky", "Mint"}, get = proc() -> int { return ui.current_palette() }, set = set_palette_choice},
+	{name = "Look", help = "Panel colours, buttons and spacing.", group = .Display,
+		choices = ui.PALETTE_NAMES[:], get = proc() -> int { return ui.current_palette() }, set = set_palette_choice},
 	{name = "Render quality", help = "Draft is quick and blocky, Fine is slow and clean.", group = .Display,
 		choices = {"Draft", "Normal", "Fine"}, standard = int(trace.Quality.Normal), get = proc() -> int { return int(quality) }, set = set_render_quality},
 	{name = "Render size", help = "How big Render! makes the picture. Bigger is slower.", group = .Display,
 		choices = {"Same as view", "2x the view", "4x the view", "1280 x 720", "1920 x 1080", "3840 x 2160"},
 		get = proc() -> int { return int(render_size) }, set = set_render_size},
 
-	{name = "Tool drawer", help = "The panel at the left with the chosen tool in it.", group = .View, standard = 1,
+	{name = "Tool drawer", help = "The panel at the right with the chosen tool in it.", group = .View, standard = 1,
 		get = proc() -> int { return int(drawer_open) }, set = proc(to: int) { set_folds(to != 0, tray_open, shelf_open) }},
 	{name = "Tray", help = "The strip at the bottom: ready shapes and the helper.", group = .View, standard = 1,
 		get = proc() -> int { return int(tray_open) }, set = proc(to: int) { set_folds(drawer_open, to != 0, shelf_open) }},
-	{name = "Things shelf", help = "The list at the right of all that is in the scene.", group = .View, standard = 1,
+	{name = "Things shelf", help = "The list at the left of all that is in the scene.", group = .View, standard = 1,
 		get = proc() -> int { return int(shelf_open) }, set = proc(to: int) { set_folds(drawer_open, tray_open, to != 0) }},
 	{name = "Sounds", help = "Clicks, chimes and the sound of a mistake.", group = .View, standard = 1,
 		get = proc() -> int { return int(sound.is_enabled()) },
