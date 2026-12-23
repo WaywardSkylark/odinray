@@ -468,3 +468,38 @@ each_game_folder_is_kept_in_the_settings :: proc(t: ^testing.T) {
 	testing.expect(t, sound.settings_core_folder(&s, "q2") == "/q2" && sound.settings_core_folder(&s, "q3") == "" && sound.settings_core_folder(&s, "later") == "/x")
 	testing.expect(t, !sound.set_settings_core_folder(&s, "q2", strings.repeat("x", sound.PATH_CAP + 1, context.temp_allocator)))
 }
+
+// Names that are not files come back letter for letter, with a scene folder and without: the names
+// here hold what cleaning a path would change.
+@(test)
+names_of_game_files_are_not_paths :: proc(t: ^testing.T) {
+	root := gi_begin(t, "names")
+	defer gi_end()
+	PICTURES := [?]string{
+		texture.GAME_FILE + "q3,textures//a/../red.tga",
+		texture.PACKAGE_PICTURE + "/games/ut//Textures/../Walls.utx#Brick",
+		"data:image/png;base64,AA//BB/../CC==",
+	}
+	MODEL :: texture.GAME_FILE + "q3,models//box/../leaf.md3"
+	for base in ([]string{"", root}) do for picture in PICTURES {
+		s := scene.default_scene()
+		defer scene.destroy(&s)
+		s.materials[0].pattern = {kind = .Picture, scale = 1, picture = scene.picture_intern(picture)}
+		delete(s.sky.image)
+		s.sky.image = strings.clone(picture)
+		m, _, why := meshio.game_model_read(MODEL)   // the game isn't set: a box with the name
+		testing.expect(t, why != "")
+		append(&s.nodes, scene.Node{id = scene.Node_ID(len(s.nodes) + 1), name = strings.clone("Leaf"), kind = scene.Shape(scene.Mesh_Ref{mesh = scene.add_mesh(&s, m)}), xform = scene.IDENTITY})
+		text := scenefile.write(&s, base_dir = base)
+		defer delete(text)
+		testing.expectf(t, strings.contains(text, picture) && strings.contains(text, MODEL), "written in %q: %s", base, picture)
+		back: scene.Scene
+		ok, message := scenefile.read(text, &back, base_dir = base)
+		defer scene.destroy(&back)
+		defer delete(message)
+		if !testing.expectf(t, ok, "%s", message) do continue
+		testing.expect_value(t, scene.picture_name(back.materials[0].pattern.picture), picture)
+		testing.expect_value(t, back.sky.image, picture)
+		testing.expect_value(t, back.meshes[0].source, MODEL)
+	}
+}
