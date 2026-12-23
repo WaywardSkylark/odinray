@@ -5,6 +5,7 @@
 package unreal
 
 import "core:fmt"
+import "core:math"
 import "core:math/linalg"
 import "core:slice"
 import "src:levels"
@@ -65,12 +66,13 @@ ut2_props :: proc(u: ^Unr, lvl: ^levels.Level, baker: levels.Lightmap_Baker) -> 
 		light := pw_export(w, pw_class(w, "Engine", "StaticMeshInstance"), fmt.tprintf("StaticMeshInstance%d", i), RF_LOAD_ALL)
 		solid := p.surface != .No_Collision && p.surface != .Water
 		write_static_mesh(u, mesh, verts, tris, parts, solid)
-		write_mesh_light(u, lvl, light, &p, verts, baker) or_return
+		glow := write_mesh_light(u, lvl, light, &p, verts, baker) or_return
 
 		at := to_unreal(p.middle, u.game)
 		o, actor := unr_actor(u, "StaticMeshActor", fmt.tprintf("StaticMeshActor%d", i), at)
 		put_object(w, o, "StaticMesh", mesh)
 		put_object(w, o, "StaticMeshInstance", light)
+		if glow > 0 do put_byte(w, o, "AmbientGlow", glow)
 		put_vector(w, o, "ColLocation", at)
 		if !solid do for name in ([]string{"bCollideActors", "bBlockActors", "bBlockKarma"}) do put_bool(w, o, name, false)
 		put_end(w, o)
@@ -281,14 +283,16 @@ write_static_mesh :: proc(u: ^Unr, ref: int, verts: []Mesh_Vertex, tris: [][3]in
 
 // The light of a placed mesh. The game doesn't show the colours: it lights each corner anew from the lamps
 // listed here, where the corner's bit says that the lamp sees it (seen in the game: with no lamps it is black).
+// glow is for the rest of the baked light, mostly what comes off the walls: its mean over the corners. Seen in
+// the game: a step of AmbientGlow is as bright as a step of a wall's stored light.
 @(private = "file")
-write_mesh_light :: proc(u: ^Unr, lvl: ^levels.Level, ref: int, p: ^levels.Prop, verts: []Mesh_Vertex, baker: levels.Lightmap_Baker) -> bool {
+write_mesh_light :: proc(u: ^Unr, lvl: ^levels.Level, ref: int, p: ^levels.Prop, verts: []Mesh_Vertex, baker: levels.Lightmap_Baker) -> (glow: int, ok: bool) {
 	w := &u.w
 	points := make([]scene.Vec3, len(verts), context.temp_allocator)
 	normals := make([]scene.Vec3, len(verts), context.temp_allocator)
 	colors := make([]scene.Vec3, len(verts), context.temp_allocator)
 	for v, i in verts do points[i], normals[i], colors[i] = p.middle + v.lit_at, maths.normalize(v.normal), {1, 1, 1}
-	if baker.bake != nil && !baker.bake(baker.user, points, normals, colors) do return false
+	if baker.bake != nil && !baker.bake(baker.user, points, normals, colors) do return
 	o := pw_data(w, ref)
 	put_end(w, o)
 	w_index(o, len(verts))
@@ -298,12 +302,14 @@ write_mesh_light :: proc(u: ^Unr, lvl: ^levels.Level, ref: int, p: ^levels.Prop,
 	}
 	w_u32(o, 1)
 	lamps, count := make([dynamic]u8, context.temp_allocator), 0
+	given := make([]f64, len(verts), context.temp_allocator)
 	for l in u.lights {
 		seen := make([]u8, (len(verts) + 7) / 8, context.temp_allocator)   // the first corner in the lowest bit
 		any := false
-		for v, i in verts do if mesh_corner_lit(u, lvl, l, to_v3(to_unreal(points[i], u.game)), to_v3(to_unreal_dir(normals[i]))) {
+		for v, i in verts do if light := mesh_corner_light(u, lvl, l, to_v3(to_unreal(points[i], u.game)), to_v3(to_unreal_dir(normals[i]))); light > 0 {
 			seen[i / 8] |= 1 << uint(i % 8)
 			any = true
+			given[i] += light
 		}
 		if !any do continue
 		count += 1
@@ -314,22 +320,32 @@ write_mesh_light :: proc(u: ^Unr, lvl: ^levels.Level, ref: int, p: ^levels.Prop,
 	}
 	w_index(o, count)
 	append(o, ..lamps[:])
-	return true
+	if baker.bake == nil do return 0, true
+	rest: f64
+	for c, i in colors {
+		rgb := levels.lightmap_rgb(c)
+		rest += max((f64(rgb[0]) + f64(rgb[1]) + f64(rgb[2])) / 3 - given[i], 0)
+	}
+	return int(min(rest / f64(max(len(colors), 1)) + 0.5, 254)), true   // 255 pulses
 }
 
-// Does the lamp reach this corner past the level's walls?
+// About how much light the game gives this corner from the lamp, in steps of a wall's stored light; 0 when it
+// doesn't reach it past the level's walls. Measured on boxes in the game, within a quarter; the sun's isn't.
+// shortcut: a spotlight counts as shining all round, so a model beside its cone glows too little.
 // shortcut: models throw no shadow on themselves or each other, only walls do; test their triangles if it shows.
 @(private = "file")
-mesh_corner_lit :: proc(u: ^Unr, lvl: ^levels.Level, l: Unr_Light, at, normal: V3) -> bool {
+mesh_corner_light :: proc(u: ^Unr, lvl: ^levels.Level, l: Unr_Light, at, normal: V3) -> f64 {
 	from := at + normal * LUMEL_LIFT
 	if l.sun == {} {
 		d := l.at - from
-		return dot3(d, normal) > 0 && dot3(d, d) <= l.reach * l.reach && !bsp_blocked(&u.rock, from, l.at)
+		away := math.sqrt(dot3(d, d))
+		if dot3(d, normal) <= 0 || away >= l.reach || bsp_blocked(&u.rock, from, l.at) do return 0
+		return l.bright * dot3(d, normal) / away * (1 - away / l.reach)
 	}
-	if dot3(l.sun, normal) <= 0 do return false
+	if dot3(l.sun, normal) <= 0 do return 0
 	// up to the sky, which is rock in the map
 	a, b := to_v3(to_unreal(lvl.lo - WORLD_MARGIN, u.game)), to_v3(to_unreal(lvl.hi + WORLD_MARGIN, u.game))
 	far := l.reach
 	for k in 0 ..< 3 do if abs(l.sun[k]) > 1e-9 do far = min(far, max((a[k] - from[k]) / l.sun[k], (b[k] - from[k]) / l.sun[k]))
-	return !bsp_blocked(&u.rock, from, from + l.sun * max(far - 1, 0))
+	return 0 if bsp_blocked(&u.rock, from, from + l.sun * max(far - 1, 0)) else l.bright * dot3(l.sun, normal)
 }

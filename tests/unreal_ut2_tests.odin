@@ -603,6 +603,10 @@ len_index :: proc(v: int) -> int { return 1 if v < 0x40 else 2 }
 // closed room with one lamp, the top and the side facing it; none of a box behind a screen. The same under a sun.
 @(test)
 ut2_models_are_lit_by_the_lamps_that_see_them :: proc(t: ^testing.T) {
+	bake :: proc(user: rawptr, points, normals, out: []scene.Vec3) -> bool {
+		for &c in out do c = 0.2
+		return true
+	}
 	for sun in ([]bool{false, true}) {
 		s: scene.Scene
 		defer scene.destroy(&s)
@@ -632,7 +636,18 @@ ut2_models_are_lit_by_the_lamps_that_see_them :: proc(t: ^testing.T) {
 		p, ok := open_map(t, data)
 		defer unreal.destroy_package(&p)
 		if !ok do return
+		baked, bok := unreal.write_ut2(&lvl, "DM-Test", levels.Lightmap_Baker{bake = bake})
+		testing.expect(t, bok, "written with baked light")
+		bp, bread := open_map(t, baked)
+		defer unreal.destroy_package(&bp)
+		if !bread do return
+		grey := int(levels.lightmap_rgb(0.2).g)
 		for k in 0 ..< 2 {
+			plain, _ := unreal.export_props(&p, unreal.find_export(&p, "StaticMeshActor", fmt.tprintf("StaticMeshActor%d", k)))
+			testing.expect(t, unreal.prop_find(plain, "AmbientGlow") == nil, "no glow without baked light")
+			props, _ := unreal.export_props(&bp, unreal.find_export(&bp, "StaticMeshActor", fmt.tprintf("StaticMeshActor%d", k)))
+			glow := unreal.prop_byte(props, "AmbientGlow", 0)
+			testing.expectf(t, glow == grey if k == 1 else glow > grey / 4 && glow < grey, "box %d glows %d of the %d baked: less where a lamp gives some", k, glow, grey)
 			mesh, mok := unreal.read_static_mesh(&p, unreal.find_export(&p, "StaticMesh", fmt.tprintf("OdinMesh%d", k)))
 			testing.expect(t, mok, "the mesh reads back")
 			_, r := unreal.export_props(&p, unreal.find_export(&p, "StaticMeshInstance", fmt.tprintf("StaticMeshInstance%d", k)))
