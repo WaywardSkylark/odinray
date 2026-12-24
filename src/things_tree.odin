@@ -261,15 +261,24 @@ look_carried :: proc() -> (on, from_library: bool) {
 // it is ringed. 0 when nothing would.
 drop_target :: proc(s: ^scene.Scene, view: ^raster.Target, x, y: int) -> scene.Node_ID {
 	if x < 0 || y < 0 || x >= view.w || y >= view.h do return 0
+	if drops_in_sky(1) do return 0   // a game's sky goes nowhere else
 	n := scene.find_node(s, scene.Node_ID(view.ids[y * view.w + x]))
 	return n.id if takes_look(n) && !n.reference else 0
+}
+
+// Whether what is dragged out of the library goes in the sky when it is let go on this thing (0: past everything).
+drops_in_sky :: proc(on: scene.Node_ID) -> bool {
+	item := library_find(library.picked)
+	return library.dragging && item != nil && (item.sky || item.kind == .Picture && on == 0)
 }
 
 // Its name above the pointer: a ground that fills the view has no edge to ring.
 draw_drop_name :: proc(c: ^ui.Context, s: ^scene.Scene, id: scene.Node_ID) {
 	n := scene.find_node(s, id)
-	if carried, _ := look_carried(); !carried || n == nil || ui_covers(c.pointer.x, c.pointer.y, c.w, c.h) do return
-	text := fmt.tprintf("on %s", shelf_label(n.name, 120))
+	if carried, _ := look_carried(); !carried || ui_covers(c.pointer.x, c.pointer.y, c.w, c.h) do return
+	text := "in the sky"
+	if n != nil do text = fmt.tprintf("on %s", shelf_label(n.name, 120))
+	else if on, _ := look_drop_at(c, s, c.pointer.x, c.pointer.y); !drops_in_sky(on) do return
 	r := ui.Rect{c.pointer.x + 8, c.pointer.y - 16, ui.text_width(text) + 8, 14}
 	ui.fill_at(c, ui.viewport(c), r.x, r.y, r.w, r.h, ui.COLORS.accent)
 	ui.text_at(c, r, r.x + 4, r.y + 4, text, ui.COLORS.text)

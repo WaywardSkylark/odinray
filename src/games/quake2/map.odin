@@ -61,7 +61,7 @@ Q2_SURF_TRANS66 :: 0x20   // the face is two thirds opaque
 Q2_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Ladder, .Water, .Slick}
 
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
-	return levels.surface_note(lvl, Q2_SURFACES_SUPPORTED, allocator)
+	return levels.surface_note(lvl, Q2_SURFACES_SUPPORTED, {.Tiles, .Wide, .Box}, allocator)
 }
 
 // Quake II draws a face 33 or 66 percent opaque; clearer glass takes 33.
@@ -77,8 +77,7 @@ q2_glass_opacity :: proc(transmission: f32) -> f32 {
 
 @(private)
 q2_write_worldspawn_keys :: proc(b: ^strings.Builder, wad_name: string) {
-	_ = wad_name
-	strings.write_string(b, "\"sky\" \"unit1_\"\n")
+	fmt.sbprintf(b, "\"sky\" \"%s\"\n", wad_name if wad_name != "" else "unit1_")
 }
 
 q2_map_format :: proc() -> quake.Map_Format {
@@ -102,5 +101,5 @@ q2_map_format :: proc() -> quake.Map_Format {
 
 // Build the Quake II map text from a plain level description.  The caller owns the returned text.
 build_map :: proc(lvl: ^levels.Level) -> quake.Map_Result {
-	return quake.build_map_with_format(lvl, q2_map_format(), "")
+	return quake.build_map_with_format(lvl, q2_map_format(), sky_box_name(levels.asset_dir(lvl)) if lvl.sky.image != "" else "")
 }

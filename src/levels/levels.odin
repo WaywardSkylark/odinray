@@ -127,6 +127,7 @@ Level :: struct {
 	surfaces_used:   [scene.Game_Surface]int,   // exported solids per non-solid game surface
 	background_color: scene.Vec3,
 	background_horizon: scene.Vec3,
+	sky:             scene.Sky,
 	have_bounds:     bool,
 	have_geometry:   bool,
 	lo, hi:          scene.Vec3,   // world-space bounds of solids, spawns and lights
@@ -158,6 +159,7 @@ destroy_level :: proc(l: ^Level) {
 	delete(l.skins)
 	for name in l.skins_unread do delete(name)
 	delete(l.skins_unread)
+	delete(l.sky.image)
 	delete(l.curves)
 	delete(l.spawns)
 	delete(l.items)
@@ -534,6 +536,8 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.lights.allocator = context.allocator
 	l.background_color = s.sky.top
 	l.background_horizon = s.sky.horizon
+	l.sky = s.sky
+	l.sky.image = strings.clone(s.sky.image)
 	glows := make([]scene.Vec3, len(s.materials), context.temp_allocator)
 	for &m, i in s.materials {
 		append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal, graph = m.graph})

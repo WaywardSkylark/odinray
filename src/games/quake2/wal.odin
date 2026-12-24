@@ -8,15 +8,20 @@ import "core:path/filepath"
 import "src:scene"
 import "src:levels"
 import "src:games/quake"
+import "src:texture"
 
 Q2_WAL_WIDTH :: 64
 Q2_WAL_HEADER_SIZE :: 100
 Q2_WAL_SIZE :: 5540   // of one 64 x 64
 Q2_TILES :: levels.Tile_Rule{max = 256, dense = 2}   // its OpenGL renderer shows no more
 Q2_SURF_SKY :: u32(4)
+Q2_SKY_MAX :: 512   // a side of its box; the original game shows 256
 Q2_SURF_NODRAW :: u32(0x80)
 
 // Texture names live under the level's own folder (levels.asset_dir), e.g. odinray_hall/mat0.
+// The six sides of a level's own sky are env/NAMErt.tga and so on.
+sky_box_name :: proc(dir: string) -> string { return fmt.tprintf("%s_", dir) }
+
 sky_name :: proc(dir: string) -> string {
 	return fmt.tprintf("%s/sky", dir)
 }
@@ -150,5 +155,10 @@ write_level_wals :: proc(lvl: ^levels.Level, out_dir: string, pal: quake.Palette
 	sky_write_err := os.write_entire_file(sky_path, sky)
 	delete(sky)
 	if sky_write_err != nil do return false, fmt.aprintf("could not write %s", sky_path)
+	if lvl.sky.image != "" {
+		env, _ := filepath.join({out_dir, "env"}, context.temp_allocator)
+		_ = os.make_directory_all(env)
+		if failed := texture.sky_write_sides(lvl.sky, env, sky_box_name(dir), Q2_SKY_MAX); failed != "" do return false, fmt.aprintf("could not write %s", failed)
+	}
 	return true, ""
 }

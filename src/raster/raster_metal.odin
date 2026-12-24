@@ -30,7 +30,7 @@ Metal_Tri :: struct { a, b, c: maths.Vec3, tri: int, node: u32 }
 Metal_Job :: struct {
 	s:      ^scene.Scene,
 	lights: Point_Lights,
-	image:  ^texture.Texture,
+	sky:    ^texture.Sky_Picture,
 	tris:   []World_Tri,
 	solid:  []Metal_Tri,
 	out:    []Metal_Light,
@@ -90,9 +90,7 @@ metal_mirrors :: proc(s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, nor
 
 @(private = "file")
 metal_sky :: proc(j: ^Metal_Job, d: maths.Vec3) -> maths.Vec3 {
-	if j.image == nil do return scene.sky_color(j.s.sky, d)
-	c := texture.sample(j.image, scene.sky_image_uv(j.s.sky, d))
-	return {c[0], c[1], c[2]}
+	return texture.sky_colour(j.sky, j.s.sky, d)
 }
 
 @(private = "file")
@@ -162,8 +160,7 @@ metal_gather :: proc(t: ^Target, s: ^scene.Scene, count: int) {
 		}
 		if n := scene.find_node(s, scene.Node_ID(id)); n != nil && node_is_metal(s, n) do append(&t.metal, Metal_Light{node = id, at = (low + high) / 2})
 	}
-	job := Metal_Job{s = s, lights = t.point_lights, tris = t.tris[:count], solid = solid[:], out = t.metal[:]}
-	if s.sky.image != "" do if tex, ok, _ := texture.texture_load(s.sky.image); ok do job.image = tex
+	job := Metal_Job{s = s, lights = t.point_lights, tris = t.tris[:count], solid = solid[:], out = t.metal[:], sky = &t.sky_pic}
 	parallel(len(t.metal) * METAL_LOOKS, &job, proc(data: rawptr, i: int) {
 		j := cast(^Metal_Job)data
 		l := &j.out[i / METAL_LOOKS]
@@ -183,8 +180,7 @@ metal_update :: proc(t: ^Target, s: ^scene.Scene, sig: u64, count: int) {
 		t.metal_late = false   // or the window would draw again for ever
 		return
 	}
-	around := hstr(sig, s.sky.image)
-	around = hf32(around, s.sky.image_scale)
+	around := hash_u64(sig, sky_pic_key(s))
 	t.metal_late = t.metal_hold && len(t.metal) > 0 && t.metal_sig != around
 	if !t.metal_late && (len(t.metal) == 0 || t.metal_sig != around) {
 		metal_gather(t, s, count)

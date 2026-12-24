@@ -121,7 +121,8 @@ Flat_Scene :: struct {
 	sun_dir:   Vec3,
 	sun_color: Vec3,
 	sky:       scene.Sky,
-	sky_tex:   texture.Texture,   // the snapshot's own copy of the sky picture; no pixels when none
+	sky_pic:   texture.Sky_Picture,   // the snapshot's own copy of the sky's pictures
+	sky_soft:  [SKY_SOFT_H][SKY_SOFT_W]Vec3,   // the picture blurred, for the light it gives: see sky_soften
 	camera:    scene.Camera,
 }
 

@@ -253,12 +253,19 @@ Light :: struct { dir: Vec3, color: Vec3 }
 
 // sun_disc draws the sun in the sky; the glows brighten the sky around it and along its side of
 // the horizon; haze fades far things toward the horizon colour (0 is none).
+// What a sky's picture is: one tiled over the dome as in Quake, one picture all the way round (twice
+// as wide as high), or one of the six sides of a box, whose others are found beside it.
+Sky_Kind :: enum { Tiles, Wide, Box }
+
 Sky :: struct {
 	top, horizon: Vec3,
 	sun_disc:     bool,
 	sun_glow, horizon_glow, haze: f32,
-	image:        string,   // a picture tiled over the sky dome instead of the gradient; "" for none; the scene owns it
+	image:        string,   // a picture shown instead of the gradient; "" for none; the scene owns it
+	image_kind:   Sky_Kind,
 	image_scale:  f32,      // how large one tile of the picture looks; 0 means 1
+	image_turn:   f32,      // the picture turned to the right, in degrees
+	image_light:  f32,      // how bright the picture is; 0 means 1
 	exposure:     f32,      // picture exposure in stops, -3..+5; 0 is as rendered before exposure
 	cel:          bool,     // the cartoon look: light in a few flat bands
 	cel_bands:    int,      // how many bands, CEL_BANDS_MIN..CEL_BANDS_MAX; 0 means CEL_BANDS_DEFAULT

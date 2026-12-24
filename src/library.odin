@@ -55,6 +55,7 @@ Library_Item :: struct {
 	changed: i64,
 	state:   Library_State,
 	picture: ^Library_Picture,
+	sky:     bool,     // a game's sky: it goes in the sky
 }
 
 Library_Dir :: struct { path, category: string }   // category "": a library folder itself
@@ -254,11 +255,14 @@ library_found_in_game :: proc(_: rawptr, a: gamecore.Asset) {
 	game := games.CORES[library.game]
 	path := games.ref(game.code, a.path)
 	name := games.ref_name(path)
-	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "pictures")
+	sky := false
+	if a.kind == .Picture do if shown, is_sky := games.sky_name(a.path); is_sky do name, sky = shown, true
+	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "skies" if sky else "pictures")
 	append(&library.items, Library_Item{
 		path = path, name = strings.clone(name), category = category,
 		key = strings.to_lower(fmt.tprintf("%s\n%s\n%s", name, category, a.path)),
 		kind = .Model if a.kind == .Model else .Picture,
+		sky = sky,
 		changed = i64(hash.fnv64a(transmute([]u8)games.folder_of(library.game))),   // another folder: another picture
 	})
 }
@@ -532,6 +536,7 @@ library_materials :: proc(s: ^scene.Scene, h: ^scene.History, from, clip: ^scene
 library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: maths.Vec3, on: scene.Node_ID) -> (id: scene.Node_ID, ok: bool) {
 	n := scene.find_node(s, on)
 	if n != nil && n.hidden do n = nil
+	if item.sky do return on, library_to_sky(s, h, item)
 	if (item.kind == .Material || item.kind == .Picture) && n == nil {
 		library_say("Pick a thing first: %s goes on it.", item.name)
 		return on, false
@@ -571,6 +576,15 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 	if why != "" do library_say("added %s, but not all of it could be read: %s", item.name, why)
 	else do library_say("added %s", item.name)
 	return id, true
+}
+
+// Put a library picture in the sky (one undo step).
+library_to_sky :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item) -> bool {
+	ok, why := sky_set_picture(s, h, item.path)
+	if !ok do library_say("could not use %s: %s", item.name, why)
+	else if why != "" do library_say("the sky shows %s now; %s", item.name, why)
+	else do library_say("the sky shows %s now", item.name)
+	return ok
 }
 
 // Keep a library material or picture in the scene without putting it on anything (one undo step):
@@ -800,7 +814,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 			sound.play(.Add)
 		} else do sound.play(.Error)
 	}
-	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing. Or drag it into the view.")
+	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing, a game's sky in the sky. Or drag it into the view.")
 	n := scene.find_node(s, selected)
 	can := n != nil && !n.hidden
 	for k in 0 ..< 2 {
@@ -931,7 +945,8 @@ library_blit :: proc(c: ^ui.Context, clip: ui.Rect, x, y: int, item: Library_Ite
 
 // A thing dragged out of the drawer: its picture follows the pointer, and letting go over the
 // view puts it on the ground there. A material or picture goes on the thing there, or on the thing
-// whose row on the Things shelf it is let go over; on the shelf's empty space it is only kept.
+// whose row on the Things shelf it is let go over; on the shelf's empty space it is only kept. A picture
+// let go on the sky goes in it, as a game's sky does from anywhere.
 @(private = "file")
 library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	if !library.pressed do return selected
@@ -949,6 +964,10 @@ library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	if look {
 		on, thing := look_drop_at(c, s, x, y)
 		ok := false
+		if item.sky || item.kind == .Picture && !shelf_over.on && on == 0 {
+			sound.play(.Add if library_to_sky(s, history, item^) else .Error)
+			return selected
+		}
 		if shelf_over.on && !thing do ok = library_store(s, history, item^)
 		else if n := scene.find_node(s, on); takes_look(n) do on, ok = library_add(s, history, item^, {}, on)
 		else do library_say("%s can't go there: let it go on a shape or a model", item.name)

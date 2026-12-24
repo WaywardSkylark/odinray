@@ -268,6 +268,16 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 		wstr(w, "\" scale ")
 		wfloat(w, s.sky.image_scale if s.sky.image_scale > 0 else 1)
 		wline(w)
+		// A line of its own: an older odinray skips it and shows the picture tiled.
+		if s.sky.image_kind != .Tiles || s.sky.image_turn != 0 || (s.sky.image_light > 0 && s.sky.image_light != 1) {
+			wstr(w, "skypicture ")
+			wstr(w, SKY_KIND_NAMES[s.sky.image_kind])
+			wstr(w, " turn ")
+			wfloat(w, s.sky.image_turn)
+			wstr(w, " light ")
+			wfloat(w, s.sky.image_light if s.sky.image_light > 0 else 1)
+			wline(w)
+		}
 	}
 	switch s.render_mode {   // Artistic, the default, writes nothing
 	case .Artistic:
@@ -919,6 +929,24 @@ read_sky :: proc(r: ^Reader, s: ^scene.Scene) {
 	s.sky.horizon = vec3(r, 6)
 }
 
+SKY_KIND_NAMES := [scene.Sky_Kind]string{.Tiles = "tiles", .Wide = "wide", .Box = "box"}
+
+// skypicture tiles|wide|box turn DEGREES light L: more about the sky image line's picture.
+read_sky_picture :: proc(r: ^Reader, s: ^scene.Scene) {
+	ok := need(r, 6)
+	ok = ok && words(r, 2, "turn")
+	ok = ok && words(r, 4, "light")
+	if !ok do return
+	turn, light := num(r, 3), num(r, 5)
+	if r.err != "" do return
+	for name, kind in SKY_KIND_NAMES do if r.fields[1] == name {
+		if light <= 0 do break
+		s.sky.image_kind, s.sky.image_turn, s.sky.image_light = kind, turn, light
+		return
+	}
+	fail(r, "skypicture takes tiles, wide or box, and a light above 0")
+}
+
 PATTERN_NAMES := [scene.Pattern_Kind]string{.None = "none", .Checker = "checker", .Stripes = "stripes", .Noise = "noise", .Terrain = "terrain", .Zigzag = "zigzag", .Picture = "picture"}
 
 ITEM_NAMES := [scene.Item_Kind]string{
@@ -1342,6 +1370,8 @@ read :: proc(text: string, s: ^scene.Scene, base_dir := "", keep := false) -> (o
 		case "sky":
 			r.rest = line
 			read_sky(&r, &tmp)
+		case "skypicture":
+			read_sky_picture(&r, &tmp)
 		case "light":
 			read_light(&r, &tmp)
 		case "atmosphere":

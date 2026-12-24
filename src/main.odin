@@ -594,6 +594,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Where is this picture now?", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	case .Material_Picture:
 		started = platform.request_open_file("Choose a picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
+	case .Sky_Picture:
+		started = platform.request_open_file("Choose a picture for the sky", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	}
 	if started do dialog_pending = request
 	return started
@@ -2145,6 +2147,14 @@ main :: proc() {
 					} else {
 						edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
 					}
+				}
+				changed = true
+				redraw_next = true
+			case .Set_Sky_Picture:
+				if ok, message := sky_set_picture(&s, &history, outcome.path); !ok {
+					edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
+				} else {
+					edit_message = fmt.bprintf(edit_message_buf[:], "the sky shows %s now%s%s", filepath.base(outcome.path), "; " if message != "" else "", message)
 				}
 				changed = true
 				redraw_next = true

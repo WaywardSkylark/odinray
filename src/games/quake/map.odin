@@ -33,7 +33,7 @@ Q1_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Wat
 
 // Quake 1 can target Water and No collision (a func_illusionary); the other surfaces fall back to solid brushes.
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
-	return levels.surface_note(lvl, Q1_SURFACES_SUPPORTED, allocator)
+	return levels.surface_note(lvl, Q1_SURFACES_SUPPORTED, {.Tiles}, allocator)
 }
 
 @(private)
