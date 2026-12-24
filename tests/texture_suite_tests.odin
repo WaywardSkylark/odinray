@@ -82,7 +82,7 @@ stroke :: proc(d: ^Desk, y: int) {
 	st := app.suite.state
 	st.tool = .Brush
 	ox, oy := suitewindow.canvas_origin(st)
-	at := [2]f32{f32(ox + 8 * st.zoom), f32(oy + y * st.zoom)}
+	at := [2]f32{f32(ox + suitewindow.zoomed(8, st.zoom)), f32(oy + suitewindow.zoomed(y, st.zoom))}
 	turn(d, {mouse_x = at.x, mouse_y = at.y, pressed = true, held = true})
 	for i in 1 ..= 3 do turn(d, {mouse_x = at.x + f32(i * 6), mouse_y = at.y, held = true, drag_x = 6})
 	turn(d, {mouse_x = at.x + 18, mouse_y = at.y, released = true})
@@ -431,4 +431,56 @@ suite_requests_wait_for_the_main_windows_question :: proc(t: ^testing.T) {
 	testing.expect(t, !os.is_dir(fmt.tprintf("%s/Textures", d.folder)), "not under a question")
 	turn(&d)
 	testing.expect(t, os.is_dir(fmt.tprintf("%s/Textures", d.folder)), "afterwards")
+}
+
+@(test)
+suite_large_textures_are_tied_like_small_ones :: proc(t: ^testing.T) {
+	d: Desk
+	desk_begin(t, &d, "suite_large")
+	defer desk_end(&d)
+	st := app.suite.state
+	SIZE :: 512
+	pixels := make([]u8, SIZE * SIZE * 4)
+	defer delete(pixels)
+	for i in 0 ..< SIZE * SIZE do pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3] = u8(i), u8(i >> 8), 90, 255
+	png, made := texture.texture_png(&{width = SIZE, height = SIZE, pixels = pixels})
+	path := fmt.tprintf("%s/wall.png", d.folder)
+	testing.expect(t, made && os.write_entire_file(path, png) == nil)
+	m := d.s.materials[scene.find_node(&d.s, d.a).material]
+	m.pattern = {kind = .Picture, picture = scene.picture_intern(path), scale = 1}
+	scene.set_material(&d.s, &d.h, scene.find_node(&d.s, d.a).material, m)
+
+	settle :: proc(d: ^Desk) {
+		for i := 0; i < 5000 && (i < 3 || !suitewindow.picture_done(app.suite.state)); i += 1 do turn(d)
+		turn(d)
+	}
+	steps := d.h.at
+	ok, message := app.suite_edit(&d.s, &d.h, app.suite_place_of(&d.s, scene.find_node(&d.s, d.a)))
+	testing.expect(t, ok, message)
+	settle(&d)
+	name, _ := shown(&d, d.a)
+	testing.expect(t, d.h.at == steps && name == path, "opening it changes nothing in the scene")
+
+	// Layers that take a while, so that the stroke ends before the picture is drawn.
+	for _ in 0 ..< 3 do texsuite.doc_add_layer(&st.doc, .Corrosion)
+	suitewindow.doc_changed(st)
+	settle(&d)
+	testing.expect(t, same(&d, d.a), "the object follows")
+	name, _ = shown(&d, d.a)
+	testing.expect(t, name != path, "on a picture of its own: the file is not written to")
+	steps = d.h.at
+	stroke(&d, 100)
+	settle(&d)
+	testing.expect(t, same(&d, d.a), "and the stroke")
+	testing.expect_value(t, d.h.at, steps + 1)
+	testing.expect(t, scene.undo(&d.s, &d.h) && scene.redo(&d.s, &d.h) && same(&d, d.a))
+
+	// Closed before it is drawn: the object still gets all of it.
+	suitewindow.set_seed(st, 13)
+	want := texsuite.render(&st.doc)
+	defer delete(want)
+	turn(&d, {quit = true})
+	testing.expect(t, !app.suite.open, "on the object, so there is no question")
+	_, tex := shown(&d, d.a)
+	testing.expect(t, tex != nil && slice.equal(tex.pixels, want), "all of it")
 }

@@ -26,7 +26,7 @@ Picture :: struct {
 take_picture_request :: proc(s: ^State) -> (request: Picture_Request, picture: Picture) {
 	request = s.picture_request
 	if request == .None do return
-	if !s.cache_valid && !draws_whole(s) do return .None, {} // a large picture still being drawn: the button waits for it
+	if !picture_done(s) do return .None, {} // a large picture still being drawn: the button waits for it
 	s.picture_request = .None
 	return request, finished_picture(s)
 }
@@ -35,6 +35,9 @@ finished_picture :: proc(s: ^State) -> Picture {
 	ensure_cache(s)
 	return {s.doc.width, s.doc.height, s.cached, picture_name(s)}
 }
+
+// Whether nothing of the picture waits to be drawn: a large one takes a few frames after a change.
+picture_done :: proc(s: ^State) -> bool { return s.cache_valid || draws_whole(s) }
 
 // Goes up whenever the finished picture changes, also when another texture is opened. A large
 // picture that is redrawn over several frames counts once it is finished.

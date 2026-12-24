@@ -254,6 +254,8 @@ suite_apply :: proc(s: ^scene.Scene, h: ^scene.History) -> bool {
 	suite.version = version
 	pic := suitewindow.finished_picture(suite.state)
 	tex := texture.texture_lookup(suite.at.picture)
+	// A large texture that was just opened is drawn after it was tied: nothing changed.
+	if tex != nil && tex.width == pic.width && tex.height == pic.height && slice.equal(tex.pixels, pic.pixels) do return false
 	if tex == nil || !tex.painted || tex.width != pic.width || tex.height != pic.height {
 		suite_stroke_end(s, h)
 		suite.step, suite.step_from = true, h.at
@@ -456,7 +458,11 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	suitewindow.set_selected(st, free && takes_look(scene.find_node(s, selected)))
 	redraw := window_input_moves(suite.input, suite.last) || suite.look != ui.current_palette()
 	suite.last, suite.look = suite.input, ui.current_palette()
-	if suite.input.quit do suite_drop_dialog()
+	if suite.input.quit {
+		suite_drop_dialog()
+		_ = suitewindow.finished_picture(st)   // a large one may still be drawn: the object gets all of it
+		if free do changed = suite_apply(s, h)
+	}
 	if suite_dialogs() do redraw = true
 	if redraw do suite.settle = 3
 	if suite.input.quit || suitewindow.is_asking(st) do suite_look_kept(s)   // what is on an object is not asked about
@@ -491,7 +497,7 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	}
 	if !free do return
 	if suite_apply(s, h) do changed = true
-	if !suite.input.held do suite_stroke_end(s, h)
+	if !suite.input.held && suitewindow.picture_done(st) do suite_stroke_end(s, h)
 	request, _ := suitewindow.take_picture_request(st)
 	switch request {
 	case .None:
