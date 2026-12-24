@@ -61,10 +61,11 @@ dialog_ticket :: proc(d: ^Dialog_State) -> uintptr {
 	return d.generation * MAX_WINDOWS + (uintptr(d) - uintptr(&dialog_states[0])) / size_of(Dialog_State)
 }
 
-// The window is closing: its dialog's answer, if one still comes, is for nobody.
-@(private)
+// Stop waiting for the window's dialog: its answer, if one still comes, is for nobody, and a new
+// dialog can open.
 dialog_forget :: proc(w: ^Window) {
 	d := dialog_of(w)
+	if d == nil do return
 	sync.mutex_lock(&d.mutex)
 	d.active, d.result_ready = false, false
 	sync.mutex_unlock(&d.mutex)

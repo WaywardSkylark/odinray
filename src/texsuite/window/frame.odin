@@ -46,7 +46,7 @@ frame :: proc(s: ^State, raw: Input, fb: []u32, w, h: int, now: f32) -> bool {
 		shader_commit_active_edit(s) // text still being typed counts as unsaved
 		if s.modal != .None || s.native_pending || s.dialog_pending {
 			input.quit = false
-		} else if s.dirty || s.atlas_dirty || s.shader_dirty {
+		} else if has_unsaved(s) {
 			input.quit = false
 			begin_quit_flow(s)
 		} else {

@@ -60,8 +60,15 @@ take_document :: proc(s: ^State) -> texsuite.Document {
 picture_waiting :: proc(s: ^State) -> bool { return s.pending_picture.layers != nil }
 
 // Whether closing would ask, and whether a question or file dialog is open.
-has_unsaved :: proc(s: ^State) -> bool { return s.dirty || s.atlas_dirty || s.shader_dirty }
+has_unsaved :: proc(s: ^State) -> bool { return texture_unsaved(s) || s.atlas_dirty || s.shader_dirty }
+texture_unsaved :: proc(s: ^State) -> bool { return s.dirty && !s.texture_kept }
 is_asking :: proc(s: ^State) -> bool { return s.modal != .None || s.native_pending || s.dialog_pending }
+
+// Whether only a file dialog keeps the window busy.
+dialog_out :: proc(s: ^State) -> bool { return s.modal == .None && (s.native_pending || s.dialog_pending) }
+
+// Whether the open texture is safe without a file; tell it before opening another or closing.
+set_texture_kept :: proc(s: ^State, kept: bool) { s.texture_kept = kept }
 
 // Whether the host has something selected that can take a picture.
 set_selected :: proc(s: ^State, selected: bool) {
@@ -115,7 +122,7 @@ open_document :: proc(s: ^State, doc: texsuite.Document, name: string) -> (ok: b
 	s.pending_picture = doc
 	s.pending_picture_name_len = copy_text(s.pending_picture_buf[:], file_stem(name))
 	s.host_changed = true
-	if s.dirty {
+	if texture_unsaved(s) {
 		s.pending_action = .Open_Picture
 		s.unsaved_mode = .Texture
 		open_modal(s, .Confirm_Unsaved)

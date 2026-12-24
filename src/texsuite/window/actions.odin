@@ -77,7 +77,7 @@ clear_pending_action :: proc(s: ^State) {
 
 shader_next_dirty_unsaved_mode :: proc(s: ^State) -> (mode: Mode, found: bool) {
 	if s.mode == .Texture {
-		if s.dirty && !s.quit_skip_texture {
+		if texture_unsaved(s) && !s.quit_skip_texture {
 			return .Texture, true
 		} else if s.atlas_dirty && !s.quit_skip_atlas {
 			return .Atlas, true
@@ -87,7 +87,7 @@ shader_next_dirty_unsaved_mode :: proc(s: ^State) -> (mode: Mode, found: bool) {
 	} else if s.mode == .Atlas {
 		if s.atlas_dirty && !s.quit_skip_atlas {
 			return .Atlas, true
-		} else if s.dirty && !s.quit_skip_texture {
+		} else if texture_unsaved(s) && !s.quit_skip_texture {
 			return .Texture, true
 		} else if s.shader_dirty && !s.quit_skip_shader {
 			return .Shader, true
@@ -95,7 +95,7 @@ shader_next_dirty_unsaved_mode :: proc(s: ^State) -> (mode: Mode, found: bool) {
 	} else {
 		if s.shader_dirty && !s.quit_skip_shader {
 			return .Shader, true
-		} else if s.dirty && !s.quit_skip_texture {
+		} else if texture_unsaved(s) && !s.quit_skip_texture {
 			return .Texture, true
 		} else if s.atlas_dirty && !s.quit_skip_atlas {
 			return .Atlas, true

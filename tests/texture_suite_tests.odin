@@ -16,6 +16,7 @@ import "src:scenefile"
 import "src:texsuite"
 import suitewindow "src:texsuite/window"
 import "src:texture"
+import sdl "vendor:sdl3"
 
 @(private = "file")
 Desk :: struct {
@@ -306,6 +307,117 @@ suite_adds_to_the_library_without_writing_over :: proc(t: ^testing.T) {
 		testing.expect(t, has && len(doc.layers) == len(app.suite.state.doc.layers), "the layers are beside it")
 		texsuite.doc_destroy(&doc)
 	}
+}
+
+@(test)
+suite_asks_about_a_texture_the_scene_let_go_of :: proc(t: ^testing.T) {
+	d: Desk
+	desk_begin(t, &d, "suite_let_go")
+	defer desk_end(&d)
+	quit := platform.Input{quit = true}
+	away := suitewindow.UNSAVED_DONT_SAVE_RECT
+	for how in 0 ..< 4 {
+		stroke(&d, 20)
+		app.suite_use(&d.s, &d.h, d.a)
+		if how == 3 {   // OdinRay's cross, then Cancel in its own question: that leaves no mark behind
+			win: platform.Window
+			app.suite.quit_main = true
+			raw := app.suite_poll(&win, &d.s, false)
+			testing.expect(t, raw.quit && !app.suite.quitting, "on an object there is nothing to ask")
+		}
+		switch how {
+		case 0, 3: for scene.undo(&d.s, &d.h) {}
+		case 1:
+			mat := d.s.materials[scene.find_node(&d.s, d.a).material]
+			mat.pattern = {}
+			scene.set_material(&d.s, &d.h, scene.find_node(&d.s, d.a).material, mat)
+		case 2:
+			stroke(&d, 30)
+			scene.undo(&d.s, &d.h)   // one stroke only: it is still on the object, but looks different
+		}
+		turn(&d, quit)
+		testing.expectf(t, app.suite.open && suitewindow.is_asking(app.suite.state), "case %d: closing asks", how)
+		turn(&d, {mouse_x = f32(away.x + 5), mouse_y = f32(away.y + 5), pressed = true, held = true})
+		turn(&d, {mouse_x = f32(away.x + 5), mouse_y = f32(away.y + 5), released = true})
+		testing.expectf(t, !app.suite.open && len(app.suite_layers) == 0, "case %d: closed, and no layers kept that make another picture", how)
+		app.suite_begin()
+	}
+}
+
+@(test)
+suite_shows_what_the_object_shows_after_an_undo :: proc(t: ^testing.T) {
+	d: Desk
+	desk_begin(t, &d, "suite_undone")
+	defer desk_end(&d)
+	app.suite_use(&d.s, &d.h, d.a)
+	layers := len(app.suite.state.doc.layers)
+	path := fmt.tprintf("%s/room.odinray", d.folder)
+	app.path_len = copy(app.path_buf[:], path)
+	buf: [512]u8
+	app.try_save(&d.s, buf[:])
+	name, _ := shown(&d, d.a)
+	beside := fmt.tprintf("%s%s", name, app.SUITE_LAYERS_EXT)
+	good, _ := os.read_entire_file(beside, context.temp_allocator)
+	testing.expect(t, len(good) > 0, "the layers are beside the picture")
+
+	// A stroke undone in the main window: saving leaves the layers that still fit alone.
+	stroke(&d, 20)
+	scene.undo(&d.s, &d.h)
+	turn(&d)
+	app.try_save(&d.s, buf[:])
+	after, _ := os.read_entire_file(beside, context.temp_allocator)
+	testing.expect(t, slice.equal(good, after), "the file is as it was")
+
+	app.suite_close(&d.s, &d.h)
+	app.suite_begin()
+	ok, why := app.suite_edit(&d.s, &d.h, app.suite_place_of(&d.s, scene.find_node(&d.s, d.a)))
+	testing.expect(t, ok, why)
+	turn(&d)
+	testing.expect(t, same(&d, d.a), "the undone stroke does not come back")
+	testing.expect_value(t, len(app.suite.state.doc.layers), layers)
+}
+
+@(test)
+suite_closes_while_a_file_dialog_never_answers :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
+	d: Desk
+	desk_begin(t, &d, "suite_dialog")
+	defer desk_end(&d)
+	sdl.SetHintWithPriority(sdl.HINT_VIDEO_DRIVER, "dummy", .OVERRIDE)
+	sdl.SetHintWithPriority(sdl.HINT_RENDER_DRIVER, "software", .OVERRIDE)
+	win, ok := platform.open("main", 100, 100, 100, 100)
+	defer platform.close(&win)
+	ok2: bool
+	app.suite.win, ok2 = platform.open("suite", suitewindow.WINDOW_W, suitewindow.WINDOW_H, suitewindow.WINDOW_W, suitewindow.WINDOW_H)
+	testing.expect(t, ok && ok2 && sdl.GetCurrentVideoDriver() == "dummy", "both windows open")
+	st := app.suite.state
+	suitewindow.set_seed(st, 5)
+	no := suitewindow.UNSAVED_CANCEL_RECT
+	for main_cross in ([2]bool{false, true}) {
+		// As suite_dialogs leaves it once the dialog is asked for.
+		st.native_pending, app.suite.sent = true, .Open_Document
+		late := platform.dialog_begin_for_test(.Open, &app.suite.win)
+		testing.expect(t, late != 0, "a dialog can open")
+		if main_cross {
+			app.suite.quit_main = true
+			testing.expect(t, !app.suite_poll(&win, &d.s, false).quit, "the suite's question comes first")
+			app.suite_frame(&d.s, &d.h, 0, true)
+		} else do turn(&d, {quit = true})
+		testing.expect(t, app.suite.open && st.modal == .Confirm_Unsaved && !st.native_pending, "it asks about the texture")
+		testing.expect_value(t, app.suite.quitting, main_cross)
+		platform.dialog_answer_for_test(late, "/late.texlab")
+		turn(&d)
+		testing.expect(t, st.modal == .Confirm_Unsaved, "the late answer goes nowhere")
+		turn(&d, {mouse_x = f32(no.x + 5), mouse_y = f32(no.y + 5), pressed = true, held = true})
+		turn(&d, {mouse_x = f32(no.x + 5), mouse_y = f32(no.y + 5), released = true})
+		testing.expect(t, app.suite.open && !suitewindow.is_asking(st) && !app.suite.quitting, "Cancel keeps both open")
+	}
+	// A new dialog works.
+	st.native_pending, app.suite.sent = true, .Open_Document
+	platform.dialog_answer_for_test(platform.dialog_begin_for_test(.Open, &app.suite.win), "/none/there.texlab")
+	turn(&d)
+	testing.expect(t, !st.native_pending && app.suite.sent == .None, "its answer arrives")
 }
 
 @(test)

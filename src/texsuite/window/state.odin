@@ -409,6 +409,7 @@ State :: struct {
 	pending_action:          Pending_Action,
 	unsaved_mode:            Mode,
 	quit_requested:          bool,
+	texture_kept:            bool, // the host keeps the open texture: it is not asked about
 	quit_skip_texture:       bool,
 	quit_skip_atlas:         bool,
 	quit_skip_shader:        bool,

@@ -1813,7 +1813,7 @@ main :: proc() {
 		export_job_poll(&export_job)
 		export_job_poll(&game_job)
 		poll_engine_process()
-		raw := suite_poll(&win, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
+		raw := suite_poll(&win, &s, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
 		if confirm_kind == .None && !raw.held && !raw.released && raw.other_held == 0 && raw.other_released == 0 && !hand_on {
 			dirty := unsaved.is_dirty(&s, &history, &save_mark)
 			switch autosave.tick(&copies, &s, &history, dirty, string(path_buf[:path_len]), autosave_minutes, time.now()) {

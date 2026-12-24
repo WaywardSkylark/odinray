@@ -127,7 +127,7 @@ suite_place_destroy :: proc(p: ^Suite_Place) {
 }
 
 // Read both windows' events: the main window's come back, the suite's wait for suite_frame.
-suite_poll :: proc(win: ^platform.Window, typing: bool) -> platform.Input {
+suite_poll :: proc(win: ^platform.Window, s: ^scene.Scene, typing: bool) -> platform.Input {
 	win.typing = typing
 	suite.win.typing = suite.open && suitewindow.typing(suite.state)
 	inputs: [2]platform.Input
@@ -135,8 +135,9 @@ suite_poll :: proc(win: ^platform.Window, typing: bool) -> platform.Input {
 	suite.input = inputs[1]
 	raw := inputs[0]
 	if suite.quit_main do raw.quit, suite.quit_main = true, false
-	if raw.quit && suite.open && suite_unsaved() {   // its question comes first
+	if raw.quit && suite.open && suite_unsaved(s) {   // its question comes first
 		raw.quit = false
+		suite_drop_dialog()
 		if !suitewindow.is_asking(suite.state) do suite.quitting, suite.input.quit = true, true
 		platform.raise(&suite.win)
 	}
@@ -145,14 +146,27 @@ suite_poll :: proc(win: ^platform.Window, typing: bool) -> platform.Input {
 
 // Whether closing the suite would lose something: not a texture that is on an object, which keeps it.
 @(private = "file")
-suite_unsaved :: proc() -> bool {
-	suite_settle()
+suite_unsaved :: proc(s: ^scene.Scene) -> bool {
+	suite_look_kept(s)
 	return suitewindow.has_unsaved(suite.state)
 }
 
+// Tell the suite whether an object shows the open texture just as it is. One that was undone, deleted
+// or replaced in the main window is asked about like any other.
 @(private = "file")
-suite_settle :: proc() {
-	if suite.at.on && suite.state.dirty && suite.version == suitewindow.picture_version(suite.state) do suitewindow.mark_saved(suite.state)
+suite_look_kept :: proc(s: ^scene.Scene) {
+	tex := texture.texture_lookup(suite.at.picture) if suite_tied(s, &suite.at) else nil
+	pic := suitewindow.finished_picture(suite.state)
+	suitewindow.set_texture_kept(suite.state, tex != nil && tex.painted && tex.width == pic.width && tex.height == pic.height && slice.equal(tex.pixels, pic.pixels))
+}
+
+// Closing does not wait for a file dialog: some desktops never answer one.
+@(private = "file")
+suite_drop_dialog :: proc() {
+	if !suitewindow.dialog_out(suite.state) do return
+	platform.dialog_forget(&suite.win)
+	suitewindow.dialog_result_many(suite.state, suite.sent, nil, true, "")
+	suite.sent = .None
 }
 
 // ---------------------------------------------------------------------------
@@ -308,7 +322,7 @@ suite_edit :: proc(s: ^scene.Scene, h: ^scene.History, place: Suite_Place) -> (o
 		if !ok do return false, fmt.tprintf("The picture can't be read: %s.", why)
 	}
 	suite_stroke_end(s, h)
-	suite_settle()
+	suite_look_kept(s)
 	short := picture_short_name(name)
 	if doc, found := suite_find_layers(name, tex); found do ok, message = suitewindow.open_document(suite.state, doc, short)
 	else do ok, message = suitewindow.open_picture(suite.state, tex.width, tex.height, tex.pixels, short)
@@ -327,29 +341,33 @@ suite_edit_shown :: proc(s: ^scene.Scene, h: ^scene.History, place: Suite_Place)
 
 // A picture's layers, a copy, when they still make that very picture: it may have been painted on elsewhere.
 suite_find_layers :: proc(name: string, tex: ^texture.Texture) -> (doc: texsuite.Document, ok: bool) {
-	fits :: proc(doc: ^texsuite.Document, tex: ^texture.Texture) -> bool {
-		if doc.width != tex.width || doc.height != tex.height do return false
-		made := texsuite.render(doc)
-		defer delete(made)
-		return slice.equal(made, tex.pixels)
-	}
 	for held, &kept in suite_layers do if held == name || (tex.painted && texture.texture_lookup(held) == tex) {
-		if kept.version == tex.version || fits(&kept.doc, tex) do return texsuite.doc_clone(&kept.doc), true
+		if kept.version == tex.version || suite_layers_fit(&kept.doc, tex) do return texsuite.doc_clone(&kept.doc), true
 	}
 	path := strings.concatenate({name, SUITE_LAYERS_EXT}, context.temp_allocator)
 	if !os.is_file(path) do return
 	doc, ok, _ = texsuite.load_doc(path)
-	if ok && fits(&doc, tex) do return doc, true
+	if ok && suite_layers_fit(&doc, tex) do return doc, true
 	texsuite.doc_destroy(&doc)
 	return {}, false
 }
 
-// Keep the layers of a texture that leaves the suite with the picture at its place. Takes doc over.
+// Whether a texture's layers make that very picture.
+@(private = "file")
+suite_layers_fit :: proc(doc: ^texsuite.Document, tex: ^texture.Texture) -> bool {
+	if doc.width != tex.width || doc.height != tex.height do return false
+	made := texsuite.render(doc)
+	defer delete(made)
+	return slice.equal(made, tex.pixels)
+}
+
+// Keep the layers of a texture that leaves the suite with the picture at its place, when they still
+// make it. Takes doc over.
 @(private = "file")
 suite_keep_layers :: proc(s: ^scene.Scene, p: ^Suite_Place, doc: texsuite.Document) {
 	doc := doc
 	tex := texture.texture_lookup(p.picture) if suite_tied(s, p) else nil
-	if tex == nil || !tex.painted || !suite_has_layers(&doc) {
+	if tex == nil || !tex.painted || !suite_has_layers(&doc) || !suite_layers_fit(&doc, tex) {
 		texsuite.doc_destroy(&doc)
 		return
 	}
@@ -374,6 +392,10 @@ suite_save_layers :: proc(s: ^scene.Scene) -> (all: bool) {
 	}
 	all = true
 	open := suite.open && suite_tied(s, &suite.at)
+	if open {   // not when the picture was changed in the main window: the file may hold what still fits
+		tex := texture.texture_lookup(suite.at.picture)
+		open = tex != nil && suite_layers_fit(&suite.state.doc, tex)
+	}
 	if open do all = write(&suite.state.doc, suite.at.picture)
 	if len(suite_layers) == 0 do return
 	names := make([dynamic]string, context.temp_allocator)
@@ -426,9 +448,10 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	suitewindow.set_selected(st, free && takes_look(scene.find_node(s, selected)))
 	redraw := suite_input_moves(suite.input, suite.last) || suite.look != ui.current_palette()
 	suite.last, suite.look = suite.input, ui.current_palette()
+	if suite.input.quit do suite_drop_dialog()
 	if suite_dialogs() do redraw = true
 	if redraw do suite.settle = 3
-	if suite.input.quit do suite_settle()   // what is on an object is kept with it, and not asked about
+	if suite.input.quit || suitewindow.is_asking(st) do suite_look_kept(s)   // what is on an object is not asked about
 	// A preview that moves by itself needs no more than 30 or so pictures a second.
 	if suite.settle > 0 || suitewindow.needs_redraw(st) && time.tick_since(suite.drawn) >= 25 * time.Millisecond {
 		suite.settle = max(suite.settle - 1, 0)
