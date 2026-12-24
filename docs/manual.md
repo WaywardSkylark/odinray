@@ -242,7 +242,8 @@ says so, and **Find...** points to where it is now.
 
 The library lists the pictures and models in a game's files too, once it knows where the game is.
 When you open it, odinray looks in the usual places: Steam's libraries, GOG's folders, OldUnreal's
-folder, `C:/Games`, Program Files and the like, never through a whole disk. For a game it finds, a
+folder, `C:/Games`, Program Files, the folders Linux engines such as ioquake3 and Yamagi Quake II keep
+their files in, and the like, never through a whole disk. For a game it finds, a
 row at the top says **Use** and its name: one press and it is listed, now and the next time. The
 **x** beside it means not now. Nothing is set without that press.
 

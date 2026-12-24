@@ -289,16 +289,24 @@ ue2_mesh :: proc(r: ^Reader, m: ^Moving_Mesh, skeletal: bool) {
 // The mesh as odinray keeps one, its groups in the order of `slots`: the texture each shows, and
 // the flags of its first face.
 moving_mesh_scene :: proc(src: Moving_Mesh, ue2: bool, size: f32) -> (m: scene.Mesh, slots: [][2]int) {
-	place :: proc(src: Moving_Mesh, v: [3]f32, ue2: bool, size: f32) -> scene.Vec3 {
-		return from_unreal(rotate((v - src.origin) * src.scale * size, src.rotation), .UT2004 if ue2 else .UT99)
+	Place :: struct { origin: [3]f32, axes: [3]scene.Vec3 }   // worked out once: a player has a quarter of a million points
+	place :: proc(to: Place, v: [3]f32) -> scene.Vec3 {
+		p := v - to.origin
+		return to.axes.x * p.x + to.axes.y * p.y + to.axes.z * p.z
+	}
+	to := Place{origin = src.origin}
+	for &axis, k in to.axes {
+		v: [3]f32
+		v[k] = src.scale[k] * size
+		axis = from_unreal(rotate(v, src.rotation), .UT2004 if ue2 else .UT99)
 	}
 	n := src.frame_points
 	frames := len(src.points) / n
 	reserve(&m.positions, n)
-	for v in src.points[:n] do append(&m.positions, place(src, v, ue2, size))
+	for v in src.points[:n] do append(&m.positions, place(to, v))
 	for f in 1 ..< frames {
 		points := make([dynamic]scene.Vec3, 0, n)
-		for v in src.points[f * n:][:n] do append(&points, place(src, v, ue2, size))
+		for v in src.points[f * n:][:n] do append(&points, place(to, v))
 		append(&m.frames, points)
 	}
 	if len(src.names) == frames && frames > 1 do for name in src.names do append(&m.frame_names, fmt.aprintf("%s", name))

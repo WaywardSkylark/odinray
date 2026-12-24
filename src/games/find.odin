@@ -15,7 +15,9 @@ Search :: struct {
 	set:    [len(CORES)]string,   // the folders set when it began
 	there:  [len(CORES)]bool,     // and whether the game is in them
 	found:  [len(CORES)]string,   // for the others
-	places: []string,             // where to look; none: the usual places
+	usual:  bool,                 // look in the usual places; else in these only
+	places: []string,
+	home:   string,               // a user's folder, "" for none
 	state:  enum u32 { Looking, Done, Dropped },   // atomic; who comes second to it frees the rest
 }
 @(private = "file")
@@ -28,6 +30,7 @@ find_start :: proc() {
 	context.allocator = runtime.heap_allocator()   // the thread's and ours alike
 	if search != nil do find_drop(search)
 	search = find_new(nil)
+	search.usual = true
 	thread.create_and_start_with_data(search, proc(data: rawptr) {
 		s := (^Search)(data)
 		context.allocator = runtime.heap_allocator()
@@ -44,11 +47,11 @@ find_news :: proc() -> bool {
 	return true
 }
 
-// Look in these places only, and wait for it.
-find_in :: proc(places: []string) {
+// Look in these places only, and in a user's folder when given, and wait for it.
+find_in :: proc(places: []string, home := "") {
 	s := find_new(places)
+	s.home = home
 	find_all(s)
-	s.places = nil
 	find_free(last)
 	last = s
 }
@@ -99,8 +102,11 @@ find_free :: proc(s: ^Search) {
 @(private = "file")
 find_all :: proc(s: ^Search) {
 	for core, i in CORES do s.there[i] = s.set[i] != "" && is_game(s.set[i], core.mark)
+	home := s.home
+	when ODIN_OS != .Windows do if s.usual do home = os.get_env("HOME", context.temp_allocator)
+	if home != "" do for folder in engine_folders(home) do find_look(s, folder)
 	looked := make(map[string]bool, context.temp_allocator)
-	for place in s.places if s.places != nil else usual_places() {
+	for place in usual_places() if s.usual else s.places {
 		if looked[place] do continue
 		looked[place] = true
 		folders, err := os.read_all_directory_by_path(place, context.temp_allocator)
@@ -137,6 +143,23 @@ is_game :: proc(folder, mark: string) -> bool {
 		if os.is_dir(dir) && has(dir, file) do return true
 	}
 	return strings.equal_fold(folder[strings.last_index_any(folder, `/\`) + 1:], sub) && has(folder, file)
+}
+
+// Where the free engines for the Quakes keep a player's files on Linux: a folder of the engine's own,
+// or one inside a Flatpak's. Only the list of Flatpaks is read; the rest is asked for by name.
+@(private = "file")
+engine_folders :: proc(home: string) -> []string {
+	OWN :: [?]string{".q3a", ".yq2", ".quakespasm", ".vkquake", ".quake2", ".openarena"}
+	DATA :: [?]string{"", "/q3a", "/openarena", "/yq2", "/quake2", "/quakespasm", "/vkquake", "/quake", "/quake3"}
+	out := make([dynamic]string, context.temp_allocator)
+	for name in OWN do append(&out, strings.concatenate({home, "/", name}, context.temp_allocator))
+	apps, err := os.read_all_directory_by_path(strings.concatenate({home, "/.var/app"}, context.temp_allocator), context.temp_allocator)
+	if err != nil do return out[:]
+	for app in apps {
+		for name in OWN do append(&out, strings.concatenate({app.fullpath, "/", name}, context.temp_allocator))
+		for name in DATA do append(&out, strings.concatenate({app.fullpath, "/data", name}, context.temp_allocator))
+	}
+	return out[:]
 }
 
 // The folders games are put in, each in a folder of its own (temp memory, as all below).

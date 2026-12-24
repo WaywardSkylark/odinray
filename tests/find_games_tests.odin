@@ -63,6 +63,14 @@ games_are_found_and_only_offered :: proc(t: ^testing.T) {
 	games.find_in(places)
 	testing.expect(t, games.offer(1) != "", "a folder that isn't there any more")
 
+	// where Linux engines keep a player's own files, also inside a Flatpak
+	home := strings.concatenate({root, "/home"}, context.temp_allocator)
+	theirs := [?]string{".quakespasm", ".var/app/org.two.Two/.yq2", ".var/app/org.three.three/data/q3a", ".openarena"}
+	for mark, i in ([?]string{"id1/pak0.pak", "baseq2/pak0.pak", "baseq3/pak0.pk3", "baseoa/pak0.pk3"}) do fg_touch(fmt.tprintf("%s/%s/%s", home, theirs[i], mark))
+	for i in 0 ..< len(games.CORES) do games.set_folder(i, "")
+	games.find_in({}, home)
+	for w, i in theirs do testing.expectf(t, strings.has_suffix(games.offer(i), w), "%s: %q", games.CORES[i].name, games.offer(i))
+
 	steam := games.steam_libraries("\"libraryfolders\"\n{\n\t\"0\"\n\t{\n\t\t\"path\"\t\t\"C:\\\\Program Files (x86)\\\\Steam\"\n\t\t\"label\"\t\t\"\"\n\t\t\"totalsize\"\t\t\"0\"\n\t}\n\t\"1\"\t\t\"/mnt/games\"\n\t\"apps\"\t\t\"a/b\"\n}\n")
 	testing.expectf(t, len(steam) == 2 && steam[0] == "C:/Program Files (x86)/Steam" && steam[1] == "/mnt/games", "Steam's libraries, in its new list and its old one: %v", steam)
 }
