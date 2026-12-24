@@ -8,8 +8,8 @@ import sdl "vendor:sdl3"
 DOUBLE_CLICK_MS :: u64(350)
 DOUBLE_CLICK_PX :: f32(6)
 
-// OdinRay's own window and one beside it.
-MAX_WINDOWS :: 2
+// OdinRay's own window, the texture suite and the shape nodes.
+MAX_WINDOWS :: 3
 
 // The open windows, by slot. The first one opened is the main window.
 @(private)
@@ -80,9 +80,9 @@ Input :: struct {
 	backspace, enter, escape: bool,
 }
 
-// A window of win_w by win_h showing a framebuffer of fb_w by fb_h, scaled up. A second one opens
-// beside the first and does not wait for the screen refresh in present: two waits in one loop
-// would halve the frame rate, so whoever shows only the second window must rest between frames.
+// A window of win_w by win_h showing a framebuffer of fb_w by fb_h, scaled up. Later ones open
+// beside the first and do not wait for the screen refresh in present: two waits in one loop
+// would halve the frame rate, so whoever shows only a later window must rest between frames.
 open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: bool) {
 	main := open_windows[0]
 	for w.slot < MAX_WINDOWS && open_windows[w.slot] != nil do w.slot += 1
@@ -100,7 +100,7 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 	sdl.SetRenderLogicalPresentation(w.renderer, c.int(fb_w), c.int(fb_h), .LETTERBOX)
 	w.fb_w, w.fb_h = fb_w, fb_h
 	if main != nil {
-		put_beside(w.window, main)
+		put_beside(w.window)
 		sdl.ShowWindow(w.window)
 	}
 	_ = sdl.StartTextInput(w.window)   // typed characters arrive as text events; poll keeps them only while typing
@@ -110,30 +110,48 @@ open :: proc(title: cstring, win_w, win_h, fb_w, fb_h: int) -> (w: Window, ok: b
 }
 
 @(private = "file")
-put_beside :: proc(window, main: ^sdl.Window) {
-	screen, at: sdl.Rect
+put_beside :: proc(window: ^sdl.Window) {
+	screen: sdl.Rect
 	top, left, bottom, right, w, h: c.int
+	main := open_windows[0]
 	if !sdl.GetDisplayUsableBounds(sdl.GetDisplayForWindow(main), &screen) do return
-	if !sdl.GetWindowPosition(main, &at.x, &at.y) || !sdl.GetWindowSize(main, &at.w, &at.h) do return
 	_ = sdl.GetWindowBordersSize(main, &top, &left, &bottom, &right)   // none where the desktop does not say
+	places: [MAX_WINDOWS]sdl.Rect
+	n := 0
+	for other in open_windows do if other != nil && other != window {
+		at: sdl.Rect
+		if !sdl.GetWindowPosition(other, &at.x, &at.y) || !sdl.GetWindowSize(other, &at.w, &at.h) do return
+		places[n] = {at.x - left, at.y - top, at.w + left + right, at.h + top + bottom}
+		n += 1
+	}
 	_ = sdl.GetWindowSize(window, &w, &h)
-	at = {at.x - left, at.y - top, at.w + left + right, at.h + top + bottom}
-	x, y := beside(at, screen, w + left + right, h + top + bottom)
+	x, y := beside(places[:n], screen, w + left + right, h + top + bottom)
 	_ = sdl.SetWindowPosition(window, x + left, y + top)
 }
 
-// Where a window of w by h goes: right of `main`, else left of it, else against the edge of the
-// screen that leaves most of `main` in sight. Its title bar is always on the screen.
-beside :: proc(main, screen: sdl.Rect, w, h: c.int) -> (x, y: c.int) {
-	room_left := main.x - screen.x
-	room_right := screen.x + screen.w - (main.x + main.w)
-	switch {
-	case room_right >= w:        x = main.x + main.w
-	case room_left >= w:         x = main.x - w
-	case room_right >= room_left: x = screen.x + screen.w - w
-	case:                        x = screen.x
+// Where a window of w by h goes, given the open ones, the main window first: against a side of one
+// of them, where it covers least. Right of the main window and level with it is tried first. Its
+// title bar is always on the screen.
+beside :: proc(windows: []sdl.Rect, screen: sdl.Rect, w, h: c.int) -> (x, y: c.int) {
+	least := max(i64)
+	for down in 0 ..= 2 * len(windows) do for across in 0 ..< 2 * len(windows) {
+		a := windows[across / 2]
+		at := sdl.Rect{across % 2 == 0 ? a.x + a.w : a.x - w, windows[0].y, w, h}
+		if down > 0 {
+			b := windows[(down - 1) / 2]
+			at.y = down % 2 == 1 ? b.y + b.h : b.y - h
+		}
+		at.x = max(min(at.x, screen.x + screen.w - w), screen.x)
+		at.y = max(min(at.y, screen.y + screen.h - h), screen.y)
+		covered: i64
+		for o in windows {
+			cw := min(at.x + w, o.x + o.w) - max(at.x, o.x)
+			ch := min(at.y + h, o.y + o.h) - max(at.y, o.y)
+			if cw > 0 && ch > 0 do covered += i64(cw) * i64(ch)
+		}
+		if covered < least do least, x, y = covered, at.x, at.y
 	}
-	return max(x, screen.x), max(min(main.y, screen.y + screen.h - h), screen.y)
+	return
 }
 
 // Our pointer pictures, blown up by the display scale; SDL's own shape for any that cannot be made.
@@ -155,11 +173,11 @@ make_pointers :: proc(w: ^Window) {
 }
 
 // Show this pointer shape; cheap to call every frame (it changes only when asked for another).
-// The pointer has one shape for the whole program, so with two windows the one under it decides.
+// The pointer has one shape for the whole program, so with several windows the one under it decides.
 set_pointer :: proc(w: ^Window, p: Pointer) {
 	cursor := w.cursors[p]
 	if cursor == nil || cursor == shown_cursor do return
-	if open_windows[1 - w.slot] != nil && sdl.GetMouseFocus() != w.window do return
+	if sdl.GetMouseFocus() != w.window do for other in open_windows do if other != nil && other != w.window do return
 	shown_cursor = cursor
 	_ = sdl.SetCursor(cursor)
 }
@@ -179,7 +197,7 @@ close :: proc(w: ^Window) {
 	if open_windows == {} do sdl.Quit()
 }
 
-// What happened in the only open window. With two open use poll_all: this drops the other's events.
+// What happened in the only open window. With more open use poll_all: this drops the others' events.
 // While `typing`, plain keys go to the text field: R and Esc are not shortcuts, Ctrl keys still are.
 poll :: proc(w: ^Window, typing := false) -> Input {
 	inputs: [1]Input
@@ -201,7 +219,7 @@ poll_all :: proc(windows: []^Window, inputs: []Input) {
 		case .MOUSE_BUTTON_UP:   // belongs to the window where the button went down, wherever it comes up
 			for w, i in windows do button_up(w, e.button.button, &inputs[i])
 			continue
-		case .KEY_DOWN, .KEY_UP, .TEXT_INPUT:
+		case .KEY_DOWN, .KEY_UP, .TEXT_INPUT, .WINDOW_FOCUS_LOST:
 			if key_from_elsewhere(e) do continue
 		}
 		window := sdl.GetWindowFromEvent(e)
@@ -238,8 +256,10 @@ button_up :: proc(w: ^Window, button: u8, input: ^Input) {
 // window would close it and then the main one.
 @(private = "file")
 Key_Place :: struct {
-	window: sdl.WindowID,
-	at:     u64,   // nanoseconds
+	window: sdl.WindowID,   // 0 when the key is known to be up
+	at:     u64,            // the last press or repeat, in nanoseconds
+	up_in:  sdl.WindowID,   // where a release came that SDL may have made up, 0 when none did
+	up_at:  u64,
 }
 @(private = "file")
 key_places: #sparse [sdl.Scancode]Key_Place
@@ -248,23 +268,35 @@ drop_text: bool   // the last key down was such a repeat, so the letter it types
 
 // Longer than any desktop waits before a held key starts repeating.
 KEY_REPEAT_NS :: u64(1_100_000_000)
+// SDL lets go of every key just before it says that a window lost the keyboard: a release this
+// close to it says nothing about the real key.
+MADE_UP_RELEASE_NS :: u64(50_000_000)
 
+// Whether to drop this event. At worst one real press is lost: that of a key let go while no window
+// heard it and pressed in another window at once. Its release then clears the key.
 @(private = "file")
 key_from_elsewhere :: proc(e: sdl.Event) -> bool {
 	#partial switch e.type {
 	case .TEXT_INPUT:
 		return drop_text
+	case .WINDOW_FOCUS_LOST:
+		for &k in key_places do if k.up_in == e.window.windowID && e.window.timestamp < k.up_at + MADE_UP_RELEASE_NS do k.up_in = 0
+		return false
 	case .KEY_UP:
-		// SDL lets go of every key when a window loses the keyboard: those have no raw code and say
-		// nothing about the real key.
-		if e.key.raw != 0 do key_places[e.key.scancode] = {}
+		k := &key_places[e.key.scancode]
+		if e.key.raw != 0 {   // only a real key has a raw code, though not every real one does
+			k^ = {}
+		} else if sdl.GetWindowFromEvent(e) != nil {   // closing a window makes them up too, and is not told
+			k.up_in, k.up_at = e.key.windowID, e.key.timestamp
+		}
 		drop_text = false
 		return false
 	}
-	last := &key_places[e.key.scancode]
-	drop_text = last.window != 0 && last.window != e.key.windowID && e.key.timestamp < last.at + KEY_REPEAT_NS
-	last.at = e.key.timestamp
-	if !drop_text do last.window = e.key.windowID
+	k := &key_places[e.key.scancode]
+	if k.up_in != 0 do k^ = {}
+	drop_text = k.window != 0 && k.window != e.key.windowID && e.key.timestamp < k.at + KEY_REPEAT_NS
+	k.at = e.key.timestamp
+	if !drop_text do k.window = e.key.windowID
 	return drop_text
 }
 

@@ -58,7 +58,7 @@ dialog_of :: proc(w: ^Window) -> ^Dialog_State {
 // What SDL hands back with the answer: which request of which window it is for.
 @(private = "file")
 dialog_ticket :: proc(d: ^Dialog_State) -> uintptr {
-	return d.generation * MAX_WINDOWS + uintptr(d == &dialog_states[0] ? 0 : 1)
+	return d.generation * MAX_WINDOWS + (uintptr(d) - uintptr(&dialog_states[0])) / size_of(Dialog_State)
 }
 
 // The window is closing: its dialog's answer, if one still comes, is for nobody.
