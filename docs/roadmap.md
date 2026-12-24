@@ -2,9 +2,7 @@
 
 What odinray can do, what is new and what may come next.
 
-## Since 1.5.0
-
-In the code now, and in the next download:
+## New in 1.6.0
 
 - The Library has the models and textures of UT99 and UT2004, and finds installed games by itself.
 - A picture can be the sky: one wide picture, a box of six, or a tile. It lights the scene, and goes into Quake II,

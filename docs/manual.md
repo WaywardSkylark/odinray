@@ -11,8 +11,7 @@ This page gets you started and describes the window and the keys. The rest is on
 | [Unreal maps](unreal.md) | levels for Unreal Tournament (UT99) and UT2004 |
 | [Files and settings](files.md) | saving, autosave, export folders, settings, file formats, the command line |
 
-The manual describes the newest code. What is not in the download yet is listed in the
-[roadmap](roadmap.md#since-150).
+What is new in this version is listed in the [roadmap](roadmap.md#new-in-160).
 
 ## Your first picture
 
