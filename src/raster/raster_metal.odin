@@ -179,7 +179,10 @@ metal_gather :: proc(t: ^Target, s: ^scene.Scene, count: int) {
 // camera did: what they mirror goes by the eye.
 @(private)
 metal_update :: proc(t: ^Target, s: ^scene.Scene, sig: u64, count: int) {
-	if !scene_has_metal(s) do return
+	if !scene_has_metal(s) {
+		t.metal_late = false   // or the window would draw again for ever
+		return
+	}
 	around := hstr(sig, s.sky.image)
 	around = hf32(around, s.sky.image_scale)
 	t.metal_late = t.metal_hold && len(t.metal) > 0 && t.metal_sig != around

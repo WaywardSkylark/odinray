@@ -124,4 +124,15 @@ metal_looks_around_again_when_a_drag_ends :: proc(t: ^testing.T) {
 	raster.draw(&kept, &s)
 	raster.draw(&fresh, &s)
 	testing.expect(t, !kept.metal_late && slice.equal(kept.color, fresh.color), "let go: as drawn afresh")
+
+	// Metal dragged down to none: nothing is left to look at again.
+	kept.metal_hold = true
+	s.nodes[0].xform.position.x += 0.01
+	s.edit_count += 1
+	raster.draw(&kept, &s)
+	testing.expect(t, kept.metal_late, "held again")
+	for &m in s.materials do m.metal = 0
+	s.edit_count += 1
+	raster.draw(&kept, &s)
+	testing.expect(t, !kept.metal_late, "no metal, nothing late")
 }
