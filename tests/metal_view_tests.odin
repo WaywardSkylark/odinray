@@ -103,3 +103,25 @@ metal_seen_from_a_new_side_is_as_drawn_afresh :: proc(t: ^testing.T) {
 	raster.draw(&kept, &s)
 	testing.expectf(t, middle(kept.color) > turned * 1.1, "red walls show in it: %v, before %v", middle(kept.color), turned)
 }
+
+// While a thing is dragged, metal keeps mirroring what was there; when the drag ends it looks again.
+@(test)
+metal_looks_around_again_when_a_drag_ends :: proc(t: ^testing.T) {
+	s := ball_scene(1, true)
+	defer scene.destroy(&s)
+	kept, fresh := raster.target_make(W, H), raster.target_make(W, H)
+	defer raster.target_destroy(&kept)
+	defer raster.target_destroy(&fresh)
+	raster.draw(&kept, &s)
+	before := middle(kept.color)
+	kept.metal_hold = true
+	s.materials[1].color = {0.9, 0.1, 0.1}
+	s.nodes[0].xform.position.x += 0.01   // the ball itself is coloured anew, still from the old walls
+	s.edit_count += 1
+	raster.draw(&kept, &s)
+	testing.expectf(t, kept.metal_late && abs(middle(kept.color) - before) < before * 0.1, "held: %v, before %v", middle(kept.color), before)
+	kept.metal_hold = false
+	raster.draw(&kept, &s)
+	raster.draw(&fresh, &s)
+	testing.expect(t, !kept.metal_late && slice.equal(kept.color, fresh.color), "let go: as drawn afresh")
+}

@@ -18,6 +18,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 	t0 := time.tick_now()
 	t.texture_ns = 0
 	t.point_lights = collect_point_lights(s)
+	t.point_lights.metal = t.metal[:]   // as last looked at, for things that changed; metal_update looks again
 	sky_table_build(t, s)
 	tex_generation := texture.texture_cache_generation()
 	if t.tex_generation != tex_generation {

@@ -182,7 +182,8 @@ metal_update :: proc(t: ^Target, s: ^scene.Scene, sig: u64, count: int) {
 	if !scene_has_metal(s) do return
 	around := hstr(sig, s.sky.image)
 	around = hf32(around, s.sky.image_scale)
-	if len(t.metal) == 0 || t.metal_sig != around {
+	t.metal_late = t.metal_hold && len(t.metal) > 0 && t.metal_sig != around
+	if !t.metal_late && (len(t.metal) == 0 || t.metal_sig != around) {
 		metal_gather(t, s, count)
 		t.metal_sig, t.metal_eye = around, math.F32_MAX
 	}

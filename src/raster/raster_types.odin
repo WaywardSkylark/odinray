@@ -71,6 +71,8 @@ Target :: struct {
 	metal:        [dynamic]Metal_Light,   // around each metal thing, as of metal_sig; their colours are for metal_eye
 	metal_sig:    u64,
 	metal_eye:    maths.Vec3,
+	metal_hold:   bool,   // set by the caller while a thing is dragged: metal mirrors what was around it before
+	metal_late:   bool,   // and so it does now: draw again when the drag ends
 	behind:       []u32,          // the picture before glass is drawn, for glass to look through
 	behind_depth: []f32,
 	game_glass:   proc(transmission: f32) -> f32,   // a game preview: glass opacity in that game; nil for the full look
