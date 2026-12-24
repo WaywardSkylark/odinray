@@ -26,6 +26,7 @@ Picture :: struct {
 take_picture_request :: proc(s: ^State) -> (request: Picture_Request, picture: Picture) {
 	request = s.picture_request
 	if request == .None do return
+	if !s.cache_valid && !draws_whole(s) do return .None, {} // a large picture still being drawn: the button waits for it
 	s.picture_request = .None
 	return request, finished_picture(s)
 }
@@ -35,9 +36,10 @@ finished_picture :: proc(s: ^State) -> Picture {
 	return {s.doc.width, s.doc.height, s.cached, picture_name(s)}
 }
 
-// Goes up whenever the finished picture changes, also when another texture is opened.
+// Goes up whenever the finished picture changes, also when another texture is opened. A large
+// picture that is redrawn over several frames counts once it is finished.
 picture_version :: proc(s: ^State) -> u64 {
-	ensure_cache(s)
+	if draws_whole(s) do ensure_cache(s)
 	return s.picture_version
 }
 
@@ -97,7 +99,8 @@ file_stem :: proc(path: string) -> string {
 }
 
 // Opens a picture (RGBA rows, top first; copied) as a new texture with the picture as a painted
-// layer. Unsaved changes are asked about first, so the texture may come a few frames later.
+// layer, see-through pixels and all. Unsaved changes are asked about first, so the texture may come
+// a few frames later.
 open_picture :: proc(s: ^State, width, height: int, rgba: []u8, name: string) -> (ok: bool, message: string) {
 	LIMIT :: texsuite.MAX_TEXTURE_SIZE
 	if width < 1 || height < 1 || len(rgba) != width * height * 4 do return false, "The picture cannot be read."
@@ -105,6 +108,7 @@ open_picture :: proc(s: ^State, width, height: int, rgba: []u8, name: string) ->
 		return false, fmt.tprintf("The picture is %d x %d; the Texture suite takes up to %d x %d.", width, height, LIMIT, LIMIT)
 	}
 	doc := texsuite.doc_init(width, height, 1)
+	doc.see_through = true
 	texsuite.doc_add_layer(&doc, .Paint)
 	copy(doc.layers[0].pixels, rgba)
 	for colour in DEFAULT_PALETTE do append(&doc.palette, colour)

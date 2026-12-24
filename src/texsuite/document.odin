@@ -107,19 +107,21 @@ doc_destroy :: proc(doc: ^Document) {
 	doc^ = Document{}
 }
 
-doc_clone :: proc(doc: ^Document) -> Document {
+doc_clone :: proc(doc: ^Document, pixels := true) -> Document {
 	if doc == nil do return Document{}
 	out := Document{
 		width       = doc.width,
 		height      = doc.height,
 		seed        = doc.seed,
 		use_palette = doc.use_palette,
+		see_through = doc.see_through,
 	}
 	if len(doc.layers) > 0 {
 		out.layers = make([dynamic]Layer, 0, len(doc.layers))
 		for layer in doc.layers {
 			copied := layer
-			if layer.pixels != nil {
+			copied.pixels = nil
+			if pixels && layer.pixels != nil {
 				copied.pixels = make([]u8, len(layer.pixels))
 				copy(copied.pixels, layer.pixels)
 			}
