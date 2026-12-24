@@ -26,6 +26,7 @@ Found :: proc(user: rawptr, a: Asset)
 Core :: struct {
 	code, name: string,   // "q3", "Quake III Arena"; the code is in saved scenes and never changes
 	model_units: f32,     // how many of its models' units make one of odinray's
+	mark:    string,      // a file every copy of the game has, and its folder: "id1/pak0.pak"
 	// Look into the game's folder. nil and a plain reason when it is not this game's.
 	open:    proc(folder: string) -> (files: rawptr, why: string),
 	close:   proc(files: rawptr),

@@ -15,7 +15,7 @@ import "core:sync"
 import "core:thread"
 import "src:games/gamecore"
 
-@(private = "file") KEPT_HEAD :: "odinray game list 1"   // another number when a core lists other things
+@(private = "file") KEPT_HEAD :: "odinray game list 2"   // another number when a core lists other things
 @(private = "file") KEPT_END :: "end"                    // the last line, so a file cut short is known
 
 @(private = "file")
