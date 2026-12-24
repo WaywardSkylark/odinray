@@ -42,7 +42,7 @@ if (-not (Test-Path -LiteralPath $sdlLicence)) { throw "tools/package-windows.ps
 
 Copy-Item -LiteralPath 'SDL3.dll', 'LICENSE', 'README.md' -Destination $stage
 New-Item -ItemType Directory -Path (Join-Path $stage 'docs'), (Join-Path $stage 'LICENSES'), (Join-Path $stage 'tools') | Out-Null
-Copy-Item -Path 'docs\*.md', 'docs\odinray.png' -Destination (Join-Path $stage 'docs')   # README links every doc
+Copy-Item -Path 'docs\*.md', 'docs\*.png' -Destination (Join-Path $stage 'docs')   # README links every doc
 Copy-Item -LiteralPath $sdlLicence -Destination (Join-Path $stage 'LICENSES\SDL3-LICENSE.txt')
 Copy-Item -LiteralPath 'examples' -Destination $stage -Recurse
 # The tools' licences and tools\README.md, which says where their sources are.

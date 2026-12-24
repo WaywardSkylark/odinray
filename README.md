@@ -3,67 +3,55 @@
 A small 3D modeler with its own raytracer, and a level maker for the Quake games and Unreal
 Tournament. It runs on an ordinary computer: no graphics card needed.
 
-![odinray with the materials example open](docs/odinray.png)
+![The odinray window with the hall example open](docs/odinray.png)
 
-odinray is a personal hobby tool, made by one person for their own projects and shared as it is.
-It is not trying to replace Blender or a full level editor, and there is no support behind it.
-If it suits what you want to make, enjoy it.
+![The same scene, raytraced](docs/render.png)
 
-## What it is good at
+## What you can do with it
 
-- **Building with simple shapes:** spheres, boxes, tubes, rings, cones, booleans and sculpted hills,
-  dropped in with a click and changed by dragging. **Build** makes rows and circles of copies, pipes,
-  springs and stairs from a few numbers you can change later.
-- **Rendering on any computer:** the raytracer runs on the processor and gets cleaner the longer it
-  runs, with soft shadows, lamps, glass, metal and a painted sky, or a cartoon look.
-- **Models:** edit the shape of a mesh, paint straight onto it, give it bones, pose and animate it.
-  Opens and saves OBJ, glTF and the Quake model formats (MDL, MD2, MD3), and exports a rigged model
-  as a Quake III or OpenArena player.
-- **Quake levels:** turns a scene into a playable level for Quake, Quake II, Quake III Arena or
-  OpenArena, with pickups, jump pads, teleporters, glass and your own models in it. Quake III and
-  OpenArena levels get bots, and odinray's own raytracer can light them.
-- **Unreal Tournament maps:** writes maps that play as they are for Unreal Tournament (`.unr`) and
-  UT2004 (`.ut2`), lit, textured and with paths for bots, and a `.t3d` for either game's editor.
-- **What you already have:** opens compiled levels and maps from all six games to look at, light and
-  render, and its **Library** finds models and pictures in your own folders and in the games you own.
-- **Friendly to start with:** picture buttons, a helper that says what to do next, autosave, and a
-  late-90s look of its own with four colour schemes.
+- **Model:** start from simple shapes, cut and join them, edit points, edges and faces, sculpt hills,
+  or let **Build** make rows, pipes, springs and stairs.
+- **Paint and pose:** draw straight onto a model, give it bones and animate it.
+- **Render:** soft shadows, lamps, glass, metal and skies, or a cartoon look. The picture shows at once
+  and gets cleaner the longer it runs.
+- **Make levels:** play your scene in Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament or
+  UT2004, with pickups, jump pads, teleporters and your own models in it. The Quake III, OpenArena and
+  Unreal levels have paths for bots.
+- **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
+  shows the models and textures of the games you own.
 
-## Getting it
+No game files come with odinray; you play the levels in your own copies of the games.
 
-**Windows:** download `odinray-VERSION-windows-x64.zip` from the
+## Get it
+
+**Windows:** download the zip from the
 [latest release](https://github.com/WaywardSkylark/odinray/releases/latest), unzip it anywhere and
-run `odinray.exe`. The programs that compile Quake levels come with it.
+run `odinray.exe`. The programs that compile Quake levels are in it.
 
-**Linux:** build it from source. There is no ready-made download.
+**Linux:** build it from source.
 
-## Building from source
+```sh
+git clone https://github.com/WaywardSkylark/odinray
+cd odinray
+./build.sh
+./odinray
+```
 
-1. Get the code: `git clone https://github.com/WaywardSkylark/odinray` and go into the folder.
-2. Install [Odin](https://odin-lang.org/docs/install/), the release named in `ODIN_VERSION`, and put
-   it on your PATH. The build stops with a message if it finds a different release.
-3. Build and run:
-   - **Linux:** install SDL3 (the package is `sdl3` on Arch, `libsdl3-dev` on Debian and Ubuntu,
-     `SDL3-devel` on Fedora), then `./build.sh` and `./odinray`. `tools/install-desktop.sh` adds
-     it to your application menu.
-   - **Windows:** `build.bat`, then `odinray.exe`. SDL3 comes with Odin.
+You need [Odin](https://odin-lang.org/docs/install/), the release named in `ODIN_VERSION`, and SDL3
+(`sdl3` on Arch, `libsdl3-dev` on Debian and Ubuntu, `SDL3-devel` on Fedora). For Quake levels also run
+`tools/get-tools.sh` once: it builds the level compilers, and
+[tools/README.md](tools/README.md) lists what that takes. `tools/install-desktop.sh` adds odinray to
+your application menu. Building on Windows is in the [notes](docs/notes.md#building).
 
-Making levels for the Quake games (**Export level** and **Game!**) also needs the map compilers, which
-are separate programs. `tools/get-tools.sh` (Linux) or
-`powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` (Windows, from the odinray
-folder) fetches and builds them into `tools/bin`; [tools/README.md](tools/README.md) lists what
-that needs. Everything else works without them, Unreal maps too.
+## Learn it
 
-`./build.sh test` (or `build.bat test`) runs the self-test. It fails if the tests take over ten minutes: one of them hangs.
-`powershell -NoProfile -ExecutionPolicy Bypass -File tools\package-windows.ps1` writes
-`dist\odinray-VERSION-windows-x64.zip`: the program with SDL3.dll, the map compilers, the
-examples, the licences and the docs, ready to unzip and run.
+The [manual](docs/manual.md) starts with a first picture in five minutes and has a page for each part of
+the program. The [roadmap](docs/roadmap.md) says what is new since the last release and what may come
+next. The [notes](docs/notes.md) say how odinray is built.
 
-## Learning it
+## About
 
-The [manual](docs/manual.md) explains every tool and key. [notes.md](docs/notes.md) says how
-odinray is built and why, and the [roadmap](docs/roadmap.md) shows what is done and what may come
-next. No game files come with odinray: you play the levels in your own copies of the games.
+odinray is a hobby project, shared as it is, without support. It is not trying to replace Blender or a
+full level editor.
 
-GPL licence, version 2 or later (GPL-2.0-or-later). The map compilers it fetches keep their own
-licences, listed in `tools/LICENSES`.
+GPL-2.0-or-later. The map compilers keep their own licences, listed in `tools/LICENSES`.
