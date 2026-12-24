@@ -8,6 +8,7 @@ import "src:levels"
 
 // Quake units between the level and the seal's inner faces, and thickness of the sky brush.
 SEAL_MARGIN :: f32(32)
+SEAL_HEADROOM :: f32(128)   // over the highest thing: a player is 56 high and jumps 45
 SEAL_THICKNESS :: f32(32)
 
 Map_Result :: struct {
