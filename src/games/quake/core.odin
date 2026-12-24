@@ -7,6 +7,7 @@ import "core:mem/virtual"
 import "core:strconv"
 import "core:strings"
 import "src:games/gamecore"
+import "src:levels"
 import "src:scene"
 
 CORE :: gamecore.Core{
@@ -208,14 +209,41 @@ core_picture :: proc(files: rawptr, path: string, max_side: int) -> (w, h, full_
 @(private = "file")
 core_model :: proc(files: rawptr, path: string, ref: proc(code, path: string) -> string) -> (m: scene.Mesh, ok: bool, why: string) {
 	f := (^Core_Files)(files)
-	data, found := gamecore.files_read(&f.files, path)
+	file, part := gamecore.split_part(path)
+	data, found := gamecore.files_read(&f.files, file)
 	defer delete(data)
 	if !found do return {}, false, "it is not in the game's files"
+	if strings.has_suffix(file, ".bsp") do return level_model(data, file, ref)
 	m, ok, why = read_mdl(data)
 	if !ok do return
-	if _, _, _, skinned := mdl_skin(data, 0); skinned do model_picture(&m, 0, ref("q1", fmt.tprintf("%s#0", path)))
+	skin := strconv.parse_int(part, 10) or_else 0   // "progs/armor.mdl#2": its third skin
+	if _, _, _, skinned := mdl_skin(data, skin); skinned do model_picture(&m, 0, ref("q1", fmt.tprintf("%s#%d", file, skin)))
 	m.import_scale = 1 / Q1_SCALE
 	return
+}
+
+// A small level that is a pickup (health and ammo boxes): its walls and their textures.
+@(private = "file")
+level_model :: proc(data: []u8, file: string, ref: proc(code, path: string) -> string) -> (m: scene.Mesh, ok: bool, why: string) {
+	level, read, message := read_bsp_level(data)
+	defer levels.destroy_imported_level(&level)
+	defer delete(message)
+	if !read do return {}, false, fmt.tprintf("%s", message)
+	if len(level.models) == 0 || len(level.models[0].faces) == 0 do return {}, false, "there is nothing in it"
+	meshes, names, built, wrong := levels.build_imported_meshes(&level)
+	defer {
+		for n in names do delete(n)
+		delete(names)
+		delete(meshes)
+		delete(wrong)
+	}
+	if !built do return {}, false, fmt.tprintf("%s", wrong)
+	m = meshes[0]
+	for &other in meshes[1:] do scene.mesh_destroy(&other)
+	delete(m.lightmap)
+	m.lightmap = ""
+	for g, i in m.groups do model_picture(&m, i, ref("q1", fmt.tprintf("%s#%s", file, g)))
+	return m, true, ""
 }
 
 // Name a group's picture; name becomes the mesh's.
