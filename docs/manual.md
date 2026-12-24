@@ -237,7 +237,10 @@ still looks for things only.
   it for **Edit**: a material opens in Surface > Material, a picture in **Edit flat**. A picture from a
   file is copied first, so the file stays as it is.
 - Drag a material or picture row onto another thing's row, or onto a thing in the view, to put it on
-  that too. An orange edge shows which row would take it. Groups, lamps and markers take none.
+  that too. An orange edge shows which row would take it, and in the view a white ring and
+  its name. Groups, lamps and markers take none.
+- A material put on another thing is the same one on both. A picture goes on that thing alone: when
+  its material is on other things too, it gets its own copy.
 - **Not used**, at the end, holds the materials no thing has. They are saved with the scene. Click one
   to change it, drag it onto a thing to use it, or right-click it for **Delete**.
 

@@ -78,10 +78,36 @@ look_set_picture :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Nod
 	picture: u32
 	picture, ok, message = look_picture_id(path)
 	if !ok do return
-	m := s.materials[n.material]
-	m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = picture}
-	scene.set_material(s, history, n.material, m, false)
+	scene.set_material(s, history, n.material, look_with_picture(s.materials[n.material], picture), false)
 	return true, ""
+}
+
+// Put a picture on this thing alone: when others have its material too, it gets a material of its
+// own, or one there is already that is just what it would become (one undo step).
+look_drop_picture :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, path: string) -> (ok: bool, message: string) {
+	n := scene.find_node(s, id)
+	shared := false
+	for &other in s.nodes do if other.id != id && other.material == n.material && takes_look(&other) do shared = true
+	if !shared do return look_set_picture(s, history, n, path)
+	picture: u32
+	picture, ok, message = look_picture_id(path)
+	if !ok do return
+	m := look_with_picture(s.materials[n.material], picture)
+	from := history.at
+	v := scene.node_values(n)
+	found := false
+	for other, i in s.materials do if !found && other == m do v.material, found = scene.Material_ID(i), true
+	if !found do v.material = scene.add_material_step(s, history, m)
+	scene.set_node(s, history, id, v, false)
+	scene.one_action(history, from)
+	return true, ""
+}
+
+@(private = "file")
+look_with_picture :: proc(m: scene.Material, picture: u32) -> scene.Material {
+	m := m
+	m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = picture}
+	return m
 }
 
 // The number of the picture in file `path` (or painted here, or in a model's or game's file), when it can be read.

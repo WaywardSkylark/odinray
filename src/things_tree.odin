@@ -7,6 +7,7 @@ import "core:fmt"
 import "core:path/filepath"
 import "core:strings"
 import "src:panellayout"
+import "src:raster"
 import "src:scene"
 import "src:sound"
 import "src:texture"
@@ -233,7 +234,7 @@ look_drop :: proc(s: ^scene.Scene, h: ^scene.History, look: Look_Ref, on: scene.
 		path = m.group_images[look.group] if look.group < len(m.group_images) else ""
 		if !texture.texture_is_painted(path) do path = texture.resolve_mesh_group_image(m, look.group)
 	}
-	return look_set_picture(s, h, n, path)
+	return look_drop_picture(s, h, on, path)
 }
 
 // The thing a material or picture let go at x, y goes on; `thing` is false on the shelf's empty space.
@@ -247,10 +248,31 @@ look_drop_at :: proc(c: ^ui.Context, s: ^scene.Scene, x, y: int) -> (id: scene.N
 // Whether a material or picture is being dragged, from the shelf or the library.
 look_dragging :: proc(c: ^ui.Context) -> (on, from_library: bool) {
 	if shelf_drag.on && abs(c.pointer.x - shelf_drag.press.x) + abs(c.pointer.y - shelf_drag.press.y) > 4 do shelf_drag.moving = true
+	return look_carried()
+}
+look_carried :: proc() -> (on, from_library: bool) {
 	if shelf_drag.moving do return true, false
 	if !library.dragging do return false, false
 	item := library_find(library.picked)
 	return item != nil && (item.kind == .Material || item.kind == .Picture), true
+}
+
+// The thing at pixel x, y of the last viewport picture that would take what is dragged, ground too:
+// it is ringed. 0 when nothing would.
+drop_target :: proc(s: ^scene.Scene, view: ^raster.Target, x, y: int) -> scene.Node_ID {
+	if x < 0 || y < 0 || x >= view.w || y >= view.h do return 0
+	n := scene.find_node(s, scene.Node_ID(view.ids[y * view.w + x]))
+	return n.id if takes_look(n) && !n.reference else 0
+}
+
+// Its name above the pointer: a ground that fills the view has no edge to ring.
+draw_drop_name :: proc(c: ^ui.Context, s: ^scene.Scene, id: scene.Node_ID) {
+	n := scene.find_node(s, id)
+	if carried, _ := look_carried(); !carried || n == nil || ui_covers(c.pointer.x, c.pointer.y, c.w, c.h) do return
+	text := fmt.tprintf("on %s", shelf_label(n.name, 120))
+	r := ui.Rect{c.pointer.x + 8, c.pointer.y - 16, ui.text_width(text) + 8, 14}
+	ui.fill_at(c, ui.viewport(c), r.x, r.y, r.w, r.h, ui.COLORS.accent)
+	ui.text_at(c, r, r.x + 4, r.y + 4, text, ui.COLORS.text)
 }
 
 // A press on a look's row: moving away from there drags it.

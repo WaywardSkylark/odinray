@@ -10,6 +10,7 @@ import "core:testing"
 import app "src:."
 import "src:maths"
 import "src:panellayout"
+import "src:raster"
 import "src:scene"
 import "src:scenefile"
 import "src:sound"
@@ -160,10 +161,39 @@ things_tree_clicks_and_drags :: proc(t: ^testing.T) {
 	scene.undo(&s, &h)
 	testing.expect(t, scene.find_node(&s, b).material == blue, "one undo step")
 
-	// The picture alone: B's material keeps its colour. (B and Ground share it: both change.)
+	// The picture alone: it goes on B and keeps B's colour. Ground, which had the same material, is left as it was.
 	sel = drag_row(&c, &s, &h, sel, 2, bx, by)
-	testing.expect(t, s.materials[blue].color == {0, 0, 1} && same_path(scene.picture_name(s.materials[blue].pattern.picture), file) && h.at == 1, "the picture goes on B's material")
+	own := s.materials[scene.find_node(&s, b).material]
+	testing.expect(t, own.color == {0, 0, 1} && same_path(scene.picture_name(own.pattern.picture), file), "the picture goes on B, in B's colour")
+	testing.expect(t, scene.find_node(&s, ground).material == blue && s.materials[blue].pattern.kind == .None, "and on B alone")
+	// The same picture on the ground: there is a material just like that already.
+	scene.find_node(&s, a).material = blue   // so that Ground still shares it
+	count := len(s.materials)
+	ok, _ := app.look_drop(&s, &h, {what = .Picture, node = a, material = red, group = -1, key = s.materials[red].pattern.picture}, ground)
+	testing.expect(t, ok && len(s.materials) == count && scene.find_node(&s, ground).material == scene.find_node(&s, b).material, "it is used again, not copied")
+	scene.find_node(&s, a).material = red
 	scene.undo(&s, &h)
+	scene.undo(&s, &h)
+	testing.expect(t, h.at == 0 && scene.find_node(&s, b).material == blue && len(scene.material_pictures(&s.materials[blue])) == 0, "one undo step each")
+
+	// Over the view, what would take it is ringed, the ground too; a click's ring still skips the ground.
+	s.camera = {target = {0, 0, 0}, distance = 10, yaw = 0.5, pitch = 0.3, fov_y = 0.785}
+	view := raster.target_make(W, H)
+	defer raster.target_destroy(&view)
+	raster.draw(&view, &s)
+	low := H - 60
+	over := app.drop_target(&s, &view, W / 2, low)
+	testing.expect(t, over == ground && app.hover_target(&s, &view, W / 2, low) == 0, "the ground would take it")
+	testing.expect(t, app.drop_target(&s, &view, W / 2, 2) == 0 && app.drop_target(&s, &view, -1, 0) == 0, "the sky would not")
+	raster.draw(&view, &s, 0, over)
+	ring := 0
+	for p in view.color do if p == raster.HOVER_RING do ring += 1
+	testing.expectf(t, ring > 100, "it has a ring along its edge, %d pixels", ring)
+	c.pointer = {x = W / 2, y = H / 2}
+	app.shelf_drag.moving = true
+	app.draw_drop_name(&c, &s, over)
+	testing.expect(t, fb[(H / 2 - 16) * W + W / 2 + 8] == ui.COLORS.accent, "and its name by the pointer")
+	app.shelf_drag = {}
 
 	// Let go in the view: the ground takes it, though a click there still picks nothing.
 	s.camera = {target = {0, 0, 0}, distance = 10, yaw = 0.5, pitch = 0.8, fov_y = 0.785}

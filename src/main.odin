@@ -2982,7 +2982,9 @@ main :: proc() {
 
 		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
 		hover = 0
-		if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+		if carried, _ := look_carried(); carried && !over_panel && !rendering && game_view.state != .Showing {
+			hover = drop_target(&s, &view, int(input.mouse_x), int(input.mouse_y))   // what would take a dragged material or picture
+		} else if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
 			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
 		}
 		pixels := view.color
@@ -3212,6 +3214,7 @@ main :: proc() {
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
 			if !rendering && !edit.on && game_view.state != .Showing do draw_name_tag(&panel, &s, selected, &view)
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering, game_view.state)
+			draw_drop_name(&panel, &s, hover)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message

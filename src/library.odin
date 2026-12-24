@@ -537,7 +537,7 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 		return on, false
 	}
 	if item.kind == .Picture {
-		if put, why := look_set_picture(s, h, n, item.path); !put {
+		if put, why := look_drop_picture(s, h, on, item.path); !put {
 			library_say("could not use %s: %s", item.name, why)
 			return on, false
 		}
