@@ -350,13 +350,11 @@ srgb_from_hsv :: proc(hsv: [3]f32) -> [3]f32 {
 	return {rgb[0] + m, rgb[1] + m, rgb[2] + m}
 }
 
-@(private)
 srgb_from_linear :: proc(v: f32) -> f32 {
 	c := clamp(v, 0, 1)
 	return c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1.0 / 2.4) - 0.055
 }
 
-@(private)
 linear_from_srgb :: proc(v: f32) -> f32 {
 	c := clamp(v, 0, 1)
 	return c / 12.92 if c <= 0.04045 else math.pow((c + 0.055) / 1.055, 2.4)
