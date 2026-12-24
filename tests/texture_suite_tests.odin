@@ -308,3 +308,15 @@ suite_adds_to_the_library_without_writing_over :: proc(t: ^testing.T) {
 	}
 }
 
+@(test)
+suite_requests_wait_for_the_main_windows_question :: proc(t: ^testing.T) {
+	d: Desk
+	desk_begin(t, &d, "suite_waits")
+	defer desk_end(&d)
+	app.export_folder_lens[.Odinray] = copy(app.export_folder_bufs[.Odinray][:], d.folder)
+	app.suite.state.picture_request = .Add_To_Library
+	turn(&d, free = false)
+	testing.expect(t, !os.is_dir(fmt.tprintf("%s/Textures", d.folder)), "not under a question")
+	turn(&d)
+	testing.expect(t, os.is_dir(fmt.tprintf("%s/Textures", d.folder)), "afterwards")
+}

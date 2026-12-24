@@ -458,10 +458,10 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	} else if suite.next.on && !suitewindow.picture_waiting(st) {
 		suite_place_destroy(&suite.next)   // the question was answered with Cancel
 	}
-	request, _ := suitewindow.take_picture_request(st)
 	if !free do return
 	if suite_apply(s, h) do changed = true
 	if !suite.input.held do suite_stroke_end(s, h)
+	request, _ := suitewindow.take_picture_request(st)
 	switch request {
 	case .None:
 	case .Use_On_Selected:
