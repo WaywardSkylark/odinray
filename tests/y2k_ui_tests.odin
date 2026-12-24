@@ -38,6 +38,7 @@ pictures_are_sound :: proc(t: ^testing.T) {
 @(test)
 every_tool_stamp_and_thing_has_a_picture :: proc(t: ^testing.T) {
 	for icon in panellayout.PANEL_TAB_ICONS do testing.expectf(t, len(ui.BIG_ICONS[icon].rows) > 0, "the %v tool has a big picture", icon)
+	for icon in panellayout.WORKSHOP_ICONS do testing.expectf(t, len(ui.BIG_ICONS[icon].rows) > 0, "the %v window has a big picture", icon)
 	for st in app.ADD_STAMPS do testing.expectf(t, len(ui.BIG_ICONS[st.icon].rows) > 0, "the %s stamp has a big picture", st.label)
 	for icon in ([?]ui.Icon{.Draft, .Normal, .Fine}) do testing.expectf(t, len(ui.BIG_ICONS[icon].rows) > 0, "%v has a big picture", icon)
 	for icon in ui.Icon {
@@ -99,6 +100,11 @@ tool_and_stamp_names_fit :: proc(t: ^testing.T) {
 	for name, i in panellayout.PANEL_TAB_LABELS {
 		fits := ui.display_width(name) <= panellayout.tool_rect(i).w - 4 || ui.text_width(name) <= panellayout.tool_rect(i).w - 2
 		testing.expectf(t, fits, "the %s tool's name fits its button", name)
+	}
+	for name, i in panellayout.WORKSHOP_NAMES {
+		r := panellayout.tool_rect(panellayout.TOOL_NODES + i)
+		testing.expectf(t, ui.display_width(name) <= r.w - 4, "the %s button's name fits", name)
+		testing.expectf(t, r.x + r.w + ui.SHADOW <= panellayout.MIN_W, "the %s button fits the smallest window", name)
 	}
 	for st in app.ADD_STAMPS {
 		testing.expectf(t, ui.display_width(st.label) <= panellayout.STAMP_W - 4, "the %s stamp's name fits its tile", st.label)

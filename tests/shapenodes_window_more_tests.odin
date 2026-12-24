@@ -215,8 +215,8 @@ shapenodes_app_search_list_scroll_wheel_scrollbar_rows :: proc(t: ^testing.T) {
 
 	matches := shapewindow.filter_node_types("", context.allocator)
 	defer delete(matches)
-	testing.expect_value(t, len(matches), 19)
-	testing.expect_value(t, len(shapenodes.NODE_TYPES), 19)
+	testing.expect_value(t, len(matches), 20)
+	testing.expect_value(t, len(shapenodes.NODE_TYPES), 20)
 	testing.expect_value(t, shapewindow.search_visible_rows(), 5)
 	testing.expect_value(t, shapewindow.SEARCH_VISIBLE_ROWS, 5)
 	last_kind := shapenodes.NODE_TYPES[matches[len(matches) - 1]].kind
@@ -248,7 +248,7 @@ shapenodes_app_search_list_scroll_wheel_scrollbar_rows :: proc(t: ^testing.T) {
 	// Scroll to the end: the last kind (Output) is the last visible row.
 	_ = shape_frame(&s, shapewindow.Input{mouse_x = cx, mouse_y = cy, wheel = -100}, fb, shapewindow.WINDOW_W, shapewindow.WINDOW_H, 0.3)
 	max_scroll := shapewindow.search_max_scroll(len(matches))
-	testing.expect_value(t, max_scroll, 14)
+	testing.expect_value(t, max_scroll, 15)
 	testing.expect_value(t, s.search_scroll, max_scroll)
 	last_visible_match := s.search_scroll + shapewindow.search_visible_rows() - 1
 	testing.expect(t, last_visible_match >= 0 && last_visible_match < len(matches), "last visible row exists")

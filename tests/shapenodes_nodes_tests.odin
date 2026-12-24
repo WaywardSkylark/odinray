@@ -99,7 +99,7 @@ node_bool :: proc(t: ^testing.T, kind: string, inputs: []shapenodes.Value, param
 shapenodes_nodes_registry_structure :: proc(t: ^testing.T) {
 	expected := []string{
 		"number", "slider", "time", "maths", "compare", "and", "or", "not", "if",
-		"noise", "box", "ball", "tube", "grid", "move", "repeat", "join", "bendFormula",
+		"noise", "random", "box", "ball", "tube", "grid", "move", "repeat", "join", "bendFormula",
 		"output",
 	}
 	testing.expect_value(t, len(shapenodes.NODE_TYPES), len(expected))

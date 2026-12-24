@@ -235,6 +235,14 @@ PANEL_TAB_BLURBS := [7]string{
 }
 PANEL_TAB_CONTENT_Y :: CONTENT_Y
 
+// The two workshops with a window of their own, at the end of the same row.
+TOOL_NODES :: len(PANEL_TAB_NAMES)
+TOOL_TEXTURES :: TOOL_NODES + 1
+TOOL_COUNT :: TOOL_TEXTURES + 1
+WORKSHOP_NAMES := [2]string{"Nodes", "Textures"}
+WORKSHOP_ICONS := [2]ui.Icon{.Nodes, .Textures}
+WORKSHOP_GAP :: 6   // sets them apart from the drawer's tools
+
 // Level tab rows. Everything fits between the content row and PANEL_BOTTOM. Under the game, a
 // Things | Export switch; each part has its own rows.
 LEVEL_GAME_Y :: CONTENT_Y
@@ -429,13 +437,15 @@ RIG_EXPORT_Y :: CONTENT_Y + 181
 
 
 
-// All seven hit boxes and their shadows fit even at the minimum width.
+// All nine hit boxes and their shadows fit even at the minimum width.
 tool_rect :: proc(index: int, w := MIN_W) -> ui.Rect {
-	n :: len(PANEL_TAB_NAMES)
+	n :: TOOL_COUNT
 	if index < 0 || index >= n do return {}
 	gap := ui.current_look().gap
-	x := index*w/n + gap
-	return {x, TOOL_Y, (index+1)*w/n - x - gap, TOOL_BUTTON_H}
+	row := w - WORKSHOP_GAP
+	shift := WORKSHOP_GAP if index >= TOOL_NODES else 0
+	x := index*row/n + gap
+	return {x + shift, TOOL_Y, (index+1)*row/n - x - gap, TOOL_BUTTON_H}
 }
 
 // The tray's top edge in a window h pixels high.

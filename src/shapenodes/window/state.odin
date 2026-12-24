@@ -59,7 +59,8 @@ PARAM_CONTROL_W :: SETTINGS_INNER_W - PARAM_LABEL_W
 INPUT_NAME_W :: 62   // where the program's number fields put the value
 INPUT_CELLS_X :: SETTINGS_INNER_X + 62
 INPUT_CELL_W :: (SETTINGS_INNER_W - 62) / 3
-TEXT_PARAM_LABEL_H :: 12
+TEXT_PARAM_LABEL_H :: 18   // the Random button is beside the label
+RANDOM_BUTTON_W :: 50
 TEXT_PARAM_BOX_PAD_X :: 4
 TEXT_PARAM_BOX_PAD_Y :: 3
 TEXT_PARAM_LINE_H :: 10
@@ -395,6 +396,7 @@ ID_MOMENT :: 127
 ID_MOMENT_NOW :: 128
 ID_TEXTURE :: 125
 ID_NO_TEXTURE :: 126
+ID_RANDOM :: 129
 
 // Widget ids in the modal context.
 ID_UNSAVED_SAVE :: 650

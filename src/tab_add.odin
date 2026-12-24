@@ -64,10 +64,8 @@ add_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, select
 	if ui.button(c, ID_LATHE + 7, X, y, W, panellayout.ADD_BUTTON_H, "Lathe...") do lathe_open(s)
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Draw an outline and spin it round into a vase, a goblet or a chess piece")
 	y += panellayout.ADD_ROW_STEP
-	if ui.button(c, ID_BUILD + 17, X, y, W / 2 - 1, panellayout.ADD_BUTTON_H, "Build...") do build_open()
-	ui.tooltip(c, X, y, W / 2 - 1, panellayout.ADD_BUTTON_H, "Copies in a row, a circle or a grid, smooth shapes, pipes, springs and stairs")
-	if ui.button(c, ID_BUILD + 19, X + W / 2 + 1, y, W - W / 2 - 1, panellayout.ADD_BUTTON_H, "Nodes...") do nodes_show()
-	ui.tooltip(c, X + W / 2 + 1, y, W - W / 2 - 1, panellayout.ADD_BUTTON_H, "Shapes from connected nodes with sliders, in a window of its own")
+	if ui.button(c, ID_BUILD + 17, X, y, W, panellayout.ADD_BUTTON_H, "Build...") do build_open()
+	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Copies in a row, a circle or a grid, smooth shapes, pipes, springs and stairs")
 	y += panellayout.ADD_ROW_STEP
 	if ui.button(c, ID_LIBRARY + 19, X, y, W, panellayout.ADD_BUTTON_H, "Library...") do library_open()
 	ui.tooltip(c, X, y, W, panellayout.ADD_BUTTON_H, "Your folders of models, materials, pictures and scenes, with a picture of each")

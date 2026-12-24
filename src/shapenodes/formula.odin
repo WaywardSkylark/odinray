@@ -275,6 +275,7 @@ Builtin_Fn :: enum u8 {
 	Max,
 	Len,
 	Noise,
+	Random,
 }
 
 Ast_Node :: struct {
@@ -940,6 +941,8 @@ builtin_from_name :: proc(name: string) -> Builtin_Fn {
 		return .Len
 	case "noise":
 		return .Noise
+	case "random":
+		return .Random
 	}
 	return .Unknown
 }
@@ -1099,6 +1102,8 @@ builtin_arity_ok :: proc(code: Builtin_Fn, count: int) -> bool {
 		return count >= 1
 	case .Noise:
 		return count >= 1 && count <= 3
+	case .Random:
+		return count == 1 || count == 3
 	}
 	return false
 }
@@ -1449,6 +1454,16 @@ call_builtin :: proc(code: Builtin_Fn, name: string, args: []F_Value, err: ^Erro
 			return F_Value{}, false
 		}
 		return call_builtin_numbers(code, args), true
+
+	case .Random:
+		if len(args) != 1 && len(args) != 3 {
+			err_set(err, "random expects 1 value (n) or 3 (low, high, n), got %d.", len(args))
+			return F_Value{}, false
+		}
+		if !formula_check_numbers("random", args, err) {
+			return F_Value{}, false
+		}
+		return call_builtin_numbers(code, args), true
 	}
 
 	err_set(err, "Unknown function '%s'.", name)
@@ -1543,6 +1558,9 @@ apply_builtin_number :: #force_inline proc(code: Builtin_Fn, args: []f64) -> f64
 			seed = args[2]
 		}
 		return noise2(x, y, seed)
+	case .Random:
+		if len(args) == 1 do return random_at(args[0])
+		return args[0] + (args[1] - args[0]) * random_at(args[2])
 	case .Unknown, .Len:
 		return 0
 	}

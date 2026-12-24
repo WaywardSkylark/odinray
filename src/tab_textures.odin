@@ -102,14 +102,6 @@ textures_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		return selected
 	}
 	if n != nil && !n.hidden && int(n.material) < len(s.materials) do material_picture_rows(c, s, history, n)
-	edit := ui.Rect{X, panellayout.PANEL_BOTTOM - 40, W - ui.SHADOW, 18}
-	if ui.button(c, SUITE_BUTTON_ID, edit.x, edit.y, edit.w, edit.h, "Texture suite...") {
-		place: Suite_Place
-		if takes_look(n) do place = suite_place_of(s, n)
-		if _, has := suite_picture_at(s, place); place.on && has do suite_edit_shown(s, history, place)
-		else do suite_show()
-	}
-	ui.tooltip(c, edit.x, edit.y, edit.w, edit.h, "Make textures from layers in a window of its own; it opens with this thing's picture, if it has one")
 	all := ui.Rect{X, panellayout.PANEL_BOTTOM - 20, W - ui.SHADOW, 18}
 	if ui.button(c, 783, all.x, all.y, all.w, all.h, "All pictures...") {
 		if pictures_box.open do pictures_close()

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Texture suite's window beside OdinRay's own: opened from Surface > Picture and the right-click
+// The Texture suite's window beside OdinRay's own: opened from the top row and the right-click
 // menus, drawn by the main loop, and tied to a picture in the scene. While it is tied, what is painted
 // there shows on the object at once, one undo step a stroke. The layers stay with the picture: in
 // memory, and as PICTURE.texlab beside it once the scene is saved.
@@ -21,7 +21,6 @@ import suitewindow "src:texsuite/window"
 import "src:texture"
 import "src:ui"
 
-SUITE_BUTTON_ID :: 784
 SUITE_LAYERS_EXT :: ".texlab"   // after the picture's whole name: room-picture1.png.texlab
 
 // Where in the scene a picture is: on a material, or on a group of a model.
@@ -348,6 +347,14 @@ suite_edit :: proc(s: ^scene.Scene, h: ^scene.History, place: Suite_Place) -> (o
 suite_edit_shown :: proc(s: ^scene.Scene, h: ^scene.History, place: Suite_Place) {
 	if !suite_show() do return
 	if ok, why := suite_edit(s, h, place); !ok do suitewindow.show_message(suite.state, why)
+}
+
+// The Textures button: the suite, with the thing's picture in it if it has one.
+suite_open_for :: proc(s: ^scene.Scene, h: ^scene.History, n: ^scene.Node) {
+	place: Suite_Place
+	if takes_look(n) do place = suite_place_of(s, n)
+	if _, has := suite_picture_at(s, place); place.on && has do suite_edit_shown(s, h, place)
+	else do suite_show()
 }
 
 // A picture's layers, a copy, when they still make that very picture: it may have been painted on elsewhere.

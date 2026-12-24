@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Shape nodes window beside OdinRay's own: opened from Add and the right-click menus, drawn by
+// The Shape nodes window beside OdinRay's own: opened from the top row and the right-click menus, drawn by
 // the main loop. A model made there keeps its graph (a recipe, see scene/recipe.odin), so it can be
 // opened again and changed until the model is edited by hand.
 package main

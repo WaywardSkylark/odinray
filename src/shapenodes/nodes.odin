@@ -264,6 +264,23 @@ NODE_TYPES := []Node_Type{
 		compute = compute_noise,
 	},
 	{
+		kind = "random",
+		title = "Random",
+		description = "A random number between Low and High. The same Seed always gives the same number; press Random for another one.",
+		category = "Maths",
+		inputs = {
+			mk_port("low", "Low", .Number, true, value_number(0)),
+			mk_port("high", "High", .Number, true, value_number(1)),
+			mk_port("seed", "Seed", .Number, true, value_number(0)),
+		},
+		outputs = {mk_port("value", "Value", .Number)},
+		params = {
+			mk_select_param("numbers", "Numbers", "any", {{"any", "Any"}, {"whole", "Whole only"}}),
+		},
+		time_dependent = nil,
+		compute = compute_random,
+	},
+	{
 		kind = "box",
 		title = "Box",
 		description = "Makes a rectangular box centred at the origin.",
@@ -384,7 +401,7 @@ NODE_TYPES := []Node_Type{
 	{
 		kind = "bendFormula",
 		title = "Bend by formula",
-		description = "Moves each point of a shape with a formula. Use x, y, z for the point, i for its index, count for the number of points and t for time; the existing functions and noise work too. The formula must give a list of 3 numbers [x, y, z].",
+		description = "Moves each point of a shape with a formula. Use x, y, z for the point, i for its index, count for the number of points and t for time; the usual functions work too, and noise(x, z) and random(low, high, i) give random values. Press Random for a new formula. It must give a list of 3 numbers [x, y, z].",
 		category = "Shapes",
 		inputs = {
 			mk_port("shape", "Shape", .Shape),

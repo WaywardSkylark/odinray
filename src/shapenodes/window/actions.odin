@@ -2,6 +2,7 @@
 // Editing actions, engine scheduling, file I/O and dialog results.
 package shapewindow
 
+import "core:math/rand"
 import "core:fmt"
 import "core:os"
 import "core:strings"
@@ -602,6 +603,24 @@ set_param_text_action :: proc(s: ^State, node_id, name, text: string) {
 	}
 	mark_live_graph_change(s)
 	run_engine(s)
+}
+
+// The Random buttons: another formula, or another seed. Each is one undo step.
+random_formula_action :: proc(s: ^State, node_id, name: string) {
+	set_param_text_action(s, node_id, name, shapenodes.random_formula(rand.uint64(), context.temp_allocator))
+	random_done(s)
+}
+
+random_seed_action :: proc(s: ^State, node_id, name: string) {
+	set_input_action(s, node_id, name, shapenodes.value_number(f64(rand.int_max(10000))))
+	random_done(s)
+}
+
+@(private = "file")
+random_done :: proc(s: ^State) {
+	if s.param_edit_active do reset_edit_state(s, false)
+	commit_history(s)
+	s.param_edit_active = false
 }
 
 set_input_action :: proc(s: ^State, node_id, name: string, value: shapenodes.Value) {

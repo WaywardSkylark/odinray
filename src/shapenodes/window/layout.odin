@@ -574,6 +574,11 @@ settings_input_control_rect :: proc(s: ^State, name: string) -> (r: ui.Rect, ok:
 	return {}, false
 }
 
+// Where the Random button is: beside a formula's label, or at the end of a Seed that has no wire.
+settings_random_rect :: proc(row: ui.Rect) -> ui.Rect {
+	return {row.x + row.w - RANDOM_BUTTON_W, row.y, RANDOM_BUTTON_W - ui.SHADOW, min(row.h, 20) - ui.SHADOW}
+}
+
 settings_param_control_rect :: proc(s: ^State, index: int) -> (r: ui.Rect, ok: bool) {
 	_, control, ok2 := settings_param_geom(s, index)
 	return control, ok2

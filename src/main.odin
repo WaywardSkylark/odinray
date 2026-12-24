@@ -1257,7 +1257,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
-	draw_tool_row(c, editing)
+	draw_tool_row(c, s, history, selected, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, history, selected)

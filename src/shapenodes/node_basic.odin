@@ -203,6 +203,31 @@ compute_noise :: proc(inputs: []Value, node: ^Node, ctx: Compute_Context, err: ^
 	return value_number(value), true
 }
 
+compute_random :: proc(inputs: []Value, node: ^Node, ctx: Compute_Context, err: ^Error) -> (Value, bool) {
+	err_clear(err)
+	a, b, seed := input_at(inputs, 0), input_at(inputs, 1), input_at(inputs, 2)
+	if !is_finite_number_value(a) || !is_finite_number_value(b) || !is_finite_number_value(seed) {
+		err_set(err, "the inputs must be numbers.")
+		return Value{}, false
+	}
+	low, high := min(a.number, b.number), max(a.number, b.number)
+	at := random_at(seed.number)
+	value := low + (high - low) * at
+	if node_param_text_or(node, "numbers", "any") == "whole" {
+		low, high = math.ceil(low), math.floor(high)
+		if high < low {
+			err_set(err, "there is no whole number between Low and High.")
+			return Value{}, false
+		}
+		value = min(low + math.floor((high - low + 1) * at), high)
+	}
+	if !is_finite_f64(value) {
+		err_set(err, "the result is not a finite number.")
+		return Value{}, false
+	}
+	return value_number(value), true
+}
+
 compute_output :: proc(inputs: []Value, node: ^Node, ctx: Compute_Context, err: ^Error) -> (Value, bool) {
 	err_clear(err)
 	return value_clone(input_at(inputs, 0)), true

@@ -1175,6 +1175,13 @@ draw_settings_inputs :: proc(s: ^State, c: ^ui.Context, node: ^shapenodes.Node, 
 				per_pixel, parts := 0.05, 100.0
 				if port.whole do per_pixel, parts = 0.1, 1
 				if strings.has_prefix(port.name, "turn_") do per_pixel, parts = 0.5, 2   // degrees
+				if port.name == "seed" {
+					dice := settings_random_rect(r)
+					r.w -= RANDOM_BUTTON_W + 2
+					if ui.button(c, ID_RANDOM, dice.x, dice.y, dice.w, dice.h, "Random", clip) do random_seed_action(s, node.id, port.name)
+					ui.tooltip(c, dice.x, dice.y, dice.w, dice.h, "Another seed, and so another value", clip)
+					value = shapenodes.node_input_value(node, port)
+				}
 				number := number_drag(c, id, r.x, r.y, r.w, r.h, name, value.number, -NUMBER_LIMIT, NUMBER_LIMIT, per_pixel, clip, parts)
 				if number != value.number {
 					set_input_action(s, node.id, port.name, shapenodes.value_number(number))
@@ -1366,7 +1373,10 @@ draw_settings_panel :: proc(s: ^State, c: ^ui.Context, input: ^Input) {
 					settings_text_param(s, c, node, p, field_id, PARAM_CONTROL_X, py + 2, PARAM_CONTROL_W, 20, &clip)
 				case .Formula:
 					label := p.label if p.label != "" else p.name
-					ui.text_at(c, row_clip, x, py + 1, label, ui.COLORS.dim)
+					ui.text_at(c, row_clip, x, py + 6, label, ui.COLORS.dim)
+					dice := settings_random_rect({x, py, SETTINGS_INNER_W, TEXT_PARAM_LABEL_H})
+					if ui.button(c, ID_RANDOM, dice.x, dice.y, dice.w, dice.h, "Random", &clip) do random_formula_action(s, node.id, p.name)
+					ui.tooltip(c, dice.x, dice.y, dice.w, dice.h, "Make up a formula; press again for another. Undo brings yours back", &clip)
 					settings_text_param(s, c, node, p, field_id, x, py + TEXT_PARAM_LABEL_H, SETTINGS_INNER_W, TEXT_PARAM_BOX_H, &clip)
 				}
 			}

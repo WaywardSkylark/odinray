@@ -52,7 +52,7 @@ want_game_press: bool      // the title bar's Game! (Cancel, Back) button, acted
 CEL_BAND_NAMES :: [scene.CEL_BANDS_MAX - scene.CEL_BANDS_MIN + 1]string{"2 bands", "3 bands", "4 bands", "5 bands"}
 
 // Widget ids for the frame, clear of the tools' own (which stay below 300).
-ID_TOOL :: 600       // 600..606
+ID_TOOL :: 600       // 600..608
 ID_UNDO :: 610
 ID_REDO :: 611
 ID_RENDER :: 612
@@ -351,7 +351,7 @@ draw_top_bar :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, d
 }
 
 // Editing locks the other tools. Clicking the current tool still folds its panel.
-draw_tool_row :: proc(c: ^ui.Context, editing: bool) {
+draw_tool_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID, editing: bool) {
 	ui.backdrop(c, {0, panellayout.TOP_H, c.w, panellayout.TOOLS_BOTTOM - panellayout.TOP_H})
 	for name, i in panellayout.PANEL_TAB_NAMES {
 		r := panellayout.tool_rect(i, c.w)
@@ -363,6 +363,21 @@ draw_tool_row :: proc(c: ^ui.Context, editing: bool) {
 		}
 		tip := fmt.tprintf("%s: click again to fold the drawer away for a bigger picture", name) if chosen && drawer_open else fmt.tprintf("Open the drawer on %s", name)
 		ui.tooltip(c, r.x, r.y, r.w, r.h, tip)
+	}
+	// Nodes and Textures open a window beside this one, on what is selected if it was made there.
+	made := nodes_model(s, selected) != nil
+	tips := [2]string{
+		"Change the nodes this thing was made with, in a window of its own" if made else "Make shapes from connected nodes, with sliders, formulas and random values, in a window of its own",
+		"Make textures from layers in a window of its own; it opens with the selected thing's picture, if it has one",
+	}
+	for name, i in panellayout.WORKSHOP_NAMES {
+		r := panellayout.tool_rect(panellayout.TOOL_NODES + i, c.w)
+		if ui.picture_button(c, ID_TOOL + panellayout.TOOL_NODES + i, r, panellayout.WORKSHOP_ICONS[i], name, nodes.open if i == 0 else suite.open, enabled = !editing) {
+			if i == 1 do suite_open_for(s, history, look_node(s, selected))
+			else if made && !(nodes.open && nodes.at == selected) do nodes_edit_shown(s, selected)
+			else do nodes_show()
+		}
+		ui.tooltip(c, r.x, r.y, r.w, r.h, tips[i])
 	}
 }
 

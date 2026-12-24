@@ -47,6 +47,12 @@ noise2 :: proc(x, y, seed: f64) -> f64 {
 	return value
 }
 
+// An even value from 0 up to 1 for each number: near numbers give unrelated values, the same one
+// always the same.
+random_at :: proc(n: f64) -> f64 {
+	return mix_hash(17, 59, n) if is_finite_f64(n) else 0
+}
+
 noise1 :: proc(x, seed: f64) -> f64 {
 	return noise2(x, 0, seed)
 }
