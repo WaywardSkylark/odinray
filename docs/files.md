@@ -5,7 +5,8 @@
 ## Scenes
 
 A scene is an `.odinray` file. Painted pictures, sculpted terrain and models you changed are saved beside it, so
-move them together. The files you imported are never written over.
+move them together. The layers of a texture are in a `.texlab` file beside its
+picture. The files you imported are never written over.
 
 Scenes from older versions open in newer ones. A scene from a newer version may be refused, with a message.
 

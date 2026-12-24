@@ -12,6 +12,9 @@ Tournament. It runs on an ordinary computer: no graphics card needed.
 - **Model:** start from simple shapes, cut and join them, edit points, edges and faces, sculpt hills,
   or let **Build** make rows, pipes, springs and stairs.
 - **Paint and pose:** draw straight onto a model, give it bones and animate it.
+- **Make textures:** stack bricks, rust, scratches and your own painting in layers, and see them on the model at
+  once.
+- **Build with nodes:** connect shapes, sliders and formulas, then change one number to get another tower.
 - **Render:** soft shadows, lamps, glass, metal and skies, or a cartoon look. The picture shows at once
   and gets cleaner the longer it runs.
 - **Make levels:** play your scene in Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament or

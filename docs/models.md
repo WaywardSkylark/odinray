@@ -114,6 +114,8 @@ From the selected shape or model:
 circles. Editing the model by hand fixes them too; undo brings them back. A model with bones or
 animation can't be built on, and a model stops at about 200,000 faces.
 
+For shapes with sliders and formulas of your own, use [Shape nodes](nodes.md).
+
 ## Terrain
 
 Add **Hills**, or select a terrain, choose Shape and press **Sculpt**. Then drag on the ground.

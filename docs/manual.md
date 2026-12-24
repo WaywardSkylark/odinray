@@ -6,12 +6,14 @@ This page gets you started and describes the window and the keys. The rest is on
 |---|---|
 | [Making things](models.md) | adding shapes, editing them, Build, terrain, bones and animation |
 | [Looks and light](looks.md) | materials, pictures, painting, sun, sky, lamps and rendering |
+| [Texture suite](textures.md) | textures made of layers, atlases and Quake III shaders |
+| [Shape nodes](nodes.md) | shapes made from connected nodes, with sliders, formulas and random values |
 | [Library and importing](library.md) | your own files, the games you own, opening models and maps |
 | [Making a level](levels.md) | the Level drawer, and levels for the Quake games and OpenArena |
 | [Unreal maps](unreal.md) | levels for Unreal Tournament (UT99) and UT2004 |
 | [Files and settings](files.md) | saving, autosave, export folders, settings, file formats, the command line |
 
-What is new in this version is listed in the [roadmap](roadmap.md#new-in-160).
+What is new in this version is listed in the [roadmap](roadmap.md#new-in-170).
 
 ## Your first picture
 
@@ -41,6 +43,9 @@ over it; `off` turns that off.
 right. Click the tool that is already on to fold the drawer away, and any tool to open it again.
 While you edit a shape's points only Shape can be used.
 
+**Nodes** and **Textures**, beside the tools, open windows of their own: [Shape nodes](nodes.md) and the
+[Texture suite](textures.md).
+
 **Stamps**, at the foot of the drawer: shapes in Add, materials and paint colours in Surface, quality in
 Render.
 
@@ -65,6 +70,8 @@ Right-click a thing on the shelf. The menu acts on it, or on everything selected
 | Item | Key | Does |
 |---|---|---|
 | Edit | | opens the tool for it: Edit shape, Sculpt, Rig, Lamps or Level > Things |
+| Edit nodes | | opens the [nodes](nodes.md) the model was made with |
+| Edit texture | | opens its picture in the [Texture suite](textures.md) |
 | Rename | F2 | Enter keeps the new name, Esc the old one |
 | Look at | F | turns the camera onto it |
 | Cut, Copy, Paste | Ctrl+X, C, V | a copied model gets a mesh of its own. Right-click a group to paste into it |
@@ -78,7 +85,7 @@ Right-click a thing on the shelf. The menu acts on it, or on everything selected
 see its material, the pictures on it and, in an imported level, the game's shaders.
 
 - Click a material or picture to open it in Surface. Right-click it for **Edit**. A picture from a file
-  is copied first, so the file stays as it is.
+  is copied first, so the file stays as it is. **Edit texture** opens a picture in the [Texture suite](textures.md).
 - Two linked squares mark a material or picture that several things share. Change it and all of
   them change.
 - Drag a material or picture onto another thing, on the shelf or in the view, to put it there too. An

@@ -2,18 +2,15 @@
 
 What odinray can do, what is new and what may come next.
 
-## New in 1.6.0
+## New in 1.7.0
 
-- The Library has the models and textures of UT99 and UT2004, and finds installed games by itself.
-- A picture can be the sky: one wide picture, a box of six, or a tile. It lights the scene, and goes into Quake II,
-  Quake III and OpenArena levels. A tile goes into Quake levels.
-- Things has a tree with every thing's materials and pictures. They can be dragged from one thing to another,
-  and pictures can be dropped on the ground and the sky.
-- Right-click a thing for **Edit**, which opens the right tool for it.
-- A pickup can be added with the game's own model of it.
-- Right-drag always turns the camera. Lifting a thing is now Shift+drag.
-- Metal shows its surroundings while you work, and the smoothing of a render keeps more detail.
-- Quake's super shotgun and Quake II's ammo appear in the game, and open levels have headroom.
+- The [Texture suite](textures.md): textures made of layers in a window of its own, live on the model, up to 1024 x 1024
+  pixels. It also packs atlases and edits Quake III shaders.
+- [Shape nodes](nodes.md): shapes made from connected nodes, with sliders, formulas and random values. A model
+  remembers its nodes.
+- Nodes and Textures have their own buttons in the top row.
+- Before a player is exported, odinray says which parts are too big for Quake III. **Optimize** splits them without
+  losing detail.
 
 ## What is there
 
@@ -21,6 +18,8 @@ What odinray can do, what is new and what may come next.
 |---|---|
 | Modeling | shapes, booleans, editing points, edges and faces, Build, terrain, a check for faults |
 | Looks | materials, patterns, pictures, tiles, painting on models |
+| Textures | layers, atlases and Quake III shaders, in the Texture suite |
+| Nodes | shapes from connected nodes, formulas and random values |
 | Animation | bones, weights, keys, Quake III players |
 | Rendering | a raytracer on the processor with soft shadows, glass, metal, skies and a cartoon look |
 | Files | OBJ, glTF, MDL, MD2 and MD3, both ways |

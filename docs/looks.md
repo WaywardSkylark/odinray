@@ -46,6 +46,8 @@ as PNG files beside the scene; the picture you started from is never changed.
 **Prelight** fills them with the scene's own light, the way early 3D games did. Only glTF files keep these
 colours.
 
+For textures made of layers, such as bricks, rust and scratches, use the [Texture suite](textures.md).
+
 ## Light
 
 ### Sun
