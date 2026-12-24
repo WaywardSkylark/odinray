@@ -620,3 +620,141 @@ a_listing_left_halfway_goes_on_next_time :: proc(t: ^testing.T) {
 	got := gi_list(at, keep)
 	testing.expectf(t, slice.equal(got, whole), "%v", got)
 }
+
+// A small level of one square floor, 32 units a side, with a texture of its own: as Quake keeps the
+// boxes of its health and ammo.
+@(private = "file")
+gi_box_level :: proc() -> []u8 {
+	f32s :: proc(b: ^[dynamic]u8, values: ..f32) { for v in values do q2_put_u32(b, transmute(u32)v) }
+	u16s :: proc(b: ^[dynamic]u8, values: ..int) { for v in values do append(b, u8(v), u8(v >> 8)) }
+	context.allocator = context.temp_allocator
+	lumps: [15][dynamic]u8
+	append(&lumps[0], 0)
+	q2_put_u32(&lumps[2], 1)
+	q2_put_u32(&lumps[2], 8)
+	name: [16]u8
+	copy(name[:], "med25")
+	append(&lumps[2], ..name[:])
+	for v in ([]u32{16, 16, 40, 296, 360, 376}) do q2_put_u32(&lumps[2], v)
+	for _ in 0 ..< 256 + 64 + 16 + 4 do append(&lumps[2], 20)
+	f32s(&lumps[3], 0, 0, 0, 32, 0, 0, 32, 32, 0, 0, 32, 0)
+	f32s(&lumps[6], 1, 0, 0, 0, 0, 1, 0, 0)
+	q2_put_u32(&lumps[6], 0)
+	q2_put_u32(&lumps[6], 0)
+	u16s(&lumps[7], 0, 0, 0, 0, 4, 0)   // plane, side, first edge (4 bytes), edges, texinfo
+	for _ in 0 ..< 8 do append(&lumps[7], 255)
+	u16s(&lumps[12], 0, 1, 1, 2, 2, 3, 3, 0)
+	for i in u32(0) ..< 4 do q2_put_u32(&lumps[13], i)
+	for _ in 0 ..< 15 do q2_put_u32(&lumps[14], 0)
+	q2_put_u32(&lumps[14], 1)
+	out: [dynamic]u8
+	q2_put_u32(&out, 29)
+	at := 4 + 15 * 8
+	for l in lumps {
+		q2_put_u32(&out, u32(at))
+		q2_put_u32(&out, u32(len(l)))
+		at += len(l)
+	}
+	for l in lumps do append(&out, ..l[:])
+	return out[:]
+}
+
+// Each game with one of its pickups' models, under the name the game gives it.
+@(private = "file")
+gi_item_games :: proc(t: ^testing.T, root: string) {
+	gi_write(t, fmt.tprintf("%s/q1/id1/pak0.pak", root), gi_pak({
+		{"gfx/palette.lmp", gi_palette()}, {"maps/b_bh25.bsp", gi_box_level()}, {"progs/g_nail.mdl", gi_model(t, "", quake.write_mdl)},
+	}))
+	gi_write(t, fmt.tprintf("%s/q2/baseq2/pak0.pak", root), gi_pak({
+		{"pics/colormap.pcx", gi_pcx()}, {"models/weapons/g_shotg/tris.md2", gi_model(t, "", quake.write_md2)},
+	}))
+	for sub in ([][2]string{{"q3", "baseq3"}, {"oa", "baseoa"}}) {
+		pk3 := quake3.build_pk3({{name = "models/weapons2/shotgun/shotgun.md3", data = gi_model(t, "", quake.write_md3)}})
+		defer delete(pk3)
+		gi_write(t, fmt.tprintf("%s/%s/%s/pak0.pk3", root, sub[0], sub[1]), pk3)
+	}
+	gi_unreal(t, fmt.tprintf("%s/ut2004", root), true)
+	mesh := up_new(UP_UT2004)
+	up_static_mesh(&mesh, "FlakCannonPickup", up_texture(&mesh, "Crate", 5, {{4, 4}}, 255))
+	gi_write(t, fmt.tprintf("%s/ut2004/StaticMeshes/WeaponStaticMesh.usx", root), up_bytes(&mesh))
+}
+
+@(test)
+an_item_brings_the_games_own_model :: proc(t: ^testing.T) {
+	root := gi_begin(t, "itemmodels")
+	defer gi_end()
+	gi_item_games(t, root)
+	Try :: struct { code: string, game: int, kind: scene.Item_Kind }
+	for try in ([]Try{{"q1", app.GAME_Q1, .Health}, {"q1", app.GAME_Q1, .Machine_Gun}, {"q2", app.GAME_Q2, .Shotgun}, {"q3", app.GAME_Q3, .Shotgun}, {"oa", app.GAME_OA, .Shotgun}, {"ut2004", app.GAME_UT2004, .Shotgun}}) {
+		games.set_folder(games.index_of(try.code), fmt.tprintf("%s/%s", root, try.code))
+		s: scene.Scene
+		defer scene.destroy(&s)
+		h: scene.History
+		defer scene.history_destroy(&h)
+		item := app.Game_Item{try.kind, app.item_game_name(try.game, try.kind)}
+		id, why := app.add_item_as(&s, &h, try.game, item, {3, 0.5, -2}, .Both)
+		if !testing.expectf(t, why == "", "%s %s: %s", try.code, item.name, why) do continue
+		both := scene.find_node(&s, id)
+		_, is_group := both.kind.(scene.Group)
+		testing.expectf(t, is_group && both.name == item.name, "%s: one thing named %s", try.code, both.name)
+		pickup, model: ^scene.Node
+		for &n in s.nodes do if n.parent == id {
+			if _, is_item := n.kind.(scene.Item); is_item do pickup = &n
+			else do model = &n
+		}
+		if !testing.expectf(t, pickup != nil && model != nil, "%s: the pickup and its model", try.code) do continue
+		ref := model.kind.(scene.Shape).(scene.Mesh_Ref)
+		m := scene.find_mesh(&s, ref.mesh)
+		testing.expectf(t, games.is_ref(m.source) && !m.stand_in && m.library == "", "%s: kept by its name in the game: %s", try.code, m.source)
+
+		// it stands on the floor under the pickup, and goes where the pickup goes
+		scene.find_node(&s, id).xform.position += {10, 0, 0}
+		lo, hi := scene.Vec3(1e9), scene.Vec3(-1e9)
+		place := scene.node_world_xform(&s, model)
+		for p in m.positions do for k in 0 ..< 3 {
+			lo[k], hi[k] = min(lo[k], (place.position + p * place.scale)[k]), max(hi[k], (place.position + p * place.scale)[k])
+		}
+		at := scene.node_world_xform(&s, pickup).position
+		testing.expectf(t, abs(at.x - 13) < 1e-3 && abs((lo.x + hi.x) / 2 - 13) < 1e-3 && abs((lo.z + hi.z) / 2 + 2) < 1e-3 && abs(lo.y) < 1e-3,
+			"%s: pickup at %v, model from %v to %v", try.code, at, lo, hi)
+
+		// the level has the pickup alone: the game draws its model
+		lvl := levels.describe_scene(&s)
+		defer levels.destroy_level(&lvl)
+		testing.expectf(t, len(lvl.items) == 1 && len(lvl.props) == 0 && len(lvl.solids) == 0, "%s: %d items, %d models, %d solids", try.code, len(lvl.items), len(lvl.props), len(lvl.solids))
+
+		testing.expect(t, scene.undo(&s, &h))
+		for n in s.nodes do testing.expectf(t, n.hidden, "%s: one undo takes %s away", try.code, n.name)
+
+		// the model by itself is a thing of the level
+		alone, _ := app.add_item_as(&s, &h, try.game, item, {0, 0.5, 0}, .Model)
+		shape, is_shape := scene.find_node(&s, alone).kind.(scene.Shape)
+		_, is_mesh := shape.(scene.Mesh_Ref)
+		testing.expectf(t, is_shape && is_mesh && scene.find_node(&s, alone).game_surface == .Solid, "%s: only the model", try.code)
+	}
+	// Quake's box has its own texture
+	box, ok, why := meshio.game_model_read(texture.GAME_FILE + "q1,maps/b_bh25.bsp")
+	defer scene.mesh_destroy(&box)
+	testing.expectf(t, ok && len(box.group_images) == 1 && box.group_images[0] == texture.GAME_FILE + "q1,maps/b_bh25.bsp#med25", "%s %v", why, box.group_images)
+	if ok {
+		tex, read, wrong := texture.texture_load(box.group_images[0])
+		testing.expectf(t, read && tex.width == 16, "%s", wrong)
+	}
+}
+
+// Without the game's folder, or for a game whose models can't be read, the pickup is added and it says why.
+@(test)
+an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
+	gi_begin(t, "itemalone")
+	defer gi_end()
+	for as in ([]app.Item_As{.Model, .Both}) do for game in ([]int{app.GAME_Q3, app.GAME_UT99}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		h: scene.History
+		defer scene.history_destroy(&h)
+		id, why := app.add_item_as(&s, &h, game, {.Shotgun, "Gun"}, {1, 0.5, 1}, as)
+		_, is_item := scene.find_node(&s, id).kind.(scene.Item)
+		testing.expectf(t, is_item && len(s.nodes) == 1 && h.at == 1, "only the pickup, in one step")
+		testing.expectf(t, strings.contains(why, "folder isn't set" if game == app.GAME_Q3 else "knows no"), "it says why: %s", why)
+	}
+}

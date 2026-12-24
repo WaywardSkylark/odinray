@@ -483,7 +483,6 @@ library_own :: proc(m: ^scene.Mesh, from: string) {
 
 // Put the things of one scene into another, standing on `at` and as one group when there are
 // several: one undo step. The ground is left out where there is one already.
-@(private = "file")
 library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name: string, at: maths.Vec3) -> scene.Node_ID {
 	is_ground :: proc(n: scene.Node) -> bool {
 		shape, _ := n.kind.(scene.Shape)
