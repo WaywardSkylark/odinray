@@ -65,6 +65,8 @@ Library :: struct {
 	tab:         int,    // the tool it was opened from: another one leaves it
 	items:       [dynamic]Library_Item,
 	categories:  [dynamic]string,   // "All" first
+	timed, reading: int,            // the game being read, and the last one that was said to take long, from 1
+	began:       time.Time,
 	category:    int,
 	dirs:        [dynamic]Library_Dir,   // every folder found, in the order they are listed
 	dir_at:      int,
@@ -119,7 +121,7 @@ library_forget :: proc() {
 	}
 	games.list_stop()
 	library.listing, library.listed, library.dir_at = false, false, 0
-	library.game, library.game_step = 0, 0
+	library.game, library.game_step, library.timed, library.reading = 0, 0, 0, 0
 	for i in library.items {
 		delete(i.path)
 		delete(i.name)
@@ -218,15 +220,25 @@ library_list :: proc(budget := LIBRARY_LIST_TIME) -> bool {
 		}
 		if time.since(start) > budget do return true
 	}
+	if library.timed != library.game + 1 do library.timed, library.began = library.game + 1, start
+	else if library.reading != library.timed && library.game < len(games.CORES) && time.since(library.began) > 2 * time.Second {
+		library.reading = library.timed
+		library_say("Reading what %s has. The first time can take minutes on a slow disk; go on working meanwhile.", games.CORES[library.game].name)
+	}
+	if library.game == 0 && library.game_step == 0 && len(library.categories) == 0 do library_sort()   // the folders' own things can be narrowed already
 	for library.game < len(games.CORES) {
 		keep := "" if folds_settings_path == "" else fmt.tprintf("%s/lists", filepath.dir(folds_settings_path))
 		if library.game_step == 0 && !games.list_ready(library.game, keep) do return false
 		done := games.list(library.game, library.game_step, library_found_in_game, nil, keep)
 		library.game_step += 1
-		if done do library.game, library.game_step = library.game + 1, 0
+		if done {
+			if games.folder_of(library.game) != "" do library_sort()   // each game shows when it is read, not after the last one
+			library.game, library.game_step = library.game + 1, 0
+		}
 		if time.since(start) > budget do return true
 	}
-	library_sort()
+	if library.reading != 0 do library_say("The games' models and pictures are all in the list now")
+	library.reading = 0
 	library.listed = true
 	return true
 }
@@ -300,6 +312,10 @@ library_sort :: proc() {
 	slice.sort_by(library.items[:], proc(a, b: Library_Item) -> bool {
 		return a.key < b.key if a.key != b.key else a.path < b.path
 	})
+	chosen := ""
+	if library.category > 0 && library.category < len(library.categories) do chosen = strings.clone(library.categories[library.category], context.temp_allocator)
+	for c in library.categories do delete(c)
+	clear(&library.categories)
 	names := make(map[string]bool, context.temp_allocator)
 	append(&library.categories, strings.clone("All"))
 	for i in library.items do if !names[i.category] {
@@ -307,7 +323,10 @@ library_sort :: proc() {
 		append(&library.categories, strings.clone(i.category))
 	}
 	slice.sort(library.categories[1:])
-	library.category = min(library.category, len(library.categories) - 1)
+	if chosen != "" {
+		library.category = 0
+		for c, i in library.categories do if c == chosen do library.category = i
+	}
 }
 
 // The items to show, by index: those of the category whose name or folder has the searched text.
