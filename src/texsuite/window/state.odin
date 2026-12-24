@@ -3,6 +3,7 @@
 package suitewindow
 
 import "core:slice"
+import "core:time"
 import "src:texsuite"
 import "src:ui"
 
@@ -120,37 +121,19 @@ UNSAVED_SAVE_RECT := ui.Rect{270, 306, 132, 26}
 UNSAVED_DONT_SAVE_RECT := ui.Rect{414, 306, 132, 26}
 UNSAVED_CANCEL_RECT := ui.Rect{558, 306, 132, 26}
 
-NEW_WIDTH_16_RECT := ui.Rect{264, 194, 80, 22}
-NEW_WIDTH_32_RECT := ui.Rect{352, 194, 80, 22}
-NEW_WIDTH_64_RECT := ui.Rect{440, 194, 80, 22}
-NEW_WIDTH_128_RECT := ui.Rect{528, 194, 80, 22}
-NEW_WIDTH_256_RECT := ui.Rect{616, 194, 80, 22}
-NEW_WIDTH_RECTS := [5]ui.Rect{
-	NEW_WIDTH_16_RECT,
-	NEW_WIDTH_32_RECT,
-	NEW_WIDTH_64_RECT,
-	NEW_WIDTH_128_RECT,
-	NEW_WIDTH_256_RECT,
-}
+NEW_SIZES := [7]int{16, 32, 64, 128, 256, 512, 1024}
+NEW_SIZE_LABELS := [7]string{"16", "32", "64", "128", "256", "512", "1024"}
+NEW_WIDTH_RECTS := size_rects(194)
+NEW_HEIGHT_RECTS := size_rects(242)
 
-NEW_HEIGHT_16_RECT := ui.Rect{264, 242, 80, 22}
-NEW_HEIGHT_32_RECT := ui.Rect{352, 242, 80, 22}
-NEW_HEIGHT_64_RECT := ui.Rect{440, 242, 80, 22}
-NEW_HEIGHT_128_RECT := ui.Rect{528, 242, 80, 22}
-NEW_HEIGHT_256_RECT := ui.Rect{616, 242, 80, 22}
-NEW_HEIGHT_RECTS := [5]ui.Rect{
-	NEW_HEIGHT_16_RECT,
-	NEW_HEIGHT_32_RECT,
-	NEW_HEIGHT_64_RECT,
-	NEW_HEIGHT_128_RECT,
-	NEW_HEIGHT_256_RECT,
+@(private)
+size_rects :: proc "contextless" (y: int) -> (r: [7]ui.Rect) {
+	for i in 0 ..< len(r) do r[i] = {264 + i * 62, y, 60, 22}
+	return
 }
 
 NEW_MODAL_CREATE_RECT := ui.Rect{448, 292, 120, 24}
 NEW_MODAL_CANCEL_RECT := ui.Rect{576, 292, 120, 24}
-
-NEW_SIZES := [5]int{16, 32, 64, 128, 256}
-NEW_SIZE_LABELS := [5]string{"16", "32", "64", "128", "256"}
 
 // Mode switch rects (all three modes, right end of the top bar).
 TOP_TEXTURE_MODE_RECT := ui.Rect{748, 4, 72, 22}
@@ -386,8 +369,8 @@ State :: struct {
 	layer_scroll:        int,
 	palette_scroll:      int,
 	// Cached rendered composite and preview tile.
-	cached:              []u8,
-	cached_w, cached_h:  int,
+	renderer:            texsuite.Renderer,
+	cached:              []u8,   // the renderer's picture
 	preview:             []u8,
 	cache_valid:         bool,
 	// UI contexts.
@@ -501,8 +484,8 @@ State :: struct {
 	export_base_len:     int,
 	export_folder_buf:   [EXPORT_FOLDER_CAP]u8,
 	export_folder_len:   int,
-	export_sizes_on:     [5]bool,
-	pending_export_sizes: [5]int,
+	export_sizes_on:     [6]bool,
+	pending_export_sizes: [6]int,
 	pending_export_count: int,
 	// Native dialog request bookkeeping.
 	dialog_serial:       u64,
@@ -670,8 +653,8 @@ DEFAULT_PALETTE := [16][3]u8{
 	{132, 86, 58},
 }
 
-EXPORT_SIZE_VALUES := [5]int{32, 64, 128, 256, 512}
-EXPORT_SIZE_LABELS := [5]string{"32", "64", "128", "256", "512"}
+EXPORT_SIZE_VALUES := [6]int{32, 64, 128, 256, 512, 1024}
+EXPORT_SIZE_LABELS := [6]string{"32", "64", "128", "256", "512", "1024"}
 
 KIND_NAMES := [9]string{
 	"Flat colour",
@@ -830,7 +813,7 @@ rgb_u32 :: proc(c: [3]u8) -> u32 {
 // Document and view helpers.
 
 doc_equal :: proc(a, b: ^texsuite.Document) -> bool {
-	if a.width != b.width || a.height != b.height || a.seed != b.seed || a.use_palette != b.use_palette do return false
+	if a.width != b.width || a.height != b.height || a.seed != b.seed || a.use_palette != b.use_palette || a.see_through != b.see_through do return false
 	if len(a.palette) != len(b.palette) do return false
 	for i in 0 ..< len(a.palette) do if a.palette[i] != b.palette[i] do return false
 	if len(a.layers) != len(b.layers) do return false
@@ -847,16 +830,37 @@ doc_equal :: proc(a, b: ^texsuite.Document) -> bool {
 		if la.detail_spacing != lb.detail_spacing || la.detail_count != lb.detail_count do return false
 		if la.detail_depth != lb.detail_depth do return false
 		if la.seed_offset != lb.seed_offset do return false
-		if len(la.pixels) != len(lb.pixels) do return false
-		for j in 0 ..< len(la.pixels) do if la.pixels[j] != lb.pixels[j] do return false
+		if !slice.equal(la.pixels, lb.pixels) do return false
 	}
 	return true
 }
 
+// The zoom is a whole number of screen pixels to one of the texture, or below 1x, as a negative
+// number, of texture pixels to one of the screen: -2 is 1/2, -4 is 1/4.
+MAX_ZOOM :: 16
+
+zoom_step :: proc(zoom: int, larger: bool) -> int {
+	if larger do return zoom / 2 if zoom < -2 else 1 if zoom < 0 else min(zoom + 1, MAX_ZOOM)
+	return -4 if zoom < 0 else -2 if zoom == 1 else zoom - 1
+}
+
 fit_zoom :: proc(doc_w, doc_h: int) -> int {
 	if doc_w <= 0 || doc_h <= 0 do return 1
-	z := min(CANVAS_W / doc_w, CANVAS_H / doc_h)
-	return clamp(z, 1, 16)
+	if z := min(CANVAS_W / doc_w, CANVAS_H / doc_h); z >= 1 do return min(z, MAX_ZOOM)
+	return -2 if doc_w <= CANVAS_W * 2 && doc_h <= CANVAS_H * 2 else -4
+}
+
+// How long a side of the texture is on the screen.
+zoomed :: proc(size, zoom: int) -> int {
+	return size * zoom if zoom > 0 else (size - zoom - 1) / -zoom
+}
+
+// The texture pixel shown at a place on the screen, counted from the texture's edge. Below 1x it is
+// the middle one of those shown there. Places beside the texture go on counting: painting wraps.
+canvas_pixel :: proc(at, size, zoom: int) -> int {
+	if zoom > 0 do return floor_div(at, zoom)
+	px := at * -zoom - zoom / 2
+	return min(px, size - 1) if at >= 0 && at < zoomed(size, zoom) else px
 }
 
 fit_view :: proc(s: ^State) {
@@ -866,10 +870,8 @@ fit_view :: proc(s: ^State) {
 }
 
 canvas_origin :: proc(s: ^State) -> (ox, oy: int) {
-	dw := s.doc.width * s.zoom
-	dh := s.doc.height * s.zoom
-	ox = CANVAS_X + (CANVAS_W - dw) / 2 + s.pan_x
-	oy = CANVAS_Y + (CANVAS_H - dh) / 2 + s.pan_y
+	ox = CANVAS_X + (CANVAS_W - zoomed(s.doc.width, s.zoom)) / 2 + s.pan_x
+	oy = CANVAS_Y + (CANVAS_H - zoomed(s.doc.height, s.zoom)) / 2 + s.pan_y
 	return
 }
 
@@ -893,24 +895,40 @@ doc_changed :: proc(s: ^State) {
 	s.dirty = true
 }
 
+// A larger picture is redrawn a part each frame, so that the window keeps answering: what does not
+// fit goes on in the next frame, with the settings as they are then.
+DRAW_WHOLE_PIXELS :: 256 * 256
+DRAW_BUDGET :: 15 * time.Millisecond
+
+draws_whole :: proc(s: ^State) -> bool {
+	return s.doc.width * s.doc.height <= DRAW_WHOLE_PIXELS
+}
+
+// Finishes the picture, however long it takes.
 ensure_cache :: proc(s: ^State) {
-	if s.cache_valid do return
-	if s.doc.width < 1 || s.doc.height < 1 do return
-	need := s.doc.width * s.doc.height * 4
-	fresh := make([]u8, need)
-	texsuite.render_into(&s.doc, fresh)
-	same_size := s.cached_w == s.doc.width && s.cached_h == s.doc.height
-	if !same_size || !slice.equal(s.cached, fresh) do s.picture_version += 1
-	delete(s.cached)
-	s.cached, s.cached_w, s.cached_h = fresh, s.doc.width, s.doc.height
-	if s.preview != nil {
-		delete(s.preview)
-		s.preview = nil
+	update_cache(s, 0)
+}
+
+// Goes on with the picture for one frame; says whether it is finished.
+draw_cache :: proc(s: ^State) -> bool {
+	update_cache(s, 0 if draws_whole(s) else DRAW_BUDGET)
+	return s.cache_valid
+}
+
+@(private)
+update_cache :: proc(s: ^State, budget: time.Duration) {
+	if s.cache_valid || s.doc.width < 1 || s.doc.height < 1 do return
+	s.cache_valid = texsuite.render_update(&s.renderer, &s.doc, s.doc.width, s.doc.height, budget)
+	s.cached = s.renderer.out
+	if s.cache_valid && s.renderer.changed {
+		s.renderer.changed = false
+		s.picture_version += 1
 	}
-	if tile, ok := texsuite.resample_nearest(s.cached[:need], s.doc.width, s.doc.height, PREVIEW_TILE, PREVIEW_TILE); ok {
+	delete(s.preview)
+	s.preview = nil
+	if tile, ok := texsuite.resample_nearest(s.cached, s.doc.width, s.doc.height, PREVIEW_TILE, PREVIEW_TILE); ok {
 		s.preview = tile
 	}
-	s.cache_valid = true
 }
 
 invalidate_atlas_pack :: proc(s: ^State) {
@@ -1075,7 +1093,7 @@ state_init :: proc() -> State {
 	s.pan_x, s.pan_y = 0, 0
 	s.export_base_len = copy_text(s.export_base_buf[:], "texture")
 	s.export_folder_len = copy_text(s.export_folder_buf[:], "exports")
-	s.export_sizes_on = [5]bool{false, true, true, false, false}
+	s.export_sizes_on = [6]bool{false, true, true, false, false, false}
 	s.ctx = ui.Context{}
 	s.modal_ctx = ui.Context{}
 	s.new_width_choice = texsuite.DEFAULT_TEXTURE_SIZE
@@ -1154,7 +1172,7 @@ state_destroy :: proc(s: ^State) {
 	texsuite.history_destroy(&s.history)
 	texsuite.doc_destroy(&s.saved_doc)
 	texsuite.doc_destroy(&s.pending_picture)
-	if s.cached != nil do delete(s.cached)
+	texsuite.renderer_destroy(&s.renderer)
 	if s.preview != nil do delete(s.preview)
 	s.cached = nil
 	s.preview = nil

@@ -282,8 +282,7 @@ shader_rebuild_missing :: proc(s: ^State) {
 }
 
 shader_sync_open_texture :: proc(s: ^State) -> bool {
-	if s.shader_open_synced do return false
-	ensure_cache(s)
+	if s.shader_open_synced || !draw_cache(s) do return false
 	texsuite.shader_preview_set_open(&s.shader_preview, s.cached, s.doc.width, s.doc.height)
 	s.shader_open_synced = true
 	s.shader_preview_dirty = true
@@ -331,7 +330,7 @@ shader_update_preview_time :: proc(s: ^State, now: f32) {
 
 needs_redraw :: proc(s: ^State) -> bool {
 	if s == nil do return false
-	if s.host_changed do return true
+	if s.host_changed || (!s.cache_valid && !draws_whole(s)) do return true
 	// A tooltip shows after a delay with the pointer still: draw until that frame is out.
 	c := &s.ctx if s.modal == .None else &s.modal_ctx
 	if c.tooltip_rect.w > 0 && c.time - c.tooltip_start < ui.TOOLTIP_DELAY do return true

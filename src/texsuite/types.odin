@@ -29,7 +29,7 @@ Blend_Mode :: enum {
 }
 
 MIN_TEXTURE_SIZE :: 1
-MAX_TEXTURE_SIZE :: 256
+MAX_TEXTURE_SIZE :: 1024
 DEFAULT_TEXTURE_SIZE :: 64
 MAX_LAYERS :: 16
 MAX_PALETTE :: 256
@@ -70,4 +70,5 @@ Document :: struct {
 	layers:      [dynamic]Layer,
 	palette:     [dynamic][3]u8,
 	use_palette: bool,
+	see_through: bool, // the picture starts empty, not black, and keeps its alpha
 }

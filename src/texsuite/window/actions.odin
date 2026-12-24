@@ -823,9 +823,9 @@ save_palette_to :: proc(s: ^State, path: string, overwrite: bool) {
 // ---------------------------------------------------------------------------
 // Export.
 
-export_sizes_selected :: proc(s: ^State, out: ^[5]int) -> int {
+export_sizes_selected :: proc(s: ^State, out: ^[6]int) -> int {
 	n := 0
-	for i in 0 ..< 5 {
+	for i in 0 ..< len(EXPORT_SIZE_VALUES) {
 		if s.export_sizes_on[i] {
 			out[n] = EXPORT_SIZE_VALUES[i]
 			n += 1
@@ -841,7 +841,7 @@ export_success_status :: proc(s: ^State, folder: string, file_count: int) {
 }
 
 try_export :: proc(s: ^State) {
-	sizes: [5]int
+	sizes: [6]int
 	n := export_sizes_selected(s, &sizes)
 	if n == 0 {
 		set_status(s, "Pick at least one size")
@@ -869,10 +869,10 @@ try_export :: proc(s: ^State) {
 }
 
 replace_export :: proc(s: ^State) {
-	sizes: [5]int
+	sizes: [6]int
 	n := s.pending_export_count
 	if n < 0 do n = 0
-	if n > 5 do n = 5
+	n = min(n, len(EXPORT_SIZE_VALUES))
 	for i in 0 ..< n do sizes[i] = s.pending_export_sizes[i]
 	base := export_base_string(s)
 	folder := export_folder_string(s)

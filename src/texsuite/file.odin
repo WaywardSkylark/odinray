@@ -300,6 +300,7 @@ save_doc :: proc(doc: ^Document, path: string, overwrite := false) -> (ok: bool,
 	fmt.sbprintf(&b, "seed %d\n", doc.seed)
 	use_pal := 1 if doc.use_palette else 0
 	fmt.sbprintf(&b, "use_palette %d\n", use_pal)
+	if doc.see_through do strings.write_string(&b, "see_through 1\n")
 	fmt.sbprintf(&b, "palette_count %d\n", len(doc.palette))
 	for colour in doc.palette {
 		fmt.sbprintf(&b, "palette %d %d %d\n", colour[0], colour[1], colour[2])
@@ -434,6 +435,17 @@ load_doc_impl :: proc(path: string) -> (doc: Document, ok: bool, message: string
 		message = "the document file has a bad flag"
 		return
 	}
+	see_through := 0   // only written when it is on: older files do not have it
+	if key, _ := peek_next_key(&r); key == "see_through" {
+		if !reader_int(&r, "see_through", &see_through) {
+			message = r.message
+			return
+		}
+		if see_through != 0 && see_through != 1 {
+			message = "the document file has a bad flag"
+			return
+		}
+	}
 	palette_count := 0
 	if !reader_int(&r, "palette_count", &palette_count) {
 		message = r.message
@@ -451,6 +463,7 @@ load_doc_impl :: proc(path: string) -> (doc: Document, ok: bool, message: string
 	doc.height = height
 	doc.seed = seed
 	doc.use_palette = use_pal == 1
+	doc.see_through = see_through == 1
 	if palette_count > 0 {
 		doc.palette = make([dynamic][3]u8, 0, palette_count)
 	}

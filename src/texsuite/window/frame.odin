@@ -185,6 +185,7 @@ draw_ui :: proc(s: ^State, c: ^ui.Context, input: ^Input) {
 		draw_shader_center_panel(s, c)
 		draw_shader_right_panel(s, c)
 	}
+	if s.mode != .Texture do draw_cache(s) // the canvas does it there
 	draw_status_bar(s, c)
 }
 
@@ -705,10 +706,10 @@ draw_center_panel :: proc(s: ^State, c: ^ui.Context, input: ^Input) {
 	ui.tooltip(c, 560, 62, 124, 22, "Brush size (1 to 16)")
 
 	// Zoom row.
-	if ui.button(c, ID_ZOOM_OUT, 252, 88, 66, 22, "Zoom -") do s.zoom = clamp(s.zoom - 1, 1, 16)
-	if ui.button(c, ID_ZOOM_IN, 322, 88, 66, 22, "Zoom +") do s.zoom = clamp(s.zoom + 1, 1, 16)
+	if ui.button(c, ID_ZOOM_OUT, 252, 88, 66, 22, "Zoom -") do s.zoom = zoom_step(s.zoom, false)
+	if ui.button(c, ID_ZOOM_IN, 322, 88, 66, 22, "Zoom +") do s.zoom = zoom_step(s.zoom, true)
 	if ui.button(c, ID_ZOOM_FIT, 392, 88, 50, 22, "Fit") do fit_view(s)
-	zoom_text := fmt.tprintf("Zoom %dx", s.zoom)
+	zoom_text := fmt.tprintf("Zoom %dx", s.zoom) if s.zoom > 0 else fmt.tprintf("Zoom 1/%d", -s.zoom)
 	ui.label(c, 450, 88 + (22 - ui.GLYPH_H) / 2, zoom_text, false)
 
 	process_canvas_input(s, input, c)
@@ -847,9 +848,9 @@ process_canvas_input :: proc(s: ^State, input: ^Input, c: ^ui.Context) {
 
 	if ui.inside(canvas, mx, my) && !menu && input.wheel != 0 && !s.pan_drag && !s.stroke_active {
 		if input.wheel > 0 {
-			s.zoom = clamp(s.zoom + 1, 1, 16)
+			s.zoom = zoom_step(s.zoom, true)
 		} else if input.wheel < 0 {
-			s.zoom = clamp(s.zoom - 1, 1, 16)
+			s.zoom = zoom_step(s.zoom, false)
 		}
 	}
 
@@ -875,8 +876,8 @@ process_canvas_input :: proc(s: ^State, input: ^Input, c: ^ui.Context) {
 
 	if s.stroke_active {
 		if s.stroke_layer >= 0 && s.stroke_layer < len(s.doc.layers) && s.doc.layers[s.stroke_layer].kind == .Paint {
-			px := floor_div(mx - ox, s.zoom)
-			py := floor_div(my - oy, s.zoom)
+			px := canvas_pixel(mx - ox, s.doc.width, s.zoom)
+			py := canvas_pixel(my - oy, s.doc.height, s.zoom)
 			if (input.held || input.released) && (px != s.stroke_last_x || py != s.stroke_last_y) {
 				paint_line(s, s.stroke_layer, s.stroke_last_x, s.stroke_last_y, px, py, s.stroke_erase)
 				s.stroke_last_x = px
@@ -884,8 +885,8 @@ process_canvas_input :: proc(s: ^State, input: ^Input, c: ^ui.Context) {
 			}
 		}
 	} else if !menu && input.pressed && ui.inside(canvas, mx, my) {
-		px := floor_div(mx - ox, s.zoom)
-		py := floor_div(my - oy, s.zoom)
+		px := canvas_pixel(mx - ox, s.doc.width, s.zoom)
+		py := canvas_pixel(my - oy, s.doc.height, s.zoom)
 		switch s.tool {
 		case .Brush, .Eraser:
 			begin_paint_stroke(s, c, px, py)
@@ -902,28 +903,50 @@ process_canvas_input :: proc(s: ^State, input: ^Input, c: ^ui.Context) {
 	}
 }
 
+// An RGBA pixel as the window shows it at x, y: over grey squares where it can be seen through.
+shown_colour :: proc(p: []u8, x, y: int) -> u32 {
+	if p[3] == 255 do return u32(p[0]) << 16 | u32(p[1]) << 8 | u32(p[2])
+	back := 0x99 if (x / 8 + y / 8) % 2 == 0 else 0x66
+	a := int(p[3])
+	mix :: proc(v: u8, back, a: int) -> u32 { return u32((int(v) * a + back * (255 - a) + 127) / 255) }
+	return mix(p[0], back, a) << 16 | mix(p[1], back, a) << 8 | mix(p[2], back, a)
+}
+
+// The middle colour of a square of pixels, for a zoom below 1x.
+shown_block :: proc(pixels: []u8, w, h, x0, y0, side, x, y: int) -> u32 {
+	sum: [4]int
+	n := 0
+	for py in y0 ..< min(y0 + side, h) do for px in x0 ..< min(x0 + side, w) {
+		p := pixels[(py * w + px) * 4:][:4]
+		a := int(p[3])
+		sum += {int(p[0]) * a, int(p[1]) * a, int(p[2]) * a, a}
+		n += 1
+	}
+	if sum[3] == 0 || n == 0 do return shown_colour({0, 0, 0, 0}, x, y)
+	half := sum[3] / 2
+	return shown_colour({u8((sum[0] + half) / sum[3]), u8((sum[1] + half) / sum[3]), u8((sum[2] + half) / sum[3]), u8((sum[3] + n / 2) / n)}, x, y)
+}
+
 draw_canvas :: proc(s: ^State, c: ^ui.Context) {
 	view := ui.viewport(c)
 	canvas := ui.Rect{CANVAS_X, CANVAS_Y, CANVAS_W, CANVAS_H}
 	ui.draw_bevel(c, view, canvas, ui.COLORS.bevel_dark, false)
-	ensure_cache(s)
+	draw_cache(s)
 
 	tw, th := s.doc.width, s.doc.height
 	z := s.zoom
-	if z < 1 do z = 1
 	ox, oy := canvas_origin(s)
-	tex := ui.Rect{ox, oy, tw * z, th * z}
+	tex := ui.Rect{ox, oy, zoomed(tw, z), zoomed(th, z)}
 	vis := ui.intersect(canvas, tex)
 	fb := c.framebuffer
 	if vis.w > 0 && vis.h > 0 && len(s.cached) >= tw * th * 4 && len(fb) >= c.w * c.h {
 		for py in vis.y ..< vis.y + vis.h {
-			ty := (py - oy) / z
-			src_row := ty * tw
-			dst_row := py * c.w
 			for px in vis.x ..< vis.x + vis.w {
-				tx := (px - ox) / z
-				si := (src_row + tx) * 4
-				fb[dst_row + px] = u32(s.cached[si]) << 16 | u32(s.cached[si + 1]) << 8 | u32(s.cached[si + 2])
+				if z > 0 {
+					fb[py * c.w + px] = shown_colour(s.cached[(((py - oy) / z) * tw + (px - ox) / z) * 4:], px, py)
+				} else {
+					fb[py * c.w + px] = shown_block(s.cached, tw, th, (px - ox) * -z, (py - oy) * -z, -z, px, py)
+				}
 			}
 		}
 		if z >= 8 {
@@ -946,7 +969,7 @@ draw_canvas :: proc(s: ^State, c: ^ui.Context) {
 		}
 	}
 
-	if s.modal == .None && !ui.menu_held(c) && ui.inside(canvas, c.pointer.x, c.pointer.y) {
+	if s.modal == .None && z > 0 && !ui.menu_held(c) && ui.inside(canvas, c.pointer.x, c.pointer.y) {
 		hx := floor_div(c.pointer.x - ox, z)
 		hy := floor_div(c.pointer.y - oy, z)
 		if hx >= 0 && hx < tw && hy >= 0 && hy < th {
@@ -978,14 +1001,13 @@ blit_preview_tile :: proc(c: ^ui.Context, dx, dy, tile_w: int, tile: []u8) {
 			px := dx + x
 			if px < 0 || px >= c.w do continue
 			si := (y * tile_w + x) * 4
-			fb[py * c.w + px] = u32(tile[si]) << 16 | u32(tile[si + 1]) << 8 | u32(tile[si + 2])
+			fb[py * c.w + px] = shown_colour(tile[si:], px, py)
 		}
 	}
 }
 
 draw_preview_panel :: proc(s: ^State, c: ^ui.Context) {
 	ui.panel(c, RIGHT_X, RIGHT_Y, RIGHT_W, RIGHT_PREVIEW_H, "3 x 3 preview")
-	ensure_cache(s)
 	px := RIGHT_X + (RIGHT_W - PREVIEW_SIZE) / 2
 	py := RIGHT_PREVIEW_Y
 	view := ui.viewport(c)
@@ -1198,10 +1220,10 @@ draw_export_modal :: proc(s: ^State, c: ^ui.Context, input: ^Input) -> Modal_Ui_
 	ui.panel(c, MODAL_X, MODAL_Y, MODAL_W, MODAL_H, "Export PNG and TGA")
 	x0 := MODAL_X + 14
 	ui.label(c, x0, 180, "Sizes", true)
-	for i in 0 ..< 5 {
-		tx := x0 + i * 88
+	for i in 0 ..< len(EXPORT_SIZE_VALUES) {
+		tx := x0 + i * 73
 		on := s.export_sizes_on[i]
-		new_on := ui.toggle(c, ID_EXP_SIZE_BASE + i, tx, 194, 80, 22, EXPORT_SIZE_LABELS[i], on)
+		new_on := ui.toggle(c, ID_EXP_SIZE_BASE + i, tx, 194, 67, 22, EXPORT_SIZE_LABELS[i], on)
 		if new_on != on do s.export_sizes_on[i] = new_on
 	}
 	ui.label(c, x0, 237, "Base name", false)

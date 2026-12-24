@@ -215,7 +215,7 @@ window_export_writes_files_and_asks_on_conflicts :: proc(t: ^testing.T) {
 	defer suite_temp_cleanup(dir)
 	copy(s.export_folder_buf[:], transmute([]u8)dir)
 	s.export_folder_len = len(dir)
-	s.export_sizes_on = [5]bool{false, true, false, false, false}   // 64 only
+	s.export_sizes_on = [6]bool{false, true, false, false, false, false}   // 64 only
 
 	png_path := fmt.aprintf("%s/texture-64x64.png", dir)
 	defer delete(png_path)
@@ -546,7 +546,7 @@ window_new_dirty_flow_asymmetric_create_and_export :: proc(t: ^testing.T) {
 	defer suite_temp_cleanup(export_dir)
 	copy(s.export_folder_buf[:], transmute([]u8)export_dir)
 	s.export_folder_len = len(export_dir)
-	s.export_sizes_on = [5]bool{false, true, false, false, false}   // 64 only
+	s.export_sizes_on = [6]bool{false, true, false, false, false, false}   // 64 only
 
 	_ = app_click_rect(&s, fb, suitewindow.TOP_EXPORT_RECT)
 	testing.expectf(t, s.modal == .Export, "Export button opened %v", s.modal)

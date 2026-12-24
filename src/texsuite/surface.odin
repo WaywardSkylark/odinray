@@ -2,6 +2,7 @@
 package texsuite
 
 import "core:math"
+import "core:slice"
 
 @(private)
 SURFACE_TAU :: f32(6.2831853071795864769)
@@ -183,82 +184,101 @@ stamp_line :: proc(mask: []f32, w, h: int, x0, y0, x1, y1, half_w: f32) {
 	}
 }
 
+// The blurs work on whole numbers from 0 to EDGE_STEPS, which a f32 adds up exactly: a change then
+// reaches no further than the blur does, where rounding would carry on along the picture.
 @(private)
-box_blur_h_wrapped :: proc(src, dst: []f32, w, h, r: int) {
-	if w <= 0 || h <= 0 || len(src) < w * h || len(dst) < w * h do return
-	if r <= 0 {
-		copy(dst[:w*h], src[:w*h])
-		return
-	}
+EDGE_STEPS :: 4096
+
+@(private)
+whole_part :: #force_inline proc "contextless" (v: f32) -> f32 {
+	return f32(i32(v + 0.5))
+}
+
+// A box blur along the rows marked in rows. Marks the columns where the result came out different.
+@(private)
+box_blur_rows :: proc(src, dst: []f32, w, h, r: int, rows, columns: []bool) {
 	inv := f32(1) / f32(2 * r + 1)
 	for y in 0 ..< h {
-		row := y * w
+		if !rows[y] do continue
+		from, to := src[y * w:][:w], dst[y * w:][:w]
 		sum := f32(0)
-		for k in -r ..= r {
-			sum += src[row + wrap_index(k, w)]
-		}
-		dst[row] = sum * inv
-		for x in 1 ..< w {
-			sum += src[row + wrap_index(x + r, w)] - src[row + wrap_index(x - r - 1, w)]
-			if sum < 0 do sum = 0
-			dst[row + x] = sum * inv
+		for k in -r ..= r do sum += from[wrap_index(k, w)]
+		add, drop := wrap_index(r, w), wrap_index(-r - 1, w)
+		for x in 0 ..< w {
+			if x > 0 do sum += from[add] - from[drop]
+			if v := whole_part(sum * inv); v != to[x] do to[x], columns[x] = v, true
+			add = add + 1 if add + 1 < w else 0
+			drop = drop + 1 if drop + 1 < w else 0
 		}
 	}
 }
 
+// The same down the columns, from the first marked one to the last, side by side. Marks the rows.
 @(private)
-box_blur_v_wrapped :: proc(src, dst: []f32, w, h, r: int) {
-	if w <= 0 || h <= 0 || len(src) < w * h || len(dst) < w * h do return
-	if r <= 0 {
-		copy(dst[:w*h], src[:w*h])
-		return
-	}
+box_blur_columns :: proc(src, dst: []f32, w, h, r: int, columns, rows: []bool) -> (first, last: int) {
+	first, last = w, -1
+	for c, x in columns do if c do first, last = min(first, x), x
+	if last < 0 do return
+	n := last - first + 1
 	inv := f32(1) / f32(2 * r + 1)
-	for x in 0 ..< w {
-		sum := f32(0)
-		for k in -r ..= r {
-			sum += src[wrap_index(k, h) * w + x]
-		}
-		dst[x] = sum * inv
-		for y in 1 ..< h {
-			sum += src[wrap_index(y + r, h) * w + x] - src[wrap_index(y - r - 1, h) * w + x]
-			if sum < 0 do sum = 0
-			dst[y * w + x] = sum * inv
-		}
+	sums := make([]f32, n)
+	defer delete(sums)
+	for k in -r ..= r {
+		row := src[wrap_index(k, h) * w + first:][:n]
+		for v, x in row do sums[x] += v
 	}
+	for y in 0 ..< h {
+		to := dst[y * w + first:][:n]
+		if y > 0 {
+			add, drop := src[wrap_index(y + r, h) * w + first:][:n], src[wrap_index(y - r - 1, h) * w + first:][:n]
+			#no_bounds_check for x in 0 ..< n do sums[x] += add[x] - drop[x]
+		}
+		differs := false
+		#no_bounds_check for x in 0 ..< n {
+			v := whole_part(sums[x] * inv)
+			differs |= v != to[x]
+			to[x] = v
+		}
+		if differs do rows[y] = true
+	}
+	return
+}
+
+// Rust where noise puts it, and along the edges in the picture under it, with streaks running down.
+// noise, gate and tone_start only come from the settings; the rest follows the picture.
+@(private)
+Rust_Maps :: struct {
+	noise, gate, tone_start: []f32,
+	streak:                  []f32, // noise along the streaks, -1 where it is not made yet
+	edge, start:             []f32, // start: the rust before the streaks
+	blurs:                   [4][]f32, // the edges after each of the four blurs
+	mask, tone:              []f32, // what the layer draws with
+	column_gate:             []f32,
+	rows:                    int,   // rows of the first three made so far
+	made, stale:             bool,  // stale: the picture under it changed
 }
 
 @(private)
-build_corrosion_maps :: proc(
-	layer: Layer,
-	below: []u8,
-	w, h: int,
-	ratio: f32,
-	seed_base: u64
-) -> (mask: []f32, tone: []f32) {
-	if w <= 0 || h <= 0 || len(below) < w * h * 4 do return nil, nil
-	need := w * h
+rust_destroy :: proc(m: ^Rust_Maps) {
+	for a in ([]([]f32){m.noise, m.gate, m.tone_start, m.streak, m.edge, m.start, m.mask, m.tone, m.column_gate}) do delete(a)
+	for a in m.blurs do delete(a)
+	m^ = {}
+}
+
+@(private)
+rust_prepare :: proc(r: ^Renderer, l: ^Layer_Cache, below: []u8, stop: Deadline) -> bool {
+	w, h, need := r.w, r.h, r.w * r.h
+	m, layer, ratio, seed_base := &l.rust, &l.key, l.draw.ratio, l.draw.seed
+	if m.noise == nil {
+		for a in ([]^[]f32{&m.noise, &m.gate, &m.tone_start, &m.streak, &m.edge, &m.start, &m.mask, &m.tone}) do a^ = make([]f32, need)
+		for &a in m.blurs do a = make([]f32, need)
+		slice.fill(m.streak, -1)
+		m.column_gate = make([]f32, w)
+	}
 	amount := surface_f32(layer.corrosion_amount, 0, 1, 0)
-	if amount <= 0 do return nil, nil
 	size := surface_f32(layer.corrosion_size, 1, 16, 4)
 	rough := surface_f32(layer.corrosion_roughness, 0, 1, 0.5)
 	streaks := surface_f32(layer.corrosion_streaks, 0, 1, 0.4)
-	mask = make([]f32, need)
-	tone = make([]f32, need)
-	if mask == nil || tone == nil {
-		if mask != nil do delete(mask)
-		if tone != nil do delete(tone)
-		return nil, nil
-	}
-	blur_a := make([]f32, need)
-	blur_b := make([]f32, need)
-	if blur_a == nil || blur_b == nil {
-		if mask != nil do delete(mask)
-		if tone != nil do delete(tone)
-		if blur_a != nil do delete(blur_a)
-		if blur_b != nil do delete(blur_b)
-		return nil, nil
-	}
 	cells_x := int(clamp(math.round(16.0 / size), 1, 64))
 	cyf := math.round((16.0 / size) * f32(h) / f32(w))
 	cells_y := 1
@@ -274,44 +294,9 @@ build_corrosion_maps :: proc(
 	seed_streak_y := seed_base + u64(0x44524950)
 	threshold := f32(1) - f32(0.45) * amount
 	soft := f32(0.06)
-	inv255 := f32(1.0 / 255.0)
-	for y in 0 ..< h {
-		for x in 0 ..< w {
-			idx := y * w + x
-			pi := idx * 4
-			xp := wrap_index(x + 1, w)
-			xm := wrap_index(x - 1, w)
-			yp := wrap_index(y + 1, h)
-			ym := wrap_index(y - 1, h)
-			xbp := (y * w + xp) * 4
-			xbm := (y * w + xm) * 4
-			yb_p := (yp * w + x) * 4
-			yb_m := (ym * w + x) * 4
-			edge := f32(0)
-			for c in 0 ..< 3 {
-				cur := f32(below[pi + c])
-				d := abs(cur - f32(below[xbp + c])) * inv255
-				if d > edge do edge = d
-				d = abs(cur - f32(below[xbm + c])) * inv255
-				if d > edge do edge = d
-				d = abs(cur - f32(below[yb_p + c])) * inv255
-				if d > edge do edge = d
-				d = abs(cur - f32(below[yb_m + c])) * inv255
-				if d > edge do edge = d
-			}
-			mask[idx] = smoothstep01(0.035, 0.22, edge)
-		}
-	}
-	blur_r := max(1, int(math.round(ratio)))
-	max_edge := max(w, h)
-	if blur_r > max_edge do blur_r = max_edge
-	if blur_r < 1 do blur_r = 1
-	box_blur_h_wrapped(mask, blur_a, w, h, blur_r)
-	box_blur_v_wrapped(blur_a, blur_b, w, h, blur_r)
-	box_blur_h_wrapped(blur_b, blur_a, w, h, blur_r)
-	box_blur_v_wrapped(blur_a, blur_b, w, h, blur_r)
-	band_gain := f32(2 * blur_r + 1) * f32(0.5)
-	for y in 0 ..< h {
+	for ; m.rows < h; m.rows += 1 {
+		if late(stop) do return false
+		y := m.rows
 		for x in 0 ..< w {
 			idx := y * w + x
 			macro := fractal_noise(x, y, w, h, cells_x, cells_y, octaves, seed_patch)
@@ -321,82 +306,120 @@ build_corrosion_maps :: proc(
 				seed_ragged
 			)
 			patch := clamp(macro + (ragged - f32(0.5)) * (f32(0.22) + f32(0.5) * rough), 0, 1)
-			noise_mask := smoothstep01(threshold - soft, threshold + soft, patch)
-			raw_band := clamp(blur_b[idx] * band_gain, 0, 1)
-			edge_band := smoothstep01(f32(0.20), f32(0.85), raw_band)
-			edge_gate := f32(0.35) + f32(0.65) * smoothstep01(threshold - f32(0.13), threshold + f32(0.01), macro)
-			edge_drive := edge_band * edge_gate * min(amount * 2, 1)   // little rust at a small amount
-			m := noise_mask
-			if edge_drive > m do m = edge_drive
-			mask[idx] = m
+			m.noise[idx] = smoothstep01(threshold - soft, threshold + soft, patch)
+			m.gate[idx] = f32(0.35) + f32(0.65) * smoothstep01(threshold - f32(0.13), threshold + f32(0.01), macro)
 			tone_n := value_noise_periodic(
 				x, y, w, h,
 				max(1, cells_x * 2), max(1, cells_y * 2),
 				seed_tone
 			)
-			tn := clamp(
+			m.tone_start[idx] = clamp(
 				f32(0.45) +
 				(patch - f32(0.5)) * (f32(0.8) + f32(0.4) * rough) +
 				(ragged - f32(0.5)) * (f32(0.45) + f32(0.35) * rough) +
 				(tone_n - f32(0.5)) * f32(0.35),
 				0, 1
 			)
-			tone[idx] = tn
 		}
 	}
-	if blur_a != nil do delete(blur_a)
-	if blur_b != nil do delete(blur_b)
-	if streaks > 0 {
-		st := make([]f32, need)
-		gates := make([]f32, w)
-		if st != nil && gates != nil {
-			copy(st, mask)
-			for x in 0 ..< w {
-				g1 := value_noise_periodic(x, 0, w, 1, 37, 1, seed_cols)
-				g2 := value_noise_periodic(x, 0, w, 1, 15, 1, seed_cols_b)
-				thin := smoothstep01(0.60, 0.74, g1)
-				regions := f32(0.35) + f32(0.65) * smoothstep01(0.32, 0.62, g2)
-				gates[x] = thin * regions
-			}
-			decay := math.pow(f32(0.94), f32(1) / max(ratio, f32(0.1)))
-			if math.is_nan(decay) || math.is_inf(decay, 0) do decay = 0.94
-			decay = clamp(decay, f32(0.5), f32(0.995))
-			for _ in 0 ..< 2 {
-				for y in 0 ..< h {
-					above_y := wrap_index(y - 1, h)
-					row := y * w
-					up_row := above_y * w
-					for x in 0 ..< w {
-						idx := row + x
-						carry := st[up_row + x] * decay
-						v := mask[idx]
-						if carry > v do v = carry
-						st[idx] = v
-					}
-				}
-			}
-			for y in 0 ..< h {
-				row := y * w
-				for x in 0 ..< w {
-					col_gate := gates[x]
-					if col_gate <= 0 do continue
-					idx := row + x
-					drip := st[idx] - mask[idx]
-					if drip <= 0 do continue
-					yv := value_noise_periodic(x, y, w, h, 37, 9, seed_streak_y)
-					gate := col_gate * (f32(0.55) + f32(0.45) * yv)
-					s := clamp(gate * streaks * drip * f32(1.2), 0, 1)
-					if s > mask[idx] do mask[idx] = s
-					if s > 0 {
-						tone[idx] = clamp(tone[idx] + f32(0.45) * s + f32(0.08) * streaks, 0, 1)
-					}
-				}
-			}
+	if m.made && !m.stale do return true
+	if !m.made && streaks > 0 {
+		for x in 0 ..< w {
+			g1 := value_noise_periodic(x, 0, w, 1, 37, 1, seed_cols)
+			g2 := value_noise_periodic(x, 0, w, 1, 15, 1, seed_cols_b)
+			thin := smoothstep01(0.60, 0.74, g1)
+			regions := f32(0.35) + f32(0.65) * smoothstep01(0.32, 0.62, g2)
+			m.column_gate[x] = thin * regions
 		}
-		if st != nil do delete(st)
-		if gates != nil do delete(gates)
 	}
-	return mask, tone
+
+	// Edges of the picture under it, where that changed and a pixel around it, and what they blur to.
+	rows, columns: [3][]bool
+	for i in 0 ..< 3 do rows[i], columns[i] = make([]bool, h), make([]bool, w)
+	defer for i in 0 ..< 3 {
+		delete(rows[i])
+		delete(columns[i])
+	}
+	for dirty, tile in l.dirty {
+		if !dirty do continue
+		x0, y0, x1, y1 := tile_rect(tile, w, h)
+		for yy in y0 - 1 ..= y1 do for xx in x0 - 1 ..= x1 {
+			x, y := wrap_index(xx, w), wrap_index(yy, h)
+			edge := rust_edge(below, w, h, x, y)
+			if edge != m.edge[y * w + x] do m.edge[y * w + x], rows[0][y] = edge, true
+		}
+	}
+	blur_r := clamp(int(math.round(ratio)), 1, max(w, h))
+	box_blur_rows(m.edge, m.blurs[0], w, h, blur_r, rows[0], columns[0])
+	box_blur_columns(m.blurs[0], m.blurs[1], w, h, blur_r, columns[0], rows[1])
+	box_blur_rows(m.blurs[1], m.blurs[2], w, h, blur_r, rows[1], columns[1])
+	first, last := box_blur_columns(m.blurs[2], m.blurs[3], w, h, blur_r, columns[1], rows[2])
+	if !m.made do first, last = 0, w - 1
+	blurred := m.blurs[3]
+	band_gain := f32(2 * blur_r + 1) * f32(0.5) / EDGE_STEPS
+
+	streaked := columns[2]   // the columns whose streaks have to run again
+	for y in 0 ..< h {
+		if m.made && !rows[2][y] do continue
+		for x in first ..= last {
+			idx := y * w + x
+			raw_band := clamp(blurred[idx] * band_gain, 0, 1)
+			edge_band := smoothstep01(f32(0.20), f32(0.85), raw_band)
+			edge_drive := edge_band * m.gate[idx] * min(amount * 2, 1)   // little rust at a small amount
+			v := max(m.noise[idx], edge_drive)
+			if m.made && v == m.start[idx] do continue
+			m.start[idx] = v
+			if m.column_gate[x] > 0 {
+				streaked[x] = true
+				continue
+			}
+			m.mask[idx], m.tone[idx] = v, m.tone_start[idx]
+			mark(l.dirty, &l.dirty_count, y / TILE * r.across + x / TILE)
+		}
+	}
+
+	decay := math.pow(f32(0.94), f32(1) / max(ratio, f32(0.1)))
+	if math.is_nan(decay) || math.is_inf(decay, 0) do decay = 0.94
+	decay = clamp(decay, f32(0.5), f32(0.995))
+	// Down the picture twice, so that a streak goes on across the seam; the second time counts.
+	Streak :: struct {
+		x:   int,
+		run: f32,
+	}
+	running := make([dynamic]Streak, 0, w)
+	defer delete(running)
+	for on, x in streaked do if on do append(&running, Streak{x, m.start[(h - 1) * w + x]})
+	for pass in 0 ..< 2 do for y in 0 ..< h do for &streak in running {
+		x := streak.x
+		idx := y * w + x
+		mask, tone := m.start[idx], m.tone_start[idx]
+		streak.run = max(mask, streak.run * decay)
+		if pass == 0 do continue
+		if drip := streak.run - mask; drip > 0 {
+			if m.streak[idx] < 0 do m.streak[idx] = value_noise_periodic(x, y, w, h, 37, 9, seed_streak_y)
+			gate := m.column_gate[x] * (f32(0.55) + f32(0.45) * m.streak[idx])
+			s := clamp(gate * streaks * drip * f32(1.2), 0, 1)
+			if s > mask do mask = s
+			if s > 0 do tone = clamp(tone + f32(0.45) * s + f32(0.08) * streaks, 0, 1)
+		}
+		if m.made && mask == m.mask[idx] && tone == m.tone[idx] do continue
+		m.mask[idx], m.tone[idx] = mask, tone
+		mark(l.dirty, &l.dirty_count, y / TILE * r.across + x / TILE)
+	}
+	m.made, m.stale = true, false
+	return true
+}
+
+@(private)
+rust_edge :: proc(below: []u8, w, h, x, y: int) -> f32 {
+	if below == nil do return 0
+	at := below[(y * w + x) * 4:][:3]
+	edge := f32(0)
+	for n in ([4][2]int{{x + 1, y}, {x - 1, y}, {x, y + 1}, {x, y - 1}}) {
+		by := below[(wrap_index(n[1], h) * w + wrap_index(n[0], w)) * 4:][:3]
+		for c in 0 ..< 3 do edge = max(edge, abs(f32(at[c]) - f32(by[c])) * f32(1.0 / 255.0))
+	}
+	return whole_part(smoothstep01(0.035, 0.22, edge) * EDGE_STEPS)
 }
 
 @(private)

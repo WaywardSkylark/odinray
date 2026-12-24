@@ -153,7 +153,7 @@ suite_opens_a_picture_as_a_painted_layer :: proc(t: ^testing.T) {
 	ok, message = suitewindow.open_picture(s, LIMIT, LIMIT, test_picture(LIMIT, LIMIT), "largest")
 	testing.expect(t, ok, message)
 	ok, message = suitewindow.open_picture(s, LIMIT + 1, 4, test_picture(LIMIT + 1, 4), "wide")
-	testing.expect(t, !ok && strings.contains(message, "257 x 4") && strings.contains(message, "256 x 256"), message)
+	testing.expect(t, !ok && strings.contains(message, "1025 x 4") && strings.contains(message, "1024 x 1024"), message)
 	ok, _ = suitewindow.open_picture(s, 8, 8, pixels, "short")
 	testing.expect(t, !ok, "a size that does not match the pixels")
 	testing.expect_value(t, suitewindow.picture_name(s), "largest")
@@ -218,11 +218,11 @@ suite_shows_where_a_stroke_lands_and_undo_takes_it_back :: proc(t: ^testing.T) {
 			testing.expectf(t, note == want_note && tip != "", "%v: the note is %q", tool, note)
 			before := texsuite.doc_clone(&s.doc)
 			defer texsuite.doc_destroy(&before)
-			undos := len(s.history.undo_stack)
+			undos := texsuite.history_undo_count(&s.history)
 			dab(b, 9, 9)
 			testing.expectf(t, len(s.doc.layers) == want_count, "%v: %d layers", tool, len(s.doc.layers))
 			if want_layer < 0 {
-				testing.expectf(t, suitewindow.doc_equal(&s.doc, &before) && len(s.history.undo_stack) == undos, "%v: nothing is painted", tool)
+				testing.expectf(t, suitewindow.doc_equal(&s.doc, &before) && texsuite.history_undo_count(&s.history) == undos, "%v: nothing is painted", tool)
 				continue
 			}
 			testing.expectf(t, s.selected_layer == want_layer, "%v: landed on layer %d", tool, s.selected_layer)
@@ -230,7 +230,7 @@ suite_shows_where_a_stroke_lands_and_undo_takes_it_back :: proc(t: ^testing.T) {
 				at := (9 * s.doc.width + 9) * 4
 				testing.expectf(t, slice.equal(s.doc.layers[want_layer].pixels[at:][:3], s.current_colour[:]), "%v: the colour is on layer %d", tool, want_layer)
 			}
-			testing.expectf(t, len(s.history.undo_stack) == undos + 1, "%v: one undo step", tool)
+			testing.expectf(t, texsuite.history_undo_count(&s.history) == undos + 1, "%v: one undo step", tool)
 			suitewindow.do_undo(s, &s.ctx)
 			testing.expectf(t, suitewindow.doc_equal(&s.doc, &before), "%v: undo brings back the exact layers", tool)
 		}
