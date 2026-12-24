@@ -5,10 +5,14 @@
 // How the picture is rendered lives in the Render tab.
 package main
 
+import "core:fmt"
 import "core:math"
-import "src:scene"
-import "src:ui"
+import "core:path/filepath"
+import "src:games"
 import "src:panellayout"
+import "src:scene"
+import "src:texture"
+import "src:ui"
 
 // Control ids. A colour field takes its own id and the next two (Hue, Vivid, Light),
 // so Strength starts after them.
@@ -20,6 +24,7 @@ SKY_TOP_ID :: 720        // 720..722
 SKY_HORIZON_ID :: 723    // 723..725
 LIGHT_PART_ID :: 726     // 726..728, one per part
 LAMP_LIST_ID :: 729
+SKY_PICTURE_ID :: 730     // 730 Picture..., 731 None, 732..734 the kinds, 735 Turn, 736 Bright, 737 Size
 LAMP_HUE_ID :: 48        // 48 Hue, 49 Vivid, 50 Bright, 51 Size, 52 Spot
 
 Light_Part :: enum { Sun, Sky, Lamps }
@@ -218,8 +223,20 @@ sky_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
 	k := s.sky
-	k.top = ui.color_field(c, SKY_TOP_ID, X, panellayout.SKY_TOP_Y, W, panellayout.SKY_TOP_LABEL, k.top)
-	ui.tooltip(c, X, panellayout.SKY_TOP_Y, W, ui.COLOR_FIELD_H, "The sky's colour straight up")
+	PICTURE_W :: 90
+	if ui.button(c, SKY_PICTURE_ID, X, panellayout.SKY_PICTURE_Y, PICTURE_W, panellayout.SKY_PICTURE_H, "Picture...") do request_file_dialog(.Sky_Picture, "")
+	ui.tooltip(c, X, panellayout.SKY_PICTURE_Y, PICTURE_W, panellayout.SKY_PICTURE_H,
+		fmt.tprintf("The sky shows %s", games.ref_text(k.image) if games.is_ref(k.image) else filepath.base(k.image)) if k.image != "" else "Put a picture in the sky: a wide one, any one of a box's six sides, or one to tile")
+	if ui.button(c, SKY_PICTURE_ID + 1, X + PICTURE_W + 2, panellayout.SKY_PICTURE_Y, W - PICTURE_W - 2, panellayout.SKY_PICTURE_H, "None", enabled = k.image != "") {
+		k.image, k.image_kind, k.image_scale, k.image_turn, k.image_light = "", .Tiles, 0, 0, 0
+	}
+	ui.tooltip(c, X + PICTURE_W + 2, panellayout.SKY_PICTURE_Y, W - PICTURE_W - 2, panellayout.SKY_PICTURE_H, "Take the picture off: the sky shows its colours")
+	if k.image != "" {
+		sky_picture_rows(c, &k)
+	} else {
+		k.top = ui.color_field(c, SKY_TOP_ID, X, panellayout.SKY_TOP_Y, W, panellayout.SKY_TOP_LABEL, k.top)
+		ui.tooltip(c, X, panellayout.SKY_TOP_Y, W, ui.COLOR_FIELD_H, "The sky's colour straight up")
+	}
 	k.horizon = ui.color_field(c, SKY_HORIZON_ID, X, panellayout.SKY_HORIZON_Y, W, panellayout.SKY_HORIZON_LABEL, k.horizon)
 	ui.tooltip(c, X, panellayout.SKY_HORIZON_Y, W, ui.COLOR_FIELD_H, "The sky's colour low down, where it meets the ground")
 	k.horizon_glow = ui.slider(c, 72, X, panellayout.SKY_HORIZ_Y, W, panellayout.SKY_ROW_H,
@@ -231,6 +248,52 @@ sky_part :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History) {
 	ui.tooltip(c, X, panellayout.SKY_HAZE_Y, W, panellayout.SKY_ROW_H, "Fade far things into the sky")
 	dragging := (c.pointer.down && !c.pointer.pressed) || ui.color_picking(c)
 	scene.set_sky(s, history, k, dragging = dragging)   // one drag, one undo step
+}
+
+// How the sky's picture is shown.
+@(private = "file")
+sky_picture_rows :: proc(c: ^ui.Context, k: ^scene.Sky) {
+	X := panellayout.content_x(c.w)
+	W :: panellayout.CONTENT_W
+	H :: panellayout.SKY_ROW_H
+	TIPS := [scene.Sky_Kind]string{
+		.Tiles = "One picture repeated over the sky, as Quake draws its own",
+		.Wide  = "One picture all the way round, twice as wide as high (equirectangular)",
+		.Box   = "Six pictures round you, named _rt _bk _lf _ft _up _dn, or px nx py ny pz nz: pick any one of them",
+	}
+	names := panellayout.SKY_KIND_NAMES
+	for kind in scene.Sky_Kind {
+		i := int(kind)
+		x := X + i * W / len(names)
+		r := ui.Rect{x, panellayout.SKY_KIND_Y, X + (i + 1) * W / len(names) - x - (2 if i < len(names) - 1 else 0), H}
+		if ui.block_button(c, SKY_PICTURE_ID + 2 + i, r, names[i], ui.COLORS.accent if k.image_kind == kind else ui.COLORS.button) && k.image_kind != kind {
+			k.image_kind = kind
+			if missing := texture.sky_missing(k^); missing != "" do edit_message = fmt.bprintf(edit_message_buf[:], "not there: %s", missing)
+		}
+		ui.tooltip(c, r.x, r.y, r.w, r.h, TIPS[kind])
+	}
+	k.image_turn = ui.slider(c, SKY_PICTURE_ID + 5, X, panellayout.SKY_TURN_Y, W, H, "Turn", k.image_turn, -180, 180)
+	ui.tooltip(c, X, panellayout.SKY_TURN_Y, W, H, "Turn the picture round you, in degrees")
+	light := k.image_light if k.image_light > 0 else 1
+	if now := ui.slider(c, SKY_PICTURE_ID + 6, X, panellayout.SKY_LIGHT_Y, W, H, "Bright", light, 0.05, 4); now != light do k.image_light = now
+	ui.tooltip(c, X, panellayout.SKY_LIGHT_Y, W, H, "How bright the picture is, and the light it gives in a raytraced picture")
+	if k.image_kind != .Tiles do return
+	size := k.image_scale if k.image_scale > 0 else 1
+	if now := ui.slider(c, SKY_PICTURE_ID + 7, X, panellayout.SKY_SIZE_Y, W, H, "Size", size, 0.05, 4); now != size do k.image_scale = now
+	ui.tooltip(c, X, panellayout.SKY_SIZE_Y, W, H, "How big one copy of the picture is")
+}
+
+// Put a picture in the sky: a file, or a game's picture by its name. How it is shown follows from the
+// picture. One undo step. The message (temp memory) says why not, or which side of a box is missing.
+sky_set_picture :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (ok: bool, message: string) {
+	if _, read, why := texture.texture_load(path); !read do return false, why
+	full, err := filepath.abs(path, context.temp_allocator)
+	if err != nil || games.is_ref(path) do full = path
+	k := s.sky
+	k.image, k.image_kind = full, texture.sky_kind_of(full)
+	scene.set_sky(s, history, k)
+	if missing := texture.sky_missing(k); missing != "" do return true, fmt.tprintf("not there: %s; the sky's colours show in its place", missing)
+	return true, ""
 }
 
 // The scene's lamps, in node order; the caller's temp allocator holds them.

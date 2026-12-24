@@ -31,7 +31,7 @@ Thing_Cache :: struct { node: scene.Node_ID, sig: u64, start, count: int }
 
 // A glowing shape's light, or with is_lamp a Lamp's: lamp holds its size and spot, aim its way.
 Point_Light :: struct { pos, color: maths.Vec3, is_lamp: bool, lamp: scene.Lamp, aim: maths.Vec3 }
-Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int }   // glows: how many are glowing shapes
+Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int, metal: []Metal_Light }   // glows: how many are glowing shapes; metal: what metal things mirror
 
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
@@ -41,6 +41,9 @@ Target :: struct {
 	sky:  []u32,     // cached sky for a still camera
 	sky_key: u64,
 	sky_valid: bool,
+	sky_pic: texture.Sky_Picture,   // the sky's pictures, for sky_pic_key
+	sky_pic_key: u64,
+	sky_bright: [256]u32,   // its bytes, as bright as the sky has it
 	sky_lut: [512]u32,   // per-target sky gradient, rebuilt when the sky colours change
 	sky_lut_top, sky_lut_horizon: maths.Vec3,
 	sky_lut_ready: bool,
@@ -68,6 +71,11 @@ Target :: struct {
 	tex_side:   int,   // the longest side a copy in tex_groups may have, once they are many; 0: any
 	tex_generation: u64,
 	point_lights: Point_Lights,   // collected fresh for each draw
+	metal:        [dynamic]Metal_Light,   // around each metal thing, as of metal_sig; their colours are for metal_eye
+	metal_sig:    u64,
+	metal_eye:    maths.Vec3,
+	metal_hold:   bool,   // set by the caller while a thing is dragged: metal mirrors what was around it before
+	metal_late:   bool,   // and so it does now: draw again when the drag ends
 	behind:       []u32,          // the picture before glass is drawn, for glass to look through
 	behind_depth: []f32,
 	game_glass:   proc(transmission: f32) -> f32,   // a game preview: glass opacity in that game; nil for the full look
@@ -120,12 +128,14 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.color)
 	delete(t.depth)
 	delete(t.sky)
+	texture.sky_close(&t.sky_pic, texture.cache_allocator())
 	delete(t.ids)
 	delete(t.behind)
 	delete(t.behind_depth)
 	delete(t.tris)
 	delete(t.spans)
 	delete(t.things)
+	delete(t.metal)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
 	for set in t.tex_cache { delete(set.groups); delete(set.bright) }
@@ -159,7 +169,7 @@ World_Tri :: struct {
 	uv0, uv1, uv2: [2]f32,
 	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
 	bright: ^Mesh_Group_Tex,  // Game light: the texels drawn unlit (read at uv0..2), or nil
-	glass_opacity: f32,       // Game light: a see-through group, blended flat at this share; 0 for solid
+	glass_opacity: f32,       // a mesh's see-through group, blended flat at this share; 0 for solid
 	luv0, luv1, luv2: [2]f32,
 }
 

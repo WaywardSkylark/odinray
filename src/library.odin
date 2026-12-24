@@ -55,6 +55,7 @@ Library_Item :: struct {
 	changed: i64,
 	state:   Library_State,
 	picture: ^Library_Picture,
+	sky:     bool,     // a game's sky: it goes in the sky
 }
 
 Library_Dir :: struct { path, category: string }   // category "": a library folder itself
@@ -64,6 +65,8 @@ Library :: struct {
 	tab:         int,    // the tool it was opened from: another one leaves it
 	items:       [dynamic]Library_Item,
 	categories:  [dynamic]string,   // "All" first
+	timed, reading: int,            // the game being read, and the last one that was said to take long, from 1
+	began:       time.Time,
 	category:    int,
 	dirs:        [dynamic]Library_Dir,   // every folder found, in the order they are listed
 	dir_at:      int,
@@ -96,6 +99,7 @@ library_open :: proc() {
 	library_close()
 	library.on, library.tab = true, panel_tab
 	library_refresh()
+	find_games()
 }
 
 library_close :: proc() {
@@ -117,7 +121,7 @@ library_forget :: proc() {
 	}
 	games.list_stop()
 	library.listing, library.listed, library.dir_at = false, false, 0
-	library.game, library.game_step = 0, 0
+	library.game, library.game_step, library.timed, library.reading = 0, 0, 0, 0
 	for i in library.items {
 		delete(i.path)
 		delete(i.name)
@@ -216,15 +220,25 @@ library_list :: proc(budget := LIBRARY_LIST_TIME) -> bool {
 		}
 		if time.since(start) > budget do return true
 	}
+	if library.timed != library.game + 1 do library.timed, library.began = library.game + 1, start
+	else if library.reading != library.timed && library.game < len(games.CORES) && time.since(library.began) > 2 * time.Second {
+		library.reading = library.timed
+		library_say("Reading what %s has. The first time can take minutes on a slow disk; go on working meanwhile.", games.CORES[library.game].name)
+	}
+	if library.game == 0 && library.game_step == 0 && len(library.categories) == 0 do library_sort()   // the folders' own things can be narrowed already
 	for library.game < len(games.CORES) {
 		keep := "" if folds_settings_path == "" else fmt.tprintf("%s/lists", filepath.dir(folds_settings_path))
 		if library.game_step == 0 && !games.list_ready(library.game, keep) do return false
 		done := games.list(library.game, library.game_step, library_found_in_game, nil, keep)
 		library.game_step += 1
-		if done do library.game, library.game_step = library.game + 1, 0
+		if done {
+			if games.folder_of(library.game) != "" do library_sort()   // each game shows when it is read, not after the last one
+			library.game, library.game_step = library.game + 1, 0
+		}
 		if time.since(start) > budget do return true
 	}
-	library_sort()
+	if library.reading != 0 do library_say("The games' models and pictures are all in the list now")
+	library.reading = 0
 	library.listed = true
 	return true
 }
@@ -253,11 +267,14 @@ library_found_in_game :: proc(_: rawptr, a: gamecore.Asset) {
 	game := games.CORES[library.game]
 	path := games.ref(game.code, a.path)
 	name := games.ref_name(path)
-	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "pictures")
+	sky := false
+	if a.kind == .Picture do if shown, is_sky := games.sky_name(a.path); is_sky do name, sky = shown, true
+	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "skies" if sky else "pictures")
 	append(&library.items, Library_Item{
 		path = path, name = strings.clone(name), category = category,
 		key = strings.to_lower(fmt.tprintf("%s\n%s\n%s", name, category, a.path)),
 		kind = .Model if a.kind == .Model else .Picture,
+		sky = sky,
 		changed = i64(hash.fnv64a(transmute([]u8)games.folder_of(library.game))),   // another folder: another picture
 	})
 }
@@ -295,6 +312,10 @@ library_sort :: proc() {
 	slice.sort_by(library.items[:], proc(a, b: Library_Item) -> bool {
 		return a.key < b.key if a.key != b.key else a.path < b.path
 	})
+	chosen := ""
+	if library.category > 0 && library.category < len(library.categories) do chosen = strings.clone(library.categories[library.category], context.temp_allocator)
+	for c in library.categories do delete(c)
+	clear(&library.categories)
 	names := make(map[string]bool, context.temp_allocator)
 	append(&library.categories, strings.clone("All"))
 	for i in library.items do if !names[i.category] {
@@ -302,7 +323,10 @@ library_sort :: proc() {
 		append(&library.categories, strings.clone(i.category))
 	}
 	slice.sort(library.categories[1:])
-	library.category = min(library.category, len(library.categories) - 1)
+	if chosen != "" {
+		library.category = 0
+		for c, i in library.categories do if c == chosen do library.category = i
+	}
 }
 
 // The items to show, by index: those of the category whose name or folder has the searched text.
@@ -483,7 +507,6 @@ library_own :: proc(m: ^scene.Mesh, from: string) {
 
 // Put the things of one scene into another, standing on `at` and as one group when there are
 // several: one undo step. The ground is left out where there is one already.
-@(private = "file")
 library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name: string, at: maths.Vec3) -> scene.Node_ID {
 	is_ground :: proc(n: scene.Node) -> bool {
 		shape, _ := n.kind.(scene.Shape)
@@ -497,11 +520,11 @@ library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name
 	clip := scene.copy_nodes(from, ids[:])
 	defer scene.destroy(&clip)
 	if len(clip.nodes) == 0 do return 0
-	library_materials(s, from, &clip)
+	step := h.at
+	library_materials(s, h, from, &clip)
 	lo, hi := library_bounds(&clip)
 	shift := at - maths.Vec3{(lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2}
 	for &n in clip.nodes do if n.parent == 0 do n.xform.position += shift
-	step := h.at
 	tops := scene.paste_nodes(s, h, &clip, 0)
 	id := tops[0]
 	if len(tops) > 1 do if group := scene.group_nodes(s, h, tops); group != 0 {
@@ -516,14 +539,14 @@ library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name
 
 // Give a clip's things their materials in scene `s`: one just like it that is there, or a new one.
 @(private = "file")
-library_materials :: proc(s, from, clip: ^scene.Scene) {
+library_materials :: proc(s: ^scene.Scene, h: ^scene.History, from, clip: ^scene.Scene) {
 	for &n in clip.nodes {
 		if int(n.material) >= len(from.materials) do continue
 		m := from.materials[n.material]
 		found := scene.Material_ID(0)
 		seen := false
 		for other, i in s.materials do if other == m && !seen do found, seen = scene.Material_ID(i), true
-		n.material = found if seen else scene.add_material(s, m)
+		n.material = found if seen else scene.add_material_step(s, h, m)
 	}
 }
 
@@ -532,12 +555,13 @@ library_materials :: proc(s, from, clip: ^scene.Scene) {
 library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: maths.Vec3, on: scene.Node_ID) -> (id: scene.Node_ID, ok: bool) {
 	n := scene.find_node(s, on)
 	if n != nil && n.hidden do n = nil
+	if item.sky do return on, library_to_sky(s, h, item)
 	if (item.kind == .Material || item.kind == .Picture) && n == nil {
 		library_say("Pick a thing first: %s goes on it.", item.name)
 		return on, false
 	}
 	if item.kind == .Picture {
-		if put, why := look_set_picture(s, h, n, item.path); !put {
+		if put, why := look_drop_picture(s, h, on, item.path); !put {
 			library_say("could not use %s: %s", item.name, why)
 			return on, false
 		}
@@ -549,9 +573,11 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 			library_say("could not use %s: %s", item.name, wrong)
 			return on, false
 		}
+		from := h.at
 		v := scene.node_values(n)
-		v.material = scene.add_material(s, m)
+		v.material = scene.add_material_step(s, h, m)
 		scene.set_node(s, h, on, v, false)
+		scene.one_action(h, from)
 		return on, true
 	}
 	from, why, loaded := library_load(item)
@@ -569,6 +595,40 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 	if why != "" do library_say("added %s, but not all of it could be read: %s", item.name, why)
 	else do library_say("added %s", item.name)
 	return id, true
+}
+
+// Put a library picture in the sky (one undo step).
+library_to_sky :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item) -> bool {
+	ok, why := sky_set_picture(s, h, item.path)
+	if !ok do library_say("could not use %s: %s", item.name, why)
+	else if why != "" do library_say("the sky shows %s now; %s", item.name, why)
+	else do library_say("the sky shows %s now", item.name)
+	return ok
+}
+
+// Keep a library material or picture in the scene without putting it on anything (one undo step):
+// it is listed at the end of the Things tree. A picture is kept on a plain white material.
+library_store :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item) -> bool {
+	m := scene.Material{color = {1, 1, 1}, roughness = 0.7}
+	ok: bool
+	why: string
+	if item.kind == .Material do m, ok, why = scenefile.load_material(item.path)
+	else {
+		m.pattern = {kind = .Picture, scale = 1}
+		m.pattern.picture, ok, why = look_picture_id(item.path)
+	}
+	if !ok {
+		library_say("could not use %s: %s", item.name, why)
+		return false
+	}
+	set_shelf_tree(true)   // where it shows
+	for other in s.materials do if other == m {
+		library_say("%s is in the scene already", item.name)
+		return true
+	}
+	scene.add_material_step(s, h, m)
+	library_say("%s is kept in the scene, at the end of the Things tree", item.name)
+	return true
 }
 
 // Save the thing, or only its material, as a new file in the first library folder. A file that
@@ -715,9 +775,10 @@ library_relink :: proc(s: ^scene.Scene, path: string) {
 // Called each frame: list more, and draw one picture that is wanted. Not while a render, an
 // export or an autosave runs (`busy`): they read pictures the drawing lets go of.
 library_work :: proc(s: ^scene.Scene, busy: bool) -> bool {
-	if !library.on do return false
+	news := games.find_news()   // the settings page shows it as well
+	if !library.on do return news
 	if library.missing_for != s.generation do library_find_missing(s)
-	changed := library_list()
+	changed := library_list() || news
 	if busy || library.want == "" do return changed
 	if item := library_find(library.want); item != nil && item.state == .New do library_picture_make(item)
 	delete(library.want)
@@ -760,6 +821,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 		if ui.button(c, ID_LIBRARY + 6, RIGHT_X, row1 - 21, RIGHT_W, 18, "Find...") do request_file_dialog(.Library_Source, "")
 		ui.tooltip(c, RIGHT_X, row1 - 21, RIGHT_W, 18, "Choose where that file is now")
 	}
+	library_game_row(c, &grid)
 	shown := library_shown()
 	library_grid(c, grid, shown)
 
@@ -771,7 +833,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 			sound.play(.Add)
 		} else do sound.play(.Error)
 	}
-	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing. Or drag it into the view.")
+	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing, a game's sky in the sky. Or drag it into the view.")
 	n := scene.find_node(s, selected)
 	can := n != nil && !n.hidden
 	for k in 0 ..< 2 {
@@ -801,11 +863,45 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 	return selected
 }
 
+// Over the things: a game that was found and isn't set, to use with one press.
+@(private = "file")
+library_game_row :: proc(c: ^ui.Context, grid: ^ui.Rect) {
+	@(static) passed: bit_set[0 ..< len(games.CORES)]   // the ones not wanted, until the program ends
+	for core, at in games.CORES {
+		folder := games.offer(at)
+		if folder == "" || at in passed do continue
+		NOT_W :: 18
+		if ui.button(c, ID_LIBRARY + 8, grid.x, grid.y, grid.w - NOT_W - 2, 18, fmt.tprintf("Use %s", core.name)) {
+			said, ok := take_found_game(at)
+			library_say("%s", said)
+			sound.play(.Add if ok else .Error)
+		} else do ui.tooltip(c, grid.x, grid.y, grid.w - NOT_W - 2, 18, fmt.tprintf("%s was found in %s. Press to list its models and pictures here.", core.name, folder))
+		if ui.button(c, ID_LIBRARY + 9, grid.x + grid.w - NOT_W, grid.y, NOT_W, 18, "x") do passed += {at}
+		ui.tooltip(c, grid.x + grid.w - NOT_W, grid.y, NOT_W, 18, "Not now. It stays in the settings, under Games.")
+		grid.y += 21
+		grid.h -= 21
+		return
+	}
+}
+
+// The first thing in the list while a game isn't set: how to add one. Its height, 0 when all are.
+@(private = "file")
+library_missing_row :: proc(c: ^ui.Context, grid: ui.Rect, y: int) -> int {
+	names := make([dynamic]string, context.temp_allocator)
+	for core, at in games.CORES do if games.missing(at) do append(&names, core.name)
+	if len(names) == 0 || library.search_len > 0 do return 0
+	clip := grid
+	if ui.button(c, ID_LIBRARY + 10, grid.x, y, grid.w - 6, 18, "Add a game...", &clip) do settings_open_at(.Games)
+	if y >= grid.y do ui.tooltip(c, grid.x, y, grid.w - 6, 18, fmt.tprintf("No folder yet for: %s. Choose where each is, and its models and pictures show here.", strings.join(names[:], ", ", context.temp_allocator)))
+	return 21
+}
+
 @(private = "file")
 library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 	delete(library.want)
 	library.want = ""
 	if len(shown) == 0 {
+		head := library_missing_row(c, grid, grid.y)
 		none := true
 		for i in 0 ..< LIBRARY_FOLDERS do if library_folder(i) != "" do none = false
 		if len(library.items) > 0 do none = false
@@ -813,10 +909,11 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		if none do lines = {"Choose a folder with", "models: press Folders"}
 		else if !library.listed do lines = {"Looking...", ""}
 		else if len(library.items) == 0 do lines = {"No models or pictures", "in these folders yet"}
-		for l, i in lines do ui.label(c, grid.x, grid.y + 6 + i * 10, l, true)
+		for l, i in lines do ui.label(c, grid.x, grid.y + head + 6 + i * 10, l, true)
 		return
 	}
-	content := (len(shown) + 1) / 2 * LIBRARY_STEP_Y
+	head := library_missing_row(c, grid, grid.y - library.scroll)
+	content := head + (len(shown) + 1) / 2 * LIBRARY_STEP_Y
 	inside := !ui.pointer_held(c) && ui.inside(grid, c.pointer.x, c.pointer.y)
 	if inside do library.scroll -= c.pointer.wheel * LIBRARY_STEP_Y / 2
 	library.scroll = clamp(library.scroll, 0, max(content - grid.h, 0))
@@ -825,9 +922,9 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		ui.fill_at(c, grid, grid.x + grid.w - 3, grid.y, 3, grid.h, ui.COLORS.field)
 		ui.fill_at(c, grid, grid.x + grid.w - 3, grid.y + (grid.h - bar) * library.scroll / (content - grid.h), 3, bar, ui.COLORS.dim)
 	}
-	first := library.scroll / LIBRARY_STEP_Y * 2
+	first := max(library.scroll - head, 0) / LIBRARY_STEP_Y * 2
 	for k in first ..< len(shown) {
-		cell := ui.Rect{grid.x + k % 2 * LIBRARY_STEP_X, grid.y + k / 2 * LIBRARY_STEP_Y - library.scroll, LIBRARY_CELL_W, LIBRARY_CELL_H}
+		cell := ui.Rect{grid.x + k % 2 * LIBRARY_STEP_X, grid.y + head + k / 2 * LIBRARY_STEP_Y - library.scroll, LIBRARY_CELL_W, LIBRARY_CELL_H}
 		if cell.y >= grid.y + grid.h do break
 		item := &library.items[shown[k]]
 		if item.state == .New && !library_picture_read(item) && library.want == "" do library.want = strings.clone(item.path)
@@ -866,7 +963,9 @@ library_blit :: proc(c: ^ui.Context, clip: ui.Rect, x, y: int, item: Library_Ite
 }
 
 // A thing dragged out of the drawer: its picture follows the pointer, and letting go over the
-// view puts it on the ground there (a material or picture: on the thing there).
+// view puts it on the ground there. A material or picture goes on the thing there, or on the thing
+// whose row on the Things shelf it is let go over; on the shelf's empty space it is only kept. A picture
+// let go on the sky goes in it, as a game's sky does from anywhere.
 @(private = "file")
 library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	if !library.pressed do return selected
@@ -877,15 +976,27 @@ library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		if library.dragging do library_blit(c, ui.viewport(c), x - LIBRARY_PIC_W / 2, y - LIBRARY_PIC_H / 2, item^)
 		return selected
 	}
-	dropped := library.dragging && c.pointer.released && item != nil && !ui.pointer_held(c) && !ui_covers(x, y, c.w, c.h)
+	dropped := library.dragging && c.pointer.released && item != nil && !ui.pointer_held(c)
 	library.pressed, library.dragging = false, false
-	if !dropped do return selected
+	look := item != nil && (item.kind == .Material || item.kind == .Picture)
+	if !dropped || !(look && shelf_over.on) && ui_covers(x, y, c.w, c.h) do return selected
+	if look {
+		on, thing := look_drop_at(c, s, x, y)
+		ok := false
+		if item.sky || item.kind == .Picture && !shelf_over.on && on == 0 {
+			sound.play(.Add if library_to_sky(s, history, item^) else .Error)
+			return selected
+		}
+		if shelf_over.on && !thing do ok = library_store(s, history, item^)
+		else if n := scene.find_node(s, on); takes_look(n) do on, ok = library_add(s, history, item^, {}, on)
+		else do library_say("%s can't go there: let it go on a shape or a model", item.name)
+		sound.play(.Add if ok else .Error)
+		return on if ok && thing else selected
+	}
 	ray := scene.camera_ray(s.camera, f32(x) / f32(c.w), f32(y) / f32(c.h), f32(c.w) / f32(c.h))
 	at, on_ground := scene.ray_at_height(ray, 0)
 	if !on_ground do at = {s.camera.target.x, 0, s.camera.target.z}
-	on := scene.Node_ID(0)
-	if item.kind == .Material || item.kind == .Picture do on, _ = trace.pick(s, ray)
-	id, ok := library_add(s, history, item^, at, on)
+	id, ok := library_add(s, history, item^, at, 0)
 	sound.play(.Add if ok else .Error)
 	return id if ok else selected
 }

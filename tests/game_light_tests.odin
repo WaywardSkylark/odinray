@@ -449,6 +449,27 @@ level_export_seal_sits_on_whole_units :: proc(t: ^testing.T) {
 	testing.expectf(t, sky == 36 && fractional == 0, "36 sky faces, all on whole units: %d faces, %d off", sky, fractional)
 }
 
+// A flat open level's sky ceiling was as low as a player is high: the player started stuck in it.
+@(test)
+level_export_open_sky_leaves_room_to_stand_and_jump :: proc(t: ^testing.T) {
+	s: scene.Scene
+	defer scene.destroy(&s)
+	mat := scene.add_material(&s, scene.Material{color = {0.6, 0.6, 0.6}, roughness = 1})
+	scene.add_node(&s, "Floor", scene.Shape(scene.Box{size = {16, 0.5, 16}}), {0, -0.25, 0}, mat)
+	scene.add_node(&s, "Start", scene.Node_Kind(scene.Player_Start{}), {0, 0.75, 3}, mat)
+	lvl := levels.describe_scene(&s)
+	defer levels.destroy_level(&lvl)
+	res := quake2.build_map(&lvl)
+	defer delete(res.text)
+	ceiling := f32(1e9)
+	for line in strings.split_lines(res.text, context.temp_allocator) {
+		face, ok := quake.read_map_face(strings.trim_space(line))
+		if !ok || !strings.has_suffix(face.texture, "/sky") do continue
+		if face.p1.z == face.p2.z && face.p1.z == face.p3.z && face.p1.z > 0 do ceiling = min(ceiling, face.p1.z)
+	}
+	testing.expectf(t, ceiling >= 56 + 45 && ceiling < 1000, "the ceiling is %v over a floor at 0", ceiling)
+}
+
 // The mesh count and each group's opacity after importing `data` (game 1, 2 or 3).
 @(private = "file")
 imported_groups :: proc(data: []u8, game: int, game_dir := "") -> (meshes: int, opacity: map[string]f32) {

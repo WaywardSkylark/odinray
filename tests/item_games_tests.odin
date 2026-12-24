@@ -4,6 +4,7 @@ package tests
 
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:testing"
 import "src:games/quake"
@@ -415,4 +416,23 @@ item_games_quake3_has_every_pickup :: proc(t: ^testing.T) {
 	testing.expect(t, health == .Health, "Quake item_health is still Health")
 	bfg, _ := quake2.item_kind_for_classname("weapon_bfg")
 	testing.expect(t, bfg == .Plasma_Gun, "Quake II weapon_bfg still reads as the plasma gun")
+}
+
+// A name the game has no spawn function for leaves the place empty, and nothing says so.
+@(test)
+item_games_write_only_what_the_game_can_spawn :: proc(t: ^testing.T) {
+	Q1 := []string{"item_health", "item_armor1", "item_armor2", "item_armorInv", "weapon_supershotgun", "weapon_nailgun",
+		"weapon_supernailgun", "weapon_grenadelauncher", "weapon_rocketlauncher", "weapon_lightning", "item_shells", "item_spikes",
+		"item_rockets", "item_cells", "item_artifact_super_damage", "item_artifact_invisibility", "item_artifact_envirosuit",
+		"item_artifact_invulnerability"}
+	Q2 := []string{"item_health", "item_health_small", "item_health_large", "item_health_mega", "item_armor_jacket",
+		"item_armor_combat", "item_armor_body", "item_armor_shard", "weapon_shotgun", "weapon_supershotgun", "weapon_machinegun",
+		"weapon_chaingun", "weapon_grenadelauncher", "weapon_rocketlauncher", "weapon_hyperblaster", "weapon_railgun", "weapon_bfg",
+		"ammo_shells", "ammo_bullets", "ammo_grenades", "ammo_rockets", "ammo_cells", "ammo_slugs", "item_quad", "item_adrenaline",
+		"item_invulnerability", "item_enviro", "item_silencer", "item_breather", "item_bandolier", "item_pack"}
+	for kind in scene.Item_Kind {
+		a, b := quake.item_classname(kind), quake2.item_classname(kind)
+		testing.expectf(t, a == "" || slice.contains(Q1, a), "Quake has no %s", a)
+		testing.expectf(t, b == "" || slice.contains(Q2, b), "Quake II has no %s", b)
+	}
 }

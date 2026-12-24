@@ -12,11 +12,13 @@ import "src:texture"
 CORE_Q3 :: gamecore.Core{
 	code = "q3", name = "Quake III Arena",
 	model_units = quake.Q1_SCALE,
+	mark = "baseq3/pak0.pk3",
 	open = q3_open, close = core_close, list = core_list, sources = q3_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 CORE_OA :: gamecore.Core{
 	code = "oa", name = "OpenArena",
 	model_units = quake.Q1_SCALE,
+	mark = "baseoa/pak0.pk3",
 	open = oa_open, close = core_close, list = core_list, sources = oa_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 

@@ -113,7 +113,7 @@ add_seal :: proc(b: ^Map_Builder) {
 	ilo, ihi: scene.Vec3
 	if have {
 		ilo = lo - {SEAL_MARGIN, SEAL_MARGIN, SEAL_MARGIN}
-		ihi = hi + {SEAL_MARGIN, SEAL_MARGIN, SEAL_MARGIN}
+		ihi = hi + {SEAL_MARGIN, SEAL_MARGIN, SEAL_HEADROOM}
 		if !b.have_geometry {
 			// A marker or light alone still gets a room a player can stand in.
 			c := (ilo + ihi) * 0.5

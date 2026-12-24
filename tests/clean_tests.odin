@@ -85,3 +85,21 @@ the_noise_filter_gives_the_same_picture_with_any_number_of_workers :: proc(t: ^t
 	defer delete(many)
 	testing.expect(t, slice.equal(one, many))
 }
+
+// A dark picture, as most game skins are: its squares are detail, not noise.
+@(test)
+the_noise_filter_keeps_the_detail_of_dark_surfaces :: proc(t: ^testing.T) {
+	s := noisy_scene()
+	defer scene.destroy(&s)
+	s.materials[0].color, s.materials[0].pattern.color_b, s.materials[0].pattern.scale = {0.012, 0.01, 0.008}, {0.003, 0.002, 0.002}, 0.15
+	s.nodes[4].kind = scene.Lamp{color = {1, 0.9, 0.8}, brightness = 40, radius = 0.8}
+	done := render_at(&s, 400, 400, false)
+	defer delete(done)
+	for passes in ([]int{1, 2, 3}) {
+		plain, clean := render_at(&s, passes, 400, false), render_at(&s, passes, 400, true)
+		defer delete(plain)
+		defer delete(clean)
+		a, b := picture_error(plain, done), picture_error(clean, done)
+		testing.expectf(t, f32(b) < f32(a) * 0.9, "after %d passes: error %d filtered, %d as traced", passes, b, a)
+	}
+}

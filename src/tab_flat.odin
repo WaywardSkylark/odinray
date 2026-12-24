@@ -59,14 +59,15 @@ flat_canvas :: proc(box: ui.Rect) -> ui.Rect {
 }
 
 // Open the editor on the selected model's picture: the picked faces' picture, or its first
-// face's. A model with no picture gets one, as painting would give it.
-flat_open :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node) -> bool {
+// face's, or `group`'s when one is given. A model with no picture gets one, as painting would give it.
+flat_open :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node, group := -1) -> bool {
 	ref, is_mesh := mesh_ref_of(n)
 	if !is_mesh do return false
 	m := scene.find_mesh(s, ref.mesh)
 	if m == nil || len(m.faces) == 0 do return false
 	faces := places_faces(s, ref.mesh)
 	g := int(m.faces[faces[0] if len(faces) > 0 else 0].group)
+	if group >= 0 do g = group
 	if _, ok, _ := paint.paint_prepare(s, history, ref.mesh, g); !ok do return false
 	flat = {open = true, mesh = ref.mesh, group = g, material = -1, outlines = true}
 	places_open = false

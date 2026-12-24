@@ -322,8 +322,16 @@ SKY_STRENGTH_Y :: SKY_COLOR_Y + ui.COLOR_FIELD_H + 1
 SKY_STRENGTH_H :: 16
 SUN_LAST_ROW_END :: SKY_STRENGTH_Y + SKY_STRENGTH_H
 
-// Sky: the colour overhead and at the horizon, the horizon's glow and the haze.
-SKY_TOP_Y :: LIGHT_BODY_Y
+// Sky: its picture, the colour overhead and at the horizon, the horizon's glow and the haze. With a
+// picture, how it is shown takes the place of the colour overhead.
+SKY_PICTURE_Y :: LIGHT_BODY_Y
+SKY_PICTURE_H :: 18
+SKY_TOP_Y :: SKY_PICTURE_Y + SKY_PICTURE_H + 2
+SKY_KIND_Y :: SKY_TOP_Y
+SKY_TURN_Y :: SKY_KIND_Y + SKY_ROW_H + 2
+SKY_LIGHT_Y :: SKY_TURN_Y + SKY_ROW_H + 1
+SKY_SIZE_Y :: SKY_LIGHT_Y + SKY_ROW_H + 1
+SKY_KIND_NAMES :: [3]string{"Tiled", "Wide", "6 sides"}
 SKY_HORIZON_Y :: SKY_TOP_Y + ui.COLOR_FIELD_H + 2
 SKY_HORIZ_Y :: SKY_HORIZON_Y + ui.COLOR_FIELD_H + 2
 SKY_HAZE_Y :: SKY_HORIZ_Y + SKY_ROW_H + 1

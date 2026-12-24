@@ -6,6 +6,7 @@
 package main
 
 import "core:fmt"
+import "core:strings"
 import "src:games"
 import "src:games/quake"
 import "src:sound"
@@ -38,6 +39,8 @@ Setting :: struct {
 	choose:     proc(at: int),         // opens the file dialog
 	clear:      proc(at: int),
 	empty:      string,                // shown when there is no path
+	offer:      proc(at: int) -> string,   // a path found for it, "" for none; nothing takes it but `take`
+	take:       proc(at: int),
 }
 
 SETTINGS := [?]Setting{
@@ -55,6 +58,8 @@ SETTINGS := [?]Setting{
 		get = proc() -> int { return int(tray_open) }, set = proc(to: int) { set_folds(drawer_open, to != 0, shelf_open) }},
 	{name = "Things shelf", help = "The list at the left of all that is in the scene.", group = .View, standard = 1,
 		get = proc() -> int { return int(shelf_open) }, set = proc(to: int) { set_folds(drawer_open, tray_open, to != 0) }},
+	{name = "Things as a tree", help = "Each thing's material and pictures, under it.", group = .View,
+		get = proc() -> int { return int(shelf_tree) }, set = proc(to: int) { set_shelf_tree(to != 0) }},
 	{name = "Sounds", help = "Clicks, chimes and the sound of a mistake.", group = .View, standard = 1,
 		get = proc() -> int { return int(sound.is_enabled()) },
 		set = proc(to: int) { if sound.is_enabled() != (to != 0) do toggle_sounds_setting(folds_settings_path) }},
@@ -90,7 +95,8 @@ SETTINGS := [?]Setting{
 			core_asking = at
 			request_file_dialog(.Core_Folder, "")
 		},
-		clear = proc(at: int) { set_core_folder(at, "") }},
+		clear = proc(at: int) { set_core_folder(at, "") },
+		offer = games.offer, take = proc(at: int) { take_found_game(at) }},
 	{name = "Game engine", help = "The program Play starts an exported level with.", group = .Games, empty = "found by itself",
 		path = proc(at: int) -> string { return string(engine_buf[:engine_len]) },
 		choose = proc(at: int) { request_file_dialog(.Engine_Path, "") },
@@ -115,7 +121,24 @@ library_asking: int   // the place in the library the open folder dialog is for;
 compilers_buf: [PATH_CAP]u8
 compilers_len: int
 
-settings_look_up :: proc() { compilers_len = copy(compilers_buf[:], quake.find_tools_bin()) }
+settings_look_up :: proc() {
+	compilers_len = copy(compilers_buf[:], quake.find_tools_bin())
+	find_games()
+}
+
+look_for_games: bool   // only the real window does: what is on the computer must not change a test
+
+// Look for games in the usual places, on a thread.
+find_games :: proc() { if look_for_games do games.find_start() }
+
+// Set the folder found for a game as its own. What to say about it is temp memory.
+take_found_game :: proc(at: int) -> (message: string, ok: bool) {
+	folder := strings.clone(games.offer(at), context.temp_allocator)
+	if folder == "" do return
+	kept := set_core_folder(at, folder)
+	if why := games.trouble(at); why != "" do return why, false
+	return fmt.tprintf("%s: %s%s", games.CORES[at].name, folder, "" if kept else " (not remembered: could not save the settings file)"), true
+}
 
 // Whether a setting (for a path, one of its places) is not what it is by default.
 setting_changed :: proc(s: Setting, at := 0) -> bool {

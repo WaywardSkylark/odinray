@@ -312,7 +312,7 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 	from := history.at if history != nil else 0
 	white := scene.Material_ID(0)
 	if len(meshes) > 0 || len(imp.spawns) > 0 || len(imp.items) > 0 || len(imp.jumps) > 0 || len(imp.teleports) > 0 {
-		white = scene.add_material(s, scene.Material{color = {1, 1, 1}, roughness = 0.7})
+		white = scene.add_material_step(s, history, scene.Material{color = {1, 1, 1}, roughness = 0.7})
 		append(&result.materials, white)
 	}
 	for &m, mi in meshes {
@@ -342,7 +342,7 @@ add_imported_level :: proc(s: ^scene.Scene, history: ^scene.History, imp: ^Impor
 				mat.color = tex.color
 			}
 		}
-		mid := scene.add_material(s, mat)
+		mid := scene.add_material_step(s, history, mat)
 		append(&result.materials, mid)
 		// heights not made from a seed: saved beside the scene, as sculpted heights are
 		kind := scene.Node_Kind(scene.Shape(scene.Heightfield{res = {t.res, t.res}, samples = t.heights, size = t.size, roughness = 0.5, sculpted = true}))

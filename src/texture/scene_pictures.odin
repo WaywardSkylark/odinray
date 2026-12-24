@@ -79,7 +79,7 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 		add(&list, &by_name, &by_tex, m.lightmap, m.lightmap, n.id)
 		for uri in m.group_fullbright do add(&list, &by_name, &by_tex, uri, uri, n.id)
 	}
-	add(&list, &by_name, &by_tex, s.sky.image, s.sky.image, 0)
+	for name in sky_files(s.sky) do add(&list, &by_name, &by_tex, name, name, 0)
 	slice.stable_sort_by(list[:], proc(a, b: Scene_Picture) -> bool {
 		if (a.tex == nil) != (b.tex == nil) do return a.tex == nil
 		return a.bytes > b.bytes

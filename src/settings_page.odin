@@ -9,6 +9,7 @@ import "src:ui"
 
 ID_SETTINGS :: 860       // 860..862: search, group and Close
 ID_SETTINGS_ROW :: 870   // 870..: two for each row
+ID_SETTINGS_TAKE :: 970  // 970..: for each place where a path was found
 SETTINGS_MARGIN :: 4
 SETTINGS_W :: 430        // at most: wider rows are hard to follow across
 SETTINGS_HEAD_H :: 44    // the title, and the search under it
@@ -127,10 +128,13 @@ settings_list :: proc(c: ^ui.Context, list: ui.Rect) {
 settings_row :: proc(c: ^ui.Context, clip: ^ui.Rect, s: Setting, at, id, x, y, w: int) {
 	ui.label(c, x + 4, y + 6, setting_name(s, at), false, clip)
 	help_y := y + 21
+	found := s.offer(at) if s.offer != nil && s.path(at) == "" else ""
 	if s.path != nil {
 		path := s.path(at)
 		text_w := w - 4
-		ui.label(c, x + 4, help_y, middle_cut(path, text_w) if path != "" else fmt.tprintf("(%s)", s.empty), path == "", clip)
+		empty := fmt.tprintf("(%s)", s.empty)
+		if path == "" && found != "" do path, empty = found, fmt.tprintf("found: %s", middle_cut(found, text_w - ui.text_width("found: ")))
+		ui.label(c, x + 4, help_y, middle_cut(path, text_w) if found == "" && path != "" else empty, found != "" || path == "", clip)
 		if path != "" do settings_tip(c, clip^, x + 4, help_y, text_w, ui.GLYPH_H, path)
 		help_y += SETTINGS_PATH_H
 	}
@@ -152,7 +156,14 @@ settings_row :: proc(c: ^ui.Context, clip: ^ui.Rect, s: Setting, at, id, x, y, w
 		on := s.get() != 0
 		if to := ui.toggle(c, id, control_x, y + 1, SETTINGS_CONTROL_W, 18, "On" if on else "Off", on, clip); to != on do s.set(int(to))
 	case s.choose != nil:
-		if ui.button(c, id, control_x, y + 1, SETTINGS_CONTROL_W, 18, "Choose...", clip) do s.choose(at)
+		control_x, control_w := control_x, SETTINGS_CONTROL_W
+		if found != "" {
+			TAKE_W :: 46
+			if ui.button(c, ID_SETTINGS_TAKE + at, control_x, y + 1, TAKE_W, 18, "Use it", clip) do s.take(at)
+			settings_tip(c, clip^, control_x, y + 1, TAKE_W, 18, fmt.tprintf("Use %s", found))
+			control_x, control_w = control_x + TAKE_W + 2, control_w - TAKE_W - 2
+		}
+		if ui.button(c, id, control_x, y + 1, control_w, 18, "Choose...", clip) do s.choose(at)
 	}
 }
 

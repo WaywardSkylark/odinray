@@ -26,6 +26,7 @@ Found :: proc(user: rawptr, a: Asset)
 Core :: struct {
 	code, name: string,   // "q3", "Quake III Arena"; the code is in saved scenes and never changes
 	model_units: f32,     // how many of its models' units make one of odinray's
+	mark:    string,      // a file every copy of the game has, and its folder: "id1/pak0.pak"
 	// Look into the game's folder. nil and a plain reason when it is not this game's.
 	open:    proc(folder: string) -> (files: rawptr, why: string),
 	close:   proc(files: rawptr),
@@ -44,4 +45,7 @@ Core :: struct {
 	// What a level of this game writes to use the picture where it is, "" when it can't (temp
 	// memory). nil: its levels hold copies of their textures.
 	level_name: proc(files: rawptr, path: string) -> string,
+	// The model a pickup's class shows (temp memory), and how many times its size the game draws it; ""
+	// when the files don't say. nil: src/games/item_models.odin lists this game's.
+	item:    proc(files: rawptr, class: string) -> (path: string, size: scene.Vec3),
 }

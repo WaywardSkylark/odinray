@@ -15,7 +15,7 @@ CLEAN_MAX_PIXELS :: 1_400_000   // 72 bytes a pixel; a bigger picture is shown a
 @(private) CLEAN_ROUNDS :: 4    // neighbours 1, 2, 4 and 8 pixels away; an even number leaves the light in work[0]
 @(private) CLEAN_WIDTH :: f32(5)   // how far apart two brightnesses may be, in times the pixel's noise
 @(private, rodata) CLEAN_SHARE := [3]f32{4, 2, 1}   // of the pixel itself, one beside it, one across
-@(private) CLEAN_DARK :: f32(0.02)   // colours below this are divided out as this
+@(private) CLEAN_DARK :: f32(0.001)   // colours below this are divided out as this: about 3 of 255 as shown, for a dark picture has detail far below 0.02
 
 // What a camera ray saw: the first surface that isn't a clear mirror or clear glass.
 @(private)
@@ -154,12 +154,11 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 		for y in y0 ..< y1 do for i in y * w + x0 ..< y * w + x1 {
 			g := &snap.guides[i]
 			c := snap.partial[i] * inv
-			// An edge: soon its passes are worth more than its neighbours.
-			mixed := .Mixed in g.flags
-			if snap.noise[i] > 0 && g.node != 0 && !(mixed && passes >= 4) {
+			// An edge stays as traced: its colour is of two surfaces and its neighbours' light of one,
+			// which on a dark thing beside a light one makes a bright dot.
+			if snap.noise[i] > 0 && g.node != 0 && .Mixed not_in g.flags {
 				by := g.color * inv
-				lit := snap.work[0][i] * Vec3{max(by.x, CLEAN_DARK), max(by.y, CLEAN_DARK), max(by.z, CLEAN_DARK)} + haze_light(fs, g.depth, .Through in g.flags)
-				c = (c + lit) * 0.5 if mixed else lit
+				c = snap.work[0][i] * Vec3{max(by.x, CLEAN_DARK), max(by.y, CLEAN_DARK), max(by.z, CLEAN_DARK)} + haze_light(fs, g.depth, .Through in g.flags)
 			}
 			snap.work[1][i] = c
 		}

@@ -27,7 +27,7 @@ Up :: struct {
 
 @(private)
 Up_Export :: struct {
-	class, outer, name: int,
+	class, outer, name, super: int,
 	flags: u32,
 	data:  []u8,
 }
@@ -185,7 +185,7 @@ up_bytes :: proc(u: ^Up, wide_names := false) -> []u8 {
 	export_at := len(o)
 	for e, i in u.exports {
 		up_index(&o, e.class)
-		up_index(&o, 0)
+		up_index(&o, e.super)
 		up_u32(&o, u32(i32(e.outer)))
 		up_index(&o, e.name)
 		up_u32(&o, e.flags)

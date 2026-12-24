@@ -20,7 +20,7 @@ Q3_SURFACES_SUPPORTED :: bit_set[scene.Game_Surface]{.Solid, .No_Collision, .Wat
 
 // Quake III / OpenArena has no ladder surface, so ladders are reported skipped.
 skipped_surface_note :: proc(lvl: ^levels.Level, allocator := context.allocator) -> string {
-	return levels.surface_note(lvl, Q3_SURFACES_SUPPORTED, allocator)
+	return levels.surface_note(lvl, Q3_SURFACES_SUPPORTED, {.Tiles, .Wide, .Box}, allocator)
 }
 
 @(private)

@@ -4,6 +4,7 @@
 // file and no audio hardware are touched.
 package tests
 
+import "core:sync"
 import "core:testing"
 import "src:panellayout"
 import "src:sound"
@@ -29,6 +30,8 @@ sounds_canvas :: proc(w, h: int) -> (all: []u32, canvas: []u32) {
 
 @(test)
 sounds_file_action_toggles_and_round_trips_a_temp_settings_file :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	// The File menu's Sounds action is immediate whether or not the scene is dirty.
 	buf: [8]u8
 	plan := app.plan_file_action(.Sounds, "", false, buf[:])
@@ -60,6 +63,8 @@ sounds_file_action_toggles_and_round_trips_a_temp_settings_file :: proc(t: ^test
 
 @(test)
 shared_ui_sound_hooks_are_safe_without_an_audio_device :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	all, canvas := sounds_canvas(160, 80)
 	defer delete(all)
 	old_enabled := sound.is_enabled()
@@ -132,6 +137,8 @@ sounds_cli_shot_path_and_error_notice_classification :: proc(t: ^testing.T) {
 
 @(test)
 sounds_file_menu_labels_show_state_and_fit_the_open_list :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	old_enabled := sound.is_enabled()
 	defer sound.set_enabled(old_enabled)
 	labels: [8]string

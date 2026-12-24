@@ -523,6 +523,7 @@ set_game_folders :: proc(settings: ^sound.Settings, level_folder: string) {
 		if games.set_folder(i, folder if folder != "" else fallback, guess = folder == "") do changed = true
 	}
 	if changed && library.on do library_refresh()
+	if changed && (library.on || settings_page.open) do find_games()
 }
 
 // Set one game's own folder ("" for none) and keep it. False when it could not be kept.
@@ -593,6 +594,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 		started = platform.request_open_file("Where is this picture now?", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	case .Material_Picture:
 		started = platform.request_open_file("Choose a picture", []string{"png", "bmp", "tga", "jpg", "jpeg"})
+	case .Sky_Picture:
+		started = platform.request_open_file("Choose a picture for the sky", []string{"png", "bmp", "tga", "jpg", "jpeg"})
 	}
 	if started do dialog_pending = request
 	return started
@@ -622,6 +625,7 @@ perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsav
 	rig_name_bone = -1
 	rig_node_for = 0
 	rig_mesh_for = 0
+	shelf_look = {}
 	scene.history_destroy(history)
 	history^ = {}
 	scene.destroy(s)
@@ -661,6 +665,7 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	rig_name_bone = -1
 	rig_node_for = 0
 	rig_mesh_for = 0
+	shelf_look = {}
 	scene.history_destroy(history)
 	history^ = {}
 	scene.destroy(s)
@@ -953,14 +958,14 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message
 	lo, _ := scene.mesh_bounds(m)
-	grey := scene.add_material(s, scene.Material{color = meshio.import_color(m), roughness = 0.7})
+	grey := scene.Material{color = meshio.import_color(m), roughness = 0.7}
 	id := scene.add_mesh(s, m)
 	name := games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)
 	// Models in model units are scaled by the loader; odinray's unit is about a metre.
 	size: f32 = m.import_scale if m.import_scale > 0 else 1
 	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
 	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
-	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
+	node := scene.add_node_with_look(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, scene.add_material(s, grey))
 	scene.find_node(s, node).xform.scale = size
 	return node, ""
 }
@@ -1279,7 +1284,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case panel_tab == panellayout.TAB_SHAPE && n != nil:
 		selected = shape_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SURFACE:
-		selected = surface_tab(c, s, history, selected, n)
+		selected = surface_tab(c, s, history, selected, look_node(s, selected))
 	case panel_tab == panellayout.TAB_RIG:
 		selected = rig_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SKY:
@@ -1294,7 +1299,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
 	c.in_box = !show_help && !settings_page.open && !check_box.open && !pictures_box.open
-	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	if flat_shown() do flat_editor(c, s, history, look_node(s, selected))   // elsewhere it waits, closed to the pointer
 	c.in_box = !show_help && !settings_page.open && !check_box.open
 	if pictures_box.open do draw_pictures_box(c, s, history)
 	c.in_box = !show_help && !settings_page.open
@@ -1309,7 +1314,8 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 			{"Wheel", "move in or out"},
 			{"Click", "a shape: select it"},
 			{"Drag", "a shape: slide it on the ground"},
-			{"Right-drag", "a shape: lift it up or down"},
+			{"Shift+drag", "a shape: lift it up or down"},
+			{"Right-drag", "anywhere in the view: turn the camera"},
 			{"Middle-drag", "a shape: move it along one line"},
 			{"Ctrl+drag", "a shape: move it in tidy steps"},
 			{"Type a number", "while dragging: that exact distance"},
@@ -1676,7 +1682,9 @@ main :: proc() {
 			// The panels as they were folded last time (a --tab choice opens the drawer).
 			drawer_open = !settings.drawer_folded || tab_asked
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
+			shelf_tree = settings.things_tree
 			folds_settings_path = strings.clone(settings_path)
+			look_for_games = true
 			autosave_minutes = settings.autosave_minutes
 			show_speed = settings.show_speed
 			if quality == .Normal do quality = trace.Quality(settings.render_quality)   // --draft and --fine win
@@ -1745,7 +1753,8 @@ main :: proc() {
 	grab_offset: maths.Vec3            // from the grabbed point to the node's position
 	hand: Hand_Drag              // the drag of a thing in the picture: its way, start and typed distance
 	hand_on := false             // a thing is held with some mouse button; keys type its distance
-	other_grab := 0              // the middle (2) or right (3) button holds a thing
+	right_drag: Right_Drag       // a right-drag in the view turns the camera and never moves anything
+	other_grab := 0              // the middle (2) button holds a thing
 	other_moved := false         // that drag has made its undo step
 	paint_press_consumed := false   // this drag began on the model in Paint mode: never orbit, select or grab
 	rig_press_consumed := false     // this drag began on a joint, the model or armed Add bone
@@ -2132,12 +2141,20 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 			case .Set_Material_Picture:
-				if n := scene.find_node(&s, selected); n != nil {
+				if n := look_node(&s, selected); n != nil {
 					if ok, message := look_set_picture(&s, &history, n, outcome.path); ok {
 						edit_message = fmt.bprintf(edit_message_buf[:], "%s shows %s now", n.name, outcome.path)
 					} else {
 						edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
 					}
+				}
+				changed = true
+				redraw_next = true
+			case .Set_Sky_Picture:
+				if ok, message := sky_set_picture(&s, &history, outcome.path); !ok {
+					edit_message = fmt.bprintf(edit_message_buf[:], "could not use %s: %s", outcome.path, message)
+				} else {
+					edit_message = fmt.bprintf(edit_message_buf[:], "the sky shows %s now%s%s", filepath.base(outcome.path), "; " if message != "" else "", message)
 				}
 				changed = true
 				redraw_next = true
@@ -2457,8 +2474,11 @@ main :: proc() {
 		}
 
 		// A press on a shape selects it and starts moving it; a press anywhere else orbits.
-		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
 		over_panel := not_the_views(&panel, int(input.mouse_x), int(input.mouse_y), w, h)
+		// Right-drag always turns the camera, in every mode and over any shape; it never selects or
+		// moves anything. Do it before the ray so this frame's pick uses the new camera.
+		if right_drag_step(&right_drag, &s, input, over_panel, confirm_kind != .None) do status_at = {}
+		mouse_ray := scene.camera_ray(s.camera, input.mouse_x / f32(w), input.mouse_y / f32(h), f32(w) / f32(h))
 		// While Game! shows, a press in the picture picks nothing; a drag still turns the camera.
 		if game_view.state == .Showing && !over_panel do input.pressed, input.double_click = false, false
 		paint_mode := paint_mode_on() || tiles_mode()   // a brush, or tiles
@@ -2654,7 +2674,8 @@ main :: proc() {
 				grab_y = point.y
 				grab_offset = scene.find_node(&s, id).xform.position - point
 				grab_moved = false
-				hand = Hand_Drag{way = .Slide, start = scene.find_node(&s, id).xform.position, grab = point}
+				way, _ := hand_way_for(.Left, input.shift)
+				hand = Hand_Drag{way = way, start = scene.find_node(&s, id).xform.position, grab = point}
 			}
 		}
 		// Paint, Rig and Sculpt keep a press on their own model; a press on anything else picks
@@ -2828,8 +2849,9 @@ main :: proc() {
 		if paint_mode || rig_mode || sculpt_now do grabbing = false
 		if edit.boxing && !input.held && confirm_kind == .None do edit_box_finish(&s, &view)   // the depth it checks is the last viewport picture
 		dragged := input.drag_x != 0 || input.drag_y != 0
-		// The hand: while a thing is held, typed digits set the distance, Esc forgets them, and the
-		// middle or right button drags a thing along a line or up and down (see hand.odin).
+		// The hand: while a thing is held, typed digits set the distance, Esc forgets them; middle
+		// drags a thing along a line, Shift+left lifts it, and right-drag always turns the camera
+		// (see hand.odin).
 		hand_keys := false
 		if hand_on && (input.text_len > 0 || input.backspace || input.escape) {
 			if input.escape do hand.typed_len = 0
@@ -2838,12 +2860,15 @@ main :: proc() {
 		}
 		hand_free := !over_panel && !edit.on && !paint_mode && !rig_mode && !sculpt_now && !rendering && game_view.state == .Off && confirm_kind == .None
 		if input.other_pressed != 0 && other_grab == 0 && !grabbing && hand_free {
-			if id, _, point := trace.pick_part(&s, mouse_ray, &render); id != 0 {
-				if id != selected do status_at = {}
-				selected = id
-				other_grab = input.other_pressed
-				other_moved = false
-				hand = Hand_Drag{way = .Up_Down if other_grab == 3 else .Line, start = scene.find_node(&s, id).xform.position, grab = point}
+			way, way_ok := hand_way_for(.Middle, input.shift)
+			if way_ok && input.other_pressed == 2 {
+				if id, _, point := trace.pick_part(&s, mouse_ray, &render); id != 0 {
+					if id != selected do status_at = {}
+					selected = id
+					other_grab = 2
+					other_moved = false
+					hand = Hand_Drag{way = way, start = scene.find_node(&s, id).xform.position, grab = point}
+				}
 			}
 		}
 		if other_grab != 0 {
@@ -2852,12 +2877,7 @@ main :: proc() {
 				other_grab = 0
 			} else {
 				// Every frame: a still pointer with a typed distance places it too. No change, no edit.
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok && (other_moved || p != hand.start) {
-					v := scene.node_values(n)
-					v.xform.position = p
-					scene.set_node(&s, &history, selected, v, dragging = other_moved)
-					other_moved = true
-				}
+				_ = hand_move_node(&s, &history, selected, &hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0, &other_moved)
 			}
 		}
 		hand_was := hand_on
@@ -2926,12 +2946,7 @@ main :: proc() {
 			// A press that wobbles less than GRAB_SLOP pixels is a click: it selects and moves nothing.
 			// Ctrl snaps the move; a typed number sets its length (see hand.odin).
 			if n := scene.find_node(&s, selected); n != nil {
-				if p, ok := hand_position(&hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0); ok {
-					v := scene.node_values(n)
-					v.xform.position = p
-					scene.set_node(&s, &history, selected, v, dragging = grab_moved)
-					grab_moved = true
-				}
+				_ = hand_move_node(&s, &history, selected, &hand, mouse_ray, hand_snap_step(&s, n) if input.ctrl || view_options.snap else 0, &grab_moved)
 			}
 		} else if dragged && !grabbing && !edit.grabbing && !edit.boxing && !panel_drag &&
 			!paint_active.on && !paint_press_consumed && !rig_press_consumed && !rig_dragging &&
@@ -2979,7 +2994,9 @@ main :: proc() {
 
 		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
 		hover = 0
-		if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+		if carried, _ := look_carried(); carried && !over_panel && !rendering && game_view.state != .Showing {
+			hover = drop_target(&s, &view, int(input.mouse_x), int(input.mouse_y))   // what would take a dragged material or picture
+		} else if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
 			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
 		}
 		pixels := view.color
@@ -3024,11 +3041,12 @@ main :: proc() {
 			rig_now := panel_tab == panellayout.TAB_RIG && !edit.on
 			weights_now := rig_now && rig_weights_on
 			game_glass := game_glass_opacity(s.level.game) if s.render_mode == .Game else nil
+			view.metal_hold = input.held || grabbing
 			if game_glass != view.game_glass do view.game_glass, changed_glass = game_glass, true
 			if changed_glass || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
-			   (rig_now && rig_selected_bone != rig_bone_drawn) || lathe.version != lathe_drawn {
+			   (rig_now && rig_selected_bone != rig_bone_drawn) || lathe.version != lathe_drawn || (view.metal_late && !view.metal_hold) {
 				changed_glass = false
 				start := time.now()
 				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
@@ -3167,7 +3185,7 @@ main :: proc() {
 		platform.set_pointer(&win, platform.choose_pointer({
 			over_panel     = over_panel || confirm_kind != .None,
 			over_text      = panel.over_text,
-			dragging       = grabbing || edit.grabbing || rig_dragging || (input.held && !panel_drag && !stroke_held),
+			dragging       = grabbing || edit.grabbing || rig_dragging || (input.held && !panel_drag && !stroke_held) || (right_drag.in_view && input.other_held == 3),
 			over_draggable = object_mode && mx >= 0 && my >= 0 && mx < w && my * w + mx < len(view.ids) && view.ids[my * w + mx] != 0,
 			busy           = working && time.duration_seconds(time.since(work_since)) >= platform.BUSY_AFTER_SECONDS,
 		}))
@@ -3209,6 +3227,7 @@ main :: proc() {
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
 			if !rendering && !edit.on && game_view.state != .Showing do draw_name_tag(&panel, &s, selected, &view)
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering, game_view.state)
+			draw_drop_name(&panel, &s, hover)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message

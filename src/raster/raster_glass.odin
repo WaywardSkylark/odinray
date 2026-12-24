@@ -8,6 +8,7 @@ import "core:math"
 import "core:math/linalg"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 // How far, as a share of the picture height, a surface facing straight sideways bends the view.
 GLASS_BEND :: f32(0.08)
@@ -66,7 +67,7 @@ glass_for_triangle :: proc(t: ^Target, s: ^scene.Scene, tri: World_Tri, view: ma
 	fresnel := glass_fresnel(cos_view, max(m.ior, 1))
 	mirror := tri.normal * (2 * maths.dot(tri.normal, to_eye)) - to_eye
 	sky_table_build(t, s)
-	sky := unpack_linear(t.sky_lut[int(clamp(mirror.y, 0, 1) * 511 + 0.5)])
+	sky := texture.sky_colour(&t.sky_pic, s.sky, mirror) if t.sky_pic.on else unpack_linear(t.sky_lut[int(clamp(mirror.y, 0, 1) * 511 + 0.5)])
 	g.k_sky = glass_color(0, 0, m.color, sky, m.transmission, fresnel)
 	g.k_behind = glass_color(0, 1, m.color, 0, m.transmission, fresnel)
 	g.k_surface = glass_color(1, 0, m.color, 0, m.transmission, fresnel)

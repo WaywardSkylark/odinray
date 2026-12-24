@@ -128,6 +128,8 @@ edit_free :: proc(e: Edit) {
 	delete(e.tag_before)
 	delete(e.tag_after)
 	delete(e.paint_name)
+	delete(e.sky_before.image)
+	delete(e.sky_after.image)
 	for t in e.paint_tiles {
 		delete(t.before)
 		delete(t.after)
@@ -572,19 +574,53 @@ set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragg
 	return true
 }
 
+// Add a material as one undo step: undoing it leaves its number taken, but it is gone.
+add_material_step :: proc(s: ^Scene, h: ^History, m: Material) -> Material_ID {
+	if h == nil do return add_material(s, m)
+	absent := m
+	absent.gone = true
+	id := add_material(s, absent)
+	set_material(s, h, id, m)
+	return id
+}
+
+// Add a node with a new material of its own as one undo step.
+add_node_with_look :: proc(s: ^Scene, h: ^History, name: string, kind: Node_Kind, position: Vec3, m: Material) -> Node_ID {
+	from := h.at
+	id := add_node_step(s, h, name, kind, position, add_material_step(s, h, m))
+	one_action(h, from)
+	return id
+}
+
 // Change the sky and remember how to undo it; a drag folds into one step.
 set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 	if s.sky == sky do return true
 	drop_undone(h)
+	after := sky
+	after.image = strings.clone(sky.image)   // each step, and the scene, owns its picture's name
 	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_sky {
-		h.edits[last].sky_after = sky
+		delete(h.edits[last].sky_after.image)
+		h.edits[last].sky_after = after
 	} else {
-		append(&h.edits, Edit{is_sky = true, sky_before = s.sky, sky_after = sky})
+		before := s.sky
+		before.image = strings.clone(s.sky.image)
+		append(&h.edits, Edit{is_sky = true, sky_before = before, sky_after = after})
 		h.at += 1
 	}
-	s.sky = sky
-	touch(s)
+	apply_sky(s, after)
 	return true
+}
+
+@(private)
+apply_sky :: proc(s: ^Scene, sky: Sky) {
+	image := s.sky.image
+	s.sky = sky
+	if image == sky.image do s.sky.image = image
+	else {
+		delete(image)
+		s.sky.image = strings.clone(sky.image)
+	}
+	touch(s)
 }
 
 // Aim the scene's sun and remember how to undo it. A zero direction is refused; a drag folds
@@ -700,8 +736,7 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_terrain_shape {
 		apply_terrain_shape(s, e, false)
 	} else if e.is_sky {
-		s.sky = e.sky_before
-		touch(s)
+		apply_sky(s, e.sky_before)
 	} else if e.is_sun {
 		s.lights[0] = e.sun_before
 		touch(s)
@@ -745,8 +780,7 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_terrain_shape {
 		apply_terrain_shape(s, e, true)
 	} else if e.is_sky {
-		s.sky = e.sky_after
-		touch(s)
+		apply_sky(s, e.sky_after)
 	} else if e.is_sun {
 		s.lights[0] = e.sun_after
 		touch(s)
@@ -848,11 +882,10 @@ combine :: proc(s: ^Scene, h: ^History, a, b: Node_ID, op: CSG_Op, name: string)
 // The scene as it should be saved: removed (hidden) nodes left out, ids and parents renumbered,
 // and every parent before its children (the scene file needs that; a boolean made in the window
 // comes after the shapes it holds). Children keep their order. The result is a separate scene;
-// free it with destroy.
+// free it with destroy. Materials that are gone are left out too.
 without_removed :: proc(s: ^Scene) -> Scene {
 	out := Scene{camera = s.camera, sky = s.sky, render_mode = s.render_mode, level = s.level, triangle_budget = s.triangle_budget, edit_count = s.edit_count, generation = s.generation}
 	out.sky.image = strings.clone(s.sky.image)   // each scene owns its own path
-	append(&out.materials, ..s.materials[:])
 	append(&out.lights, ..s.lights[:])
 	for m in s.meshes do append(&out.meshes, mesh_clone(m))
 	old_ids: [dynamic]Node_ID   // old_ids[k]: the id node k+1 of out had in s
@@ -876,6 +909,16 @@ without_removed :: proc(s: ^Scene) -> Scene {
 		// A root, or a node whose parent was removed: that becomes "no parent".
 		if p := find_node(s, n.parent); p == nil || p.hidden do keep(s, &out, &old_ids, n, 0)
 	}
+	new_materials := make([]Material_ID, len(s.materials), context.temp_allocator)
+	used := make([]bool, len(s.materials), context.temp_allocator)
+	for n in out.nodes do if int(n.material) < len(used) do used[n.material] = true
+	for m, i in s.materials {
+		if m.gone && !used[i] do continue
+		new_materials[i] = Material_ID(len(out.materials))
+		append(&out.materials, m)
+		out.materials[len(out.materials) - 1].gone = false
+	}
+	for &n in out.nodes do if int(n.material) < len(new_materials) do n.material = new_materials[n.material]
 	// A jump pad's or teleporter's arrival is renumbered too; one that was removed becomes none.
 	for &n in out.nodes {
 		old := link_target(n)

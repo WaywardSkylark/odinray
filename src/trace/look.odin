@@ -4,18 +4,19 @@ package trace
 
 import "core:math"
 import "core:math/linalg"
-import "core:slice"
 import "src:maths"
 import "src:scene"
 import "src:texture"
 
 @(private)
 sky_color_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
-	base := scene.sky_color(fs.sky, dir)
-	if len(fs.sky_tex.pixels) > 0 {
-		c := texture.sample(&fs.sky_tex, scene.sky_image_uv(fs.sky, dir))
-		base = {c[0], c[1], c[2]}
-	}
+	return sky_sun_glow(fs, texture.sky_colour(&fs.sky_pic, fs.sky, dir), dir)
+}
+
+// The sky with the sun's disc and glow over it.
+@(private)
+sky_sun_glow :: proc(fs: ^Flat_Scene, base, dir: Vec3) -> Vec3 {
+	base := base
 	a := fs.sky
 	if !a.sun_disc || !fs.has_sun do return base
 	radius := SUN_RADIUS
@@ -53,10 +54,11 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 	return c
 }
 
-// Works out the material graph at a hit, if its material has one, in place of the material's own
-// settings and pattern. Metal between 0 and 1 is a chance, so the picture settles on the mix of both.
+// Metal between 0 and 1 is a chance, so the picture settles on the mix of both. Works out the material
+// graph at a hit, if its material has one, in place of the material's own settings and pattern.
 @(private)
 graph_hit :: proc(fs: ^Flat_Scene, h: ^Hit, rng: ^maths.Rng) {
+	if h.metal > 0 && h.metal < 1 do h.metal = 1 if maths.rng_f32(rng) < h.metal else 0
 	if len(fs.graphs) == 0 do return
 	use, found := fs.graphs[h.node]
 	if !found do return
@@ -100,10 +102,65 @@ haze_at :: proc(color, horizon: Vec3, density, distance: f32) -> Vec3 {
 // the scene's path string while it renders. A picture that will not load leaves the gradient.
 @(private)
 snapshot_sky_image :: proc(fs: ^Flat_Scene, k: scene.Sky) {
-	delete(fs.sky_tex.pixels)
-	fs.sky_tex = {}
-	if k.image == "" do return
-	tex, ok, _ := texture.texture_load(k.image)
-	if !ok || tex == nil do return
-	fs.sky_tex = texture.Texture{width = tex.width, height = tex.height, pixels = slice.clone(tex.pixels)}
+	texture.sky_copy_free(&fs.sky_pic)
+	p := texture.sky_open(k)
+	defer texture.sky_close(&p)
+	if !p.on do return
+	fs.sky_pic = texture.sky_copy(p)
+	sky_soften(fs)
+}
+
+SKY_SOFT_W :: 16
+SKY_SOFT_H :: 8
+
+// The light a surface gets from the sky comes from four fixed directions, so a small bright cloud, or
+// a sun in the picture, would light it or not as it turned. Those directions look at the picture
+// blurred over about a quarter of the sky each instead.
+@(private)
+sky_soften :: proc(fs: ^Flat_Scene) {
+	W :: 48
+	H :: 24
+	N :: 4   // looks each way in one cell
+	colour := new([H][W]Vec3, context.temp_allocator)
+	way := new([H][W]Vec3, context.temp_allocator)
+	at :: proc(u, v: f32) -> Vec3 {   // u round, v down from the top
+		a, b := u * math.TAU, v * math.PI
+		return {math.sin(b) * math.sin(a), math.cos(b), -math.sin(b) * math.cos(a)}
+	}
+	for y in 0 ..< H do for x in 0 ..< W {
+		sum := Vec3{}
+		for j in 0 ..< N do for i in 0 ..< N {
+			sum += texture.sky_colour(&fs.sky_pic, fs.sky, at((f32(x) + (f32(i) + 0.5) / N) / W, (f32(y) + (f32(j) + 0.5) / N) / H))
+		}
+		colour[y][x] = sum / (N * N)
+		way[y][x] = at((f32(x) + 0.5) / W, (f32(y) + 0.5) / H)
+	}
+	for &row, j in fs.sky_soft do for &out, i in row {
+		d := at((f32(i) + 0.5) / SKY_SOFT_W, (f32(j) + 0.5) / SKY_SOFT_H)
+		sum, whole := Vec3{}, f32(0)
+		for y in 0 ..< H {
+			wide := math.sin((f32(y) + 0.5) / H * math.PI)   // cells near the poles are smaller
+			for x in 0 ..< W {
+				c := max(dot(d, way[y][x]), 0)
+				c *= c
+				weight := c * c * wide
+				sum += colour[y][x] * weight
+				whole += weight
+			}
+		}
+		out = sum / whole
+	}
+}
+
+@(private)
+sky_soft_at :: proc(fs: ^Flat_Scene, dir: Vec3) -> Vec3 {
+	x := math.atan2(dir.x, -dir.z) / math.TAU * SKY_SOFT_W - 0.5
+	y := clamp(math.acos(clamp(dir.y, -1, 1)) / math.PI * SKY_SOFT_H - 0.5, 0, SKY_SOFT_H - 1)
+	x0, y0 := int(math.floor(x)), int(y)
+	fx, fy := x - f32(x0), y - f32(y0)
+	x1, y1 := (x0 + 1) %% SKY_SOFT_W, min(y0 + 1, SKY_SOFT_H - 1)
+	x0 = x0 %% SKY_SOFT_W
+	s := &fs.sky_soft
+	c := (s[y0][x0] * (1 - fx) + s[y0][x1] * fx) * (1 - fy) + (s[y1][x0] * (1 - fx) + s[y1][x1] * fx) * fy
+	return sky_sun_glow(fs, c, dir)
 }

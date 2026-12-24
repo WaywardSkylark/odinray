@@ -7,6 +7,7 @@ import "core:os"
 import "core:path/filepath"
 import "src:levels"
 import "src:scene"
+import "src:texture"
 
 @(private)
 write_asset_file :: proc(path: string, data: []u8) -> bool {
@@ -58,7 +59,11 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 	if !written do return false, fmt.aprintf("could not write %s", shader_path)
 	sky_color := lvl.background_color
 	if sky_color == {} do sky_color = scene.Vec3{0.25, 0.4, 0.65}
-	for suffix in SKYBOX_SUFFIXES {
+	if lvl.sky.image != "" {
+		env, _ := filepath.join({out_dir, "env"}, context.temp_allocator)
+		_ = os.make_directory_all(env)
+		if failed := texture.sky_write_sides(lvl.sky, env, fmt.tprintf("%s_", dir), Q3_SKY_MAX); failed != "" do return false, fmt.aprintf("could not write %s", failed)
+	} else do for suffix in SKYBOX_SUFFIXES {
 		path, pe := filepath.join({out_dir, skybox_name(dir, suffix)}, context.temp_allocator)
 		if pe != .None do return false, fmt.aprintf("could not write skybox %s", suffix)
 		data := build_solid_tga(sky_color)

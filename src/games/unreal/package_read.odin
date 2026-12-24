@@ -264,6 +264,7 @@ read_package :: proc(data: []u8) -> (p: Package, ok: bool, message: string) {
 
 // The first export of a class, by name without regard to case ("" for any name), or nil.
 find_export :: proc(p: ^Package, class, name: string) -> ^Export {
+	if p == nil do return nil
 	for &e in p.exports {
 		if name != "" && !strings.equal_fold(e.name, name) do continue
 		if strings.equal_fold(export_class(p, &e), class) do return &e

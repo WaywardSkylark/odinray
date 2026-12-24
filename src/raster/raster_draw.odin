@@ -251,7 +251,7 @@ draw_projected :: proc(
 							}
 						}
 					}
-					if mi := int(node_ptr.material); mi >= 0 && mi < len(s.materials) && s.materials[mi].graph.count > 0 {
+					if mi := int(node_ptr.material); mi >= 0 && mi < len(s.materials) && (s.materials[mi].graph.count > 0 || s.materials[mi].metal > 0) {
 						c := shade_node_local_lit(s, lights, node_ptr, normal, point, local, tex_col)
 						if node_ptr.reference do c *= REFERENCE_DIM
 						t.color[i] = maths.pack_rgb(c)

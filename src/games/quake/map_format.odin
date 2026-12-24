@@ -8,6 +8,7 @@ import "src:levels"
 
 // Quake units between the level and the seal's inner faces, and thickness of the sky brush.
 SEAL_MARGIN :: f32(32)
+SEAL_HEADROOM :: f32(128)   // over the highest thing: a player is 56 high and jumps 45
 SEAL_THICKNESS :: f32(32)
 
 Map_Result :: struct {
@@ -88,7 +89,7 @@ Map_Format :: struct {
 	texture_dir: string,   // the level's own asset folder (levels.asset_dir); filled in by the builder
 	// Write everything after the face projection numbers (offset, offset, rotation, scale, scale).
 	write_face_tail: proc(material: int, transmission: f32, surface: scene.Game_Surface, detail: bool, b: ^strings.Builder),
-	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky). wad_name may be "".
+	// Write the extra worldspawn key lines after classname (Q1: wad; Q2: sky, whose name comes as wad_name). wad_name may be "".
 	write_worldspawn_keys: proc(b: ^strings.Builder, wad_name: string),
 	worldspawn_class:      string,
 	// The brush entity that is seen but not touched, for No collision; "" keeps those brushes in the

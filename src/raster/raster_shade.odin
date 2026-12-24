@@ -123,14 +123,14 @@ shade_node_local_lit :: proc(
 	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
 	m := &s.materials[i]
-	base, glow, metal := m.color, m.emission, m.metal
+	base, glow, metal, rough := m.color * tint, m.emission, m.metal, m.roughness
 	if m.graph.count > 0 {
 		over := f32(0)
 		if hf, is_hf := scene.as_heightfield(n^); is_hf do over = max(hf.size.x, hf.size.z)
 		f := scene.material_surface(m, local, normal, over)
-		base, glow, metal = f.color * tint, f.glow, f.metal
+		base, glow, metal, rough = f.color * tint, f.glow, f.metal, f.roughness
 	} else if m.pattern.kind != .None {
-		base = pattern_color(m.color, m.pattern, local, normal)
+		base = pattern_color(m.color * tint, m.pattern, local, normal)
 	}
 	if maths.length(glow) > 1e-6 do return glow
 	light := maths.Vec3{0, 1, 0}
@@ -155,10 +155,7 @@ shade_node_local_lit :: proc(
 	out := base * (ambient + light_col * d)
 	for pi in 0 ..< lights.count do out += base * lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
 	if metal > 0 {
-		eye := maths.normalize(scene.camera_eye(s.camera) - point)
-		half := maths.normalize(light + eye)
-		spec := math.pow(max(maths.dot(normal, half), 0), 8) * metal
-		out += light_col * (spec * 0.8)
+		out = out * (1 - metal) + base * metal_mirrors(s, lights, n, normal, point, rough) * metal
 	}
 	return out
 }

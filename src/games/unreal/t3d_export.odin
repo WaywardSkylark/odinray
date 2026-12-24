@@ -238,7 +238,7 @@ export_note :: proc(lvl: ^levels.Level, game: quake.Item_Game, starts, arrivals:
 	parts: [dynamic]string
 	parts.allocator = context.temp_allocator
 	if lvl.skipped_message != "" do append(&parts, lvl.skipped_message)
-	if note := levels.surface_note(lvl, {.Solid, .No_Collision}, context.temp_allocator); note != "" do append(&parts, note)
+	if note := levels.surface_note(lvl, {.Solid, .No_Collision}, allocator = context.temp_allocator); note != "" do append(&parts, note)
 	if starts > 0 do append(&parts, fmt.tprintf("%d player start%s lifted to standing height", starts, "" if starts == 1 else "s"))
 	if arrivals > 0 do append(&parts, fmt.tprintf("%d teleporter arrival%s lifted to standing height", arrivals, "" if arrivals == 1 else "s"))
 	none := 0

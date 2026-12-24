@@ -33,8 +33,9 @@ read_palette :: proc(p: ^Package, ref: int) -> []u8 {
 }
 
 // Read a Texture export as RGBA: the largest of its stored sizes that can be read, or the largest
-// with no side over max_side (its smallest, when all are bigger).
-read_texture :: proc(p: ^Package, e: ^Export, max_side := 0) -> (pic: Picture, ok: bool) {
+// with no side over max_side (its smallest, when all are bigger). masked: its first colour is
+// see-through, even if it doesn't say so.
+read_texture :: proc(p: ^Package, e: ^Export, max_side := 0, masked := false) -> (pic: Picture, ok: bool) {
 	props, r := export_props(p, e)
 	format := Texture_Format(prop_byte(props, "Format", 0))
 	palette: []u8
@@ -60,12 +61,12 @@ read_texture :: proc(p: ^Package, e: ^Export, max_side := 0) -> (pic: Picture, o
 		if rgba == nil do continue   // this size can't be read: the next smaller one may
 		pic.w, pic.h, pic.rgba = w, h, rgba
 		// a masked 8-bit texture is see-through where it uses its first colour
-		if format == .P8 && prop_bool(props, "bMasked") {
+		if format == .P8 && (masked || prop_bool(props, "bMasked")) {
 			for k in 0 ..< w * h do if bytes[k] == 0 do rgba[k * 4 + 3] = 0
 		}
 		return pic, pic.width > 0 && pic.height > 0
 	}
-	if pic.smaller do return read_texture(p, e)   // no small size can be read
+	if pic.smaller do return read_texture(p, e, 0, masked)   // no small size can be read
 	// Fire and other textures the game paints as it runs store no picture, only their palette,
 	// which runs from dark to bright: one of its brighter colours stands in.
 	if palette != nil {
@@ -78,8 +79,9 @@ read_texture :: proc(p: ^Package, e: ^Export, max_side := 0) -> (pic: Picture, o
 }
 
 // Properties through which a UT2004 material (a shader, a panner, a blend...) names the picture
-// it mostly shows, in the order tried; the last is how UT99's wet and icy textures name theirs.
-MATERIAL_LINKS :: [7]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination", "SourceTexture"}
+// it mostly shows, in the order tried; SourceTexture is how UT99's wet and icy textures name theirs,
+// and Faces a box of six pictures, whose first stands for it.
+MATERIAL_LINKS :: [8]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination", "SourceTexture", "Faces"}
 
 // Finds textures for a map: in the map's own package, or in a package of the game folder. One
 // other package is kept open at a time, so ask for textures package by package.
@@ -129,51 +131,93 @@ finder_package :: proc(f: ^Texture_Finder, name: string) -> ^Package {
 }
 
 // The picture an object reference of package pkg_name shows. A Texture is read; any other
-// material is followed through MATERIAL_LINKS, across packages when it must. max_side: see read_texture.
+// material is followed through MATERIAL_LINKS, across packages when it must, until one leads to a
+// picture. max_side: see read_texture.
 texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int, max_side := 0) -> (pic: Picture, ok: bool) {
-	pkg_name := pkg_name
-	ref := ref
-	for _ in 0 ..< 8 {
-		p := finder_package(f, pkg_name)
-		if p == nil do return {}, false
-		if im := import_of(p, ref); im != nil {
-			// it lives in another package: find it there by name
-			// (copied: opening the other package may close this one, and its names with it)
-			other := strings.clone(ref_package(p, ref), context.temp_allocator)
-			name := strings.clone(im.name, context.temp_allocator)
-			class := strings.clone(im.class_name, context.temp_allocator)
-			q := finder_package(f, other)
-			if q == nil do return {}, false
-			ref = 0
-			// by name and class: a texture and its palette often share a name
-			for &e, i in q.exports {
-				if e.class != 0 && strings.equal_fold(e.name, name) && strings.equal_fold(export_class(q, &e), class) {
-					ref = i + 1
-					break
-				}
-			}
-			if ref == 0 do return {}, false
-			pkg_name = other
-			p = q
-		}
-		e := export_of(p, ref)
-		if e == nil do return {}, false
-		// Texture, and the moving kinds stored the same way (FireTexture, WaveTexture...), which
-		// show here as the one picture saved with them
-		class := strings.to_lower(export_class(p, e), context.temp_allocator)
-		if strings.has_suffix(class, "texture") {
-			if pic, ok = read_texture(p, e, max_side); ok {
-				pic.path, pic.export = "" if p == f.map_pkg else f.open_path, ref - 1
-				return
+	left := 40   // materials to look at: they can name each other in a circle
+	return finder_follow(f, pkg_name, ref, max_side, &left)
+}
+
+// Where the thing a reference names is kept: its package, that one's name, and its place there; p is
+// nil when it isn't to be found.
+@(private = "file")
+finder_resolve :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (p: ^Package, home: string, at: int) {
+	p = finder_package(f, pkg_name)
+	if p == nil do return
+	if im := import_of(p, ref); im != nil {
+		// it lives in another package: find it there by name
+		// (copied: opening the other package may close this one, and its names with it)
+		other := strings.clone(ref_package(p, ref), context.temp_allocator)
+		name := strings.clone(im.name, context.temp_allocator)
+		class := strings.clone(im.class_name, context.temp_allocator)
+		q := finder_package(f, other)
+		if q == nil do return nil, "", 0
+		// by name and class: a texture and its palette often share a name
+		for &e, i in q.exports {
+			if e.class != 0 && strings.equal_fold(e.name, name) && strings.equal_fold(export_class(q, &e), class) {
+				return q, other, i + 1
 			}
 		}
+		return nil, "", 0
+	}
+	if export_of(p, ref) == nil do return nil, "", 0
+	return p, pkg_name, ref
+}
+
+// How a UT2004 material is laid over what is behind it, as its shader or final blend says: 0 for solid,
+// 1 for added as light, a half for blended by its see-through part.
+@(private)
+texture_finder_blend :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> f32 {
+	home, at := pkg_name, ref
+	for _ in 0 ..< 10 {
+		p: ^Package
+		p, home, at = finder_resolve(f, home, at)
+		if p == nil do return 0
+		e := export_of(p, at)
 		props, _ := export_props(p, e)
-		next := 0
-		for link in MATERIAL_LINKS {
-			if next = prop_object(props, link); next != 0 do break
+		switch strings.to_lower(export_class(p, e), context.temp_allocator) {
+		case "finalblend":
+			switch prop_byte(props, "FrameBufferBlending", 0) {
+			case 3:    return 0.5
+			case 4, 6: return 1   // translucent, brighten
+			}
+			return 0
+		case "shader":
+			how := prop_byte(props, "OutputBlending", 0)
+			return 1 if how == 3 || how == 5 else 0   // translucent, brighten
 		}
-		if next == 0 do return {}, false
-		ref = next
+		at = prop_object(props, "Material")
+	}
+	return 0
+}
+
+@(private = "file")
+finder_follow :: proc(f: ^Texture_Finder, pkg_name: string, ref, max_side: int, left: ^int) -> (pic: Picture, ok: bool) {
+	if left^ <= 0 do return {}, false
+	left^ -= 1
+	p, pkg_name, ref := finder_resolve(f, pkg_name, ref)
+	if p == nil do return {}, false
+	e := export_of(p, ref)
+	// Texture, and the moving kinds stored the same way (FireTexture, WaveTexture...), which
+	// show here as the one picture saved with them
+	class := strings.to_lower(export_class(p, e), context.temp_allocator)
+	if strings.has_suffix(class, "texture") {
+		if pic, ok = read_texture(p, e, max_side); ok {
+			pic.path, pic.export = "" if p == f.map_pkg else f.open_path, ref - 1
+			return
+		}
+	}
+	props, _ := export_props(p, e)
+	next: [len(MATERIAL_LINKS)]int   // read before another package is opened
+	for link, i in MATERIAL_LINKS do next[i] = prop_object(props, link)
+	if class == "combiner" {   // two in one: the finer picture is the thing's own, the other a tint or a shine
+		first, second := prop_object(props, "Material1"), prop_object(props, "Material2")
+		if first != 0 do pic, ok = finder_follow(f, pkg_name, first, max_side, left)
+		if second != 0 do if other, got := finder_follow(f, pkg_name, second, max_side, left); got && (!ok || other.width * other.height > pic.width * pic.height) do pic, ok = other, true
+		if ok do return
+	}
+	for to in next do if to != 0 {
+		if pic, ok = finder_follow(f, pkg_name, to, max_side, left); ok do return
 	}
 	return {}, false
 }

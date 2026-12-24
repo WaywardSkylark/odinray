@@ -11,6 +11,7 @@ import "src:texture"
 CORE :: gamecore.Core{
 	code = "q2", name = "Quake II",
 	model_units = quake.Q1_SCALE,
+	mark = "baseq2/pak0.pak",
 	open = core_open, close = core_close, list = core_list, sources = core_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 

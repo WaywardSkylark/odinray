@@ -99,7 +99,7 @@ sky_diffuse :: proc(fs: ^Flat_Scene, n: Vec3) -> Vec3 {
 	for k in 0 ..< 4 {
 		phi := math.PI * 0.5 * f32(k) + math.PI * 0.25
 		d := maths.normalize(t * (r * math.cos(phi)) + b * (r * math.sin(phi)) + n * z)
-		sum += sky_color_at(fs, d)
+		sum += sky_soft_at(fs, d) if fs.sky_pic.on else sky_color_at(fs, d)
 	}
 	return sum * (SKY_GAIN / 4)
 }

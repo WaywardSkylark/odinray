@@ -34,6 +34,10 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
   parents. A long name keeps its beginning and end. Rest the pointer on it to read the whole name below.
+  **Tree** on its title line shows more: see [The Things tree](#the-things-tree). Right-click a thing
+  for its menu; **Edit** there opens the tool for it: Edit shape for a shape or model, Sculpt for a
+  terrain, Rig for a model with bones, Light > Lamps for a lamp, and Level > Things for player starts,
+  items, jump pads and teleporters.
 
   **Actions** opens the selection menu. **View** can focus the selection, snap moves,
   add to a selection on the shelf or in Edit shape, or lock the next edit drags to an axis.
@@ -88,7 +92,8 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Mouse wheel | move the camera in or out |
 | Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
-| Right-drag a shape | lift or lower it, straight up and down |
+| Right-drag anywhere in the view | turn the camera around the scene, also over a shape or in Edit mode, Sculpt, Paint, Rig, Library or Build |
+| Shift+drag a shape | lift or lower it, straight up and down |
 | Middle-drag a shape | slide it along one floor line (X or Z, whichever you move along first) |
 | Hold Ctrl while dragging | snap the move to tidy steps |
 | Type a number while dragging | move exactly that far; let go to keep it |
@@ -161,13 +166,13 @@ only when the setting has been changed.
 
 - **Display and render**: the panels' **Look** (Pop by default, Plotter, Comet or Picnic), and the
   **Render quality** and **Render size**, which are also in the Render drawer.
-- **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show, and
-  the interface's **Sounds**.
+- **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show,
+  the [Things tree](#the-things-tree), and the interface's **Sounds**.
 - **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
 - **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
 - **Games and compilers**: the Level drawer's **Game folder**, the **Game engine** that Play starts, a
-  folder for each game whose files the [Library](#from-a-game) shows, and whether the level compilers
-  were found.
+  folder for each game whose files the [Library](#from-a-game) shows (**Use it** takes the one odinray
+  found), and whether the level compilers were found.
 - **Autosave**: a copy of unsaved work every 1, 5 or 10 minutes, or off; see **If something goes
   wrong** above.
 - **Speed**: the **Speed box** (or F3) shows how long the last picture took, in milliseconds: the sky,
@@ -220,6 +225,30 @@ The drawer has:
 
 Player starts, game items, the level room, jump pads and teleporters are in the **Level** drawer.
 
+## The Things tree
+
+**Tree** at the top of the Things shelf (also in **File > Settings...**, and remembered) lists what
+things look like as well. Open a shape or model with the arrow at its left: under it are its material,
+the pictures on it, and in an imported level the game's shaders with the picture each shows. Find
+still looks for things only.
+
+- Two small linked squares mark a material or picture that is on several things. Each has its own row
+  for it, but it is the same one: change it and all of them change.
+- Click a row to select its thing and open the material or picture in the Surface drawer. Right-click
+  it for **Edit**: a material opens in Surface > Material, a picture in **Edit flat**. A picture from a
+  file is copied first, so the file stays as it is.
+- Drag a material or picture row onto another thing's row, or onto a thing in the view, to put it on
+  that too. An orange edge shows which row would take it, and in the view a white ring and
+  its name. Groups, lamps and markers take none.
+- A material put on another thing is the same one on both. A picture goes on that thing alone: when
+  its material is on other things too, it gets its own copy.
+- **Not used**, at the end, holds the materials no thing has. They are saved with the scene. Click one
+  to change it, drag it onto a thing to use it, or right-click it for **Delete**.
+
+A material or picture from the [Library](#library) can be dropped on a thing's row as well. On empty
+space in the list it is only kept, under Not used; a picture is kept on a plain white material. Each
+drop is one undo step.
+
 ## Library
 
 **Library...** in the Add drawer shows what is in your library folders, each with a small picture:
@@ -228,8 +257,9 @@ models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and mater
 - **Folders** opens the settings, where you choose where it looks: the odinray folder and up to four more.
 - Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
 - Drag one into the view, or click it and press **Add**. A model or scene stands on the ground
-  there, a scene's things as one group. A material or picture goes on the thing you drop it on, or
-  on the picked one. One undo takes it back. A scene's sky and sun stay behind, and so does its
+  there, a scene's things as one group. A material or picture goes on the thing you drop it on (the
+  ground too), or on the picked one. The games' own skies are in lists of their own, as Quake III
+  Arena skies, and go in the sky, as any picture does that you let go there. One undo takes it back. A scene's sky and sun stay behind, and so does its
   ground when yours has one.
 - **Add to library** saves the picked thing in the folder Things of your first library folder, and
   **Keep look** saves only its material, in Materials. A file already there is never written over.
@@ -240,21 +270,31 @@ says so, and **Find...** points to where it is now.
 
 ### From a game
 
-Set the Level drawer's game folder to a game you have, and the library lists the pictures and models
-in its files too. For more games at once, give each its own folder in **File > Settings...**, under
-Games and compilers.
+The library lists the pictures and models in a game's files too, once it knows where the game is.
+When you open it, odinray looks in the usual places: Steam's libraries, GOG's folders, OldUnreal's
+folder, `C:/Games`, Program Files, the folders Linux engines such as ioquake3 and Yamagi Quake II keep
+their files in, and the like, never through a whole disk. For a game it finds, a
+row at the top says **Use** and its name: one press and it is listed, now and the next time. The
+**x** beside it means not now. Nothing is set without that press.
+
+For a game kept somewhere else press **Add a game...**, the first thing in the list while one is
+missing: it opens **File > Settings...** at Games and compilers, where each game has its own folder.
+The Level drawer's game folder counts as well.
 
 | Game | Pictures | Models |
 |---|---|---|
 | Quake | textures in its maps and .wad files | .mdl |
 | Quake II | .wal textures, .pcx pictures | .md2 |
 | Quake III Arena, OpenArena | .tga, .jpg, .png | .md3 |
-| UT99 | textures in its packages | none yet |
-| UT2004 | textures in its packages | static meshes |
+| UT99 | textures in its packages | weapons, pickups, decorations, creatures and players |
+| UT2004 | textures in its packages | static meshes, and the same as UT99 |
 
 - Search finds them by name, by folder and by game: "quake ii models", "utx".
 - The first look through a big game can take minutes on a slow disk. odinray keeps what it found in
   `lists`, beside its settings file, and after that reads only files that are new or changed.
+- UT99's models, and UT2004's vertex meshes, come with every frame. Skeletal ones, as UT2004's players
+  are, stand in their rest pose. A player has the first of the skins the game has for it. The weapons
+  a player sees in their own hands are tiny, as the game keeps them; the ones lying about are not.
 - They stay in the game's files. A saved scene names the game and the file, so whoever opens it needs
   the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
   model's place; saving keeps the name.
@@ -468,6 +508,8 @@ materials on Material, and the paint colours on Picture and Paint.
   **Light** how bright.
 - **Matte** runs from polished (0) to dull (1), **Metal** makes it a metal, **Clear** makes it
   see-through like glass, and **Glow** makes it give off light.
+  A metal shows only what it mirrors, in its own colour or picture: in a dark room it is dark.
+  **Metal** in between mixes the two, so a model keeps that much of its picture as it is.
 - The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
   it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
 - A picture can take the pattern's place, in the **Picture** part. While it has one, the pattern
@@ -592,6 +634,20 @@ The Light drawer has three parts, chosen with the buttons at its top: **Sun**, *
 - **Sky**: **Overhead** is the sky's colour straight up and **Horizon** its colour low down,
   each with Hue, Vivid and Light and a swatch that opens the colour picker. **Horiz** brightens
   the horizon on the sun's side and **Haze** fades far things into the sky.
+  **Picture...** puts a picture in the sky, and **None** takes it off. odinray sees what it is, and
+  the three buttons change that:
+  - **Wide**: one picture all the way round, twice as wide as high (equirectangular). Its middle is
+    straight ahead of a new camera.
+  - **6 sides**: a box of six pictures. Pick any one of them and the other five are found beside
+    it, by the names Quake II and III use (`hills_rt`, `_lf`, `_ft`, `_bk`, `_up`, `_dn`), or `px`
+    `nx` `py` `ny` `pz` `nz`, `posx`..., or `front` `right` `back` `left` with `top` `bottom` or
+    `up` `down`. A side that is missing is named, and the sky's colours show in its place.
+  - **Tiled**: one picture repeated over the sky, as Quake draws its own; **Size** sets how big.
+
+  **Turn** turns the picture round you and **Bright** sets how bright it is. It looks the same in the
+  view and in a raytraced picture, where it also lights the scene. These controls stand where
+  **Overhead** was; **None** brings that back. A sun painted in the picture casts
+  no shadow of its own: aim the scene's sun at it. HDR pictures can't be read.
 - **Lamps**: every lamp in the scene, by name. Click one to select it (as clicking it in the
   picture or on the Things shelf does), and set its colour as **Hue** and **Vivid** (0 is white
   light), with a swatch; **Bright**, how much light it gives (it falls off with the square of the
@@ -652,6 +708,12 @@ below for what goes in it.
   Thunderbolt in Quake, the 50 Health in Quake III Arena). **Add item** puts it where the camera
   is looking, named so. A game lists each pickup it has once, and none it lacks. The item keeps
   its kind if you change the game later, and each game exports its closest pickup.
+  The list beside **Add item** says what it adds: **Pickup**, **Model** (the game's own model of it,
+  from the game's folder) or **Both**. With both, the model stands where the pickup is and moves with
+  it, as one group, and its Surface is **Leave out**: the game draws its own in the level. The model
+  stays in the game's files, as one from the [Library](#from-a-game) does. Without the game's folder,
+  or where a model can't be read, the pickup is added alone, and odinray says why. A model has the size
+  the game draws it at.
 - **Surface**, for a selected shape or model: **Solid**, **No collision** (seen, but walked
   through), **Ladder**, **Water**, **Slick** or **Leave out** (not in exported levels at all).
   Every game has no collision. Quake also has water; Quake II ladder, water and slick; Quake III
@@ -809,7 +871,8 @@ Each import is one undo step.
   (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on
   Linux, or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` on Windows.
 - Quake also writes `<name>.wad`. Quake II writes one `.wal` picture per material, and
-  one for the sky, under `textures/odinray_<name>/` beside the map.
+  one for the sky, under `textures/odinray_<name>/` beside the map. A sky with a picture also gets
+  its six sides, in `env/` there: put that folder in `baseq2` too.
 - Quake III Arena and OpenArena write true-colour textures, a shader file with the sky, and
   skybox pictures, and pack them with the compiled map into a ready-to-use `<name>.pk3` for
   baseq3 or baseoa; the `.map` stays beside the `.bsp`. When `bspc` is installed it also makes the
@@ -837,6 +900,12 @@ Each import is one undo step.
   spot, aimed at a target, while Quake and Quake II light all round. The first sun becomes the
   game's sunlight.
 - Material patterns are painted into the exported textures, at the same size as in odinray.
+- A picture in the sky goes into Quake II, Quake III Arena and OpenArena levels as their six-sided
+  sky, whichever kind it is, with its Turn and Bright in it. Quake's sky is one small tiled texture, in
+  the game's 256 colours: a **Tiled** picture becomes that, always at the game's own size and heading,
+  and a Wide or 6-sided one is left out. Unreal levels leave the picture out and show the sky's colour.
+  The message after the export says so. A picture's light is in the level only with **Light with
+  odinray**, and in a `.ut2`.
 - A sealed box of sky surrounds the level so the compilers don't report a leak.
 - Game data is never part of odinray: the palette is read from your own game folder when you
   choose one.

@@ -17,10 +17,12 @@ import "src:panellayout"
 Level_Part :: enum { Things, Export }
 level_part: Level_Part              // which part of the Level drawer shows under Game
 level_item_group: Item_Group        // the Game items group chosen
+level_item_as: Item_As               // what Add item adds
 level_item: int                     // the item chosen in that group, an index into game_items
 LEVEL_PART_IDS := [Level_Part]int{.Things = 219, .Export = 69}
 LEVEL_GROUP_ID :: 60
 LEVEL_ITEM_ID :: 58
+LEVEL_ITEM_AS_ID :: 850
 
 // Whether the selected node is a plain shape that can carry a game surface: any Shape other
 // than an imported mesh model.
@@ -182,8 +184,10 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	if ui.button(c, 64, X, panellayout.LEVEL_ROOM_Y, W, H, "Level room") {
 		// A sealed starter room with its own light and player start, placed under the camera target,
 		// with its own plain wall material so it never picks up a glass or mirror look.
-		material := scene.add_material(s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
+		from := history.at
+		material := scene.add_material_step(s, history, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
 		selected = scene.add_room_node(s, history, {s.camera.target.x, 0, s.camera.target.z}, material)
+		scene.one_action(history, from)
 		sound.play(.Add)
 		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
 	}
@@ -211,12 +215,14 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	level_item = clamp(level_item, 0, max(len(items) - 1, 0))
 	names: [len(scene.Item_Kind)]string
 	for it, i in items do names[i] = it.name
-	if ui.button(c, 65, X, panellayout.LEVEL_ITEM_ADD_Y, W, H, "Add item", nil, len(items) > 0) {
+	if ui.button(c, 65, X, panellayout.LEVEL_ITEM_ADD_Y, half, H, "Add item", nil, len(items) > 0) {
 		it := items[level_item]
-		selected = add_game_item(s, history, it.kind, {s.camera.target.x, 0.5, s.camera.target.z}, it.name)
+		why: string
+		selected, why = add_item_as(s, history, game, it, {s.camera.target.x, ITEM_HEIGHT, s.camera.target.z}, level_item_as)
+		if why != "" do edit_message = fmt.bprintf(edit_message_buf[:], "added only the pickup: %s", why)
 		sound.play(.Add)
 	}
-	ui.tooltip(c, X, panellayout.LEVEL_ITEM_ADD_Y, W, H, fmt.tprintf("Add the chosen %s pickup where the camera looks", game_name))
+	ui.tooltip(c, X, panellayout.LEVEL_ITEM_ADD_Y, half, H, fmt.tprintf("Add the chosen %s pickup where the camera looks", game_name))
 	if len(items) == 0 {
 		clip := ui.Rect{X, panellayout.LEVEL_ITEM_Y + 5, W, ui.GLYPH_H}
 		ui.label(c, X, panellayout.LEVEL_ITEM_Y + 5, fmt.tprintf("%s has none of these", game_name), true, &clip)
@@ -240,7 +246,11 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		ui.label(c, X, panellayout.LEVEL_SURFACE_LABEL_Y, "Surface: select a shape", true, &surface_clip)
 	}
 
-	// The two lists last, the item list before the group list so the group list opens over it.
+	// The lists last, from the lowest up, so each opens over those under it.
+	as_names: [len(Item_As)]string
+	for name, as in ITEM_AS_NAMES do as_names[int(as)] = name
+	level_item_as = Item_As(ui.dropdown(c, LEVEL_ITEM_AS_ID, X + half + 2, panellayout.LEVEL_ITEM_ADD_Y, W - half - 2, H, as_names[:], int(level_item_as)))
+	ui.tooltip(c, X + half + 2, panellayout.LEVEL_ITEM_ADD_Y, W - half - 2, H, "Add the pickup, the game's own model of it from its folder, or both. With both, the model is left out of the exported level: the game draws its own")
 	if len(items) > 0 {
 		level_item = ui.dropdown(c, LEVEL_ITEM_ID, X, panellayout.LEVEL_ITEM_Y, W, H, names[:len(items)], level_item)
 		ui.tooltip(c, X, panellayout.LEVEL_ITEM_Y, W, H, fmt.tprintf("Which %s pickup Add item puts in", game_name))

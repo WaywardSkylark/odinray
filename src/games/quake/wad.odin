@@ -5,6 +5,7 @@ package quake
 import "core:fmt"
 import "src:scene"
 import "src:levels"
+import "src:texture"
 
 Q1_MIPTEX_SIZE :: 64
 Q1_WAD_MIPTEX_NAME :: 16
@@ -118,6 +119,53 @@ append_miptex_tile :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, name
 	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = size})
 }
 
+// Quake's sky texture: 256 by 128, the clouds in front in its left half (colour 0 is a hole) and those
+// behind in its right. A sky from the game keeps both; any other tiled picture goes behind. The game
+// draws every sky at one size and heading, and with its rows the other way up from the view's.
+@(private)
+append_sky_picture :: proc(out: ^[dynamic]u8, entries: ^[dynamic]Wad_Entry, k: scene.Sky, pal: Palette) -> bool {
+	if k.image == "" || k.image_kind != .Tiles do return false
+	tex, ok, _ := texture.texture_load(k.image)
+	if !ok do return false
+	W :: 256
+	H :: 128
+	light := k.image_light if k.image_light > 0 else 1
+	layered := texture.sky_is_quake(k.image, tex)
+	pixels := make([]u8, W * H, context.temp_allocator)
+	for y in 0 ..< H do for x in 0 ..< W {
+		c: [4]f32
+		if layered {   // the nearest one, so that a hole stays a hole
+			sx, sy := x * tex.width / W, y * tex.height / H
+			at := (sy * tex.width + sx) * 4
+			if x < H && tex.pixels[at] == 0 && tex.pixels[at + 1] == 0 && tex.pixels[at + 2] == 0 do continue
+			c = texture.sample(tex, {(f32(sx) + 0.5) / f32(tex.width), (f32(sy) + 0.5) / f32(tex.height)})
+		} else {
+			if x < H do continue
+			N :: 4   // looks each way in one pixel
+			for j in 0 ..< N do for i in 0 ..< N {
+				c += texture.sample(tex, {(f32(x - H) + (f32(i) + 0.5) / N) / H, (f32(H - 1 - y) + (f32(j) + 0.5) / N) / H}) / (N * N)
+			}
+		}
+		pixels[y * W + x] = palette_index(scene.Vec3{c[0], c[1], c[2]} * light, pal, Q1_FULLBRIGHT)
+	}
+	start := len(out)
+	name_buf: [Q1_WAD_MIPTEX_NAME]u8
+	copy_lump_name(name_buf[:], "sky")
+	append(out, ..name_buf[:])
+	append_le32(out, W)
+	append_le32(out, H)
+	off := u32(40)
+	for level in uint(0) ..< 4 {
+		append_le32(out, off)
+		off += u32((W >> level) * (H >> level))
+	}
+	for level in uint(0) ..< 4 {
+		for y in 0 ..< H >> level do for x in 0 ..< W >> level do append(out, pixels[(y << level) * W + x << level])
+	}
+	append(entries, Wad_Entry{name = name_buf, pos = u32(start), size = u32(len(out) - start)})
+	return true
+}
+
 // One miptex per level material (its picture or pattern, or a flat colour), plus the seal's "sky", in a WAD2 file.
 build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	out: [dynamic]u8
@@ -140,7 +188,7 @@ build_wad :: proc(lvl: ^levels.Level, pal: Palette) -> []u8 {
 	// The hollow sky seal needs its special "sky" texture present, not just named.
 	sky_color := lvl.background_color
 	if sky_color == {} do sky_color = {0.4, 0.55, 0.85}
-	append_miptex(&out, &entries, "sky", sky_color, pal)
+	if !append_sky_picture(&out, &entries, lvl.sky, pal) do append_miptex(&out, &entries, "sky", sky_color, pal)
 	if lvl.surfaces_used[.Water] > 0 {
 		append_miptex(&out, &entries, Q1_WATER_TEXTURE, scene.Vec3{0.15, 0.35, 0.75}, pal)
 	}
