@@ -78,7 +78,7 @@ item_game_name :: proc(game_index: int, kind: scene.Item_Kind) -> string {
 		case "item_health":                 name = "Health"
 		case "item_armor1":                 name = "Green Armor"
 		case "item_armorinv":               name = "Red Armor"
-		case "weapon_supershotgun":         name = "Double-barrelled Shotgun"
+		case "weapon_supershotgun":         name = "Super Shotgun"
 		case "weapon_nailgun":              name = "Nailgun"
 		case "weapon_supernailgun":         name = "Super Nailgun"
 		case "weapon_grenadelauncher":      name = "Grenade Launcher"
