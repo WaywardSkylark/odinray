@@ -159,7 +159,7 @@ World_Tri :: struct {
 	uv0, uv1, uv2: [2]f32,
 	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
 	bright: ^Mesh_Group_Tex,  // Game light: the texels drawn unlit (read at uv0..2), or nil
-	glass_opacity: f32,       // Game light: a see-through group, blended flat at this share; 0 for solid
+	glass_opacity: f32,       // a mesh's see-through group, blended flat at this share; 0 for solid
 	luv0, luv1, luv2: [2]f32,
 }
 

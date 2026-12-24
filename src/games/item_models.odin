@@ -1,8 +1,13 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Where each game keeps the model of a pickup, by the pickup's class: the names its own files have.
+// The Unreal games' classes say it themselves (see gamecore.Core.item).
 package games
 
+import "core:fmt"
 import "core:strings"
+import "core:sync"
+import "src:scene"
+import "src:texture"
 
 @(private = "file")
 Item_Model :: struct { class, path: string }
@@ -93,38 +98,27 @@ Q3 := [?]Item_Model{
 	{"holdable_teleporter", "models/powerups/holdable/teleporter.md3"},
 }
 
-@(private = "file", rodata)
-UT2004 := [?]Item_Model{
-	{"MiniHealthPack", "StaticMeshes/XGame_StaticMeshes.usx#MiniHealth2"},
-	{"HealthPack", "StaticMeshes/E_Pickups.usx#Health.MidHealth"},
-	{"SuperHealthPack", "StaticMeshes/E_Pickups.usx#Health.SuperKeg"},
-	{"ShieldPack", "StaticMeshes/E_Pickups.usx#General.RegShield"},
-	{"SuperShieldPack", "StaticMeshes/E_Pickups.usx#General.SuperShield"},
-	{"UDamagePack", "StaticMeshes/E_Pickups.usx#General.Udamage"},
-	{"FlakCannonPickup", "StaticMeshes/WeaponStaticMesh.usx#FlakCannonPickup"},
-	{"MinigunPickup", "StaticMeshes/WeaponStaticMesh.usx#MinigunPickup"},
-	{"BioRiflePickup", "StaticMeshes/WeaponStaticMesh.usx#BioRiflePickup"},
-	{"RocketLauncherPickup", "StaticMeshes/WeaponStaticMesh.usx#RocketLauncherPickup"},
-	{"RedeemerPickup", "StaticMeshes/WeaponStaticMesh.usx#RedeemerPickup"},
-	{"LinkGunPickup", "StaticMeshes/NewWeaponPickups.usx#LinkPickupSM"},
-	{"ShockRiflePickup", "StaticMeshes/NewWeaponPickups.usx#ShockPickupSM"},
-	{"FlakAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#FlakAmmoPickup"},
-	{"MinigunAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#MinigunAmmoPickup"},
-	{"BioAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#BioAmmoPickup"},
-	{"RocketAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#RocketAmmoPickup"},
-	{"LinkAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#LinkAmmoPickup"},
-	{"ShockAmmoPickup", "StaticMeshes/WeaponStaticMesh.usx#ShockAmmoPickup"},
-}
-
-// The name a scene keeps for the model of a game's pickup; the caller owns it. "": odinray knows none.
-item_model :: proc(code, class: string) -> string {
+// The name a scene keeps for the model of a game's pickup, which the caller owns, and how many times its
+// size the game draws it. name is "" when there is none, and why (temp memory) says why.
+item_model :: proc(code, class: string) -> (name: string, size: scene.Vec3, why: string) {
 	table: []Item_Model
 	switch code {
 	case "q1":       table = Q1[:]
 	case "q2":       table = Q2[:]
 	case "q3", "oa": table = Q3[:]
-	case "ut2004":   table = UT2004[:]
 	}
-	for m in table do if strings.equal_fold(m.class, class) do return ref(code, m.path)
-	return ""
+	for m in table do if strings.equal_fold(m.class, class) do return ref(code, m.path), 1, ""
+	at := index_of(code)
+	if at >= 0 && class != "" && CORES[at].item != nil {   // its own files say
+		if why = trouble(at); why != "" do return
+		path: string
+		{
+			sync.mutex_lock(&lock)
+			defer sync.mutex_unlock(&lock)
+			context.allocator = texture.cache_allocator()
+			path, size = CORES[at].item(places[at].files, class)
+		}
+		if path != "" do return ref(code, path), size, ""
+	}
+	return "", 1, fmt.tprintf("odinray knows no %s model for it", CORES[at].name if at >= 0 else "game")
 }

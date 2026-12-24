@@ -673,10 +673,7 @@ gi_item_games :: proc(t: ^testing.T, root: string) {
 		defer delete(pk3)
 		gi_write(t, fmt.tprintf("%s/%s/%s/pak0.pk3", root, sub[0], sub[1]), pk3)
 	}
-	gi_unreal(t, fmt.tprintf("%s/ut2004", root), true)
-	mesh := up_new(UP_UT2004)
-	up_static_mesh(&mesh, "FlakCannonPickup", up_texture(&mesh, "Crate", 5, {{4, 4}}, 255))
-	gi_write(t, fmt.tprintf("%s/ut2004/StaticMeshes/WeaponStaticMesh.usx", root), up_bytes(&mesh))
+	um_item_games(t, fmt.tprintf("%s/ut99", root), fmt.tprintf("%s/ut2004", root))
 }
 
 @(test)
@@ -685,7 +682,7 @@ an_item_brings_the_games_own_model :: proc(t: ^testing.T) {
 	defer gi_end()
 	gi_item_games(t, root)
 	Try :: struct { code: string, game: int, kind: scene.Item_Kind }
-	for try in ([]Try{{"q1", app.GAME_Q1, .Health}, {"q1", app.GAME_Q1, .Machine_Gun}, {"q2", app.GAME_Q2, .Shotgun}, {"q3", app.GAME_Q3, .Shotgun}, {"oa", app.GAME_OA, .Shotgun}, {"ut2004", app.GAME_UT2004, .Shotgun}}) {
+	for try in ([]Try{{"q1", app.GAME_Q1, .Health}, {"q1", app.GAME_Q1, .Machine_Gun}, {"q2", app.GAME_Q2, .Shotgun}, {"q3", app.GAME_Q3, .Shotgun}, {"oa", app.GAME_OA, .Shotgun}, {"ut99", app.GAME_UT99, .Shotgun}, {"ut2004", app.GAME_UT2004, .Shotgun}}) {
 		games.set_folder(games.index_of(try.code), fmt.tprintf("%s/%s", root, try.code))
 		s: scene.Scene
 		defer scene.destroy(&s)
@@ -742,7 +739,7 @@ an_item_brings_the_games_own_model :: proc(t: ^testing.T) {
 	}
 }
 
-// Without the game's folder, or for a game whose models can't be read, the pickup is added and it says why.
+// Without the game's folder the pickup is added and it says why.
 @(test)
 an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
 	gi_begin(t, "itemalone")
@@ -755,6 +752,6 @@ an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
 		id, why := app.add_item_as(&s, &h, game, {.Shotgun, "Gun"}, {1, 0.5, 1}, as)
 		_, is_item := scene.find_node(&s, id).kind.(scene.Item)
 		testing.expectf(t, is_item && len(s.nodes) == 1 && h.at == 1, "only the pickup, in one step")
-		testing.expectf(t, strings.contains(why, "folder isn't set" if game == app.GAME_Q3 else "knows no"), "it says why: %s", why)
+		testing.expectf(t, strings.contains(why, "folder isn't set"), "it says why: %s", why)
 	}
 }

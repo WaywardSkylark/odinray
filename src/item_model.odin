@@ -3,7 +3,6 @@
 // the game's files, as one from the Library does: the scene keeps only its name.
 package main
 
-import "core:fmt"
 import "core:strings"
 import "src:games"
 import "src:games/quake"
@@ -41,12 +40,13 @@ add_item_as :: proc(s: ^scene.Scene, h: ^scene.History, game: int, item: Game_It
 item_model_load :: proc(s: ^scene.Scene, game: int, item: Game_Item) -> (why: string) {
 	code := game_code_for_index(game)
 	table := quake.item_table_for_game(item_game_for_index(game))
-	name := games.item_model(code, table[item.kind] if table != nil else "")
+	name, size, none := games.item_model(code, table[item.kind] if table != nil else "")
 	defer delete(name)
-	if name == "" do return fmt.tprintf("odinray knows no %s model for it", game_display_name(code))
+	if name == "" do return none
 	node, wrong := import_model(s, nil, name)
 	if node == 0 do return wrong if wrong != "" else "its model can't be read"
 	n := scene.find_node(s, node)
+	n.xform.scale *= size
 	delete(n.name)
 	n.name = strings.clone(item.name)
 	return ""
