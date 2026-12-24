@@ -41,6 +41,9 @@ Target :: struct {
 	sky:  []u32,     // cached sky for a still camera
 	sky_key: u64,
 	sky_valid: bool,
+	sky_pic: texture.Sky_Picture,   // the sky's pictures, for sky_pic_key
+	sky_pic_key: u64,
+	sky_bright: [256]u32,   // its bytes, as bright as the sky has it
 	sky_lut: [512]u32,   // per-target sky gradient, rebuilt when the sky colours change
 	sky_lut_top, sky_lut_horizon: maths.Vec3,
 	sky_lut_ready: bool,
@@ -120,6 +123,7 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.color)
 	delete(t.depth)
 	delete(t.sky)
+	texture.sky_close(&t.sky_pic, texture.cache_allocator())
 	delete(t.ids)
 	delete(t.behind)
 	delete(t.behind_depth)

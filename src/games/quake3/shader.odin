@@ -10,6 +10,7 @@ import "src:maths"
 import "src:levels"
 import "src:scene"
 
+Q3_SKY_MAX :: 1024   // a side of the sky's box
 SKYBOX_SUFFIXES :: [6]string{"bk", "dn", "ft", "lf", "rt", "up"}
 
 // Every name lives under the level's own folder (levels.asset_dir), e.g. odinray_hall, so

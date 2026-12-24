@@ -55,6 +55,7 @@ Library_Item :: struct {
 	changed: i64,
 	state:   Library_State,
 	picture: ^Library_Picture,
+	sky:     bool,     // a game's sky: it goes in the sky
 }
 
 Library_Dir :: struct { path, category: string }   // category "": a library folder itself
@@ -253,11 +254,14 @@ library_found_in_game :: proc(_: rawptr, a: gamecore.Asset) {
 	game := games.CORES[library.game]
 	path := games.ref(game.code, a.path)
 	name := games.ref_name(path)
-	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "pictures")
+	sky := false
+	if a.kind == .Picture do if shown, is_sky := games.sky_name(a.path); is_sky do name, sky = shown, true
+	category := fmt.aprintf("%s %s", game.name, "models" if a.kind == .Model else "skies" if sky else "pictures")
 	append(&library.items, Library_Item{
 		path = path, name = strings.clone(name), category = category,
 		key = strings.to_lower(fmt.tprintf("%s\n%s\n%s", name, category, a.path)),
 		kind = .Model if a.kind == .Model else .Picture,
+		sky = sky,
 		changed = i64(hash.fnv64a(transmute([]u8)games.folder_of(library.game))),   // another folder: another picture
 	})
 }
@@ -532,6 +536,13 @@ library_materials :: proc(s, from, clip: ^scene.Scene) {
 library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: maths.Vec3, on: scene.Node_ID) -> (id: scene.Node_ID, ok: bool) {
 	n := scene.find_node(s, on)
 	if n != nil && n.hidden do n = nil
+	if item.sky {
+		put, why := sky_set_picture(s, h, item.path)
+		if !put do library_say("could not use %s: %s", item.name, why)
+		else if why != "" do library_say("the sky shows %s now; %s", item.name, why)
+		else do library_say("the sky shows %s now", item.name)
+		return on, put
+	}
 	if (item.kind == .Material || item.kind == .Picture) && n == nil {
 		library_say("Pick a thing first: %s goes on it.", item.name)
 		return on, false
@@ -771,7 +782,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 			sound.play(.Add)
 		} else do sound.play(.Error)
 	}
-	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing. Or drag it into the view.")
+	ui.tooltip(c, X, row1, ADD_W, 18, "Put a copy in the scene; a material or picture goes on the picked thing, a game's sky in the sky. Or drag it into the view.")
 	n := scene.find_node(s, selected)
 	can := n != nil && !n.hidden
 	for k in 0 ..< 2 {

@@ -7,6 +7,7 @@ import "core:math/linalg"
 import "core:slice"
 import "src:maths"
 import "src:scene"
+import "src:texture"
 
 // The node's shape in world space. Only Sphere and Plane are in this milestone.
 @(private)
@@ -320,7 +321,7 @@ free_snapshot :: proc(s: ^Snapshot) {
 	delete(s.scene.graph_materials)
 	delete(s.scene.lamps)
 	delete(s.scene.emitters)
-	delete(s.scene.sky_tex.pixels)
+	texture.sky_copy_free(&s.scene.sky_pic)
 	delete(s.scene.shapes)
 	delete(s.scene.planes)
 	delete(s.scene.bvh)

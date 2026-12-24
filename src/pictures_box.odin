@@ -210,10 +210,11 @@ pictures_find :: proc(s: ^scene.Scene, history: ^scene.History, old, path: strin
 		m.version += 1
 		scene.mesh_edit_commit(s, history, id, before)
 	}
-	if to, has := moved[s.sky.image]; has && s.sky.image != "" {
+	for name in texture.sky_files(s.sky) do if to, has := moved[name]; has {   // a box's other sides are looked for beside it
 		sky := s.sky
-		sky.image = strings.clone(to)
-		scene.set_sky(s, history, sky)   // shortcut: the undo step keeps the old name for the run
+		sky.image = to
+		scene.set_sky(s, history, sky)
+		break
 	}
 	scene.one_action(history, from)
 	return len(moved), ""

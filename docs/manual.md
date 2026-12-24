@@ -229,7 +229,8 @@ models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and mater
 - Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
 - Drag one into the view, or click it and press **Add**. A model or scene stands on the ground
   there, a scene's things as one group. A material or picture goes on the thing you drop it on, or
-  on the picked one. One undo takes it back. A scene's sky and sun stay behind, and so does its
+  on the picked one. The games' own skies are in lists of their own, as Quake III Arena skies, and go
+  in the sky. One undo takes it back. A scene's sky and sun stay behind, and so does its
   ground when yours has one.
 - **Add to library** saves the picked thing in the folder Things of your first library folder, and
   **Keep look** saves only its material, in Materials. A file already there is never written over.
@@ -592,6 +593,20 @@ The Light drawer has three parts, chosen with the buttons at its top: **Sun**, *
 - **Sky**: **Overhead** is the sky's colour straight up and **Horizon** its colour low down,
   each with Hue, Vivid and Light and a swatch that opens the colour picker. **Horiz** brightens
   the horizon on the sun's side and **Haze** fades far things into the sky.
+  **Picture...** puts a picture in the sky, and **None** takes it off. odinray sees what it is, and
+  the three buttons change that:
+  - **Wide**: one picture all the way round, twice as wide as high (equirectangular). Its middle is
+    straight ahead of a new camera.
+  - **6 sides**: a box of six pictures. Pick any one of them and the other five are found beside
+    it, by the names Quake II and III use (`hills_rt`, `_lf`, `_ft`, `_bk`, `_up`, `_dn`), or `px`
+    `nx` `py` `ny` `pz` `nz`, `posx`..., or `front` `right` `back` `left` with `top` `bottom` or
+    `up` `down`. A side that is missing is named, and the sky's colours show in its place.
+  - **Tiled**: one picture repeated over the sky, as Quake draws its own; **Size** sets how big.
+
+  **Turn** turns the picture round you and **Bright** sets how bright it is. It looks the same in the
+  view and in a raytraced picture, where it also lights the scene. These controls stand where
+  **Overhead** was; **None** brings that back. A sun painted in the picture casts
+  no shadow of its own: aim the scene's sun at it. HDR pictures can't be read.
 - **Lamps**: every lamp in the scene, by name. Click one to select it (as clicking it in the
   picture or on the Things shelf does), and set its colour as **Hue** and **Vivid** (0 is white
   light), with a swatch; **Bright**, how much light it gives (it falls off with the square of the
@@ -809,7 +824,8 @@ Each import is one undo step.
   (`qbsp`, `vis`, `light`, `q3map2` and `bspc`) into `tools/bin`, run `tools/get-tools.sh` once on
   Linux, or `powershell -NoProfile -ExecutionPolicy Bypass -File tools\get-tools.ps1` on Windows.
 - Quake also writes `<name>.wad`. Quake II writes one `.wal` picture per material, and
-  one for the sky, under `textures/odinray_<name>/` beside the map.
+  one for the sky, under `textures/odinray_<name>/` beside the map. A sky with a picture also gets
+  its six sides, in `env/` there: put that folder in `baseq2` too.
 - Quake III Arena and OpenArena write true-colour textures, a shader file with the sky, and
   skybox pictures, and pack them with the compiled map into a ready-to-use `<name>.pk3` for
   baseq3 or baseoa; the `.map` stays beside the `.bsp`. When `bspc` is installed it also makes the
@@ -837,6 +853,12 @@ Each import is one undo step.
   spot, aimed at a target, while Quake and Quake II light all round. The first sun becomes the
   game's sunlight.
 - Material patterns are painted into the exported textures, at the same size as in odinray.
+- A picture in the sky goes into Quake II, Quake III Arena and OpenArena levels as their six-sided
+  sky, whichever kind it is, with its Turn and Bright in it. Quake's sky is one small tiled texture, in
+  the game's 256 colours: a **Tiled** picture becomes that, always at the game's own size and heading,
+  and a Wide or 6-sided one is left out. Unreal levels leave the picture out and show the sky's colour.
+  The message after the export says so. A picture's light is in the level only with **Light with
+  odinray**, and in a `.ut2`.
 - A sealed box of sky surrounds the level so the compilers don't report a leak.
 - Game data is never part of odinray: the palette is read from your own game folder when you
   choose one.

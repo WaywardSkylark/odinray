@@ -42,6 +42,12 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 	key := camera_key(t, s)
 	if !t.sky_valid || key != t.sky_key {
 		cf := camera_frame(s.camera, aspect)
+		if pic := sky_pic_key(s); pic != t.sky_pic_key {   // not while only the camera moves: a missing side is looked for on disk
+			texture.sky_close(&t.sky_pic, texture.cache_allocator())
+			t.sky_pic = texture.sky_open(s.sky, texture.cache_allocator())
+			t.sky_pic_key = pic
+			for &out, i in t.sky_bright do out = u32(maths.to_srgb8(srgb_to_linear(f32(i)) * t.sky_pic.light))
+		}
 		parallel_sky(t, s, cf)
 		draw_sun(t, s, cf)
 		copy(t.sky, t.color)

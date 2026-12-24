@@ -154,6 +154,17 @@ ref :: proc(code, path: string) -> string {
 	return strings.concatenate({texture.GAME_FILE, code, ",", path})
 }
 
+// Whether a game's picture is a sky, and what to call it: one of Quake's sky textures, or a Quake II or
+// III box, which goes by its right side so that it is listed once.
+sky_name :: proc(path: string) -> (name: string, ok: bool) {
+	lower := strings.to_lower(path, context.temp_allocator)
+	if at := strings.last_index(lower, "#sky"); at >= 0 do return path[at + 1:], true
+	if !strings.has_prefix(lower, "env/") || strings.has_suffix(lower, ".pcx") do return
+	side, before, _ := texture.sky_side_of(path) or_return
+	stem := strings.trim_right(before[strings.last_index_byte(before, '/') + 1:], "_")
+	return stem, side == .Rt && stem != ""
+}
+
 is_ref :: proc(name: string) -> bool { return strings.has_prefix(name, texture.GAME_FILE) }
 
 ref_parts :: proc(name: string) -> (at: int, path: string, ok: bool) {

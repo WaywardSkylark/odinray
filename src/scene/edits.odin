@@ -128,6 +128,8 @@ edit_free :: proc(e: Edit) {
 	delete(e.tag_before)
 	delete(e.tag_after)
 	delete(e.paint_name)
+	delete(e.sky_before.image)
+	delete(e.sky_after.image)
 	for t in e.paint_tiles {
 		delete(t.before)
 		delete(t.after)
@@ -576,15 +578,31 @@ set_material :: proc(s: ^Scene, h: ^History, id: Material_ID, m: Material, dragg
 set_sky :: proc(s: ^Scene, h: ^History, sky: Sky, dragging := false) -> bool {
 	if s.sky == sky do return true
 	drop_undone(h)
+	after := sky
+	after.image = strings.clone(sky.image)   // each step, and the scene, owns its picture's name
 	if last := h.at - 1; dragging && last >= 0 && h.edits[last].is_sky {
-		h.edits[last].sky_after = sky
+		delete(h.edits[last].sky_after.image)
+		h.edits[last].sky_after = after
 	} else {
-		append(&h.edits, Edit{is_sky = true, sky_before = s.sky, sky_after = sky})
+		before := s.sky
+		before.image = strings.clone(s.sky.image)
+		append(&h.edits, Edit{is_sky = true, sky_before = before, sky_after = after})
 		h.at += 1
 	}
-	s.sky = sky
-	touch(s)
+	apply_sky(s, after)
 	return true
+}
+
+@(private)
+apply_sky :: proc(s: ^Scene, sky: Sky) {
+	image := s.sky.image
+	s.sky = sky
+	if image == sky.image do s.sky.image = image
+	else {
+		delete(image)
+		s.sky.image = strings.clone(sky.image)
+	}
+	touch(s)
 }
 
 // Aim the scene's sun and remember how to undo it. A zero direction is refused; a drag folds
@@ -700,8 +718,7 @@ undo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_terrain_shape {
 		apply_terrain_shape(s, e, false)
 	} else if e.is_sky {
-		s.sky = e.sky_before
-		touch(s)
+		apply_sky(s, e.sky_before)
 	} else if e.is_sun {
 		s.lights[0] = e.sun_before
 		touch(s)
@@ -745,8 +762,7 @@ redo :: proc(s: ^Scene, h: ^History) -> bool {
 	} else if e.is_terrain_shape {
 		apply_terrain_shape(s, e, true)
 	} else if e.is_sky {
-		s.sky = e.sky_after
-		touch(s)
+		apply_sky(s, e.sky_after)
 	} else if e.is_sun {
 		s.lights[0] = e.sun_after
 		touch(s)
