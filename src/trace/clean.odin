@@ -15,7 +15,7 @@ CLEAN_MAX_PIXELS :: 1_400_000   // 72 bytes a pixel; a bigger picture is shown a
 @(private) CLEAN_ROUNDS :: 4    // neighbours 1, 2, 4 and 8 pixels away; an even number leaves the light in work[0]
 @(private) CLEAN_WIDTH :: f32(5)   // how far apart two brightnesses may be, in times the pixel's noise
 @(private, rodata) CLEAN_SHARE := [3]f32{4, 2, 1}   // of the pixel itself, one beside it, one across
-@(private) CLEAN_DARK :: f32(0.02)   // colours below this are divided out as this
+@(private) CLEAN_DARK :: f32(0.001)   // colours below this are divided out as this: about 3 of 255 as shown, for a dark picture has detail far below 0.02
 
 // What a camera ray saw: the first surface that isn't a clear mirror or clear glass.
 @(private)
