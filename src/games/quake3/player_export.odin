@@ -225,23 +225,9 @@ PART_FILES := [Player_Part]string{.Legs = "lower", .Upper = "upper", .Head = "he
 @(private = "file")
 IDENTITY_TAG :: scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
 
-// The bytes of every file of the player, named as they go in the pk3. Each entry's name and data
-// are the caller's: free them with player_entries_free. On failure message says why.
-build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
-	if len(m.bones) == 0 do return nil, false, "Add bones on the Rig tab first"
-	pb, why := player_bones(m)
-	if why != "" do return nil, false, why
-	if len(m.faces) == 0 do return nil, false, "The model has no faces"
-	dir := fmt.tprintf("models/players/%s/", name)
-
-	// Export space from the rest shape.
-	lo, hi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
-	for p in m.positions do lo, hi = linalg.min(lo, p), linalg.max(hi, p)
-	if hi.y - lo.y < 1e-6 do return nil, false, "The model is flat: it needs some height"
-	// The player stands on its waist's line: an arm held out does not push the body off centre.
-	waist := scene.bone_joint_rest(m, pb.waist)
-	e := Export_Space{center = {waist.x, lo.y, waist.z}, size = height / (hi.y - lo.y), turn = front_turn(front)}
-
+// Which of the player's three models each face goes in. In temp memory.
+@(private = "file")
+player_face_parts :: proc(m: scene.Mesh, pb: Player_Bones) -> []Player_Part {
 	// Each point's part from its heaviest bone; each face's from most of its corners.
 	bone_part := make([]Player_Part, len(m.bones), context.temp_allocator)
 	for _, i in m.bones {
@@ -261,6 +247,56 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32
 		for c in f.first ..< f.first + f.count do votes[point_part[m.corners[c].vertex]] += 1
 		for part in Player_Part do if votes[part] > votes[face_part[i]] do face_part[i] = part
 	}
+	return face_part
+}
+
+// The parts of a player that are too big for the game, which would refuse to load it.
+Player_Over :: struct {
+	count:     int,           // groups past what the game takes in one surface; 0 is a player that loads
+	model:     Player_Part,   // the biggest one: where it is
+	points:    int,
+	triangles: int,
+	splits:    bool,          // build_player's optimize makes it fit
+}
+
+player_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
+	pb, why := player_bones(m)
+	if why != "" do return
+	face_part := player_face_parts(m, pb)
+	over.splits = true
+	for model in Player_Part {
+		some := m   // shares all but its faces
+		some.faces = make([dynamic]scene.Mesh_Face, 0, len(m.faces), context.temp_allocator)
+		for f, i in m.faces do if face_part[i] == model do append(&some.faces, f)
+		for p in quake.md3_parts(some, .Format) {
+			if len(p.points) <= quake.MD3_GAME_VERTS && len(p.tris) <= quake.MD3_GAME_TRIANGLES do continue
+			over.count += 1
+			if len(p.tris) > over.triangles do over.model, over.points, over.triangles = model, len(p.points), len(p.tris)
+		}
+		if len(quake.md3_parts(some, .Game)) > quake.MD3_MAX_SURFACES do over.splits = false
+	}
+	return
+}
+
+// The bytes of every file of the player, named as they go in the pk3. Each entry's name and data
+// are the caller's: free them with player_entries_free. On failure message says why. optimize splits
+// parts that are too big for the game, which player_over finds.
+build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+	if len(m.bones) == 0 do return nil, false, "Add bones on the Rig tab first"
+	pb, why := player_bones(m)
+	if why != "" do return nil, false, why
+	if len(m.faces) == 0 do return nil, false, "The model has no faces"
+	dir := fmt.tprintf("models/players/%s/", name)
+
+	// Export space from the rest shape.
+	lo, hi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
+	for p in m.positions do lo, hi = linalg.min(lo, p), linalg.max(hi, p)
+	if hi.y - lo.y < 1e-6 do return nil, false, "The model is flat: it needs some height"
+	// The player stands on its waist's line: an arm held out does not push the body off centre.
+	waist := scene.bone_joint_rest(m, pb.waist)
+	e := Export_Space{center = {waist.x, lo.y, waist.z}, size = height / (hi.y - lo.y), turn = front_turn(front)}
+
+	face_part := player_face_parts(m, pb)
 
 	// Surface names: one per group, lowercase and different from each other.
 	surf := make([]string, max(len(m.groups), 1), context.temp_allocator)
@@ -361,16 +397,15 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32
 			scene.mesh_add_face(&pm, vs, uvs, f.group, f.smooth)
 		}
 		file_name := PART_FILES[part]
-		bytes, wok, wmsg := quake.write_md3(pm, fmt.tprintf("%s%s.md3", dir, file_name))
+		fit := quake.MD3_Fit.Game if optimize else .Format
+		bytes, wok, wmsg := quake.write_md3(pm, fmt.tprintf("%s%s.md3", dir, file_name), fit)
 		if !wok do return fail(&entries, fmt.tprintf("%s.md3: %s", file_name, wmsg))
 		add(&entries, fmt.tprintf("%s%s.md3", dir, file_name), bytes)
 
-		// Its skin: the tags, then every surface that has faces in this part.
+		// Its skin: the tags, then every surface of this part.
 		sb := strings.builder_make(context.temp_allocator)
 		for tn in tag_names do fmt.sbprintf(&sb, "%s,\n", tn)
-		used := make([]bool, len(surf), context.temp_allocator)
-		for f, i in m.faces do if face_part[i] == part && int(f.group) < len(used) do used[f.group] = true
-		for u, g in used do if u do fmt.sbprintf(&sb, "%s,%s%s.tga\n", surf[g], dir, surf[g])
+		for p in quake.md3_parts(pm, fit) do fmt.sbprintf(&sb, "%s,%s%s.tga\n", p.name, dir, surf[p.group])
 		add(&entries, fmt.tprintf("%s%s_default.skin", dir, file_name), transmute([]u8)strings.clone(strings.to_string(sb)))
 	}
 
@@ -510,8 +545,8 @@ player_icon :: proc(m: scene.Mesh, e: Export_Space, face_part: []Player_Part, pi
 }
 
 // Write NAME.pk3 into out_dir. Returns the path written, or ok false and why.
-export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z) -> (path: string, ok: bool, message: string) {
-	entries, bok, why := build_player(m, color, name, height, front)
+export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (path: string, ok: bool, message: string) {
+	entries, bok, why := build_player(m, color, name, height, front, optimize)
 	if !bok do return "", false, why
 	defer player_entries_free(&entries)
 	path, _ = filepath.join({out_dir, fmt.tprintf("%s.pk3", name)}, context.temp_allocator)

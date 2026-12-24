@@ -8,7 +8,9 @@ import "core:math"
 import "core:math/linalg"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "core:testing"
+import app "src:."
 import "src:games/quake"
 import "src:games/quake3"
 import "src:scene"
@@ -334,4 +336,91 @@ player_surface_names_survive_quake3 :: proc(t: ^testing.T) {
 	testing.expect_value(t, quake3.player_surface_name("body_2"), "body_2x")
 	testing.expect_value(t, quake3.player_surface_name("a_b"), "a_bx")
 	testing.expect_value(t, quake3.player_surface_name("skin_part2"), "skin_part2")
+}
+
+// A sheet of n by n quads bulging in y, in group g, every point on one bone.
+@(private = "file")
+add_sheet :: proc(m: ^scene.Mesh, n: int, y, size: f32, g, bone: u16) {
+	base := u32(len(m.positions))
+	for j in 0 ..= n do for i in 0 ..= n {
+		x, z := f32(i) / f32(n) - 0.5, f32(j) / f32(n) - 0.5
+		append(&m.positions, scene.Vec3{x * size, y - (x * x + z * z) * size, z * size})
+		append(&m.skin, scene.Mesh_Skin{bone = {bone, 0, 0, 0}, weight = {1, 0, 0, 0}})
+	}
+	w := u32(n + 1)
+	for j in 0 ..< u32(n) do for i in 0 ..< u32(n) {
+		a := base + j * w + i
+		scene.mesh_add_face(m, {a, a + w, a + w + 1, a + 1}, {{0, 0}, {0, 0}, {0, 0}, {0, 0}}, g)
+	}
+}
+
+@(test)
+a_player_too_big_for_the_game_is_found_and_optimized :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	s: scene.Scene
+	defer scene.destroy(&s)
+	id := person_scene(&s)
+	m := scene.find_mesh(&s, id)
+	testing.expect(t, quake3.player_over(m^).count == 0, "a small player loads as it is")
+	add_sheet(m, 40, 1.9, 0.3, 1, 3)   // 3200 triangles, and two of the head itself
+	over := quake3.player_over(m^)
+	testing.expectf(t, over.count == 1 && over.model == .Head && over.triangles == 3202 && over.splits, "the head is too big, and can be split: %v", over)
+
+	plain, pok, _ := quake3.build_player(m^, {1, 1, 1}, "bob")
+	defer quake3.player_entries_free(&plain)
+	split, sok, why := quake3.build_player(m^, {1, 1, 1}, "bob", optimize = true)
+	defer quake3.player_entries_free(&split)
+	if !testing.expectf(t, pok && sok, "both build: %s", why) do return
+	dir := "models/players/bob/"
+	whole, wok, _ := quake.read_md3(entry(plain[:], "models/players/bob/head.md3"))
+	defer scene.mesh_destroy(&whole)
+	head, hok, _ := quake.read_md3(entry(split[:], "models/players/bob/head.md3"))
+	defer scene.mesh_destroy(&head)
+	if !testing.expect(t, wok && hok, "both heads read back") do return
+	testing.expectf(t, len(whole.groups) == 1 && len(head.groups) >= 2 && len(head.faces) == len(whole.faces), "the same triangles in %d parts", len(head.groups))
+	testing.expect(t, string(entry(plain[:], "models/players/bob/lower.md3")) == string(entry(split[:], "models/players/bob/lower.md3")), "a part that fits is left alone")
+
+	// Every piece is one the game takes, the triangles are the same ones in the same order, and
+	// each point has the normal it had whole: no seam in the light.
+	bytes := entry(split[:], "models/players/bob/head.md3")
+	i32_at :: proc(b: []u8, at: int) -> int { return int(i32(b[at]) | i32(b[at + 1]) << 8 | i32(b[at + 2]) << 16 | i32(b[at + 3]) << 24) }
+	Point :: struct { x, y, z, normal: [2]u8 }
+	surface_points :: proc(b: []u8, at: int) -> []Point {
+		return (cast([^]Point)raw_data(b[at + i32_at(b, at + 100):]))[:i32_at(b, at + 80)]
+	}
+	was := make(map[Point]bool, context.temp_allocator)
+	whole_bytes := entry(plain[:], "models/players/bob/head.md3")
+	for p in surface_points(whole_bytes, i32_at(whole_bytes, 100)) do was[p] = true
+	at := i32_at(bytes, 100)
+	for _ in 0 ..< i32_at(bytes, 84) {
+		testing.expectf(t, i32_at(bytes, at + 80) < 1000 && i32_at(bytes, at + 84) < 2000, "a piece has %d points and %d triangles", i32_at(bytes, at + 80), i32_at(bytes, at + 84))
+		for p in surface_points(bytes, at) do if !testing.expect(t, p in was, "a point has the place and normal it had") do break
+		at += i32_at(bytes, at + 104)
+	}
+	for f, i in head.faces do for k in 0 ..< 3 {
+		if !testing.expect(t, head.positions[head.corners[int(f.first) + k].vertex] == whole.positions[whole.corners[int(whole.faces[i].first) + k].vertex], "the same triangles") do return
+	}
+
+	// The skin names every piece, each by a name of its own, all with the one picture.
+	skin := string(entry(split[:], "models/players/bob/head_default.skin"))
+	for g, i in head.groups {
+		testing.expectf(t, strings.contains(skin, strings.concatenate({"\n", g, ",", dir, "face.tga\n"}, context.temp_allocator)), "the skin names %s", g)
+		for other in head.groups[:i] do testing.expect(t, other != g, "no two pieces share a name")
+	}
+
+	// The export waits, Optimize answers for it, and the box goes away.
+	app.check_box, app.check_left, app.check_passed = {}, {}, {}
+	defer app.check_box, app.check_left, app.check_passed = {}, {}, {}
+	node := scene.add_node(&s, "Bob", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, 0)
+	app.check_left_for(id, add = true).problems = ~{}
+	testing.expect(t, !app.export_held(&s, .Model_OBJ, node), "an OBJ has no such limit")
+	testing.expect(t, app.export_held(&s, .Player, node) && app.check_box.open && app.check_box.exporting, "a player waits")
+	app.check_passed = {scene_number = app.game_scene_number, mesh = id, version = scene.find_mesh(&s, id).version, row = .Model_OBJ}
+	testing.expect(t, app.export_held(&s, .Player, node), "an OBJ exported anyway answers nothing for a player")
+	app.check_passed.row = .Player
+	testing.expect(t, !app.export_held(&s, .Player, node), "exporting the player anyway does")
+	app.check_passed = {}
+	app.check_left_for(id).optimize = true
+	testing.expect(t, !app.export_held(&s, .Player, node), "and so does Optimize")
 }

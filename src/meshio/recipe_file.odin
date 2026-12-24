@@ -8,6 +8,7 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:strings"
 import "src:scene"
+import "src:shapenodes"
 
 OBJ_RECIPE :: "# odinray recipe "
 
@@ -36,7 +37,13 @@ recipe_json :: proc(m: scene.Mesh) -> string {
 	for c, i in r.corners do fmt.sbprintf(&b, "%s%d,%v,%v", "," if i > 0 else "", c.vertex, c.uv.x, c.uv.y)
 	strings.write_string(&b, "],\"faces\":[")     // corners, group, smooth
 	for f, i in r.faces do fmt.sbprintf(&b, "%s%d,%d,%d", "," if i > 0 else "", f.count, order[f.group], int(f.smooth))
-	strings.write_string(&b, "]}")
+	strings.write_string(&b, "]")
+	if r.kind == .Nodes {
+		text, err := json.marshal(r.text, allocator = context.temp_allocator)
+		if err != nil do return ""
+		fmt.sbprintf(&b, ",\"text\":%s", string(text))
+	}
+	strings.write_string(&b, "}")
 	return strings.to_string(b)
 }
 
@@ -70,6 +77,7 @@ recipe_parse :: proc(o: json.Object) -> (r: scene.Recipe, ok: bool) {
 		append(&r.faces, scene.Mesh_Face{u32(first), u32(count), u16(faces[i + 1]), faces[i + 2] != 0})
 		first += count
 	}
+	if r.kind == .Nodes do r.text = strings.clone(gltf_string(o["text"]) or_return)
 	return r, first == len(r.corners)
 }
 
@@ -117,7 +125,10 @@ same_faces :: proc(made, file: ^scene.Mesh) -> bool {
 recipe_from_json :: proc(m: ^scene.Mesh, o: json.Object) {
 	r, ok := recipe_parse(o)
 	if !ok do return
-	made, message := scene.recipe_build(r)
+	made: scene.Mesh
+	message: string
+	if r.kind == .Nodes do made, message = shapenodes.mesh_from_text(r.text)
+	else do made, message = scene.recipe_build(r)
 	defer scene.mesh_destroy(&made)
 	if message != "" || !same_faces(&made, m) {
 		scene.recipe_destroy(&r)

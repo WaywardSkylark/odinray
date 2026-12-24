@@ -149,6 +149,8 @@ Select a model and choose **Rig**.
    it faces in the scene.
 4. Press **Export player** and put the `.pk3` in the game's `baseq3` or `baseoa` folder.
 
+Quake III refuses a model with 1,000 points or 2,000 triangles in one part. OdinRay warns you before the export: press **Optimize** and the file gets those parts split into pieces the game takes. It looks the same, and your model in the scene does not change.
+
 ## Checking a model
 
 **Check**, in Shape, lists what is wrong with a model. **Fix** repairs one fault, **Fix all** all of them,

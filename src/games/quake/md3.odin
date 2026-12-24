@@ -23,12 +23,15 @@ MD3_FRAME :: 56
 MD3_TAG :: 112
 MD3_SURFACE :: 108
 MD3_SHADER :: 68
-// The engine's limits; a file past them does not load in Quake III.
+// The format's limits; a file past them does not load anywhere.
 MD3_MAX_FRAMES :: 1024
 MD3_MAX_TAGS :: 16
 MD3_MAX_SURFACES :: 32
 MD3_MAX_VERTS :: 4096
 MD3_MAX_TRIANGLES :: 8192
+// What Quake III and OpenArena take in one surface; with more, the game refuses the whole model.
+MD3_GAME_VERTS :: 999
+MD3_GAME_TRIANGLES :: 1999
 
 @(private)
 md3_from_quake :: proc(v: [3]f32) -> scene.Vec3 { return {v.x, v.z, -v.y} }
@@ -178,9 +181,112 @@ put_name :: proc(out: ^[dynamic]u8, s: string, size: int) {
 @(private)
 set_i32 :: proc(out: ^[dynamic]u8, at: int, v: i32) { u := u32(v); out[at], out[at + 1], out[at + 2], out[at + 3] = u8(u), u8(u >> 8), u8(u >> 16), u8(u >> 24) }
 
+// What a surface of the file may hold: all the format can (q3map2 takes that), or what the game
+// loads, for which a bigger group is split into several surfaces.
+MD3_Fit :: enum { Format, Game }
+
+MD3_Key :: struct { vertex: u32, uv: [2]f32 }
+// A surface to write: some of a group's points and triangles.
+MD3_Part :: struct {
+	name:   string,
+	group:  int,
+	keys:   []MD3_Key,   // the group's points: one per different (point, texture position) pair
+	all:    [][3]i32,    // the group's triangles, clockwise for Quake, into keys
+	points: []i32,       // this surface's points, into keys
+	tris:   [][3]i32,    // and its triangles, into points
+}
+
+// The surfaces a mesh makes, one per group that has faces or more when split. In temp memory.
+// shortcut: a split takes triangles in the mesh's order; one in a shuffled order makes more
+// surfaces than it needs, so grow them over neighbours if real models hit the 32.
+md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit) -> []MD3_Part {
+	context.allocator = context.temp_allocator
+	groups := max(len(m.groups), 1)
+	keys := make([][dynamic]MD3_Key, groups)
+	tris := make([][dynamic][3]i32, groups)
+	index := make([]map[MD3_Key]i32, groups)
+	max_tris := 0
+	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
+	tri_buf := make([]u32, max_tris * 3)
+	used := make([]bool, groups)
+	for f in m.faces {
+		g := int(f.group)
+		if g >= groups do continue
+		used[g] = true
+		tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
+		for ti in 0 ..< tn {
+			tri: [3]i32
+			for c, k in ([3]u32{tri_buf[ti * 3], tri_buf[ti * 3 + 2], tri_buf[ti * 3 + 1]}) {
+				key := MD3_Key{m.corners[c].vertex, m.corners[c].uv}
+				i, found := index[g][key]
+				if !found {
+					i = i32(len(keys[g]))
+					index[g][key] = i
+					append(&keys[g], key)
+				}
+				tri[k] = i
+			}
+			append(&tris[g], tri)
+		}
+	}
+
+	out: [dynamic]MD3_Part
+	for g in 0 ..< groups {
+		if !used[g] do continue
+		part := MD3_Part{name = m.groups[g] if g < len(m.groups) else "surface", group = g, keys = keys[g][:], all = tris[g][:]}
+		if fit == .Format || len(keys[g]) <= MD3_GAME_VERTS && len(tris[g]) <= MD3_GAME_TRIANGLES {
+			points := make([]i32, len(keys[g]))
+			for &p, i in points do p = i32(i)
+			part.points, part.tris = points, tris[g][:]
+			append(&out, part)
+			continue
+		}
+		at := make([]i32, len(keys[g]))   // each point's place in the surface being filled, or -1
+		for &a in at do a = -1
+		points: [dynamic]i32
+		filled: [dynamic][3]i32
+		for t, ti in tris[g] {
+			fresh := 0
+			for i, k in t do if at[i] < 0 && (k == 0 || i != t[0]) && (k < 2 || i != t[1]) do fresh += 1
+			if len(points) + fresh > MD3_GAME_VERTS || len(filled) == MD3_GAME_TRIANGLES {
+				part.points, part.tris = points[:], filled[:]
+				append(&out, part)
+				for i in points do at[i] = -1
+				points, filled = {}, {}
+			}
+			own: [3]i32
+			for i, k in t {
+				if at[i] < 0 {
+					at[i] = i32(len(points))
+					append(&points, i)
+				}
+				own[k] = at[i]
+			}
+			append(&filled, own)
+			if ti == len(tris[g]) - 1 {
+				part.points, part.tris = points[:], filled[:]
+				append(&out, part)
+			}
+		}
+	}
+	// The pieces of a group need names of their own: a skin file names each surface.
+	for &p, i in out {
+		if i == 0 || out[i - 1].group != p.group do continue
+		base := p.name[:min(len(p.name), 48)]
+		for n := 2; ; n += 1 {
+			p.name = fmt.tprintf("%s_part%d", base, n)
+			taken := false
+			for other, j in out do if j != i && strings.equal_fold(other.name, p.name) do taken = true
+			if !taken do break
+		}
+	}
+	return out[:]
+}
+
 // The file bytes for a mesh, or a message saying why it cannot be an MD3 (too many points in a
-// part, a point too far out for 16-bit numbers). Each group becomes a surface. The caller owns the bytes.
-write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, message: string) {
+// part, a point too far out for 16-bit numbers). Each group becomes a surface, or several to fit the
+// game. The caller owns the bytes.
+write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes: []u8, ok: bool, message: string) {
 	frames := 1 + len(m.frames)
 	frame_pos := make([][]scene.Vec3, frames, context.temp_allocator)
 	frame_pos[0] = m.positions[:]
@@ -190,17 +296,13 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	}
 	if frames > MD3_MAX_FRAMES do return nil, false, "more than 1024 frames"
 	if len(m.tags) > MD3_MAX_TAGS do return nil, false, "more than 16 tags"
-	// One surface per group that has faces.
-	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
-	for f in m.faces do if int(f.group) < len(used) do used[f.group] = true
-	surfaces := 0
-	for u in used do if u do surfaces += 1
-	if surfaces > MD3_MAX_SURFACES do return nil, false, "more than 32 parts"
+	parts := md3_parts(m, fit)
+	if len(parts) > MD3_MAX_SURFACES do return nil, false, "more than 32 parts"
+	for p in parts do if len(p.points) > MD3_MAX_VERTS || len(p.tris) > MD3_MAX_TRIANGLES {
+		return nil, false, fmt.tprintf("part %q has %d points and %d triangles; an MD3 takes %d and %d", p.name, len(p.points), len(p.tris), MD3_MAX_VERTS, MD3_MAX_TRIANGLES)
+	}
 	for p in frame_pos do for v in p do for x in md3_to_quake(v) do if abs(x) * 64 > 32767 do return nil, false, "a point is more than 511 units from the middle"
 
-	max_tris := 0
-	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
-	tri_buf := make([]u32, max_tris * 3, context.temp_allocator)
 	out: [dynamic]u8
 	put_name(&out, "IDP3", 4)
 	out[3] = '3'   // put_name keeps a zero at the end; the ident has none
@@ -209,7 +311,7 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	put_i32(&out, 0)
 	put_i32(&out, i32(frames))
 	put_i32(&out, i32(len(m.tags)))
-	put_i32(&out, i32(surfaces))
+	put_i32(&out, i32(len(parts)))
 	put_i32(&out, 0)   // skins: unused by the engine
 	ofs_frames := MD3_HEADER
 	ofs_tags := ofs_frames + frames * MD3_FRAME
@@ -223,7 +325,7 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 	// model's points, and Quake III sizes the head on the status bar from these bounds.
 	point_used := make([]bool, len(m.positions), context.temp_allocator)
 	for f in m.faces {
-		if int(f.group) >= len(used) || !used[f.group] do continue
+		if int(f.group) >= max(len(m.groups), 1) do continue
 		for c in f.first ..< f.first + f.count do point_used[m.corners[c].vertex] = true
 	}
 	for f in 0 ..< frames {
@@ -254,76 +356,48 @@ write_md3 :: proc(m: scene.Mesh, name: string) -> (bytes: []u8, ok: bool, messag
 		}
 	}
 
-	for g in 0 ..< len(used) {
-		if !used[g] do continue
-		// The surface's points: one per different (point, texture position) pair its corners use.
-		Key :: struct { vertex: u32, uv: [2]f32 }
-		index := make(map[Key]i32, context.temp_allocator)
-		keys: [dynamic]Key
-		keys.allocator = context.temp_allocator
-		surf_tris: [dynamic][3]i32
-		surf_tris.allocator = context.temp_allocator
-		for f in m.faces {
-			if int(f.group) != g do continue
-			at :: proc(m: scene.Mesh, c: u32, index: ^map[Key]i32, keys: ^[dynamic]Key) -> i32 {
-				k := Key{m.corners[c].vertex, m.corners[c].uv}
-				if i, found := index[k]; found do return i
-				index[k] = i32(len(keys))
-				append(keys, k)
-				return i32(len(keys) - 1)
-			}
-			tn := scene.mesh_face_triangles(m, m.positions[:], f, tri_buf)
-			for ti in 0 ..< tn {   // clockwise for Quake
-				c0 := tri_buf[ti * 3]
-				c1 := tri_buf[ti * 3 + 1]
-				c2 := tri_buf[ti * 3 + 2]
-				append(&surf_tris, [3]i32{at(m, c0, &index, &keys), at(m, c2, &index, &keys), at(m, c1, &index, &keys)})
-			}
-		}
-		group_name := m.groups[g] if g < len(m.groups) else "surface"
-		if len(keys) > MD3_MAX_VERTS || len(surf_tris) > MD3_MAX_TRIANGLES {
-			delete(out)
-			return nil, false, fmt.tprintf("part %q has %d points and %d triangles; Quake III takes 4096 and 8192", group_name, len(keys), len(surf_tris))
-		}
-		// Smooth normals per frame, in Quake space: each point takes the faces around it.
-		normals := make([][3]f32, len(keys), context.temp_allocator)
+	for part in parts {
+		// Smooth normals per frame, in Quake space: each point takes the faces around it, those in
+		// the group's other surfaces too, so a split leaves no seam in the light.
+		normals := make([][3]f32, len(part.keys), context.temp_allocator)
 		start := len(out)
 		ofs_shaders := MD3_SURFACE
 		ofs_tris := ofs_shaders + MD3_SHADER
-		ofs_st := ofs_tris + len(surf_tris) * 12
-		ofs_xyz := ofs_st + len(keys) * 8
-		ofs_end := ofs_xyz + frames * len(keys) * 8
+		ofs_st := ofs_tris + len(part.tris) * 12
+		ofs_xyz := ofs_st + len(part.points) * 8
+		ofs_end := ofs_xyz + frames * len(part.points) * 8
 		put_name(&out, "IDP3", 4)
 		out[start + 3] = '3'
-		put_name(&out, group_name, 64)
+		put_name(&out, part.name, 64)
 		put_i32(&out, 0)
 		put_i32(&out, i32(frames))
 		put_i32(&out, 1)
-		put_i32(&out, i32(len(keys)))
-		put_i32(&out, i32(len(surf_tris)))
+		put_i32(&out, i32(len(part.points)))
+		put_i32(&out, i32(len(part.tris)))
 		put_i32(&out, i32(ofs_tris))
 		put_i32(&out, i32(ofs_shaders))
 		put_i32(&out, i32(ofs_st))
 		put_i32(&out, i32(ofs_xyz))
 		put_i32(&out, i32(ofs_end))
-		put_name(&out, m.group_images[g] if g < len(m.group_images) else "", 64)
+		put_name(&out, m.group_images[part.group] if part.group < len(m.group_images) else "", 64)
 		put_i32(&out, 0)
-		for t in surf_tris do for i in t do put_i32(&out, i)
-		for k in keys {
+		for t in part.tris do for i in t do put_i32(&out, i)
+		for i in part.points {
+			k := part.keys[i]
 			put_f32(&out, k.uv.x)
 			put_f32(&out, k.uv.y)   // t counts from the top row of the picture, as odinray's v does
 		}
 		for f in 0 ..< frames {
 			for &n in normals do n = {}
-			for t in surf_tris {
-				a := md3_to_quake(frame_pos[f][keys[t[0]].vertex])
-				b := md3_to_quake(frame_pos[f][keys[t[1]].vertex])
-				c := md3_to_quake(frame_pos[f][keys[t[2]].vertex])
+			for t in part.all {
+				a := md3_to_quake(frame_pos[f][part.keys[t[0]].vertex])
+				b := md3_to_quake(frame_pos[f][part.keys[t[1]].vertex])
+				c := md3_to_quake(frame_pos[f][part.keys[t[2]].vertex])
 				n := linalg.cross(c - a, b - a)   // the triangle is clockwise, so this looks out
 				for i in t do normals[i] += n
 			}
-			for k, i in keys {
-				q := md3_to_quake(frame_pos[f][k.vertex])
+			for i in part.points {
+				q := md3_to_quake(frame_pos[f][part.keys[i].vertex])
 				for x in q do put_i16(&out, i16(math.round(x * 64)))
 				l := linalg.length(normals[i])
 				put_i16(&out, pack_normal(normals[i] / l if l > 1e-12 else {0, 0, 1}))

@@ -325,7 +325,9 @@ rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> str
 	export_armed = ""
 	color := scene.Vec3{0.7, 0.7, 0.7}
 	if int(n.material) >= 0 && int(n.material) < len(s.materials) do color = s.materials[int(n.material)].color
-	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front)
+	ref, _ := mesh_ref_of(n)
+	optimize := check_optimized(ref.mesh)
+	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front, optimize)
 	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
 	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
 }

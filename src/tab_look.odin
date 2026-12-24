@@ -136,7 +136,6 @@ look_edit_flat :: proc(s: ^scene.Scene, history: ^scene.History, material: scene
 }
 
 // A name no painted picture has yet.
-@(private = "file")
 look_picture_free_name :: proc() -> string {
 	for i := 1; ; i += 1 {
 		name := fmt.tprintf("picture-%d.png", i)

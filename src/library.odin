@@ -631,13 +631,18 @@ library_store :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item) ->
 	return true
 }
 
+// Where new files go: the first folder there is, or "".
+library_first_folder :: proc() -> string {
+	for i in 0 ..< LIBRARY_FOLDERS do if f := library_folder(i); f != "" do return f
+	return ""
+}
+
 // Save the thing, or only its material, as a new file in the first library folder. A file that
 // is there already is never written over.
 library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) -> (path: string, ok: bool, message: string) {
 	n := scene.find_node(s, id)
 	if n == nil || n.hidden do return "", false, "pick a thing first"
-	root := ""
-	for i := LIBRARY_FOLDERS - 1; i >= 0; i -= 1 do if f := library_folder(i); f != "" do root = f
+	root := library_first_folder()
 	if root == "" do return "", false, "choose a library folder first (Folders)"
 	if !os.is_dir(root) do return "", false, fmt.tprintf("the library folder %s is missing", root)
 

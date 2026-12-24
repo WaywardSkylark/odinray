@@ -50,7 +50,7 @@ triangle :: proc(c: ^Context, clip: Rect, a, b, p: [2]int, fill: u32) {
 // What a picture shows. Tools first, then the kinds of thing in a scene.
 Icon :: enum {
 	None,
-	Add, Shape, Look, Paint, Textures, Rig, Sky, Level, Edit,
+	Add, Shape, Look, Paint, Textures, Nodes, Rig, Sky, Level, Edit,
 	Sphere, Box, Cylinder, Torus, Cone, Plane, Mesh, Terrain, Room, Player, Item, Model, Group, Light, Jump_Pad, Teleporter, Arrival, Lamp,
 	Draft, Normal, Fine,
 }

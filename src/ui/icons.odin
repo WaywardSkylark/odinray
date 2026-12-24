@@ -262,6 +262,18 @@ ICONS := [?]Pixel_Icon{
 		"kwwwkbbbkwwk",
 		"kkkkkkkkkkkk",
 	}, ""},
+	{"Nodes", {
+		"kkkkk.......",
+		"klggkkk.....",
+		"klggk.kk....",
+		"kkkkk..kkkkk",
+		"........kcbk",
+		"........kcbk",
+		"kkkkk..kkkkk",
+		"kyook.kk....",
+		"kyookkk.....",
+		"kkkkk.......",
+	}, ""},
 	{"Rig", {
 		"....kkkk....",
 		"...kwwssk...",
@@ -459,7 +471,7 @@ mix_toward_white :: proc(color: u32) -> u32 {
 
 // The 12 px picture for each tool, stamp and thing, by its name in ICONS.
 SMALL_ICON_NAMES := [Icon]string{
-	.None = "", .Add = "Add", .Shape = "Shape", .Look = "Look", .Paint = "Paint", .Textures = "Textures", .Rig = "Rig",
+	.None = "", .Add = "Add", .Shape = "Shape", .Look = "Look", .Paint = "Paint", .Textures = "Textures", .Nodes = "Nodes", .Rig = "Rig",
 	.Sky = "Sky", .Level = "Level", .Edit = "Mesh box",
 	.Sphere = "Sphere", .Box = "Box", .Cylinder = "Cylinder", .Torus = "Torus", .Cone = "Cone",
 	.Plane = "Plane", .Mesh = "Mesh box", .Terrain = "Terrain", .Room = "Level room",
@@ -578,6 +590,25 @@ BIG_ICONS := #partial [Icon]Pixel_Icon{
 		"kYYYYkwwwwkBBBBBk.",
 		"kkkkkkkkkkkkkkkkk.",
 		"..................",
+	}, ""},
+	.Nodes = {"Nodes", {
+		"kkkkkkk...........",
+		"kllllGk...........",
+		"klgggGkkk.........",
+		"klgggGkskk........",
+		"kGGGGGk.kskk......",
+		"kkkkkkk..kskkkkkk.",
+		"..........kkwwwBk.",
+		"..........kkwcbBk.",
+		"...........kwcbBk.",
+		"..........kkwcbBk.",
+		"..........kkBBBBk.",
+		"kkkkkkk..kskkkkkk.",
+		"kyyyyOk.kskk......",
+		"kyoooOkskk........",
+		"kyoooOkkk.........",
+		"kOOOOOk...........",
+		"kkkkkkk...........",
 	}, ""},
 	.Rig = {"Rig", {
 		".......kkkk.......",

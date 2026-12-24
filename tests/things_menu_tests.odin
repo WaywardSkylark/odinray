@@ -182,9 +182,10 @@ menu_items_apply_where_they_should :: proc(t: ^testing.T) {
 
 	// Nothing chosen and nothing copied: everything is grey.
 	for act in app.Thing_Action do testing.expectf(t, !app.thing_action_applies(&s, act, 0), "%v with nothing", act)
-	// One thing: all but Paste (nothing copied), Group (needs two) and Ungroup (not a group).
+	// One thing: all but Paste (nothing copied), Group (needs two), Ungroup (not a group) and
+	// Nodes (not made with them).
 	for act in app.Thing_Action {
-		want := act != .Paste && act != .Group && act != .Ungroup
+		want := act != .Paste && act != .Group && act != .Ungroup && act != .Nodes
 		testing.expectf(t, app.thing_action_applies(&s, act, a) == want, "%v on one thing", act)
 	}
 	// Two things: Rename goes grey, Group lights up.

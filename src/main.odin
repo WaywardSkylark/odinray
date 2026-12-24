@@ -408,6 +408,7 @@ try_save :: proc(s: ^scene.Scene, buf: []u8) -> (ok: bool, message: string) {
 	scene.destroy(&kept)
 	saved := painted && meshes_saved && file_saved
 	if saved do safe_len = copy(safe_buf[:], path)
+	if saved && !suite_save_layers(s) do return true, fmt.bprintf(buf, "saved %s, but could not save a texture's layers", path)
 	return saved, fmt.bprintf(buf, "%s %s", "saved" if saved else "COULD NOT SAVE", path)
 }
 
@@ -608,6 +609,8 @@ splash_skipped :: proc(raw: platform.Input) -> bool {
 
 // Reset the scene and editing state for New. Keeps path/safe buffers in their usual globals.
 perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID) {
+	suite_forget_scene(s, history)
+	nodes.at, nodes.next = 0, 0
 	if edit.on do edit_leave()
 	if paint_active.on do paint_active = {}
 	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
@@ -648,6 +651,8 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	loaded: scene.Scene
 	lok, lmsg := scenefile.load(path, &loaded, keep = true)
 	if !lok do return false, lmsg
+	suite_forget_scene(s, history)
+	nodes.at, nodes.next = 0, 0
 	if edit.on do edit_leave()
 	if paint_active.on do paint_active = {}
 	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
@@ -1252,7 +1257,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	modal_before := c.modal
 	defer c.modal = modal_before
 	if game == .Showing do c.modal = true   // editing waits while Game! shows the compiled level
-	draw_tool_row(c, editing)
+	draw_tool_row(c, s, history, selected, editing)
 	// The shelf and the tray can change the selection: the drawers below then show the new
 	// thing, never the old one's values written onto it.
 	selected = draw_shelf(c, s, history, selected)
@@ -1771,6 +1776,9 @@ main :: proc() {
 	lathe_drawn := -1   // the lathe version whose preview is in the picture
 	screen := make([]u32, w * h)
 	defer delete(screen)
+	defer suite_layers_clear()
+	defer suite_close(&s, &history)
+	defer nodes_close()
 	defer delete(rig_weight_hits)
 	defer delete(sculpt_hits)
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
@@ -1808,7 +1816,7 @@ main :: proc() {
 		export_job_poll(&export_job)
 		export_job_poll(&game_job)
 		poll_engine_process()
-		raw := platform.poll(&win, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
+		raw := suite_poll(&win, &s, typing = panel.focus_id != 0 || hand_on || ui.color_picker_open(&panel))   // Esc shuts a colour picker
 		if confirm_kind == .None && !raw.held && !raw.released && raw.other_held == 0 && raw.other_released == 0 && !hand_on {
 			dirty := unsaved.is_dirty(&s, &history, &save_mark)
 			switch autosave.tick(&copies, &s, &history, dirty, string(path_buf[:path_len]), autosave_minutes, time.now()) {
@@ -1824,7 +1832,7 @@ main :: proc() {
 				autosave_failed = true
 			}
 		}
-		force_changed := false
+		force_changed := raw.exposed   // uncovered or resized: show the picture again
 		quit_after = false
 		prompt_canceled := false
 		if raw.leave && panel.open_id != 0 {   // Esc closes an open list or menu and nothing more
@@ -1989,6 +1997,9 @@ main :: proc() {
 		}
 		if export_job_running(&export_job) do changed = true
 		if library_work(&s, busy = rendering || export_job_running(&export_job) || export_job_running(&game_job) || copies.job != nil) do changed = true
+
+		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
+		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()
@@ -2299,7 +2310,7 @@ main :: proc() {
 			changed = true
 		}
 		// Not mid-stroke: the stroke's before-values would no longer match what undo put back.
-		stroking := sculpt_painting || rig_weight_painting || rig_dragging || paint_active.on
+		stroking := sculpt_painting || rig_weight_painting || rig_dragging || paint_active.on || suite.step
 		// Delete: as the drawer's Delete button (an item or pad takes its arrival along); in edit
 		// mode the picks. Not mid-drag: the thing being moved must stay.
 		if input.delete && !stroking && !input.held {
