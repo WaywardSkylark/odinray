@@ -55,6 +55,8 @@ delete_in_edit_mode_removes_the_picks_as_one_step :: proc(t: ^testing.T) {
 // Panel colours live in the File menu beside Sounds, as settings of the program, not the sky.
 @(test)
 file_menu_colours_row_names_the_palette_and_plans_the_switch :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	old := ui.current_palette()
 	defer ui.set_palette(old)
 	labels: [8]string

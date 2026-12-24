@@ -3,6 +3,7 @@
 // raised and sunken controls, and the splash.
 package tests
 
+import "core:sync"
 import "core:testing"
 import "src:panellayout"
 import "src:sound"
@@ -106,6 +107,8 @@ tool_and_stamp_names_fit :: proc(t: ^testing.T) {
 
 @(test)
 palettes_are_named_and_kept_in_the_settings_file :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	old := ui.current_palette()
 	defer ui.set_palette(old)
 	for l, i in ui.LOOKS {
@@ -141,6 +144,8 @@ palettes_are_named_and_kept_in_the_settings_file :: proc(t: ^testing.T) {
 // Raised means it can be changed: light on the top-left edge. Typing: white, framed in orange.
 @(test)
 number_fields_are_raised_at_rest_and_framed_while_typing :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	W, H :: 200, 40
 	fb := make([]u32, W * H)
 	defer delete(fb)
@@ -159,6 +164,8 @@ number_fields_are_raised_at_rest_and_framed_while_typing :: proc(t: ^testing.T) 
 
 @(test)
 toggles_on_are_pushed_in_and_ticked :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	W, H :: 120, 40
 	fb := make([]u32, W * H)
 	defer delete(fb)
@@ -174,6 +181,8 @@ toggles_on_are_pushed_in_and_ticked :: proc(t: ^testing.T) {
 
 @(test)
 splash_draws_its_window :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the sounds and colours are program-wide
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	W, H :: 640, 360
 	fb := make([]u32, W * H)
 	defer delete(fb)
