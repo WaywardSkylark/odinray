@@ -27,7 +27,7 @@ hand_slide_keeps_the_grabbed_height :: proc(t: ^testing.T) {
 }
 
 @(test)
-hand_right_button_moves_up_and_down_only :: proc(t: ^testing.T) {
+hand_lift_moves_up_and_down_only :: proc(t: ^testing.T) {
 	d := app.Hand_Drag{way = .Up_Down, start = {2, 1, 0}, grab = {2, 1, 0}}
 	// Looking along -Z from the side, at the height 3 and a little to the right.
 	p, ok := app.hand_position(&d, {origin = {2.5, 3, 10}, dir = {0, 0, -1}}, 0)

@@ -27,6 +27,7 @@ Window :: struct {
 Input :: struct {
 	quit:          bool,
 	drag_x, drag_y: f32,   // mouse movement with the left button held, in window pixels
+	right_drag_x, right_drag_y: f32, // mouse movement with the right button held, in window pixels
 	wheel:         f32,    // positive is away from you
 	mouse_x, mouse_y: f32, // where the pointer is, in framebuffer pixels
 	pressed:       bool,   // the left button went down this frame
@@ -130,6 +131,10 @@ poll :: proc(w: ^Window, typing := false) -> (input: Input) {
 			if .LEFT in e.motion.state {
 				input.drag_x += e.motion.xrel
 				input.drag_y += e.motion.yrel
+			}
+			if .RIGHT in e.motion.state {
+				input.right_drag_x += e.motion.xrel
+				input.right_drag_y += e.motion.yrel
 			}
 		case .MOUSE_BUTTON_DOWN:
 			if e.button.button == sdl.BUTTON_LEFT {

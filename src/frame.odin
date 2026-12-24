@@ -611,7 +611,7 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	if build.on do return "Its numbers can be changed any time, until you edit the model by hand."
 	switch panel_tab {
 	case panellayout.TAB_ADD:   return "Click in the pad to draw half an outline; it spins round the dotted line. Done makes it." if lathe.on else "Click a stamp to drop it where you're looking."
-	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; right-drag lifts it. F looks at it." if n != nil else "Click a thing to move, size or turn it."
+	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; Shift+drag lifts it; right-drag turns the view. F looks at it." if n != nil else "Click a thing to move, size or turn it."
 	case panellayout.TAB_SURFACE:
 		switch surface_part {
 		case .Material: return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."

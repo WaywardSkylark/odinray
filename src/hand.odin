@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The hand: how a thing dragged in the picture moves. The left button slides it at the height it
-// was grabbed, as always; the right button moves it straight up and down, the middle one along a
-// single floor line. Ctrl snaps the move to a tidy step, and a number typed while the button is
-// held sets the exact distance. Pure procs, so the rules are tested without a window.
+// was grabbed; Shift+left moves it straight up and down; the middle button moves it along a
+// single floor line. Right-drag always turns the camera (see right_drag_step). Ctrl snaps the
+// move to a tidy step, and a number typed while the button is held sets the exact distance. Pure
+// procs, so the rules are tested without a window.
 package main
 
 import "core:fmt"
@@ -10,13 +11,14 @@ import "core:math"
 import "core:math/linalg"
 import "core:strconv"
 import "src:maths"
+import "src:platform"
 import "src:scene"
 import "src:snapping"
 
-// Which way a drag moves a thing: by the mouse button that started it.
+// Which way a drag moves a thing.
 Hand_Way :: enum {
 	Slide,   // left button: across the floor, at the grabbed height
-	Up_Down, // right button: straight up and down
+	Up_Down, // Shift+left button: straight up and down
 	Line,    // middle button: along X or Z, whichever the pointer first moves along
 }
 
@@ -32,6 +34,53 @@ Hand_Drag :: struct {
 
 // Pixels of movement, in world units at the grab, before a Line drag picks its axis.
 LINE_PICK_DISTANCE :: f32(0.05)
+
+// A right-drag in the view that turns the camera. It starts only from a press in the view, not on
+// a panel or while a modal is open, and never selects, moves or edits anything.
+Right_Drag :: struct { in_view: bool }
+
+// Advance a right-drag: turn the camera while the right button is held after a press in the view.
+// Returns true when the camera turned this frame.
+right_drag_step :: proc(rd: ^Right_Drag, s: ^scene.Scene, input: platform.Input, over_panel: bool, modal: bool) -> bool {
+	if input.other_pressed == 3 do rd.in_view = !over_panel && !modal
+	if input.other_released == 3 || input.other_held != 3 {
+		rd.in_view = false
+		return false
+	}
+	if !rd.in_view || (input.right_drag_x == 0 && input.right_drag_y == 0) do return false
+	scene.orbit(s, -input.right_drag_x * 0.016, input.right_drag_y * 0.016, 1)
+	return true
+}
+
+// The mouse button that can start a thing drag.
+Hand_Button :: enum { Left, Middle, Right }
+
+// Which drag way a button and Shift choose. Right never grabs a thing: right-drag turns the camera.
+hand_way_for :: proc(button: Hand_Button, shift: bool) -> (way: Hand_Way, ok: bool) {
+	switch button {
+	case .Left:
+		return .Up_Down if shift else .Slide, true
+	case .Middle:
+		return .Line, true
+	case .Right:
+	}
+	return .Slide, false
+}
+
+// Place a thing for the pointer's ray now. Returns true when the node changed (or was already moved
+// on a later frame); a still pointer with no move and no edit returns false.
+hand_move_node :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, d: ^Hand_Drag, ray: maths.Ray, step: f32, moved: ^bool) -> bool {
+	n := scene.find_node(s, id)
+	if n == nil do return false
+	p, ok := hand_position(d, ray, step)
+	if !ok do return false
+	if !moved^ && p == d.start do return false
+	v := scene.node_values(n)
+	v.xform.position = p
+	scene.set_node(s, history, id, v, dragging = moved^)
+	moved^ = true
+	return true
+}
 
 // The distance typed so far, if it reads as a number.
 hand_typed_amount :: proc(d: ^Hand_Drag) -> (amount: f32, ok: bool) {
@@ -111,7 +160,7 @@ hand_status :: proc(d: ^Hand_Drag, buf: []u8) -> string {
 	case .Line:    return "Along one line. Ctrl snaps; type a number for an exact distance."
 	case .Slide:
 	}
-	return "Sliding. Right button: up and down; middle: one line. Ctrl snaps; type a number for an exact distance."
+	return "Sliding. Shift+drag: lift up and down; middle: one line. Ctrl snaps; type a number for an exact distance."
 }
 
 // The snap step for a thing of this size: a tidy tenth of it, as edit mode snaps.

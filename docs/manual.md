@@ -88,7 +88,8 @@ F1, or **Keys** in the title bar, shows a shorter list of these keys over the pi
 | Mouse wheel | move the camera in or out |
 | Click a shape | select it: a thick yellow halo and a name tag mark it. Before you click, a thin white ring shows what the click would pick. A press that wobbles less than a few pixels is a click and moves nothing |
 | Drag a shape | slide it across the ground, at the height you grabbed it |
-| Right-drag a shape | lift or lower it, straight up and down |
+| Right-drag anywhere in the view | turn the camera around the scene, also over a shape or in Edit mode, Sculpt, Paint, Rig, Library or Build |
+| Shift+drag a shape | lift or lower it, straight up and down |
 | Middle-drag a shape | slide it along one floor line (X or Z, whichever you move along first) |
 | Hold Ctrl while dragging | snap the move to tidy steps |
 | Type a number while dragging | move exactly that far; let go to keep it |
