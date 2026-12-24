@@ -652,6 +652,12 @@ below for what goes in it.
   Thunderbolt in Quake, the 50 Health in Quake III Arena). **Add item** puts it where the camera
   is looking, named so. A game lists each pickup it has once, and none it lacks. The item keeps
   its kind if you change the game later, and each game exports its closest pickup.
+  The list beside **Add item** says what it adds: **Pickup**, **Model** (the game's own model of it,
+  from the game's folder) or **Both**. With both, the model stands where the pickup is and moves with
+  it, as one group, and its Surface is **Leave out**: the game draws its own in the level. The model
+  stays in the game's files, as one from the [Library](#from-a-game) does. Without the game's folder,
+  or where a model can't be read (UT99's can't yet, nor UT2004's Adrenaline), the pickup is added
+  alone, and odinray says why.
 - **Surface**, for a selected shape or model: **Solid**, **No collision** (seen, but walked
   through), **Ladder**, **Water**, **Slick** or **Leave out** (not in exported levels at all).
   Every game has no collision. Quake also has water; Quake II ladder, water and slick; Quake III
