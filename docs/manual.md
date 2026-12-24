@@ -468,6 +468,8 @@ materials on Material, and the paint colours on Picture and Paint.
   **Light** how bright.
 - **Matte** runs from polished (0) to dull (1), **Metal** makes it a metal, **Clear** makes it
   see-through like glass, and **Glow** makes it give off light.
+  A metal shows only what it mirrors, in its own colour or picture: in a dark room it is dark.
+  **Metal** in between mixes the two, so a model keeps that much of its picture as it is.
 - The pattern list (**Plain**, **Checker**, **Stripes**, **Noise**, **Terrain**, **Zigzag**) gives
   it a pattern; **Size** sets how big the pattern is (the second colour is picked for you).
 - A picture can take the pattern's place, in the **Picture** part. While it has one, the pattern

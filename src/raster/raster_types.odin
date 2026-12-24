@@ -31,7 +31,7 @@ Thing_Cache :: struct { node: scene.Node_ID, sig: u64, start, count: int }
 
 // A glowing shape's light, or with is_lamp a Lamp's: lamp holds its size and spot, aim its way.
 Point_Light :: struct { pos, color: maths.Vec3, is_lamp: bool, lamp: scene.Lamp, aim: maths.Vec3 }
-Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int }   // glows: how many are glowing shapes
+Point_Lights :: struct { items: [4]Point_Light, count: int, glows: int, metal: []Metal_Light }   // glows: how many are glowing shapes; metal: what metal things mirror
 
 // Pixels are 0x00RRGGBB, row by row from the top. Depth is 1/view-distance: larger is nearer.
 Target :: struct {
@@ -68,6 +68,11 @@ Target :: struct {
 	tex_side:   int,   // the longest side a copy in tex_groups may have, once they are many; 0: any
 	tex_generation: u64,
 	point_lights: Point_Lights,   // collected fresh for each draw
+	metal:        [dynamic]Metal_Light,   // around each metal thing, as of metal_sig; their colours are for metal_eye
+	metal_sig:    u64,
+	metal_eye:    maths.Vec3,
+	metal_hold:   bool,   // set by the caller while a thing is dragged: metal mirrors what was around it before
+	metal_late:   bool,   // and so it does now: draw again when the drag ends
 	behind:       []u32,          // the picture before glass is drawn, for glass to look through
 	behind_depth: []f32,
 	game_glass:   proc(transmission: f32) -> f32,   // a game preview: glass opacity in that game; nil for the full look
@@ -126,6 +131,7 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.tris)
 	delete(t.spans)
 	delete(t.things)
+	delete(t.metal)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
 	for set in t.tex_cache { delete(set.groups); delete(set.bright) }

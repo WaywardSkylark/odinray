@@ -53,10 +53,11 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 	return c
 }
 
-// Works out the material graph at a hit, if its material has one, in place of the material's own
-// settings and pattern. Metal between 0 and 1 is a chance, so the picture settles on the mix of both.
+// Metal between 0 and 1 is a chance, so the picture settles on the mix of both. Works out the material
+// graph at a hit, if its material has one, in place of the material's own settings and pattern.
 @(private)
 graph_hit :: proc(fs: ^Flat_Scene, h: ^Hit, rng: ^maths.Rng) {
+	if h.metal > 0 && h.metal < 1 do h.metal = 1 if maths.rng_f32(rng) < h.metal else 0
 	if len(fs.graphs) == 0 do return
 	use, found := fs.graphs[h.node]
 	if !found do return
