@@ -217,7 +217,7 @@ things_tree_clicks_and_drags :: proc(t: ^testing.T) {
 	testing.expect(t, sel == 0 && stand_in != nil && stand_in.material == spare, "Surface shows the spare material")
 	sel = draw(&c, &s, &h, sel, {x = x, y = y, right_pressed = true})
 	testing.expect(t, c.open_id == app.ID_LOOK_MENU, "its own menu")
-	c.pending_id, c.pending_choice, c.open_id = app.ID_LOOK_MENU, 1, 0
+	c.pending_id, c.pending_choice, c.open_id = app.ID_LOOK_MENU, 2, 0
 	sel = draw(&c, &s, &h, sel, {})
 	testing.expect(t, s.materials[spare].gone && app.look_node(&s, sel) == nil, "Delete takes it off the list")
 	kept := scene.without_removed(&s)

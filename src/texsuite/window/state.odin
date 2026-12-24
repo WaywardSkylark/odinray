@@ -419,6 +419,8 @@ State :: struct {
 	host_selected:           bool,
 	host_changed:            bool,
 	picture_version:         u64,
+	texture_number:          u64,
+	replaced:                texsuite.Document, // the texture open before this one, until the host takes it
 	picture_name_buf:        [NAME_CAP]u8,   // the name of a picture the host opened, until it is saved
 	picture_name_len:        int,
 	pending_picture:         texsuite.Document, // a picture waiting for the answer about unsaved changes
@@ -1154,6 +1156,7 @@ state_destroy :: proc(s: ^State) {
 	texsuite.history_destroy(&s.history)
 	texsuite.doc_destroy(&s.saved_doc)
 	texsuite.doc_destroy(&s.pending_picture)
+	texsuite.doc_destroy(&s.replaced)
 	if s.cached != nil do delete(s.cached)
 	if s.preview != nil do delete(s.preview)
 	s.cached = nil

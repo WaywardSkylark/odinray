@@ -380,6 +380,9 @@ present :: proc(w: ^Window, pixels: []u32) {
 
 set_title :: proc(w: ^Window, title: cstring) { sdl.SetWindowTitle(w.window, title) }
 
+// Bring a window to the front.
+raise :: proc(w: ^Window) { if w.window != nil do _ = sdl.RaiseWindow(w.window) }
+
 // Rest for a moment when there is nothing new to show, so an idle window uses no CPU.
 rest :: proc(ms: int) { sdl.DelayNS(u64(ms) * 1_000_000) }
 

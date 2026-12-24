@@ -324,9 +324,16 @@ look_menu :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: 
 	id := look_menu_on.material
 	spare := look_menu_on.what == .Material && int(id) < len(s.materials)
 	for n in s.nodes do if n.material == id && !n.hidden do spare = false
-	switch ui.menu(c, ID_LOOK_MENU, thing_menu_x, thing_menu_y, {"Edit", "Delete"}, {"", ""}, {false, !spare}) {
+	switch ui.menu(c, ID_LOOK_MENU, thing_menu_x, thing_menu_y, {"Edit", "Edit texture", "Delete"}, {"", "", ""}, {false, look_menu_on.what == .Material, !spare}) {
 	case 0: return look_edit(s, h, look_menu_on)
 	case 1:
+		look := look_menu_on
+		if look.group >= 0 {
+			if ref, is_mesh := mesh_ref_of(scene.find_node(s, look.node)); is_mesh do suite_edit_shown(s, h, {on = true, material = -1, mesh = ref.mesh, group = look.group})
+		} else if int(id) < len(s.materials) && s.materials[id].pattern.kind == .Picture && s.materials[id].pattern.picture == look.key {
+			suite_edit_shown(s, h, {on = true, material = int(id)})
+		} else do edit_message = "This picture is part of the material's nodes: the Texture suite can't open it"
+	case 2:
 		if !spare do break
 		m := s.materials[id]
 		m.gone = true

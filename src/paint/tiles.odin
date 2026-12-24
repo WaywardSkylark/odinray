@@ -6,6 +6,7 @@ package paint
 
 import "core:fmt"
 import "core:math"
+import "core:slice"
 import "core:sync"
 import "src:games/quake"
 import "src:scene"
@@ -204,6 +205,28 @@ picture_fewer_colours :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene
 	if m := scene.find_mesh(s, mesh_id); m != nil do m.version += 1
 	paint_stroke_end(s, h, mesh_id, g)
 	return colours, colours > 0
+}
+
+// Put other pixels of the same size in a picture, inside the stroke going on it (if any). Only the
+// tiles that differ are touched. Returns whether any did.
+picture_set :: proc(tex: ^texture.Texture, pixels: []u8) -> (changed: bool) {
+	if len(pixels) != len(tex.pixels) || len(pixels) < tex.width * tex.height * 4 do return false
+	sync.mutex_lock(&paint_lock)
+	defer sync.mutex_unlock(&paint_lock)
+	st := active_strokes[tex] if active_strokes != nil else nil
+	for y in 0 ..< tex.height do for x := 0; x < tex.width; x += TILE {
+		at, n := (y * tex.width + x) * 4, min(TILE, tex.width - x) * 4
+		if slice.equal(tex.pixels[at:][:n], pixels[at:][:n]) do continue
+		if st != nil do stroke_snapshot_tile(st, tex, x / TILE, y / TILE)
+		copy(tex.pixels[at:][:n], pixels[at:][:n])
+		changed = true
+	}
+	if changed {
+		tex.version += 1
+		texture.texture_mark_dirty(tex)
+		if st != nil do scene.touch(st.scr)
+	}
+	return
 }
 
 // Bring a picture down to at most `count` colours inside the stroke going on it (if any).

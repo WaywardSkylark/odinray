@@ -41,6 +41,28 @@ picture_version :: proc(s: ^State) -> u64 {
 	return s.picture_version
 }
 
+// Goes up when another texture is opened or a new one made.
+texture_number :: proc(s: ^State) -> u64 { return s.texture_number }
+
+// The texture that was open before this one; the caller owns it.
+take_replaced :: proc(s: ^State) -> texsuite.Document {
+	defer s.replaced = {}
+	return s.replaced
+}
+
+// The open texture, for when the window goes; the caller owns it. Only state_destroy may follow.
+take_document :: proc(s: ^State) -> texsuite.Document {
+	defer s.doc = {}
+	return s.doc
+}
+
+// Whether a picture or texture waits for the answer about unsaved changes.
+picture_waiting :: proc(s: ^State) -> bool { return s.pending_picture.layers != nil }
+
+// Whether closing would ask, and whether a question or file dialog is open.
+has_unsaved :: proc(s: ^State) -> bool { return s.dirty || s.atlas_dirty || s.shader_dirty }
+is_asking :: proc(s: ^State) -> bool { return s.modal != .None || s.native_pending || s.dialog_pending }
+
 // Whether the host has something selected that can take a picture.
 set_selected :: proc(s: ^State, selected: bool) {
 	if s.host_selected == selected do return
@@ -71,9 +93,6 @@ file_stem :: proc(path: string) -> string {
 // layer. Unsaved changes are asked about first, so the texture may come a few frames later.
 open_picture :: proc(s: ^State, width, height: int, rgba: []u8, name: string) -> (ok: bool, message: string) {
 	LIMIT :: texsuite.MAX_TEXTURE_SIZE
-	if s.modal != .None || s.native_pending || s.dialog_pending {
-		return false, "Answer the question in the Texture suite first."
-	}
 	if width < 1 || height < 1 || len(rgba) != width * height * 4 do return false, "The picture cannot be read."
 	if width > LIMIT || height > LIMIT {
 		return false, fmt.tprintf("The picture is %d x %d; the Texture suite takes up to %d x %d.", width, height, LIMIT, LIMIT)
@@ -82,6 +101,16 @@ open_picture :: proc(s: ^State, width, height: int, rgba: []u8, name: string) ->
 	texsuite.doc_add_layer(&doc, .Paint)
 	copy(doc.layers[0].pixels, rgba)
 	for colour in DEFAULT_PALETTE do append(&doc.palette, colour)
+	return open_document(s, doc, name)
+}
+
+// The same for a texture with its layers, which is taken over, also when it is refused.
+open_document :: proc(s: ^State, doc: texsuite.Document, name: string) -> (ok: bool, message: string) {
+	doc := doc
+	if s.modal != .None || s.native_pending || s.dialog_pending {
+		texsuite.doc_destroy(&doc)
+		return false, "Answer the question in the Texture suite first."
+	}
 	texsuite.doc_destroy(&s.pending_picture)
 	s.pending_picture = doc
 	s.pending_picture_name_len = copy_text(s.pending_picture_buf[:], file_stem(name))

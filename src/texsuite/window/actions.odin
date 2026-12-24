@@ -208,7 +208,9 @@ request_new_action :: proc(s: ^State) {
 
 // Puts another texture in the place of the open one, which it takes over: saved, with nothing to undo.
 replace_document :: proc(s: ^State, fresh: texsuite.Document) {
-	texsuite.doc_destroy(&s.doc)
+	texsuite.doc_destroy(&s.replaced)
+	s.replaced = s.doc
+	s.texture_number += 1
 	s.doc = fresh
 	texsuite.history_clear(&s.history)
 	texsuite.doc_destroy(&s.saved_doc)
