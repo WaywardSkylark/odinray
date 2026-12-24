@@ -174,8 +174,9 @@ shapenodes_host_graph_goes_out_and_comes_back :: proc(t: ^testing.T) {
 	s := &b.s
 	pull_slider(b, 0, 0.8)
 	kept := strings.clone(shapewindow.graph_text(s), context.temp_allocator)
-	shapewindow.graph_kept(s)
-	testing.expect(t, !s.dirty, "kept by the host counts as saved")
+	testing.expect(t, shapewindow.unsaved(s), "not yet kept")
+	shapewindow.set_kept(s, true)
+	testing.expect(t, !shapewindow.unsaved(s), "kept by the host needs no question")
 
 	number := shapewindow.graph_number(s)
 	ok, message := shapewindow.open_graph(s, box_graph("3"), "Crate")
@@ -277,7 +278,7 @@ shapenodes_host_playing_leaves_the_object_alone :: proc(t: ^testing.T) {
 	// The moment goes into the text with the rest.
 	moment := s.graph.moment
 	text := strings.clone(shapewindow.graph_text(s), context.temp_allocator)
-	shapewindow.graph_kept(s)
+	shapewindow.set_kept(s, true)
 	shapewindow.open_graph(s, text, "Again")
 	testing.expect_value(t, s.graph.moment, moment)
 	shapewindow.do_undo(s)
@@ -523,8 +524,8 @@ shapenodes_host_dialogs_save_and_open :: proc(t: ^testing.T) {
 
 	// A graph with a file of its own waits for Save, whatever the host keeps.
 	pull_slider(b, 0, 0.5)
-	shapewindow.graph_kept(s)
-	testing.expect(t, s.dirty, "the file is older than the graph")
+	shapewindow.set_kept(s, true)
+	testing.expect(t, shapewindow.unsaved(s), "the file is older than the graph")
 	shapewindow.do_undo(s)
 	click(b, shapewindow.TOP_OPEN_RECT)
 	if s.modal != .None do click(b, shapewindow.UNSAVED_DONT_SAVE_RECT)

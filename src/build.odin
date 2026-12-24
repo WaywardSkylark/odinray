@@ -258,6 +258,9 @@ build_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	m := scene.find_mesh(s, mesh)
 	if live == .Pipe {
 		build_pipe(c, s, history, mesh)
+	} else if live == .Nodes {
+		if ui.button(c, ID_BUILD + 7, X, BUILD_ROWS_Y, W, 18, "Edit nodes...") do nodes_edit_shown(s, selected)
+		ui.tooltip(c, X, BUILD_ROWS_Y, W, 18, "Open the graph it was made with")
 	} else if live != .None {
 		for f, i in scene.RECIPE_FIELDS[live] do if f.name != "" do build_number(c, s, history, mesh, i, X, BUILD_ROWS_Y + i * BUILD_ROW, W)
 	} else if m != nil && m.recipe.kind != .None {

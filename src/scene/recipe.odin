@@ -10,8 +10,9 @@ import "core:hash"
 import "core:math"
 import "core:math/linalg"
 import "core:slice"
+import "core:strings"
 
-Recipe_Kind :: enum u8 { None, Row, Circle, Grid, Smooth, Pipe, Spring }
+Recipe_Kind :: enum u8 { None, Row, Circle, Grid, Smooth, Pipe, Spring, Nodes }   // Nodes: a graph of the Shape nodes window
 
 // The places of the numbers in Recipe.values, by kind. RECIPE_FIELDS has their names and limits.
 ROW_COPIES, ROW_X, ROW_Y, ROW_Z :: 0, 1, 2, 3
@@ -29,6 +30,7 @@ Recipe :: struct {
 	points:  [dynamic]Vec3,
 	corners: [dynamic]Mesh_Corner,
 	faces:   [dynamic]Mesh_Face,
+	text:    string,   // of Nodes: the graph, which makes the shape on its own; owned
 	made:    u64,   // mesh_faces_hash of what it made
 	checked: u64,   // 1 + the Mesh.version `live` was worked out for; 0: not yet
 	live:    bool,
@@ -79,6 +81,7 @@ RECIPE_FIELDS := [Recipe_Kind][RECIPE_VALUES]Recipe_Field{
 		{"Width", "How thick the wire is", 0.005, 100, 0.005, false},
 		{"Sides", "How many sides round the wire", 3, 32, 0.1, true},
 	},
+	.Nodes = {},
 }
 
 RECIPE_MAX_CORNERS :: 800_000   // about 200,000 four-sided faces
@@ -92,6 +95,7 @@ recipe_clone :: proc(r: Recipe) -> Recipe {
 	append(&out.points, ..r.points[:])
 	append(&out.corners, ..r.corners[:])
 	append(&out.faces, ..r.faces[:])
+	out.text = strings.clone(r.text)
 	return out
 }
 
@@ -99,12 +103,13 @@ recipe_destroy :: proc(r: ^Recipe) {
 	delete(r.points)
 	delete(r.corners)
 	delete(r.faces)
+	delete(r.text)
 	r^ = {}
 }
 
 @(private)
 recipe_bytes :: proc(r: Recipe) -> int {
-	return len(r.points) * size_of(Vec3) + len(r.corners) * size_of(Mesh_Corner) + len(r.faces) * size_of(Mesh_Face)
+	return len(r.points) * size_of(Vec3) + len(r.corners) * size_of(Mesh_Corner) + len(r.faces) * size_of(Mesh_Face) + len(r.text)
 }
 
 // Keep each number inside its field's limits, and whole where it has to be.
@@ -169,7 +174,7 @@ recipe_build :: proc(r: Recipe) -> (out: Mesh, message: string) {
 	}
 	if len(r.corners) * copies > RECIPE_MAX_CORNERS do return {}, RECIPE_TOO_BIG
 	switch r.kind {
-	case .None:
+	case .None, .Nodes:   // shapenodes.mesh_from_text makes the second
 		return {}, "Nothing to make"
 	case .Row:
 		for i in 0 ..< copies do copy_shape(&out, r, ONE, Vec3{v[ROW_X], v[ROW_Y], v[ROW_Z]} * f32(i))
@@ -311,7 +316,7 @@ mesh_sweep :: proc(m: ^Mesh, along: []Vec3, outline: [][2]f32, smooth: bool) {
 recipe_start_values :: proc(kind: Recipe_Kind, size: Vec3) -> (v: [RECIPE_VALUES]f32) {
 	tidy :: proc(x: f32) -> f32 { return max(math.round(x * 10) / 10, 0.1) }
 	switch kind {
-	case .None:
+	case .None, .Nodes:
 	case .Row:    v = {4, tidy(size.x * 1.5), 0, 0, 0}
 	case .Circle:   v = {8, tidy(max(size.x, size.z) * 2), 0, 360, 0}
 	case .Grid:   v = {3, 3, tidy(size.x * 1.5), tidy(size.z * 1.5), 0}
@@ -332,6 +337,13 @@ recipe_apply :: proc(m: ^Mesh, recipe: Recipe) -> string {
 		recipe_destroy(&r)
 		return message
 	}
+	recipe_put(m, r, made)
+	return ""
+}
+
+// The same with the faces already made; both become the mesh's own.
+recipe_put :: proc(m: ^Mesh, recipe: Recipe, faces: Mesh) {
+	r, made := recipe, faces
 	m.positions, made.positions = made.positions, m.positions
 	m.corners, made.corners = made.corners, m.corners
 	m.faces, made.faces = made.faces, m.faces
@@ -340,7 +352,6 @@ recipe_apply :: proc(m: ^Mesh, recipe: Recipe) -> string {
 	m.version += 1
 	r.made, r.checked = mesh_faces_hash(m^), 0
 	m.recipe = r
-	return ""
 }
 
 // Start a recipe on a mesh, as one undo step. Row, Circle and Grid take each other's place on the

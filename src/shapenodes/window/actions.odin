@@ -44,6 +44,7 @@ refresh_dirty :: proc(s: ^State) {
 	json := shapenodes.graph_to_json(&s.graph)
 	defer delete(json)
 	s.dirty = json != s.saved_json
+	s.kept = false   // the host says again whether it still has this
 }
 
 commit_history :: proc(s: ^State) {
@@ -51,11 +52,13 @@ commit_history :: proc(s: ^State) {
 	defer delete(json)
 	_ = shapenodes.history_commit(&s.history, json)
 	s.dirty = json != s.saved_json
+	s.kept = false
 	s.needs_present = true
 }
 
 mark_live_graph_change :: proc(s: ^State) {
 	s.dirty = true
+	s.kept = false
 	s.needs_present = true
 }
 
@@ -203,7 +206,7 @@ start_graph :: proc(s: ^State, example: bool) {
 
 request_new_action :: proc(s: ^State) {
 	if s.native_pending || s.dialog_pending do return
-	if s.dirty {
+	if unsaved(s) {
 		s.pending_action = .New
 		open_modal(s, .Confirm_Unsaved)
 		return
@@ -213,7 +216,7 @@ request_new_action :: proc(s: ^State) {
 
 request_open_action :: proc(s: ^State) {
 	if s.native_pending || s.dialog_pending do return
-	if s.dirty {
+	if unsaved(s) {
 		s.pending_action = .Open
 		open_modal(s, .Confirm_Unsaved)
 		return

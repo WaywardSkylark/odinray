@@ -610,6 +610,7 @@ splash_skipped :: proc(raw: platform.Input) -> bool {
 // Reset the scene and editing state for New. Keeps path/safe buffers in their usual globals.
 perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID) {
 	suite_forget_scene(s, history)
+	nodes.at, nodes.next = 0, 0
 	if edit.on do edit_leave()
 	if paint_active.on do paint_active = {}
 	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
@@ -651,6 +652,7 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	lok, lmsg := scenefile.load(path, &loaded, keep = true)
 	if !lok do return false, lmsg
 	suite_forget_scene(s, history)
+	nodes.at, nodes.next = 0, 0
 	if edit.on do edit_leave()
 	if paint_active.on do paint_active = {}
 	if rig_weight_painting do scene.weight_stroke_cancel(s, &rig_weight_stroke)
@@ -1776,6 +1778,7 @@ main :: proc() {
 	defer delete(screen)
 	defer suite_layers_clear()
 	defer suite_close(&s, &history)
+	defer nodes_close()
 	defer delete(rig_weight_hits)
 	defer delete(sculpt_hits)
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
@@ -1996,6 +1999,7 @@ main :: proc() {
 		if library_work(&s, busy = rendering || export_job_running(&export_job) || export_job_running(&game_job) || copies.job != nil) do changed = true
 
 		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
+		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()

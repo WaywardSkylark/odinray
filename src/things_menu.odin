@@ -12,13 +12,13 @@ import "src:ui"
 ID_THING_MENU :: 710
 ID_THING_RENAME :: 711   // the name field a chip turns into while it is renamed
 
-Thing_Action :: enum { Edit, Texture, Rename, Look_At, Cut, Copy, Paste, Duplicate, Group, Ungroup, Delete }
+Thing_Action :: enum { Edit, Nodes, Texture, Rename, Look_At, Cut, Copy, Paste, Duplicate, Group, Ungroup, Delete }
 THING_MENU_NAMES := [Thing_Action]string{
-	.Edit = "Edit", .Texture = "Edit texture", .Rename = "Rename", .Look_At = "Look at", .Cut = "Cut", .Copy = "Copy", .Paste = "Paste",
+	.Edit = "Edit", .Nodes = "Edit nodes", .Texture = "Edit texture", .Rename = "Rename", .Look_At = "Look at", .Cut = "Cut", .Copy = "Copy", .Paste = "Paste",
 	.Duplicate = "Duplicate", .Group = "Group", .Ungroup = "Ungroup", .Delete = "Delete",
 }
 THING_MENU_KEYS := [Thing_Action]string{
-	.Edit = "", .Texture = "", .Rename = "F2", .Look_At = "F", .Cut = "Ctrl+X", .Copy = "Ctrl+C", .Paste = "Ctrl+V", .Duplicate = "", .Group = "", .Ungroup = "", .Delete = "Del",
+	.Edit = "", .Nodes = "", .Texture = "", .Rename = "F2", .Look_At = "F", .Cut = "Ctrl+X", .Copy = "Ctrl+C", .Paste = "Ctrl+V", .Duplicate = "", .Group = "", .Ungroup = "", .Delete = "Del",
 }
 
 thing_menu_x, thing_menu_y: int
@@ -50,6 +50,7 @@ thing_action_applies :: proc(s: ^scene.Scene, a: Thing_Action, selected: scene.N
 	things := chosen_things(s, selected)
 	switch a {
 	case .Edit, .Rename: return len(things) == 1
+	case .Nodes:    return len(things) == 1 && nodes_model(s, things[0]) != nil
 	case .Texture:  return len(things) == 1 && takes_look(scene.find_node(s, things[0]))
 	case .Look_At, .Cut, .Copy, .Duplicate, .Delete: return len(things) > 0
 	case .Paste:    return len(thing_clip.nodes) > 0
@@ -81,6 +82,7 @@ thing_do :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, a: Thing_Ac
 	ui.clear_number_focus(c)
 	switch a {
 	case .Edit: thing_edit(s, h, selected)
+	case .Nodes: nodes_edit_shown(s, selected)
 	case .Texture: suite_edit_shown(s, h, suite_place_of(s, scene.find_node(s, selected)))
 	case .Rename:
 		n := scene.find_node(s, selected)

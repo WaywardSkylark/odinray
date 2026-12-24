@@ -68,18 +68,23 @@ graph_text :: proc(s: ^State) -> string {
 	return s.text_out
 }
 
-// The host has put graph_text away with the object: closing need not ask about it. A graph with a
-// file of its own still waits for Save.
-graph_kept :: proc(s: ^State) {
-	if s.current_path_len > 0 do return
-	mark_saved(s)
-	s.host_changed = true
-}
+// Whether the host keeps graph_text with an object just as it is: closing then need not ask about
+// it. A graph with a file of its own still waits for Save.
+set_kept :: proc(s: ^State, kept: bool) { s.kept = kept }
+
+// Whether closing would ask, and whether a question or file dialog is open.
+unsaved :: proc(s: ^State) -> bool { return s.dirty && !(s.kept && s.current_path_len == 0) }
+is_asking :: proc(s: ^State) -> bool { return s.modal != .None || s.native_pending || s.dialog_pending }
+
+// Whether only a file dialog keeps the window busy, and whether a graph waits for the answer about
+// unsaved changes.
+dialog_out :: proc(s: ^State) -> bool { return s.modal == .None && (s.native_pending || s.dialog_pending) }
+graph_waiting :: proc(s: ^State) -> bool { return s.pending_action == .Open_Graph }
 
 // Opens a graph from its text. Unsaved changes are asked about first, so it may come a few frames
 // later: graph_number tells when. A message with ok is about nodes that had to be left out.
 open_graph :: proc(s: ^State, text, name: string) -> (ok: bool, message: string) {
-	if s.modal != .None || s.native_pending || s.dialog_pending {
+	if is_asking(s) {
 		return false, "Answer the question in the Shape nodes window first."
 	}
 	err: shapenodes.Error
@@ -91,7 +96,7 @@ open_graph :: proc(s: ^State, text, name: string) -> (ok: bool, message: string)
 	s.pending_name_len = copy_text(s.pending_name_buf[:], name)
 	s.host_changed = true
 	if s.param_edit_active do reset_edit_state(s, true)
-	if s.dirty {
+	if unsaved(s) {
 		s.pending_action = .Open_Graph
 		open_modal(s, .Confirm_Unsaved)
 		return true, message

@@ -16,6 +16,7 @@ import "src:platform"
 import "src:savefile"
 import "src:scene"
 import "src:texsuite"
+import shapewindow "src:shapenodes/window"
 import suitewindow "src:texsuite/window"
 import "src:texture"
 import "src:ui"
@@ -126,20 +127,27 @@ suite_place_destroy :: proc(p: ^Suite_Place) {
 	p^ = {}
 }
 
-// Read both windows' events: the main window's come back, the suite's wait for suite_frame.
+// Read all windows' events: the main window's come back, the others' wait for their own turn.
 suite_poll :: proc(win: ^platform.Window, s: ^scene.Scene, typing: bool) -> platform.Input {
 	win.typing = typing
 	suite.win.typing = suite.open && suitewindow.typing(suite.state)
-	inputs: [2]platform.Input
-	platform.poll_all({win, &suite.win}, inputs[:])
-	suite.input = inputs[1]
+	nodes.win.typing = nodes.open && shapewindow.typing(nodes.state)
+	inputs: [3]platform.Input
+	platform.poll_all({win, &suite.win, &nodes.win}, inputs[:])
+	suite.input, nodes.input = inputs[1], inputs[2]
 	raw := inputs[0]
-	if suite.quit_main do raw.quit, suite.quit_main = true, false
+	if suite.quit_main || nodes.quit_main do raw.quit, suite.quit_main, nodes.quit_main = true, false, false
 	if raw.quit && suite.open && suite_unsaved(s) {   // its question comes first
 		raw.quit = false
 		suite_drop_dialog()
 		if !suitewindow.is_asking(suite.state) do suite.quitting, suite.input.quit = true, true
 		platform.raise(&suite.win)
+	}
+	if raw.quit && nodes.open && nodes_unsaved(s) {   // then the shape nodes'
+		raw.quit = false
+		nodes_drop_dialog()
+		if !shapewindow.is_asking(nodes.state) do nodes.quitting, nodes.input.quit = true, true
+		platform.raise(&nodes.win)
 	}
 	return raw
 }
@@ -446,7 +454,7 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	if !suite.open do return
 	st := suite.state
 	suitewindow.set_selected(st, free && takes_look(scene.find_node(s, selected)))
-	redraw := suite_input_moves(suite.input, suite.last) || suite.look != ui.current_palette()
+	redraw := window_input_moves(suite.input, suite.last) || suite.look != ui.current_palette()
 	suite.last, suite.look = suite.input, ui.current_palette()
 	if suite.input.quit do suite_drop_dialog()
 	if suite_dialogs() do redraw = true
@@ -498,8 +506,7 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 }
 
 // Whether anything happened in the window since its last turn.
-@(private = "file")
-suite_input_moves :: proc(now, last: platform.Input) -> bool {
+window_input_moves :: proc(now, last: platform.Input) -> bool {
 	quiet := platform.Input{mouse_x = last.mouse_x, mouse_y = last.mouse_y, held = last.held, other_held = last.other_held, shift = last.shift, ctrl = last.ctrl}
 	return now != quiet
 }

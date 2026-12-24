@@ -255,6 +255,7 @@ State :: struct {
 	last_result:       shapenodes.Engine_Result,
 	has_result:        bool,
 	saved_json:        string,
+	kept:                    bool, // the host keeps the open graph with an object: it is not asked about
 	dirty:             bool,
 	// Between the window and the program that shows it.
 	shape_request:     Shape_Request,

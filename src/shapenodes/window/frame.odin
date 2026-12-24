@@ -54,7 +54,7 @@ frame :: proc(s: ^State, raw: Input, fb: []u32, w, h: int, now: f32) -> bool {
 		if s.param_edit_active do reset_edit_state(s, true) // text still being typed counts as unsaved
 		if s.modal != .None || s.native_pending || s.dialog_pending {
 			input.quit = false
-		} else if s.dirty {
+		} else if unsaved(s) {
 			input.quit = false
 			s.pending_action = .Quit
 			open_modal(s, .Confirm_Unsaved)
@@ -1425,7 +1425,7 @@ draw_status_bar :: proc(s: ^State, c: ^ui.Context) {
 	y := STATUS_Y + (STATUS_H - ui.GLYPH_H) / 2
 	right_x := STATUS_X + STATUS_W - 8
 
-	if s.dirty {
+	if unsaved(s) {
 		dirty_text := "Unsaved changes"
 		right_x -= ui.text_width(dirty_text)
 		ui.text_at(c, view, right_x, y, dirty_text, ui.COLORS.text)
