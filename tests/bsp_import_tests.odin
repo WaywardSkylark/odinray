@@ -392,6 +392,8 @@ bsp_import_quake3_room_skips_without_tools :: proc(t: ^testing.T) {
 // white over grey over black, made by each game's own tools, going down the wall goes down the picture.
 @(test)
 bsp_import_pictures_stand_upright :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)   // other tests empty the picture cache
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	root := strings.concatenate({test_temp_path(t), "/odinray-upright"}, context.temp_allocator)
 	_ = os.remove_all(root)
 	_ = os.make_directory_all(root)

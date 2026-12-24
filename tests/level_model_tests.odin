@@ -8,6 +8,7 @@ import "core:math/linalg"
 import "core:os"
 import "core:strconv"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:games/quake"
@@ -368,6 +369,8 @@ unreal_walls_side_by_side_match :: proc(t: ^testing.T) {
 // it, tinted by the model's colour, and the right way up. One that can't be read is named and its part has the material.
 @(test)
 a_model_kept_whole_has_its_pictures :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)   // other tests empty the picture cache
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
 	good := strings.concatenate({test_temp_path(t), "/good.png"}, context.temp_allocator)
 	pixels := make([]u32, 64 * 64, context.temp_allocator)
 	QUARTERS := [4]u32{0xFF4020, 0x20FF40, 0x4020FF, 0xFFFFFF}
