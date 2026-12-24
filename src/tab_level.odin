@@ -184,8 +184,10 @@ level_things :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 	if ui.button(c, 64, X, panellayout.LEVEL_ROOM_Y, W, H, "Level room") {
 		// A sealed starter room with its own light and player start, placed under the camera target,
 		// with its own plain wall material so it never picks up a glass or mirror look.
-		material := scene.add_material(s, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
+		from := history.at
+		material := scene.add_material_step(s, history, scene.Material{color = {0.62, 0.6, 0.56}, roughness = 0.85})
 		selected = scene.add_room_node(s, history, {s.camera.target.x, 0, s.camera.target.z}, material)
+		scene.one_action(history, from)
 		sound.play(.Add)
 		edit_message = fmt.bprintf(edit_message_buf[:], "added Level room")
 	}

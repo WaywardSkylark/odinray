@@ -623,6 +623,7 @@ perform_new_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsav
 	rig_name_bone = -1
 	rig_node_for = 0
 	rig_mesh_for = 0
+	shelf_look = {}
 	scene.history_destroy(history)
 	history^ = {}
 	scene.destroy(s)
@@ -662,6 +663,7 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	rig_name_bone = -1
 	rig_node_for = 0
 	rig_mesh_for = 0
+	shelf_look = {}
 	scene.history_destroy(history)
 	history^ = {}
 	scene.destroy(s)
@@ -954,14 +956,14 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message
 	lo, _ := scene.mesh_bounds(m)
-	grey := scene.add_material(s, scene.Material{color = meshio.import_color(m), roughness = 0.7})
+	grey := scene.Material{color = meshio.import_color(m), roughness = 0.7}
 	id := scene.add_mesh(s, m)
 	name := games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)
 	// Models in model units are scaled by the loader; odinray's unit is about a metre.
 	size: f32 = m.import_scale if m.import_scale > 0 else 1
 	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
 	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
-	node := scene.add_node_step(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, grey)
+	node := scene.add_node_with_look(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, scene.add_material(s, grey))
 	scene.find_node(s, node).xform.scale = size
 	return node, ""
 }
@@ -1280,7 +1282,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	case panel_tab == panellayout.TAB_SHAPE && n != nil:
 		selected = shape_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SURFACE:
-		selected = surface_tab(c, s, history, selected, n)
+		selected = surface_tab(c, s, history, selected, look_node(s, selected))
 	case panel_tab == panellayout.TAB_RIG:
 		selected = rig_tab(c, s, history, selected, n)
 	case panel_tab == panellayout.TAB_SKY:
@@ -1295,7 +1297,7 @@ draw_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sel
 	}
 	// A box's own controls keep their tips while it is the topmost one (see open_box_rect).
 	c.in_box = !show_help && !settings_page.open && !check_box.open && !pictures_box.open
-	if flat_shown() do flat_editor(c, s, history, n)   // elsewhere it waits, closed to the pointer
+	if flat_shown() do flat_editor(c, s, history, look_node(s, selected))   // elsewhere it waits, closed to the pointer
 	c.in_box = !show_help && !settings_page.open && !check_box.open
 	if pictures_box.open do draw_pictures_box(c, s, history)
 	c.in_box = !show_help && !settings_page.open
@@ -1677,6 +1679,7 @@ main :: proc() {
 			// The panels as they were folded last time (a --tab choice opens the drawer).
 			drawer_open = !settings.drawer_folded || tab_asked
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
+			shelf_tree = settings.things_tree
 			folds_settings_path = strings.clone(settings_path)
 			look_for_games = true
 			autosave_minutes = settings.autosave_minutes
@@ -2134,7 +2137,7 @@ main :: proc() {
 				changed = true
 				redraw_next = true
 			case .Set_Material_Picture:
-				if n := scene.find_node(&s, selected); n != nil {
+				if n := look_node(&s, selected); n != nil {
 					if ok, message := look_set_picture(&s, &history, n, outcome.path); ok {
 						edit_message = fmt.bprintf(edit_message_buf[:], "%s shows %s now", n.name, outcome.path)
 					} else {
@@ -2981,7 +2984,9 @@ main :: proc() {
 
 		// The thing under the pointer gets a thin ring, so you can see what a click would pick.
 		hover = 0
-		if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
+		if carried, _ := look_carried(); carried && !over_panel && !rendering && game_view.state != .Showing {
+			hover = drop_target(&s, &view, int(input.mouse_x), int(input.mouse_y))   // what would take a dragged material or picture
+		} else if !rendering && game_view.state != .Showing && !edit.on && !input.held && confirm_kind == .None && !over_panel {
 			hover = hover_target(&s, &view, int(input.mouse_x), int(input.mouse_y))
 		}
 		pixels := view.color
@@ -3212,6 +3217,7 @@ main :: proc() {
 			sculpt_before, sculpt_brush_before := sculpt_mode, sculpt_brush
 			if !rendering && !edit.on && game_view.state != .Showing do draw_name_tag(&panel, &s, selected, &view)
 			selected = draw_panel(&panel, &s, &history, selected, unsaved.is_dirty(&s, &history, &save_mark), status, rendering, game_view.state)
+			draw_drop_name(&panel, &s, hover)
 			selected = scene.live_selection(&s, selected)   // the panel's Undo and Redo buttons too
 			if edit_message != "" {
 				notice = edit_message

@@ -171,8 +171,7 @@ lathe_drawer_draws_drags_removes_and_makes_one_undo_step :: proc(t: ^testing.T) 
 		testing.expect(t, is_mesh && scene.find_mesh(&s, r.mesh) != nil, "an editable mesh")
 		testing.expectf(t, node.xform.position == {2, 0, -1}, "at the camera target on the ground, got %v", node.xform.position)
 	}
-	testing.expectf(t, h.at == at + 1, "one undo step, history %d -> %d", at, h.at)
-	testing.expect(t, scene.undo(&s, &h) && scene.find_node(&s, sel).hidden, "one undo takes it away")
+	testing.expect(t, scene.undo(&s, &h) && scene.find_node(&s, sel).hidden && h.at == at, "one undo takes it away")
 
 	// Esc leaves without making anything.
 	sel = lathe_click(&c, &s, &h, 0, X + 10, panellayout.ADD_PLAYER_Y + panellayout.ADD_ROW_STEP + 9)

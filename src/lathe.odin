@@ -84,8 +84,7 @@ lathe_done :: proc(s: ^scene.Scene, history: ^scene.History) -> scene.Node_ID {
 	m, lift, ok := lathe_mesh()
 	if !ok do return 0
 	id := scene.add_mesh(s, m)
-	material := scene.add_material(s, {color = {0.78, 0.74, 0.68}, roughness = 0.6})
-	node := scene.add_node_step(s, history, "Lathe", scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id})), lathe.at + {0, lift, 0}, material)
+	node := scene.add_node_with_look(s, history, "Lathe", scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id})), lathe.at + {0, lift, 0}, {color = {0.78, 0.74, 0.68}, roughness = 0.6})
 	lathe_close()
 	return node
 }

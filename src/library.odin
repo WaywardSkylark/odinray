@@ -497,11 +497,11 @@ library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name
 	clip := scene.copy_nodes(from, ids[:])
 	defer scene.destroy(&clip)
 	if len(clip.nodes) == 0 do return 0
-	library_materials(s, from, &clip)
+	step := h.at
+	library_materials(s, h, from, &clip)
 	lo, hi := library_bounds(&clip)
 	shift := at - maths.Vec3{(lo.x + hi.x) / 2, lo.y, (lo.z + hi.z) / 2}
 	for &n in clip.nodes do if n.parent == 0 do n.xform.position += shift
-	step := h.at
 	tops := scene.paste_nodes(s, h, &clip, 0)
 	id := tops[0]
 	if len(tops) > 1 do if group := scene.group_nodes(s, h, tops); group != 0 {
@@ -516,14 +516,14 @@ library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name
 
 // Give a clip's things their materials in scene `s`: one just like it that is there, or a new one.
 @(private = "file")
-library_materials :: proc(s, from, clip: ^scene.Scene) {
+library_materials :: proc(s: ^scene.Scene, h: ^scene.History, from, clip: ^scene.Scene) {
 	for &n in clip.nodes {
 		if int(n.material) >= len(from.materials) do continue
 		m := from.materials[n.material]
 		found := scene.Material_ID(0)
 		seen := false
 		for other, i in s.materials do if other == m && !seen do found, seen = scene.Material_ID(i), true
-		n.material = found if seen else scene.add_material(s, m)
+		n.material = found if seen else scene.add_material_step(s, h, m)
 	}
 }
 
@@ -537,7 +537,7 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 		return on, false
 	}
 	if item.kind == .Picture {
-		if put, why := look_set_picture(s, h, n, item.path); !put {
+		if put, why := look_drop_picture(s, h, on, item.path); !put {
 			library_say("could not use %s: %s", item.name, why)
 			return on, false
 		}
@@ -549,9 +549,11 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 			library_say("could not use %s: %s", item.name, wrong)
 			return on, false
 		}
+		from := h.at
 		v := scene.node_values(n)
-		v.material = scene.add_material(s, m)
+		v.material = scene.add_material_step(s, h, m)
 		scene.set_node(s, h, on, v, false)
+		scene.one_action(h, from)
 		return on, true
 	}
 	from, why, loaded := library_load(item)
@@ -569,6 +571,31 @@ library_add :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item, at: 
 	if why != "" do library_say("added %s, but not all of it could be read: %s", item.name, why)
 	else do library_say("added %s", item.name)
 	return id, true
+}
+
+// Keep a library material or picture in the scene without putting it on anything (one undo step):
+// it is listed at the end of the Things tree. A picture is kept on a plain white material.
+library_store :: proc(s: ^scene.Scene, h: ^scene.History, item: Library_Item) -> bool {
+	m := scene.Material{color = {1, 1, 1}, roughness = 0.7}
+	ok: bool
+	why: string
+	if item.kind == .Material do m, ok, why = scenefile.load_material(item.path)
+	else {
+		m.pattern = {kind = .Picture, scale = 1}
+		m.pattern.picture, ok, why = look_picture_id(item.path)
+	}
+	if !ok {
+		library_say("could not use %s: %s", item.name, why)
+		return false
+	}
+	set_shelf_tree(true)   // where it shows
+	for other in s.materials do if other == m {
+		library_say("%s is in the scene already", item.name)
+		return true
+	}
+	scene.add_material_step(s, h, m)
+	library_say("%s is kept in the scene, at the end of the Things tree", item.name)
+	return true
 }
 
 // Save the thing, or only its material, as a new file in the first library folder. A file that
@@ -903,7 +930,8 @@ library_blit :: proc(c: ^ui.Context, clip: ui.Rect, x, y: int, item: Library_Ite
 }
 
 // A thing dragged out of the drawer: its picture follows the pointer, and letting go over the
-// view puts it on the ground there (a material or picture: on the thing there).
+// view puts it on the ground there. A material or picture goes on the thing there, or on the thing
+// whose row on the Things shelf it is let go over; on the shelf's empty space it is only kept.
 @(private = "file")
 library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	if !library.pressed do return selected
@@ -914,15 +942,23 @@ library_drag :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, s
 		if library.dragging do library_blit(c, ui.viewport(c), x - LIBRARY_PIC_W / 2, y - LIBRARY_PIC_H / 2, item^)
 		return selected
 	}
-	dropped := library.dragging && c.pointer.released && item != nil && !ui.pointer_held(c) && !ui_covers(x, y, c.w, c.h)
+	dropped := library.dragging && c.pointer.released && item != nil && !ui.pointer_held(c)
 	library.pressed, library.dragging = false, false
-	if !dropped do return selected
+	look := item != nil && (item.kind == .Material || item.kind == .Picture)
+	if !dropped || !(look && shelf_over.on) && ui_covers(x, y, c.w, c.h) do return selected
+	if look {
+		on, thing := look_drop_at(c, s, x, y)
+		ok := false
+		if shelf_over.on && !thing do ok = library_store(s, history, item^)
+		else if n := scene.find_node(s, on); takes_look(n) do on, ok = library_add(s, history, item^, {}, on)
+		else do library_say("%s can't go there: let it go on a shape or a model", item.name)
+		sound.play(.Add if ok else .Error)
+		return on if ok && thing else selected
+	}
 	ray := scene.camera_ray(s.camera, f32(x) / f32(c.w), f32(y) / f32(c.h), f32(c.w) / f32(c.h))
 	at, on_ground := scene.ray_at_height(ray, 0)
 	if !on_ground do at = {s.camera.target.x, 0, s.camera.target.z}
-	on := scene.Node_ID(0)
-	if item.kind == .Material || item.kind == .Picture do on, _ = trace.pick(s, ray)
-	id, ok := library_add(s, history, item^, at, on)
+	id, ok := library_add(s, history, item^, at, 0)
 	sound.play(.Add if ok else .Error)
 	return id if ok else selected
 }

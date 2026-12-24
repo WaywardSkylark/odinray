@@ -4,6 +4,7 @@
 package tests
 
 import "core:math"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:panellayout"
@@ -226,6 +227,8 @@ menu_items_apply_where_they_should :: proc(t: ^testing.T) {
 // These share the shelf's selection and clip, so they run one after another, not side by side.
 @(test)
 things_menu_actions :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	cut_removes_and_paste_brings_back(t)
 	menu_items_apply_where_they_should(t)
 	shelf_menu_and_rename_by_clicks(t)

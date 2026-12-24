@@ -58,6 +58,8 @@ SETTINGS := [?]Setting{
 		get = proc() -> int { return int(tray_open) }, set = proc(to: int) { set_folds(drawer_open, to != 0, shelf_open) }},
 	{name = "Things shelf", help = "The list at the left of all that is in the scene.", group = .View, standard = 1,
 		get = proc() -> int { return int(shelf_open) }, set = proc(to: int) { set_folds(drawer_open, tray_open, to != 0) }},
+	{name = "Things as a tree", help = "Each thing's material and pictures, under it.", group = .View,
+		get = proc() -> int { return int(shelf_tree) }, set = proc(to: int) { set_shelf_tree(to != 0) }},
 	{name = "Sounds", help = "Clicks, chimes and the sound of a mistake.", group = .View, standard = 1,
 		get = proc() -> int { return int(sound.is_enabled()) },
 		set = proc(to: int) { if sound.is_enabled() != (to != 0) do toggle_sounds_setting(folds_settings_path) }},

@@ -30,7 +30,8 @@ top_node :: proc(s: ^scene.Scene, n: scene.Node) -> scene.Node_ID {
 	return best.id
 }
 
-pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
+// With `planes` they are hit too: a drop goes on the ground, a click does not select it.
+pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil, planes := false) -> (id: scene.Node_ID, child: scene.Node_ID, point: Vec3) {
 	// The window passes its renderer: when its render copy is up to date, the boolean picture and
 	// the mesh trees in it are used, so a click builds nothing.
 	snap: ^Snapshot
@@ -66,7 +67,7 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 		}
 		placed.xform = scene.node_world_xform(s, &n)
 		sh, ok := flat_shape(placed, s)
-		if !ok || sh.kind == .Plane do continue
+		if !ok || sh.kind == .Plane && !planes do continue
 		if sh.kind == .Mesh {
 			if snap != nil do for ms in snap.scene.shapes do if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id && ms.mesh != nil {
 				sh.mesh = ms.mesh
@@ -101,7 +102,7 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil) -> (id: scene
 		_, is_plane := n.kind.(scene.Shape).(scene.Plane)
 		// A top-level plane is scenery, not a pickable object. A plane that is a
 		// boolean operand is part of the result and must be pickable.
-		if !is_plane || n.parent != 0 do return top_node(s, n^), source, h.point
+		if !is_plane || n.parent != 0 || planes do return top_node(s, n^), source, h.point
 		t_min = h.t + max(1e-4, abs(h.t) * 1e-5)
 	}
 	return

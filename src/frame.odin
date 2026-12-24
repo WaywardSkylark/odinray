@@ -103,11 +103,20 @@ Shelf_Row :: struct {
 	open:      bool,
 	animated:  bool,
 	reference: bool,
+	// In the tree of looks (things_tree.odin): a row that is not a thing. `node` is whose it is, nil
+	// for a material nothing shows.
+	what:      Shelf_What,
+	material:  scene.Material_ID,
+	group:     int,      // the model's group a picture or shader is on, or -1
+	key:       string,   // what tells a picture or shader apart
+	label:     string,
+	shared:    int,      // how many things it is on
 }
 
 // The shelf's rows: a tree, each free-standing thing followed by what it holds when it is
 // opened. With a search, only the things whose name holds it, each under its parents, which are
-// shown opened (the fold state itself is left as it was).
+// shown opened (the fold state itself is left as it was). As a tree of looks, an opened thing also
+// has its material and pictures under it; a search finds things only.
 shelf_rows :: proc(s: ^scene.Scene, query: string) -> []Shelf_Row {
 	rows := make([dynamic]Shelf_Row, context.temp_allocator)
 	found: map[scene.Node_ID]bool   // with a search: the matches and everything above them
@@ -127,14 +136,20 @@ shelf_rows :: proc(s: ^scene.Scene, query: string) -> []Shelf_Row {
 		for &n in s.nodes do if !n.hidden && n.parent == parent && (!searching || n.id in found) {
 			kids := false
 			for &k in s.nodes do if !k.hidden && k.parent == n.id && (!searching || k.id in found) do kids = true
+			if shelf_tree && !searching && takes_look(&n) do kids = true
 			open := searching
 			if !searching do for u in shelf_unfolded do if u == n.id do open = true
 			append(rows, Shelf_Row{node = &n, depth = depth, kids = kids, open = kids && open,
 				animated = node_animated(s, &n), reference = n.reference})
+			if shelf_tree && !searching && open do look_rows(s, rows, &n, depth + 1)
 			if kids && open && depth < 8 do walk(s, rows, found, searching, n.id, depth + 1)
 		}
 	}
 	walk(s, &rows, &found, query != "", 0, 0)
+	if shelf_tree && query == "" {
+		unused_rows(s, &rows)
+		mark_shared(s, rows[:])
+	}
 	return rows[:]
 }
 
@@ -362,6 +377,8 @@ draw_drawer :: proc(c: ^ui.Context) {
 // opens its menu (things_menu.odin).
 draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	selected := selected
+	shelf_over = {}
+	if shelf_look.node != selected do shelf_look = {}   // another thing was picked
 	clip := ui.viewport(c)
 	bottom := panellayout.tray_top(c.h, tray_open)
 	x := 0
@@ -377,6 +394,10 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	fold := ui.Rect{x + panellayout.SHELF_W - 20, panellayout.TOOLS_BOTTOM + 4, 14, 14}
 	if ui.block_button(c, ID_FOLD, fold, "<") do set_folds(drawer = drawer_open, tray = tray_open, shelf = false)
 	ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold the shelf away for a bigger picture")
+
+	tree := ui.Rect{fold.x - 32, fold.y, 28, 14}
+	if ui.block_button(c, ID_SHELF_TREE, tree, "Tree", ui.COLORS.accent if shelf_tree else ui.COLORS.button) do set_shelf_tree(!shelf_tree)
+	ui.tooltip(c, tree.x, tree.y, tree.w, tree.h, "Show each thing's material and pictures under it, and at the end the materials nothing uses")
 
 	search := ui.Rect{x + 4, panellayout.SHELF_SEARCH_Y, panellayout.SHELF_W - 8, panellayout.SHELF_SEARCH_H}
 	_ = ui.text_field(c, ID_SHELF_SEARCH, search.x, search.y, search.w, search.h, shelf_query_buf[:], &shelf_query_len)
@@ -398,6 +419,13 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 	rename_shown := false
 	arrows := 0   // the arrows' room, only when some row has one, so a flat list keeps full names
 	for r in rows do if r.kids do arrows = SHELF_ARROW_W
+	over := scene.Node_ID(0)   // whose row the pointer is on
+	if ui.inside(list, c.pointer.x, c.pointer.y) {
+		if at := (c.pointer.y - list.y + shelf_scroll) / panellayout.SHELF_ROW_STEP; at < len(rows) && rows[at].node != nil do over = rows[at].node.id
+		shelf_over = {true, over}
+	}
+	carrying, from_library := look_dragging(c)
+	look_right := false   // a material, picture or shader row was right-clicked
 	for r, row in rows {
 		n := r.node
 		y := list.y + row * panellayout.SHELF_ROW_STEP - shelf_scroll
@@ -406,6 +434,34 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 		// steps in under its parent (capped, so names still fit the narrow shelf).
 		indent := arrows + min(r.depth, 3) * SHELF_INDENT
 		chip := ui.Rect{list.x + 1 + indent, y, list.w - 2 - ui.SHADOW - indent, panellayout.SHELF_ROW_H}
+		if r.what == .Heading {
+			ui.text_at(c, list, chip.x, chip.y + 7, r.label, ui.COLORS.dim)
+			continue
+		}
+		if r.what != .Thing {
+			if !ui.pointer_held(c) && ui.inside(ui.intersect(list, chip), c.pointer.x, c.pointer.y) {
+				if c.pointer.pressed do look_press(c, r)
+				if c.pointer.right_pressed {
+					look_right = true
+					look_menu_on = look_ref(r)
+				}
+			}
+			tint := ui.linear_rgb_u32(s.materials[r.material].color) if r.what == .Material else 0
+			// The icon stays, and the room left for the name is small: a picture's goes without its ending.
+			room := chip.w - 25 - (SHELF_REFERENCE_DX - 3 if r.shared > 1 else 0)
+			name := filepath.stem(r.label) if r.what == .Picture else r.label
+			if !carrying do ui.tooltip(c, chip.x, chip.y, chip.w, chip.h, look_tip(r), &list)
+			if ui.thing_chip(c, ID_THING + row, chip, list, look_icon(r.what), tint, shelf_label(name, room), look_chosen(r)) {
+				selected = look_open(look_ref(r))
+				clear(&selected_also)
+			}
+			if r.shared > 1 {   // two linked squares: the same one is on other things too
+				at := [2]int{chip.x + chip.w - SHELF_REFERENCE_DX, chip.y + 3}
+				ui.draw_border(c, list, {at.x, at.y, 4, 4}, ui.COLORS.dim)
+				ui.draw_border(c, list, {at.x + 3, at.y + 3, 4, 4}, ui.COLORS.dim)
+			}
+			continue
+		}
 		chosen := n.id == selected || (selected_also_for == selected && is_selected_also(n.id))
 		if c.pointer.right_pressed && !ui.pointer_held(c) && ui.inside(ui.intersect(list, chip), c.pointer.x, c.pointer.y) {
 			right_on = n.id
@@ -449,6 +505,10 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 			ui.fill_at(c, list, mark.x, mark.y, mark.w, mark.h, ui.COLORS.title)
 			ui.tooltip(c, mark.x - 2, mark.y - 2, mark.w + 4, mark.h + 4, "It moves: it has animation keys or frames")
 		}
+		if carrying && over == n.id && takes_look(n) {   // it would take what is dragged
+			ui.draw_border(c, list, chip, ui.COLORS.accent)
+			ui.draw_border(c, list, {chip.x + 1, chip.y + 1, chip.w - 2, chip.h - 2}, ui.COLORS.accent)
+		}
 		if r.kids && shelf_query_len == 0 {
 			// While finding, every row on a found thing's path is open and the arrows rest.
 			at := -1
@@ -461,14 +521,20 @@ draw_shelf :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected:
 			ui.tooltip(c, fold.x, fold.y, fold.w, fold.h, "Fold away what it holds" if at >= 0 else "Show what it holds")
 		}
 	}
+	if carrying && from_library && shelf_over.on && over == 0 do ui.draw_border(c, clip, list, ui.COLORS.accent)   // it would be kept
 	if shown == 0 do ui.text_at(c, list, list.x + 3, list.y + 4, "Nothing found" if shelf_query_len > 0 else "Nothing yet", ui.COLORS.dim)
 	if shelf_rename != 0 && !rename_shown {   // its row is not on show (scrolled or found away, removed): no rename
 		if c.focus_id == ID_THING_RENAME do c.focus_id = 0
 		shelf_rename = 0
 	}
 	if c.pointer.right_pressed && !ui.pointer_held(c) && ui.inside(list, c.pointer.x, c.pointer.y) {
-		selected = thing_menu_open(c, right_on, selected)
+		if look_right {
+			thing_menu_x, thing_menu_y = c.pointer.x, c.pointer.y
+			ui.menu_open(c, ID_LOOK_MENU)
+		} else do selected = thing_menu_open(c, right_on, selected)
 	}
+	selected = look_drag(c, s, h, selected)
+	selected = look_menu(c, s, h, selected)
 	return thing_menu(c, s, h, selected)
 }
 
@@ -485,17 +551,14 @@ add_stamp_shape :: proc(s: ^scene.Scene, history: ^scene.History, i: int) -> sce
 			scene.Torus{major = 1, minor = 0.35},
 			scene.Cone{radius = 0.8, height = 2},
 		}
-		material := scene.add_material(s, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
-		return scene.add_node_step(s, history, ADD_STAMPS[i].node_name, kinds[i], at, material)
+		return scene.add_node_with_look(s, history, ADD_STAMPS[i].node_name, kinds[i], at, {color = palette[len(s.nodes) % len(palette)], roughness = 0.6})
 	case 5:   // a box made of faces you can edit, not the plain Box shape
 		id := scene.add_mesh(s, scene.mesh_box({1.5, 1.5, 1.5}))
-		material := scene.add_material(s, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
-		return scene.add_node_step(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {at.x, 0.75, at.z}, material)
+		return scene.add_node_with_look(s, history, "Mesh", scene.Shape(scene.Mesh_Ref{mesh = id}), {at.x, 0.75, at.z}, {color = {0.7, 0.7, 0.72}, roughness = 0.7})
 	case 6:   // a new landscape each time: the seed is the node's number
 		hf := scene.Heightfield{res = {129, 129}, size = {24, 4, 24}, seed = u64(len(s.nodes) + 1), roughness = 0.5}
 		hf.samples = terrain.generate(hf.res[0], hf.seed, hf.roughness)
-		material := scene.add_material(s, {color = {0.45, 0.55, 0.35}, roughness = 1})
-		return scene.add_node_step(s, history, "Terrain", scene.Shape(hf), {at.x, 0, at.z}, material)
+		return scene.add_node_with_look(s, history, "Terrain", scene.Shape(hf), {at.x, 0, at.z}, {color = {0.45, 0.55, 0.35}, roughness = 1})
 	}
 	return 0
 }
