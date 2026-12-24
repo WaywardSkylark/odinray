@@ -444,7 +444,7 @@ suite_large_textures_are_tied_like_small_ones :: proc(t: ^testing.T) {
 	defer delete(pixels)
 	for i in 0 ..< SIZE * SIZE do pixels[i * 4], pixels[i * 4 + 1], pixels[i * 4 + 2], pixels[i * 4 + 3] = u8(i), u8(i >> 8), 90, 255
 	png, made := texture.texture_png(&{width = SIZE, height = SIZE, pixels = pixels})
-	path := fmt.tprintf("%s/wall.png", d.folder)
+	path := fmt.tprintf("%s/./wall.png", d.folder)   // not how the picture is held: as with / on Windows
 	testing.expect(t, made && os.write_entire_file(path, png) == nil)
 	m := d.s.materials[scene.find_node(&d.s, d.a).material]
 	m.pattern = {kind = .Picture, picture = scene.picture_intern(path), scale = 1}

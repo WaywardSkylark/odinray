@@ -254,6 +254,7 @@ suite_apply :: proc(s: ^scene.Scene, h: ^scene.History) -> bool {
 	suite.version = version
 	pic := suitewindow.finished_picture(suite.state)
 	tex := texture.texture_lookup(suite.at.picture)
+	if tex == nil do tex, _, _ = texture.texture_load(suite.at.picture)   // a file is held under its whole path
 	// A large texture that was just opened is drawn after it was tied: nothing changed.
 	if tex != nil && tex.width == pic.width && tex.height == pic.height && slice.equal(tex.pixels, pic.pixels) do return false
 	if tex == nil || !tex.painted || tex.width != pic.width || tex.height != pic.height {
