@@ -7,8 +7,8 @@ import "core:testing"
 import "core:thread"
 import "src:platform"
 
-@(private = "file")
-dialog_test_lock: sync.Mutex
+// Held by every test that uses the window layer: its windows, events and dialogs are program-wide.
+PLATFORM_TEST_LOCK: sync.Mutex
 
 @(private = "file")
 Dialog_Thread_Job :: struct {
@@ -33,8 +33,8 @@ drain_dialog_results :: proc() {
 
 @(test)
 platform_dialog_fake_open_save_folder_and_readiness :: proc(t: ^testing.T) {
-	sync.mutex_lock(&dialog_test_lock)
-	defer sync.mutex_unlock(&dialog_test_lock)
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
 	drain_dialog_results()
 	defer drain_dialog_results()
 
@@ -65,8 +65,8 @@ platform_dialog_fake_open_save_folder_and_readiness :: proc(t: ^testing.T) {
 
 @(test)
 platform_dialog_cancel_and_save_path_handling :: proc(t: ^testing.T) {
-	sync.mutex_lock(&dialog_test_lock)
-	defer sync.mutex_unlock(&dialog_test_lock)
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
 	drain_dialog_results()
 	defer drain_dialog_results()
 
@@ -90,8 +90,8 @@ platform_dialog_cancel_and_save_path_handling :: proc(t: ^testing.T) {
 
 @(test)
 platform_dialog_fake_result_from_thread :: proc(t: ^testing.T) {
-	sync.mutex_lock(&dialog_test_lock)
-	defer sync.mutex_unlock(&dialog_test_lock)
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
 	drain_dialog_results()
 	defer drain_dialog_results()
 
@@ -110,8 +110,8 @@ platform_dialog_fake_result_from_thread :: proc(t: ^testing.T) {
 
 @(test)
 platform_dialog_refuses_request_while_active :: proc(t: ^testing.T) {
-	sync.mutex_lock(&dialog_test_lock)
-	defer sync.mutex_unlock(&dialog_test_lock)
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
 	drain_dialog_results()
 	defer drain_dialog_results()
 
@@ -132,8 +132,8 @@ platform_dialog_refuses_request_while_active :: proc(t: ^testing.T) {
 
 @(test)
 platform_dialog_gives_up_on_a_request_that_never_answers :: proc(t: ^testing.T) {
-	sync.mutex_lock(&dialog_test_lock)
-	defer sync.mutex_unlock(&dialog_test_lock)
+	sync.mutex_lock(&PLATFORM_TEST_LOCK)
+	defer sync.mutex_unlock(&PLATFORM_TEST_LOCK)
 	drain_dialog_results()
 	defer drain_dialog_results()
 
