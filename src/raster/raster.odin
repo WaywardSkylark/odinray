@@ -10,7 +10,7 @@ import "src:scene"
 import "src:texture"
 
 // Draw the scene as its camera sees it. The cache keeps world triangles across camera-only moves
-// (vertex colours here do not depend on the eye). t.profile holds what this draw took.
+// (only metal's vertex colours depend on the eye: metal_update). t.profile holds what this draw took.
 // `hover` gets a thin ring: the thing a click would pick.
 draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: scene.Node_ID = 0) {
 	profile := &t.profile
@@ -55,16 +55,15 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 	for &id in t.ids do id = 0
 	build_csg_cache(t, s)
 	sig := scene_signature(s)
-	metal := scene_has_metal(s)
 	dirty_terrain := scene_has_dirty_terrain(s)
-	reuse := t.cache_ready && t.cache_sig == sig && !dirty_terrain && !metal
+	reuse := t.cache_ready && t.cache_sig == sig && !dirty_terrain
 	count := 0
 	if reuse {
 		count = t.cache_count
 	} else {
 		partial_done := false
 		static_sig := scene_static_signature(s)
-		if t.cache_ready && !metal && t.cache_partial_ok && t.cache_static_sig == static_sig {
+		if t.cache_ready && t.cache_partial_ok && t.cache_static_sig == static_sig {
 			if partial_heightfield_update(t, s, t.point_lights) {
 				count = t.cache_count
 				t.cache_sig = sig
@@ -79,6 +78,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 		}
 	}
 	fill_group_textures(t)
+	metal_update(t, s, sig, count)
 	t.triangles_submitted = count
 	profile.prepare = lap(&t0)
 	fill_triangles(t, s, vp, view, count)

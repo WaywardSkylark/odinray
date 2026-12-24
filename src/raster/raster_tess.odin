@@ -778,7 +778,7 @@ scene_static_signature :: proc(s: ^scene.Scene) -> u64 {
 }
 
 scene_has_metal :: proc(s: ^scene.Scene) -> bool {
-	for &m in s.materials do if m.metal > 0 || m.graph.out[.Metal] > 0 do return true
+	for &m in s.materials do if material_is_metal(&m) do return true
 	return false
 }
 
@@ -955,7 +955,7 @@ rebuild_scene_cache :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, l
 	t.cache_sig = sig
 	t.cache_static_sig = static_sig
 	t.cache_count = count
-	t.cache_ready = !scene_has_metal(s)
+	t.cache_ready = true
 	return count
 }
 
@@ -995,7 +995,7 @@ things_shared_signature :: proc(s: ^scene.Scene, lights: Point_Lights) -> u64 {
 // is terrain, which has its own way): the whole cache must be made again.
 @(private)
 changed_things_update :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64, lights: Point_Lights) -> bool {
-	if !t.cache_ready || scene_has_metal(s) || t.things_shared != things_shared_signature(s, lights) do return false
+	if !t.cache_ready || t.things_shared != things_shared_signature(s, lights) do return false
 	sigs := thing_signatures(s)
 	k := 0
 	for n, i in s.nodes {
@@ -1011,16 +1011,22 @@ changed_things_update :: proc(t: ^Target, s: ^scene.Scene, sig, static_sig: u64,
 		th := &t.things[k]
 		k += 1
 		if th.sig == sigs[ni] do continue
-		count := 0
-		end := th.start + th.count
-		spare := t.tris[end]   // one place more, to see it needs more than it had
-		tessellate_scene_node(s, ni, scene.IDENTITY, false, t, t.tris[th.start:end + 1], &count, lights)
-		t.tris[end] = spare
-		if count != th.count do return false
+		if !thing_colour(t, s, ni, th, lights) do return false
 		th.sig = sigs[ni]
 	}
 	t.cache_sig, t.cache_static_sig = sig, static_sig
 	return true
+}
+
+// Make one top-level thing's triangles again in their place. False when it has another number of them now.
+@(private)
+thing_colour :: proc(t: ^Target, s: ^scene.Scene, index: int, th: ^Thing_Cache, lights: Point_Lights) -> bool {
+	count := 0
+	end := th.start + th.count
+	spare := t.tris[end]   // one place more, to see it needs more than it had
+	tessellate_scene_node(s, index, scene.IDENTITY, false, t, t.tris[th.start:end + 1], &count, lights)
+	t.tris[end] = spare
+	return count == th.count
 }
 
 // Try to refresh only the dirty terrain cells in the cached triangle buffer.  Returns false when
