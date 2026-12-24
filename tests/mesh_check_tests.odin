@@ -5,6 +5,7 @@ import app "src:."
 import "core:math"
 import "core:sync"
 import "core:testing"
+import "src:games/quake3"
 import "src:scene"
 import "src:ui"
 
@@ -199,10 +200,14 @@ fix_all_is_one_undo_step_and_an_export_waits_for_an_answer :: proc(t: ^testing.T
 	testing.expect(t, !app.export_held(&s, .Model_OBJ, node), "what was left on purpose stops nothing")
 
 	// The box fits the smallest window, all its rows and every word.
-	app.check_box.rows = len(scene.Mesh_Problem)
+	app.check_box.rows = len(scene.Mesh_Problem) + 1   // and parts too big for the game
 	r := app.check_box_rect(640, 360)
 	v := app.view_area(640, 360)
 	testing.expectf(t, r.x + r.w <= v.x + v.w && r.y + r.h <= v.y + v.h, "the box %v fits the picture %v", r, v)
+	for over in ([?]quake3.Player_Over{{99, .Head, 99999, 99999, true}, {99, .Head, 1500, 1500, true}, {1, .Legs, 99999, 99999, false}}) {
+		what, about := app.check_over_text(over)
+		testing.expectf(t, ui.text_width(what) <= r.w - 84 && ui.text_width(about) <= r.w - 12, "%q and %q fit", what, about)
+	}
 	one, many, why := app.CHECK_ONE, app.CHECK_MANY, app.CHECK_WHY
 	for p in scene.Mesh_Problem {
 		testing.expectf(t, ui.text_width(why[p]) <= r.w - 12, "%v: why fits (%d in %d)", p, ui.text_width(why[p]), r.w - 12)

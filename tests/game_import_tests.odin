@@ -129,8 +129,8 @@ gi_quake3 :: proc(t: ^testing.T, root, sub: string) {
 	pk3 := quake3.build_pk3({
 		{name = "textures/red.tga", data = red},
 		{name = "models/box/plain.tga", data = green},
-		{name = "models/box/plain.md3", data = gi_model(t, "models/box/plain.jpg", quake.write_md3)},
-		{name = "models/box/leaf.md3", data = gi_model(t, "models/box/leaf", quake.write_md3)},
+		{name = "models/box/plain.md3", data = gi_model(t, "models/box/plain.jpg", gi_md3)},
+		{name = "models/box/leaf.md3", data = gi_model(t, "models/box/leaf", gi_md3)},
 		{name = "scripts/box.shader", data = transmute([]u8)shader},
 	})
 	defer delete(pk3)
@@ -669,7 +669,7 @@ gi_item_games :: proc(t: ^testing.T, root: string) {
 		{"pics/colormap.pcx", gi_pcx()}, {"models/weapons/g_shotg/tris.md2", gi_model(t, "", quake.write_md2)},
 	}))
 	for sub in ([][2]string{{"q3", "baseq3"}, {"oa", "baseoa"}}) {
-		pk3 := quake3.build_pk3({{name = "models/weapons2/shotgun/shotgun.md3", data = gi_model(t, "", quake.write_md3)}})
+		pk3 := quake3.build_pk3({{name = "models/weapons2/shotgun/shotgun.md3", data = gi_model(t, "", gi_md3)}})
 		defer delete(pk3)
 		gi_write(t, fmt.tprintf("%s/%s/%s/pak0.pk3", root, sub[0], sub[1]), pk3)
 	}
@@ -755,3 +755,6 @@ an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
 		testing.expectf(t, strings.contains(why, "folder isn't set"), "it says why: %s", why)
 	}
 }
+
+@(private = "file")
+gi_md3 :: proc(m: scene.Mesh, name: string) -> ([]u8, bool, string) { return quake.write_md3(m, name) }
