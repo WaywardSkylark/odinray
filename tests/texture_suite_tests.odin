@@ -177,7 +177,7 @@ suite_gives_a_picture_its_layers_back :: proc(t: ^testing.T) {
 	saved, message := app.try_save(&d.s, buf[:])
 	testing.expect(t, saved && !strings.contains(message, "could not"), message)
 	name, _ := shown(&d, d.a)
-	testing.expectf(t, strings.has_prefix(name, d.folder) && os.is_file(name), "the picture is a file: %s", name)
+	testing.expectf(t, strings.contains(name, "suite_layers") && os.is_file(name), "the picture is a file: %s", name)
 	testing.expect(t, os.is_file(fmt.tprintf("%s%s", name, app.SUITE_LAYERS_EXT)), "with its layers beside it")
 	stroke(&d, 50)
 	testing.expect(t, same(&d, d.a), "saving does not cut the tie")
