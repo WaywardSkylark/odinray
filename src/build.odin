@@ -86,10 +86,9 @@ build_new :: proc(s: ^scene.Scene, history: ^scene.History, which: int) -> scene
 		return 0
 	}
 	id := scene.add_mesh(s, m)
-	material := scene.add_material(s, {color = {0.78, 0.74, 0.68}, roughness = 0.6})
 	at := maths.Vec3{s.camera.target.x, lift, s.camera.target.z}
 	build.picked, build.moving, build.folding = -1, false, false
-	return scene.add_node_step(s, history, BUILD_NEW[which], scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id})), at, material)
+	return scene.add_node_with_look(s, history, BUILD_NEW[which], scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id})), at, {color = {0.78, 0.74, 0.68}, roughness = 0.6})
 }
 
 // Row, Circle, Grid or Smooth on the selected thing, as one undo step (a plain shape becomes a

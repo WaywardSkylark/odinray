@@ -125,7 +125,7 @@ library_model_added_is_a_copy :: proc(t: ^testing.T) {
 	defer scene.history_destroy(&h)
 	at := h.at
 	id, ok := app.library_add(&s, &h, app.library.items[0], {5, 0, 3}, 0)
-	testing.expect(t, ok && h.at == at + 1, "one undo step")
+	testing.expect(t, ok && scene.undo(&s, &h) && h.at == at && scene.redo(&s, &h), "one undo step")
 	lo, hi, _ := app.node_bounds(&s, id)
 	testing.expectf(t, abs(lo.y) < 1e-4 && abs((lo.x + hi.x) / 2 - 5) < 1e-4 && abs((lo.z + hi.z) / 2 - 3) < 1e-4, "stands where it was put: %v %v", lo, hi)
 	ref, _ := app.mesh_ref_of(scene.find_node(&s, id))

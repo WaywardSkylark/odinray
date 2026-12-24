@@ -240,6 +240,7 @@ Material :: struct {
 	emission: Vec3,
 	pattern:  Pattern,
 	graph:    Graph,   // what its nodes work out in place of the settings above; none by default
+	gone:     bool,    // undone or deleted: not listed and not saved (its number stays taken)
 }
 
 // How see-through materials are shown. Artistic is the full physical look; Game previews what

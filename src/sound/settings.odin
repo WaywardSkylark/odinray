@@ -29,6 +29,7 @@ Settings :: struct {
 	drawer_folded, tray_folded, shelf_folded: bool,   // panels folded away to give the picture room
 	export_folders: [len(EXPORT_FOLDER_KEYS)][PATH_CAP]u8,   // pictures, odinray; "" (length 0): beside the scene file
 	export_folder_lens: [len(EXPORT_FOLDER_KEYS)]int,
+	things_tree: bool,       // the Things shelf shows each thing's material and pictures under it
 	show_speed: bool,        // the box with how long the picture takes
 	autosave_minutes: int,   // one of AUTOSAVE_MINUTES; 0 is off
 	render_quality: int,     // in RENDER_QUALITY_KEYS
@@ -56,7 +57,7 @@ RENDER_SIZE_KEYS := [6]string{"view", "2x", "4x", "720p", "1080p", "4k"}
 // Every key the program reads. A line with another one, or a comment, is kept as it is by a save:
 // a newer odinray may have written it.
 SETTINGS_KEYS := [?]string{"enabled", "sounds", "palette", "game_folder", "engine", "pictures_folder", "odinray_folder",
-	"library_folder", "show_speed", "autosave_minutes", "drawer_folded", "tray_folded", "shelf_folded", "render_quality", "render_size"}
+	"library_folder", "show_speed", "autosave_minutes", "drawer_folded", "tray_folded", "shelf_folded", "things_tree", "render_quality", "render_size"}
 
 AUTOSAVE_MINUTES :: [4]int{5, 10, 0, 1}   // in the order the Settings button goes through them
 
@@ -217,6 +218,8 @@ read_settings :: proc(path: string) -> (settings: Settings, ok: bool) {
 			if parsed, ok := parse_bool(value); ok do settings.tray_folded = parsed
 		} else if strings.equal_fold(key, "shelf_folded") {
 			if parsed, ok := parse_bool(value); ok do settings.shelf_folded = parsed
+		} else if strings.equal_fold(key, "things_tree") {
+			if parsed, ok := parse_bool(value); ok do settings.things_tree = parsed
 		}
 	}
 	return settings, true
@@ -297,6 +300,7 @@ save_settings :: proc(path: string, settings: Settings) -> bool {
 	if settings.drawer_folded do strings.write_string(&b, "drawer_folded=true\n")
 	if settings.tray_folded do strings.write_string(&b, "tray_folded=true\n")
 	if settings.shelf_folded do strings.write_string(&b, "shelf_folded=true\n")
+	if settings.things_tree do strings.write_string(&b, "things_tree=true\n")
 	if settings.render_quality != default_settings().render_quality {
 		strings.write_string(&b, "render_quality=")
 		strings.write_string(&b, RENDER_QUALITY_KEYS[settings.render_quality])

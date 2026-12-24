@@ -4,6 +4,8 @@ package main
 
 import "core:fmt"
 import "core:path/filepath"
+import "core:slice"
+import "core:strings"
 import "src:games"
 import "src:maths"
 import "src:scene"
@@ -51,10 +53,11 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	shared := 0
 	for other in s.nodes do if other.material == n.material && !other.hidden do shared += 1
 	if shared > 1 && ui.button(c, 86, X, y + 122, W, 18, "Own copy") {
-		// The copy stays in the material list after an undo; unused materials cost nothing.
+		from := history.at
 		v := scene.node_values(n)
-		v.material = scene.add_material(s, m)
+		v.material = scene.add_material_step(s, history, m)
 		scene.set_node(s, history, n.id, v, false)
+		scene.one_action(history, from)
 	}
 	return selected
 }
@@ -72,22 +75,52 @@ look_set_pattern :: proc(m: ^scene.Material, kind: scene.Pattern_Kind) {
 // Put the picture in file `path` on the node's material, in place of its pattern (one undo step).
 look_set_picture :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Node, path: string) -> (ok: bool, message: string) {
 	if int(n.material) < 0 || int(n.material) >= len(s.materials) do return false, "it has no material"
-	if _, lok, lmsg := texture.texture_load(path); !lok do return false, lmsg
-	full, err := filepath.abs(path, context.temp_allocator)
-	if err != nil || games.is_ref(path) do full = path
+	picture: u32
+	picture, ok, message = look_picture_id(path)
+	if !ok do return
 	m := s.materials[n.material]
-	m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = scene.picture_intern(full)}
+	m.pattern = {kind = .Picture, scale = m.pattern.scale if m.pattern.scale > 0 else 1, picture = picture}
 	scene.set_material(s, history, n.material, m, false)
 	return true, ""
 }
 
+// The number of the picture in file `path` (or painted here, or in a model's or game's file), when it can be read.
+look_picture_id :: proc(path: string) -> (id: u32, ok: bool, message: string) {
+	if _, lok, lmsg := texture.texture_load(path); !lok do return 0, false, lmsg
+	full, err := filepath.abs(path, context.temp_allocator)
+	if err != nil || games.is_ref(path) || texture.is_game_picture(path) || strings.has_prefix(path, "data:") || texture.texture_is_painted(path) do full = path
+	return scene.picture_intern(full), true, ""
+}
+
+// Edit flat on a material's picture. One from a file is copied first, so the file is never touched
+// (one undo step puts it back).
+look_edit_flat :: proc(s: ^scene.Scene, history: ^scene.History, material: scene.Material_ID) -> (ok: bool, message: string) {
+	if int(material) >= len(s.materials) || s.materials[material].pattern.kind != .Picture do return false, "it has no picture of its own"
+	m := s.materials[material]
+	name := scene.picture_name(m.pattern.picture)
+	if !texture.texture_is_painted(name) {
+		tex, read, why := texture.texture_load(name)
+		if !read do return false, why
+		copied := look_picture_free_name()
+		texture.texture_register_painted(copied, tex.width, tex.height, slice.clone(tex.pixels))
+		m.pattern.picture = scene.picture_intern(copied)
+		scene.set_material(s, history, material, m)
+	}
+	return flat_open_material(s, int(material)), ""
+}
+
+// A name no painted picture has yet.
+@(private = "file")
+look_picture_free_name :: proc() -> string {
+	for i := 1; ; i += 1 {
+		name := fmt.tprintf("picture-%d.png", i)
+		if texture.texture_lookup(name) == nil do return name
+	}
+}
+
 // A new painted picture in the material's colour, ready to draw on; its number.
 look_new_picture :: proc(colour: scene.Vec3) -> u32 {
-	name: string
-	for i := 1; ; i += 1 {
-		name = fmt.tprintf("picture-%d.png", i)
-		if texture.texture_lookup(name) == nil do break
-	}
+	name := look_picture_free_name()
 	pixels := make([]u8, 64 * 64 * 4)
 	for i := 0; i < len(pixels); i += 4 {
 		for k in 0 ..< 3 do pixels[i + k] = u8(maths.to_srgb8(colour[k]))

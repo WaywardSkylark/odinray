@@ -34,6 +34,10 @@ you see (up to 1.4 million pixels, and not in the cartoon look); the finished pi
   away or opens it. A small filled square marks a model that has animation, a hollow one a
   **Reference** guide. **Find** shows the things whose name holds what you type, under their
   parents. A long name keeps its beginning and end. Rest the pointer on it to read the whole name below.
+  **Tree** on its title line shows more: see [The Things tree](#the-things-tree). Right-click a thing
+  for its menu; **Edit** there opens the tool for it: Edit shape for a shape or model, Sculpt for a
+  terrain, Rig for a model with bones, Light > Lamps for a lamp, and Level > Things for player starts,
+  items, jump pads and teleporters.
 
   **Actions** opens the selection menu. **View** can focus the selection, snap moves,
   add to a selection on the shelf or in Edit shape, or lock the next edit drags to an axis.
@@ -161,8 +165,8 @@ only when the setting has been changed.
 
 - **Display and render**: the panels' **Look** (Pop by default, Plotter, Comet or Picnic), and the
   **Render quality** and **Render size**, which are also in the Render drawer.
-- **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show, and
-  the interface's **Sounds**.
+- **View and controls**: whether the **Tool drawer**, the **Tray** and the **Things shelf** show,
+  the [Things tree](#the-things-tree), and the interface's **Sounds**.
 - **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
 - **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
 - **Games and compilers**: the Level drawer's **Game folder**, the **Game engine** that Play starts, a
@@ -220,6 +224,27 @@ The drawer has:
 
 Player starts, game items, the level room, jump pads and teleporters are in the **Level** drawer.
 
+## The Things tree
+
+**Tree** at the top of the Things shelf (also in **File > Settings...**, and remembered) lists what
+things look like as well. Open a shape or model with the arrow at its left: under it are its material,
+the pictures on it, and in an imported level the game's shaders with the picture each shows. Find
+still looks for things only.
+
+- Two small linked squares mark a material or picture that is on several things. Each has its own row
+  for it, but it is the same one: change it and all of them change.
+- Click a row to select its thing and open the material or picture in the Surface drawer. Right-click
+  it for **Edit**: a material opens in Surface > Material, a picture in **Edit flat**. A picture from a
+  file is copied first, so the file stays as it is.
+- Drag a material or picture row onto another thing's row, or onto a thing in the view, to put it on
+  that too. An orange edge shows which row would take it. Groups, lamps and markers take none.
+- **Not used**, at the end, holds the materials no thing has. They are saved with the scene. Click one
+  to change it, drag it onto a thing to use it, or right-click it for **Delete**.
+
+A material or picture from the [Library](#library) can be dropped on a thing's row as well. On empty
+space in the list it is only kept, under Not used; a picture is kept on a plain white material. Each
+drop is one undo step.
+
 ## Library
 
 **Library...** in the Add drawer shows what is in your library folders, each with a small picture:
@@ -228,8 +253,8 @@ models (.obj, .gltf, .glb, .md2, .md3, .mdl), pictures, scenes, things and mater
 - **Folders** opens the settings, where you choose where it looks: the odinray folder and up to four more.
 - Type in **Search** to narrow the list by name or folder; the list under it shows one folder at a time.
 - Drag one into the view, or click it and press **Add**. A model or scene stands on the ground
-  there, a scene's things as one group. A material or picture goes on the thing you drop it on, or
-  on the picked one. One undo takes it back. A scene's sky and sun stay behind, and so does its
+  there, a scene's things as one group. A material or picture goes on the thing you drop it on (the
+  ground too), or on the picked one. One undo takes it back. A scene's sky and sun stay behind, and so does its
   ground when yours has one.
 - **Add to library** saves the picked thing in the folder Things of your first library folder, and
   **Keep look** saves only its material, in Materials. A file already there is never written over.

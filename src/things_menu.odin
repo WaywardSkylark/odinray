@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Things shelf's right-click menu and its keys: rename in place, look at, cut, copy, paste,
+// The Things shelf's right-click menu and its keys: edit (in the tool for its kind), rename in place, look at, cut, copy, paste,
 // duplicate, group, ungroup and delete, on the chosen thing or the Ctrl+click selection.
 package main
 
@@ -12,13 +12,13 @@ import "src:ui"
 ID_THING_MENU :: 710
 ID_THING_RENAME :: 711   // the name field a chip turns into while it is renamed
 
-Thing_Action :: enum { Rename, Look_At, Cut, Copy, Paste, Duplicate, Group, Ungroup, Delete }
+Thing_Action :: enum { Edit, Rename, Look_At, Cut, Copy, Paste, Duplicate, Group, Ungroup, Delete }
 THING_MENU_NAMES := [Thing_Action]string{
-	.Rename = "Rename", .Look_At = "Look at", .Cut = "Cut", .Copy = "Copy", .Paste = "Paste",
+	.Edit = "Edit", .Rename = "Rename", .Look_At = "Look at", .Cut = "Cut", .Copy = "Copy", .Paste = "Paste",
 	.Duplicate = "Duplicate", .Group = "Group", .Ungroup = "Ungroup", .Delete = "Delete",
 }
 THING_MENU_KEYS := [Thing_Action]string{
-	.Rename = "F2", .Look_At = "F", .Cut = "Ctrl+X", .Copy = "Ctrl+C", .Paste = "Ctrl+V", .Duplicate = "", .Group = "", .Ungroup = "", .Delete = "Del",
+	.Edit = "", .Rename = "F2", .Look_At = "F", .Cut = "Ctrl+X", .Copy = "Ctrl+C", .Paste = "Ctrl+V", .Duplicate = "", .Group = "", .Ungroup = "", .Delete = "Del",
 }
 
 thing_menu_x, thing_menu_y: int
@@ -49,7 +49,7 @@ is_group :: proc(n: ^scene.Node) -> bool {
 thing_action_applies :: proc(s: ^scene.Scene, a: Thing_Action, selected: scene.Node_ID) -> bool {
 	things := chosen_things(s, selected)
 	switch a {
-	case .Rename:   return len(things) == 1
+	case .Edit, .Rename: return len(things) == 1
 	case .Look_At, .Cut, .Copy, .Duplicate, .Delete: return len(things) > 0
 	case .Paste:    return len(thing_clip.nodes) > 0
 	case .Group:
@@ -79,6 +79,7 @@ thing_do :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, a: Thing_Ac
 	things := chosen_things(s, selected)
 	ui.clear_number_focus(c)
 	switch a {
+	case .Edit: thing_edit(s, h, selected)
 	case .Rename:
 		n := scene.find_node(s, selected)
 		if !shelf_open do set_folds(drawer = drawer_open, tray = tray_open, shelf = true)

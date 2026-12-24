@@ -66,7 +66,8 @@ import_player :: proc(s: ^scene.Scene, history: ^scene.History, path: string) ->
 	root_scale := scene.Vec3{size, size, size}
 	own_scale := scene.Vec3{1, 1, 1}
 
-	grey := scene.add_material(s, scene.Material{color = player_import_color(lower), roughness = 0.7})
+	from := history.at if history != nil else 0
+	grey := scene.add_material_step(s, history, scene.Material{color = player_import_color(lower), roughness = 0.7})
 	lower_id := scene.add_mesh(s, lower)
 	upper_id := scene.add_mesh(s, upper)
 	head_id := scene.add_mesh(s, head_mesh)
@@ -75,7 +76,6 @@ import_player :: proc(s: ^scene.Scene, history: ^scene.History, path: string) ->
 	head_kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = head_id}))
 
 	if history != nil {
-		from := history.at
 		legs := scene.add_node_step(s, history, "Legs", legs_kind, at, grey)
 		lv := scene.node_values(scene.find_node(s, legs))
 		lv.xform.scale = root_scale

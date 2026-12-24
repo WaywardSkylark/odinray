@@ -3,6 +3,7 @@
 // arrow opens it; Find shows the matches under their parents, opened, without changing the folds.
 package tests
 
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:scene"
@@ -31,6 +32,8 @@ row_names :: proc(rows: []app.Shelf_Row) -> (names: [8]string, depths: [8]int) {
 
 @(test)
 shelf_tree_rows_indent_and_fold :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	car, wheel, _, _ := tree_scene(&s)
@@ -61,6 +64,8 @@ shelf_tree_rows_indent_and_fold :: proc(t: ^testing.T) {
 
 @(test)
 shelf_find_opens_the_way_to_its_matches :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	_, _, hub, _ := tree_scene(&s)
@@ -86,6 +91,8 @@ shelf_find_opens_the_way_to_its_matches :: proc(t: ^testing.T) {
 
 @(test)
 shelf_rows_mark_things_that_move :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the panels are program-wide: one panel test at a time
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
 	s: scene.Scene
 	defer scene.destroy(&s)
 	_, _, _, _ = tree_scene(&s)
