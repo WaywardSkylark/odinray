@@ -154,12 +154,11 @@ clean_tile :: proc(job: ^PassJob, snap: ^Snapshot, index, round: int) {
 		for y in y0 ..< y1 do for i in y * w + x0 ..< y * w + x1 {
 			g := &snap.guides[i]
 			c := snap.partial[i] * inv
-			// An edge: soon its passes are worth more than its neighbours.
-			mixed := .Mixed in g.flags
-			if snap.noise[i] > 0 && g.node != 0 && !(mixed && passes >= 4) {
+			// An edge stays as traced: its colour is of two surfaces and its neighbours' light of one,
+			// which on a dark thing beside a light one makes a bright dot.
+			if snap.noise[i] > 0 && g.node != 0 && .Mixed not_in g.flags {
 				by := g.color * inv
-				lit := snap.work[0][i] * Vec3{max(by.x, CLEAN_DARK), max(by.y, CLEAN_DARK), max(by.z, CLEAN_DARK)} + haze_light(fs, g.depth, .Through in g.flags)
-				c = (c + lit) * 0.5 if mixed else lit
+				c = snap.work[0][i] * Vec3{max(by.x, CLEAN_DARK), max(by.y, CLEAN_DARK), max(by.z, CLEAN_DARK)} + haze_light(fs, g.depth, .Through in g.flags)
 			}
 			snap.work[1][i] = c
 		}

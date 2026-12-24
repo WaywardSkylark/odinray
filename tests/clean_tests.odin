@@ -95,9 +95,11 @@ the_noise_filter_keeps_the_detail_of_dark_surfaces :: proc(t: ^testing.T) {
 	s.nodes[4].kind = scene.Lamp{color = {1, 0.9, 0.8}, brightness = 40, radius = 0.8}
 	done := render_at(&s, 400, 400, false)
 	defer delete(done)
-	plain, clean := render_at(&s, 2, 400, false), render_at(&s, 2, 400, true)
-	defer delete(plain)
-	defer delete(clean)
-	a, b := picture_error(plain, done), picture_error(clean, done)
-	testing.expectf(t, b < a, "after 2 passes: error %d filtered, %d as traced", b, a)
+	for passes in ([]int{1, 2, 3}) {
+		plain, clean := render_at(&s, passes, 400, false), render_at(&s, passes, 400, true)
+		defer delete(plain)
+		defer delete(clean)
+		a, b := picture_error(plain, done), picture_error(clean, done)
+		testing.expectf(t, f32(b) < f32(a) * 0.9, "after %d passes: error %d filtered, %d as traced", passes, b, a)
+	}
 }
