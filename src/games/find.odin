@@ -65,13 +65,26 @@ find_end :: proc() {
 
 // Where a game that isn't set was found, or "". Good until the next search ends.
 offer :: proc(at: int) -> string {
-	if last == nil || last.there[at] || last.found[at] == places[at].folder do return ""
+	if last == nil || last.there[at] || same_folder(last.found[at], places[at].folder) do return ""
 	return last.found[at]
 }
 
 // Whether a game has no folder it can be read from, as far as the last search knows.
 missing :: proc(at: int) -> bool {
-	return last != nil && !last.there[at] && (last.found[at] == "" || last.found[at] != places[at].folder)
+	return last != nil && !last.there[at] && (last.found[at] == "" || !same_folder(last.found[at], places[at].folder))
+}
+
+// Whether two names are of one folder: on Windows either slash will do, and capitals make no difference.
+@(private)
+same_folder :: proc(a, b: string) -> bool {
+	when ODIN_OS != .Windows do return a == b
+	else {
+		slashed :: proc(s: string) -> string {
+			out, _ := strings.replace_all(s, `\`, "/", context.temp_allocator)
+			return out
+		}
+		return strings.equal_fold(slashed(a), slashed(b))
+	}
 }
 
 @(private = "file")
