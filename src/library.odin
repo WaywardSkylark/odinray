@@ -96,6 +96,7 @@ library_open :: proc() {
 	library_close()
 	library.on, library.tab = true, panel_tab
 	library_refresh()
+	find_games()
 }
 
 library_close :: proc() {
@@ -714,9 +715,10 @@ library_relink :: proc(s: ^scene.Scene, path: string) {
 // Called each frame: list more, and draw one picture that is wanted. Not while a render, an
 // export or an autosave runs (`busy`): they read pictures the drawing lets go of.
 library_work :: proc(s: ^scene.Scene, busy: bool) -> bool {
-	if !library.on do return false
+	news := games.find_news()   // the settings page shows it as well
+	if !library.on do return news
 	if library.missing_for != s.generation do library_find_missing(s)
-	changed := library_list()
+	changed := library_list() || news
 	if busy || library.want == "" do return changed
 	if item := library_find(library.want); item != nil && item.state == .New do library_picture_make(item)
 	delete(library.want)
@@ -759,6 +761,7 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 		if ui.button(c, ID_LIBRARY + 6, RIGHT_X, row1 - 21, RIGHT_W, 18, "Find...") do request_file_dialog(.Library_Source, "")
 		ui.tooltip(c, RIGHT_X, row1 - 21, RIGHT_W, 18, "Choose where that file is now")
 	}
+	library_game_row(c, &grid)
 	shown := library_shown()
 	library_grid(c, grid, shown)
 
@@ -800,11 +803,45 @@ library_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, se
 	return selected
 }
 
+// Over the things: a game that was found and isn't set, to use with one press.
+@(private = "file")
+library_game_row :: proc(c: ^ui.Context, grid: ^ui.Rect) {
+	@(static) passed: bit_set[0 ..< len(games.CORES)]   // the ones not wanted, until the program ends
+	for core, at in games.CORES {
+		folder := games.offer(at)
+		if folder == "" || at in passed do continue
+		NOT_W :: 18
+		if ui.button(c, ID_LIBRARY + 8, grid.x, grid.y, grid.w - NOT_W - 2, 18, fmt.tprintf("Use %s", core.name)) {
+			said, ok := take_found_game(at)
+			library_say("%s", said)
+			sound.play(.Add if ok else .Error)
+		} else do ui.tooltip(c, grid.x, grid.y, grid.w - NOT_W - 2, 18, fmt.tprintf("%s was found in %s. Press to list its models and pictures here.", core.name, folder))
+		if ui.button(c, ID_LIBRARY + 9, grid.x + grid.w - NOT_W, grid.y, NOT_W, 18, "x") do passed += {at}
+		ui.tooltip(c, grid.x + grid.w - NOT_W, grid.y, NOT_W, 18, "Not now. It stays in the settings, under Games.")
+		grid.y += 21
+		grid.h -= 21
+		return
+	}
+}
+
+// The first thing in the list while a game isn't set: how to add one. Its height, 0 when all are.
+@(private = "file")
+library_missing_row :: proc(c: ^ui.Context, grid: ui.Rect, y: int) -> int {
+	names := make([dynamic]string, context.temp_allocator)
+	for core, at in games.CORES do if games.missing(at) do append(&names, core.name)
+	if len(names) == 0 || library.search_len > 0 do return 0
+	clip := grid
+	if ui.button(c, ID_LIBRARY + 10, grid.x, y, grid.w - 6, 18, "Add a game...", &clip) do settings_open_at(.Games)
+	if y >= grid.y do ui.tooltip(c, grid.x, y, grid.w - 6, 18, fmt.tprintf("No folder yet for: %s. Choose where each is, and its models and pictures show here.", strings.join(names[:], ", ", context.temp_allocator)))
+	return 21
+}
+
 @(private = "file")
 library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 	delete(library.want)
 	library.want = ""
 	if len(shown) == 0 {
+		head := library_missing_row(c, grid, grid.y)
 		none := true
 		for i in 0 ..< LIBRARY_FOLDERS do if library_folder(i) != "" do none = false
 		if len(library.items) > 0 do none = false
@@ -812,10 +849,11 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		if none do lines = {"Choose a folder with", "models: press Folders"}
 		else if !library.listed do lines = {"Looking...", ""}
 		else if len(library.items) == 0 do lines = {"No models or pictures", "in these folders yet"}
-		for l, i in lines do ui.label(c, grid.x, grid.y + 6 + i * 10, l, true)
+		for l, i in lines do ui.label(c, grid.x, grid.y + head + 6 + i * 10, l, true)
 		return
 	}
-	content := (len(shown) + 1) / 2 * LIBRARY_STEP_Y
+	head := library_missing_row(c, grid, grid.y - library.scroll)
+	content := head + (len(shown) + 1) / 2 * LIBRARY_STEP_Y
 	inside := !ui.pointer_held(c) && ui.inside(grid, c.pointer.x, c.pointer.y)
 	if inside do library.scroll -= c.pointer.wheel * LIBRARY_STEP_Y / 2
 	library.scroll = clamp(library.scroll, 0, max(content - grid.h, 0))
@@ -824,9 +862,9 @@ library_grid :: proc(c: ^ui.Context, grid: ui.Rect, shown: []int) {
 		ui.fill_at(c, grid, grid.x + grid.w - 3, grid.y, 3, grid.h, ui.COLORS.field)
 		ui.fill_at(c, grid, grid.x + grid.w - 3, grid.y + (grid.h - bar) * library.scroll / (content - grid.h), 3, bar, ui.COLORS.dim)
 	}
-	first := library.scroll / LIBRARY_STEP_Y * 2
+	first := max(library.scroll - head, 0) / LIBRARY_STEP_Y * 2
 	for k in first ..< len(shown) {
-		cell := ui.Rect{grid.x + k % 2 * LIBRARY_STEP_X, grid.y + k / 2 * LIBRARY_STEP_Y - library.scroll, LIBRARY_CELL_W, LIBRARY_CELL_H}
+		cell := ui.Rect{grid.x + k % 2 * LIBRARY_STEP_X, grid.y + head + k / 2 * LIBRARY_STEP_Y - library.scroll, LIBRARY_CELL_W, LIBRARY_CELL_H}
 		if cell.y >= grid.y + grid.h do break
 		item := &library.items[shown[k]]
 		if item.state == .New && !library_picture_read(item) && library.want == "" do library.want = strings.clone(item.path)

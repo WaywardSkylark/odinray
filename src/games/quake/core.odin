@@ -13,6 +13,7 @@ import "src:scene"
 CORE :: gamecore.Core{
 	code = "q1", name = "Quake",
 	model_units = Q1_SCALE,
+	mark = "id1/pak0.pak",
 	open = core_open, close = core_close, list = core_list, sources = core_sources, picture = core_picture, model = core_model,
 }
 

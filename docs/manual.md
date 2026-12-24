@@ -166,8 +166,8 @@ only when the setting has been changed.
 - **Files and export folders**: the **Pictures folder** and the **odinray folder**, see below.
 - **Library folders**: up to four folders for the [Library](#library), besides the odinray folder.
 - **Games and compilers**: the Level drawer's **Game folder**, the **Game engine** that Play starts, a
-  folder for each game whose files the [Library](#from-a-game) shows, and whether the level compilers
-  were found.
+  folder for each game whose files the [Library](#from-a-game) shows (**Use it** takes the one odinray
+  found), and whether the level compilers were found.
 - **Autosave**: a copy of unsaved work every 1, 5 or 10 minutes, or off; see **If something goes
   wrong** above.
 - **Speed**: the **Speed box** (or F3) shows how long the last picture took, in milliseconds: the sky,
@@ -240,21 +240,31 @@ says so, and **Find...** points to where it is now.
 
 ### From a game
 
-Set the Level drawer's game folder to a game you have, and the library lists the pictures and models
-in its files too. For more games at once, give each its own folder in **File > Settings...**, under
-Games and compilers.
+The library lists the pictures and models in a game's files too, once it knows where the game is.
+When you open it, odinray looks in the usual places: Steam's libraries, GOG's folders, OldUnreal's
+folder, `C:/Games`, Program Files, the folders Linux engines such as ioquake3 and Yamagi Quake II keep
+their files in, and the like, never through a whole disk. For a game it finds, a
+row at the top says **Use** and its name: one press and it is listed, now and the next time. The
+**x** beside it means not now. Nothing is set without that press.
+
+For a game kept somewhere else press **Add a game...**, the first thing in the list while one is
+missing: it opens **File > Settings...** at Games and compilers, where each game has its own folder.
+The Level drawer's game folder counts as well.
 
 | Game | Pictures | Models |
 |---|---|---|
 | Quake | textures in its maps and .wad files | .mdl |
 | Quake II | .wal textures, .pcx pictures | .md2 |
 | Quake III Arena, OpenArena | .tga, .jpg, .png | .md3 |
-| UT99 | textures in its packages | none yet |
-| UT2004 | textures in its packages | static meshes |
+| UT99 | textures in its packages | weapons, pickups, decorations, creatures and players |
+| UT2004 | textures in its packages | static meshes, and the same as UT99 |
 
 - Search finds them by name, by folder and by game: "quake ii models", "utx".
 - The first look through a big game can take minutes on a slow disk. odinray keeps what it found in
   `lists`, beside its settings file, and after that reads only files that are new or changed.
+- UT99's models, and UT2004's vertex meshes, come with every frame. Skeletal ones, as UT2004's players
+  are, stand in their rest pose. A player has the first of the skins the game has for it. The weapons
+  a player sees in their own hands are tiny, as the game keeps them; the ones lying about are not.
 - They stay in the game's files. A saved scene names the game and the file, so whoever opens it needs
   the game as well. Where it isn't there, odinray says which file is missing and shows a box in a
   model's place; saving keeps the name.

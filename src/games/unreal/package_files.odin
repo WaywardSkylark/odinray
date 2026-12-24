@@ -9,9 +9,9 @@ import "core:strings"
 import "core:time"
 import "src:games/gamecore"
 
-// The game's folders that hold packages a map can draw from, and the endings read in them.
-PACKAGE_FOLDERS :: [4]string{"Textures", "StaticMeshes", "Maps", "System"}
-PACKAGE_ENDINGS :: [5]string{".utx", ".usx", ".unr", ".ut2", ".u"}
+// The game's folders that hold packages a map or the library can draw from, and the endings read in them.
+PACKAGE_FOLDERS :: [5]string{"Textures", "StaticMeshes", "Animations", "Maps", "System"}
+PACKAGE_ENDINGS :: [6]string{".utx", ".usx", ".ukx", ".unr", ".ut2", ".u"}
 
 // Lower-case package name to file path. Owned by the caller: package_index_destroy.
 Package_Index :: map[string]string

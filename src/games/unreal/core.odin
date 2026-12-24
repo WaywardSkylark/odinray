@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Unreal Tournament and UT2004 as game cores: the textures in their packages, and UT2004's static
-// meshes. A thing is named "Textures/Ancient.utx#Group.Name", as the editor groups them.
+// Unreal Tournament and UT2004 as game cores: the textures and the meshes in their packages. A thing is named "Textures/Ancient.utx#Group.Name", as the editor groups them.
 package unreal
 
 import "core:fmt"
@@ -15,11 +14,13 @@ import "src:scene"
 CORE_UT99 :: gamecore.Core{
 	code = "ut99", name = "UT99",
 	model_units = 1,   // read at odinray's size
+	mark = "System/Botpack.u",
 	open = ut99_open, close = core_close, list = core_list, sources = ut99_sources, list_by_source = true, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 CORE_UT2004 :: gamecore.Core{
 	code = "ut2004", name = "UT2004",
 	model_units = 1,
+	mark = "System/XGame.u",
 	open = ut2004_open, close = core_close, list = core_list, sources = ut2004_sources, list_by_source = true, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 
@@ -102,6 +103,11 @@ is_picture :: proc(p: ^Package, e: ^Export) -> bool {
 }
 
 @(private = "file")
+is_model :: proc(p: ^Package, e: ^Export) -> bool {
+	return is_moving_mesh(p, e) || is_ue2(p) && export_class(p, e) == "StaticMesh"
+}
+
+@(private = "file")
 core_list :: proc(files: rawptr, step: int, found: gamecore.Found, user: rawptr) -> (done: bool) {
 	f := (^Core_Files)(files)
 	if step >= len(f.names) do return true
@@ -109,7 +115,7 @@ core_list :: proc(files: rawptr, step: int, found: gamecore.Found, user: rawptr)
 	if p == nil do return false
 	for &e in p.exports {
 		if is_picture(p, &e) do found(user, {core_path(f.finder.open_path, p, &e), .Picture})
-		else if is_ue2(p) && export_class(p, &e) == "StaticMesh" do found(user, {core_path(f.finder.open_path, p, &e), .Model})
+		else if is_model(p, &e) do found(user, {core_path(f.finder.open_path, p, &e), .Model})
 	}
 	return false
 }
@@ -124,19 +130,24 @@ core_find :: proc(f: ^Core_Files, path: string, model: bool) -> (p: ^Package, pk
 	_, want := gamecore.split_part(path)
 	for &e, i in p.exports {
 		// the last name first: whole paths are put together only for the few that share it
-		if !strings.has_suffix(want, e.name) || is_picture(p, &e) == model do continue
-		if model && export_class(p, &e) != "StaticMesh" do continue
+		if !strings.has_suffix(want, e.name) || !(is_model(p, &e) if model else is_picture(p, &e)) do continue
 		if _, name := gamecore.split_part(core_path(file, p, &e)); name == want do return p, pkg_name, i + 1
 	}
 	return nil, "", 0
 }
 
+// After a texture's name: its first colour is see-through, though the texture doesn't say so. A mesh's
+// faces can ask for that. No name in a package has this sign.
+@(private = "file")
+MASKED :: "*"
+
 @(private = "file")
 core_picture :: proc(files: rawptr, path: string, max_side: int) -> (w, h, full_w, full_h: int, rgba: []u8, ok: bool) {
 	f := (^Core_Files)(files)
-	p, _, ref := core_find(f, path, model = false)
+	masked := strings.has_suffix(path, MASKED)
+	p, _, ref := core_find(f, strings.trim_suffix(path, MASKED), model = false)
 	if p == nil do return
-	pic := read_texture(p, export_of(p, ref), max_side) or_return
+	pic := read_texture(p, export_of(p, ref), max_side, masked) or_return
 	return pic.w, pic.h, pic.width, pic.height, slice.clone(pic.rgba), true
 }
 
@@ -154,6 +165,14 @@ core_model :: proc(files: rawptr, path: string, name_of: proc(code, path: string
 	f := (^Core_Files)(files)
 	p, pkg_name, ref := core_find(f, path, model = true)
 	if p == nil do return {}, false, "it is not in the game's files"
+	if is_moving_mesh(p, export_of(p, ref)) {
+		skins: []Skin
+		m, skins, ok = moving_mesh_model(&f.finder, p, pkg_name, ref)
+		if !ok do return {}, false, "this mesh is of a kind that can't be read"
+		for skin, group in skins do core_model_picture(f, &m, group, skin, name_of)
+		m.import_color, m.has_import_color = {1, 1, 1}, true
+		return m, true, ""
+	}
 	mesh, read := read_static_mesh(p, export_of(p, ref))
 	if !read || len(mesh.positions) == 0 do return {}, false, "this mesh is of a kind that can't be read"
 	for v in mesh.positions do append(&m.positions, from_unreal(v, .UT2004))
@@ -186,15 +205,24 @@ core_model :: proc(files: rawptr, path: string, name_of: proc(code, path: string
 			scene.mesh_add_face(&m, vs[:], uvs[:], u16(group))
 		}
 		if group < 0 do continue
-		// reading a picture may close the mesh's package: nothing of it is used after this
-		image := strings.clone("")
-		if pic, got := texture_finder_read(&f.finder, pkg_name, s.material, 1); got {
-			q := &f.finder.open_pkg
-			delete(image)
-			image = name_of(f.code, core_path(f.finder.open_path, q, &q.exports[pic.export]))
-		}
-		quake.model_picture(&m, group, image)
+		core_model_picture(f, &m, group, {pkg = pkg_name, ref = s.material}, name_of)
 	}
 	m.import_color, m.has_import_color = {1, 1, 1}, true
 	return m, true, ""
+}
+
+// Name a group's picture. It may close the package that is open: nothing of that is used after this.
+@(private = "file")
+core_model_picture :: proc(f: ^Core_Files, m: ^scene.Mesh, group: int, skin: Skin, name_of: proc(code, path: string) -> string) {
+	image := strings.clone("")
+	if pic, got := texture_finder_read(&f.finder, skin.pkg, skin.ref, 1); got {
+		q := &f.finder.open_pkg
+		e := &q.exports[pic.export]
+		path := core_path(f.finder.open_path, q, e)
+		props, _ := export_props(q, e)
+		if skin.masked && !prop_bool(props, "bMasked") do path = strings.concatenate({path, MASKED}, context.temp_allocator)
+		delete(image)
+		image = name_of(f.code, path)
+	}
+	quake.model_picture(m, group, image)
 }

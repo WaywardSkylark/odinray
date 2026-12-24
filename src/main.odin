@@ -523,6 +523,7 @@ set_game_folders :: proc(settings: ^sound.Settings, level_folder: string) {
 		if games.set_folder(i, folder if folder != "" else fallback, guess = folder == "") do changed = true
 	}
 	if changed && library.on do library_refresh()
+	if changed && (library.on || settings_page.open) do find_games()
 }
 
 // Set one game's own folder ("" for none) and keep it. False when it could not be kept.
@@ -1677,6 +1678,7 @@ main :: proc() {
 			drawer_open = !settings.drawer_folded || tab_asked
 			tray_open, shelf_open = !settings.tray_folded, !settings.shelf_folded
 			folds_settings_path = strings.clone(settings_path)
+			look_for_games = true
 			autosave_minutes = settings.autosave_minutes
 			show_speed = settings.show_speed
 			if quality == .Normal do quality = trace.Quality(settings.render_quality)   // --draft and --fine win
