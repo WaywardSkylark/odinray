@@ -79,8 +79,9 @@ read_texture :: proc(p: ^Package, e: ^Export, max_side := 0, masked := false) ->
 }
 
 // Properties through which a UT2004 material (a shader, a panner, a blend...) names the picture
-// it mostly shows, in the order tried; the last is how UT99's wet and icy textures name theirs.
-MATERIAL_LINKS :: [7]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination", "SourceTexture"}
+// it mostly shows, in the order tried; SourceTexture is how UT99's wet and icy textures name theirs,
+// and Faces a box of six pictures, whose first stands for it.
+MATERIAL_LINKS :: [8]string{"Diffuse", "Material", "Material1", "FallbackMaterial", "Material2", "SelfIllumination", "SourceTexture", "Faces"}
 
 // Finds textures for a map: in the map's own package, or in a package of the game folder. One
 // other package is kept open at a time, so ask for textures package by package.
@@ -137,13 +138,12 @@ texture_finder_read :: proc(f: ^Texture_Finder, pkg_name: string, ref: int, max_
 	return finder_follow(f, pkg_name, ref, max_side, &left)
 }
 
+// Where the thing a reference names is kept: its package, that one's name, and its place there; p is
+// nil when it isn't to be found.
 @(private = "file")
-finder_follow :: proc(f: ^Texture_Finder, pkg_name: string, ref, max_side: int, left: ^int) -> (pic: Picture, ok: bool) {
-	pkg_name, ref := pkg_name, ref
-	if left^ <= 0 do return {}, false
-	left^ -= 1
-	p := finder_package(f, pkg_name)
-	if p == nil do return {}, false
+finder_resolve :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> (p: ^Package, home: string, at: int) {
+	p = finder_package(f, pkg_name)
+	if p == nil do return
 	if im := import_of(p, ref); im != nil {
 		// it lives in another package: find it there by name
 		// (copied: opening the other package may close this one, and its names with it)
@@ -151,19 +151,53 @@ finder_follow :: proc(f: ^Texture_Finder, pkg_name: string, ref, max_side: int, 
 		name := strings.clone(im.name, context.temp_allocator)
 		class := strings.clone(im.class_name, context.temp_allocator)
 		q := finder_package(f, other)
-		if q == nil do return {}, false
-		ref = 0
+		if q == nil do return nil, "", 0
 		// by name and class: a texture and its palette often share a name
 		for &e, i in q.exports {
 			if e.class != 0 && strings.equal_fold(e.name, name) && strings.equal_fold(export_class(q, &e), class) {
-				ref = i + 1
-				break
+				return q, other, i + 1
 			}
 		}
-		pkg_name, p = other, q
+		return nil, "", 0
 	}
+	if export_of(p, ref) == nil do return nil, "", 0
+	return p, pkg_name, ref
+}
+
+// How a UT2004 material is laid over what is behind it, as its shader or final blend says: 0 for solid,
+// 1 for added as light, a half for blended by its see-through part.
+@(private)
+texture_finder_blend :: proc(f: ^Texture_Finder, pkg_name: string, ref: int) -> f32 {
+	home, at := pkg_name, ref
+	for _ in 0 ..< 10 {
+		p: ^Package
+		p, home, at = finder_resolve(f, home, at)
+		if p == nil do return 0
+		e := export_of(p, at)
+		props, _ := export_props(p, e)
+		switch strings.to_lower(export_class(p, e), context.temp_allocator) {
+		case "finalblend":
+			switch prop_byte(props, "FrameBufferBlending", 0) {
+			case 3:    return 0.5
+			case 4, 6: return 1   // translucent, brighten
+			}
+			return 0
+		case "shader":
+			how := prop_byte(props, "OutputBlending", 0)
+			return 1 if how == 3 || how == 5 else 0   // translucent, brighten
+		}
+		at = prop_object(props, "Material")
+	}
+	return 0
+}
+
+@(private = "file")
+finder_follow :: proc(f: ^Texture_Finder, pkg_name: string, ref, max_side: int, left: ^int) -> (pic: Picture, ok: bool) {
+	if left^ <= 0 do return {}, false
+	left^ -= 1
+	p, pkg_name, ref := finder_resolve(f, pkg_name, ref)
+	if p == nil do return {}, false
 	e := export_of(p, ref)
-	if e == nil do return {}, false
 	// Texture, and the moving kinds stored the same way (FireTexture, WaveTexture...), which
 	// show here as the one picture saved with them
 	class := strings.to_lower(export_class(p, e), context.temp_allocator)

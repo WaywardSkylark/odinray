@@ -178,10 +178,11 @@ usual_places :: proc() -> []string {
 		}
 	} else {
 		if home := os.get_env("HOME", context.temp_allocator); home != "" {
+			add(&out, home, "/.local/share/OldUnreal")   // first: a copy Steam has may be on a disk that isn't always there
 			for steam in ([?]string{"/.steam/steam", "/.local/share/Steam", "/.var/app/com.valvesoftware.Steam/.local/share/Steam"}) {
 				steam_places(&out, strings.concatenate({home, steam}, context.temp_allocator))
 			}
-			add(&out, home, "/.local/share/OldUnreal", "/GOG Games", "/Games", "/games", "/.local/share/games")
+			add(&out, home, "/GOG Games", "/Games", "/games", "/.local/share/games")
 			for disk in ([?]string{"/.wine/drive_c", "/Games/drive_c"}) do add(&out, strings.concatenate({home, disk}, context.temp_allocator), "/Games", "/GOG Games", "/Program Files (x86)", "/Program Files", "")
 		}
 		add(&out, "", "/usr/share/games", "/usr/share", "/usr/local/games", "/opt")

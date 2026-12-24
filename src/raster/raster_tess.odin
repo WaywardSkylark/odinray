@@ -369,7 +369,6 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					tri = flat_tri(pw[0], pw[1], pw[2], face, base, false)
 					tri.light = light_tex
 					if int(f.group) < len(bright_tex) do tri.bright = bright_tex[f.group]
-					if int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
 					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
 				} else if prelit {
 					base := material_color(s, n.material)
@@ -395,6 +394,8 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					tri.b1, tri.b2 = tri.b0, tri.b0
 				}
 				tri.tex = face_tex
+				// an imported level shows its glass only in Game light; a model has no such light and always does
+				if (light_tex != nil || m.lightmap == "") && int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
 				tri.uv0, tri.uv1, tri.uv2 = uvs[0], uvs[1], uvs[2]
 				add_tri(out, count, tri)
 			}

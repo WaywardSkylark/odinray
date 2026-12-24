@@ -223,8 +223,7 @@ moving_mesh_model :: proc(f: ^Texture_Finder, p: ^Package, home: string, ref: in
 		if skins[g].ref == 0 do skins[g] = look_skin(f, home, look, s[0], other)
 		skins[g].masked = u32(s[1]) & POLY_MASKED != 0
 		append(&m.group_alpha_cutoff, 0.5 if skins[g].masked else 0)
-		// shortcut: the game adds the light of such a part to what is behind it; half see-through stands in
-		append(&m.group_opacity, 0.5 if u32(s[1]) & POLY_TRANSLUCENT != 0 else 0)
+		append(&m.group_opacity, f32(1) if u32(s[1]) & POLY_TRANSLUCENT != 0 else 0)
 	}
 	return m, skins, true
 }

@@ -697,8 +697,8 @@ below for what goes in it.
   from the game's folder) or **Both**. With both, the model stands where the pickup is and moves with
   it, as one group, and its Surface is **Leave out**: the game draws its own in the level. The model
   stays in the game's files, as one from the [Library](#from-a-game) does. Without the game's folder,
-  or where a model can't be read (UT99's can't yet, nor UT2004's Adrenaline), the pickup is added
-  alone, and odinray says why.
+  or where a model can't be read, the pickup is added alone, and odinray says why. A model has the size
+  the game draws it at.
 - **Surface**, for a selected shape or model: **Solid**, **No collision** (seen, but walked
   through), **Ladder**, **Water**, **Slick** or **Leave out** (not in exported levels at all).
   Every game has no collision. Quake also has water; Quake II ladder, water and slick; Quake III

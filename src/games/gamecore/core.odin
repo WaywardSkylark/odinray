@@ -45,4 +45,7 @@ Core :: struct {
 	// What a level of this game writes to use the picture where it is, "" when it can't (temp
 	// memory). nil: its levels hold copies of their textures.
 	level_name: proc(files: rawptr, path: string) -> string,
+	// The model a pickup's class shows (temp memory), and how many times its size the game draws it; ""
+	// when the files don't say. nil: src/games/item_models.odin lists this game's.
+	item:    proc(files: rawptr, class: string) -> (path: string, size: scene.Vec3),
 }
