@@ -804,9 +804,23 @@ pk3_lookup_recovers_duplicates_and_missing_directory :: proc(t: ^testing.T) {
 	first, ok := quake3.read_pk3_entry(path, "A")
 	defer delete(first)
 	testing.expect(t, ok && slice.equal(first, []u8{1}))
-	data[31] = 3 // First copy fails CRC verification.
+	data[28], data[29] = 255, 255 // First local payload extends beyond the directory.
 	gi_write(t, path, data)
 	second, found := quake3.read_pk3_entry(path, "a")
 	defer delete(second)
 	testing.expect(t, found && slice.equal(second, []u8{2}))
+}
+
+@(test)
+pk3_lookup_keeps_a_readable_copy_with_a_stale_crc :: proc(t: ^testing.T) {
+	root := gi_begin(t, "zip-stale-crc")
+	defer gi_end()
+	path := fmt.tprintf("%s/test.pk3", root)
+	data := quake3.build_pk3({{"a", {1}}, {"A", {2}}})
+	defer delete(data)
+	data[31] = 3 // Both headers still describe the previous contents.
+	gi_write(t, path, data)
+	got, ok := quake3.read_pk3_entry(path, "a")
+	defer delete(got)
+	testing.expect(t, ok && slice.equal(got, []u8{3}))
 }

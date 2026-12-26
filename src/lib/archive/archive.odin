@@ -38,7 +38,10 @@ Entry :: struct {
 
 // Inspect keeps individual errors for check_member. Catalog also skips the
 // normalized index for clients that maintain their own. In Catalog, use
-// name and numeric fields only. Neither read-only mode can be saved.
+// name and numeric fields only. Catalog reads follow the PK3 directory
+// method and sizes, ignore CRCs and use the local header only for its
+// signature and name/extra lengths. Range and decoded size checks remain.
+// Use Strict or Inspect for verification. Neither read-only mode can be saved.
 Mode :: enum { Strict, Inspect, Catalog }
 
 Archive :: struct {
@@ -180,11 +183,14 @@ directory :: proc(a:^Archive,n,count,base:int) -> Error {
 		e.offset = base + int(long(b, 42))
 		e.packed, e.size = int(long(b, 20)), int(long(b, 24))
 		e.crc, e.flags, e.method = long(b, 16), word(b, 8), word(b, 10)
+		// In Catalog the local name may be shorter. Check its actual
+		// length in packed_bytes before allocating or reading the payload.
+		name_bytes := a.mode == .Catalog ? 0 : k
 		reason := ""
 		switch {
 		case k < 1 || k >= 256 || strings.index_byte(name, 0) >= 0: reason = "invalid PK3 name"
 		case word(b, 34) != 0: reason = "split PK3 member"
-		case e.offset+30+k+e.packed > a.start: reason = "invalid packed range"
+		case e.offset+30+name_bytes+e.packed > a.start: reason = "invalid packed range"
 		case e.packed > MAX_MEMBER || e.size > MAX_MEMBER: reason = "member exceeds 256 MiB"
 		case e.flags&1 != 0: reason = "encrypted member"
 		case e.method == 0 && e.size != e.packed: reason = "stored size mismatch"
@@ -219,16 +225,20 @@ packed_bytes :: proc(a:^Archive,e:Entry) -> ([]byte,Error) {
 	at:=e.offset
 	if a.format==.PK3 {
 		h:[30]byte
-		if at<0 || at+30>a.start || !read_at(a.file,at,h[:]) ||
-		   long(h[:],0)!=0x04034b50 || word(h[:],8)!=e.method ||
-		   word(h[:],6)&1!=0 || int(word(h[:],26))!=len(e.name) {
-			return nil,fail("invalid local header",e.name)
+		if at < 0 || at+30 > a.start || !read_at(a.file, at, h[:]) || long(h[:], 0) != 0x04034b50 {
+			return nil, fail("invalid local header", e.name)
 		}
-		if word(h[:],6)&8==0 && (long(h[:],14)!=e.crc ||
-		   int(long(h[:],18))!=e.packed || int(long(h[:],22))!=e.size) {
-			return nil,fail("local CRC or size mismatch",e.name)
+		name_len := int(word(h[:], 26))
+		if a.mode != .Catalog {
+			if word(h[:], 8) != e.method || word(h[:], 6)&1 != 0 || name_len != len(e.name) {
+				return nil, fail("invalid local header", e.name)
+			}
+			if word(h[:], 6)&8 == 0 && (long(h[:], 14) != e.crc ||
+			   int(long(h[:], 18)) != e.packed || int(long(h[:], 22)) != e.size) {
+				return nil, fail("local CRC or size mismatch", e.name)
+			}
 		}
-		at+=30+len(e.name)+int(word(h[:],28))
+		at += 30 + name_len + int(word(h[:], 28))
 		if at+e.packed>a.start do return nil,fail("local data crosses directory",e.name)
 	}
 	buf:=make([]byte,e.packed)
@@ -258,7 +268,7 @@ read :: proc(a:^Archive,i:int,allocator:=context.allocator) -> (data:[]byte,err:
 		data=make([]byte,len(out))
 		copy(data,out[:])
 	}
-	if a.format==.PK3 && hash.crc32(data)!=e.crc {
+	if a.format==.PK3 && a.mode!=.Catalog && hash.crc32(data)!=e.crc {
 		delete(data)
 		return nil,fail("CRC mismatch",e.name)
 	}
