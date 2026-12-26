@@ -986,17 +986,21 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 	}
 	m, ok, message := meshio.load_mesh(path)
 	if !ok do return 0, message
+	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), ""
+}
+
+// Put a model that was just read into the scene, which owns it then: on the floor under the view, one undo step.
+add_read_model :: proc(s: ^scene.Scene, history: ^scene.History, m: scene.Mesh, name: string) -> scene.Node_ID {
 	lo, _ := scene.mesh_bounds(m)
 	grey := scene.Material{color = meshio.import_color(m), roughness = 0.7}
 	id := scene.add_mesh(s, m)
-	name := games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)
 	// Models in model units are scaled by the loader; odinray's unit is about a metre.
 	size: f32 = m.import_scale if m.import_scale > 0 else 1
 	at := maths.Vec3{s.camera.target.x, -lo.y * size, s.camera.target.z} if history != nil else {0, -lo.y * size, 0}
 	kind := scene.Node_Kind(scene.Shape(scene.Mesh_Ref{mesh = id}))
 	node := scene.add_node_with_look(s, history, name, kind, at, grey) if history != nil else scene.add_node(s, name, kind, at, scene.add_material(s, grey))
 	scene.find_node(s, node).xform.scale = size
-	return node, ""
+	return node
 }
 
 Focus_Anim :: struct {
@@ -2040,7 +2044,7 @@ main :: proc() {
 
 		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
 		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
-		pakdin_frame(&s, &history)
+		if made := pakdin_frame(&s, &history, free = confirm_kind == .None); made != 0 do selected, changed = made, true
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()

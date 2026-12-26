@@ -65,6 +65,12 @@ add_bytes :: proc(s: ^State, p: ^Pack, name: string, data: []byte) -> string {
 	return put(s, p, {{name = name, data = data}})
 }
 
+// The same with several files, as one change. The last one is chosen then. A file that is there already is replaced.
+add_files :: proc(s: ^State, p: ^Pack, files: []pak.Input) -> string {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	return put(s, p, files) if len(files) > 0 else say(s, "There are no files in it")
+}
+
 // Gives a missing file its contents. The new file has the name that is asked for, and the ending of the file
 // it is taken from: the engine takes a .jpg where a .tga is asked for. With data these are the contents, copied, and
 // path gives only the ending.

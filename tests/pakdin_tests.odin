@@ -7,6 +7,7 @@ import "base:runtime"
 import "core:crypto/hash"
 import "core:encoding/hex"
 import "core:fmt"
+import "core:math/linalg"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -14,11 +15,13 @@ import "core:sync"
 import "core:testing"
 import "core:time"
 import app "src:."
+import "src:meshio"
 import "src:pakview"
 import "src:games/quake"
 import "src:games/quake3"
 import "src:platform"
 import "src:scene"
+import "src:scenefile"
 import suitewindow "src:texsuite/window"
 import "src:texture"
 import "src:unsaved"
@@ -404,4 +407,127 @@ pakdin_pictures_go_both_ways :: proc(t: ^testing.T) {
 	opened, _ := suitewindow.open_picture(st, 2, 2, bytes(&glass), "other")
 	for _ in 0 ..< 3 do app.suite_frame(&sc, &h, 0, true)
 	testing.expect(t, opened && (app.suite.from.pack == "" || suitewindow.picture_waiting(st)), "let go")
+}
+
+@(test)
+pakdin_models_go_both_ways :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	dir := test_temp_path(t, "pakdin_models")
+	_ = os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	app.pakdin_begin()
+	defer app.pakdin_close()
+	s := &app.pakdin.state
+	key_of :: proc(name: string) -> int {
+		for m, i in app.pakdin.state.packs[0].members do if !m.gone && m.key == name do return i
+		return -1
+	}
+	near :: proc(a, b: scene.Vec3) -> bool { return max(abs(a.x - b.x), abs(a.y - b.y), abs(a.z - b.z)) < 0.02 }
+
+	// A box of two parts, one with a picture and one without; twice as big, mirrored and turned, with a second frame.
+	sc := scene.default_scene()
+	defer scene.destroy(&sc)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	box := scene.mesh_box({1, 2, 3})
+	append(&box.groups, strings.clone("lid"))
+	box.faces[0].group = 1
+	red := make([]u8, 16)
+	for i := 0; i < 16; i += 4 do red[i], red[i + 3] = 255, 255
+	texture.texture_register_painted("pakdin-models-red", 2, 2, red)
+	quake.model_picture(&box, 1, strings.clone("pakdin-models-red"))
+	quake.model_picture(&box, 0, strings.clone(""))
+	frame := make([dynamic]scene.Vec3)
+	for p in box.positions do append(&frame, p + {0, 1, 0})
+	append(&box.frames, frame)
+	node := app.add_read_model(&sc, nil, box, "My Box")
+	n := scene.find_node(&sc, node)
+	n.xform.scale = {-2, 2, 2}
+	n.xform.position = {5, 6, 7}
+	sc.materials[n.material].color = {0, 0, 1}
+	testing.expect(t, strings.contains(app.pakdin_put_model(&sc, n), "Open a package"), "nothing is open")
+
+	path := tower(t, dir)
+	_ = path
+	rest(t)
+	count := len(s.packs[0].members)
+	said := app.pakdin_put_model(&sc, n)
+	testing.expect(t, strings.contains(said, "In tower.pk3 as models/tower/my_box.md3"), said)
+	testing.expect(t, len(s.packs[0].members) == count + 3 && len(s.steps) == 1, "a model and two pictures, one change")
+	rest(t)
+	data, pictures, wears, why := pakview.read_model(s, s.chosen, context.temp_allocator)
+	testing.expect_value(t, why, "")
+	m, ok, wrong := quake.read_md3(data)
+	defer scene.mesh_destroy(&m)
+	testing.expect(t, ok && len(m.groups) == 2 && len(m.frames) == 1, wrong)
+	lo, hi := scene.mesh_bounds(m)
+	testing.expect(t, near(lo, {-32, -64, -96}) && near(hi, {32, 64, 96}), "as big as in the scene, in its own middle")
+	testing.expect(t, near(m.frames[0][0] - m.positions[0], {0, 64, 0}), "the frame too")
+	for f in m.faces {
+		a := m.positions[m.corners[f.first].vertex]
+		testing.expect(t, linalg.dot(scene.mesh_face_direction(m, m.positions[:], f), a) > 0, "its faces still look out")
+	}
+	testing.expect(t, len(pictures) == 2 && len(wears) == 2 && wears[0] != wears[1], "each part has its own")
+	for name, i in m.groups {
+		w, high, rgba, read := texture.decode_image(pictures[wears[i]], name)
+		defer delete(rgba)
+		testing.expect(t, read && w > 0 && high > 0 && rgba[0] == 0 && rgba[2] == (0 if name == "lid" else 255), "tinted as in the scene")
+	}
+
+	// Again: the same files, and it says so by name. One undo is the first one again.
+	said = app.pakdin_put_model(&sc, n)
+	testing.expect(t, strings.contains(said, "Replaced") && strings.contains(said, "models/tower/my_box.md3") && len(s.packs[0].members) == count + 3, said)
+	testing.expect(t, strings.contains(string(app.pakdin.view.message[:app.pakdin.view.message_len]), "models/tower/my_box.md3"))
+	testing.expect(t, pakview.undo(s) && len(s.steps) == 1)
+	rest(t)
+
+	// Back into a scene: one undo step, as big as it was, with the pictures in the scene itself.
+	pakview.reveal(s, {kind = .File, pack = s.packs[0], member = key_of("models/tower/my_box.md3"), name = "models/tower/my_box.md3"})
+	nodes := len(sc.nodes)
+	app.pakdin.view.want = .Open_Model
+	testing.expect_value(t, app.pakdin_frame(&sc, &h, free = false), 0)
+	app.pakdin.view.want = .Open_Model
+	made := app.pakdin_frame(&sc, &h)
+	testing.expect(t, made != 0 && len(sc.nodes) == nodes + 1)
+	back := scene.find_node(&sc, made)
+	mesh := scene.find_mesh(&sc, back.kind.(scene.Shape).(scene.Mesh_Ref).mesh)
+	lo, hi = scene.mesh_bounds(mesh^)
+	testing.expect(t, back.name == "my_box" && near((hi - lo) * back.xform.scale, {2, 4, 6}))
+	testing.expect(t, scene.undo(&sc, &h) && h.at == 0 && scene.redo(&sc, &h), "one undo step")
+	file := fmt.tprintf("%s/kept.odinray", dir)
+	testing.expect(t, meshio.save_scene_meshes(&sc, file) && scenefile.save(file, &sc))
+	app.pakdin_close()
+	app.pakdin_begin()
+	loaded: scene.Scene
+	defer scene.destroy(&loaded)
+	read, load_why := scenefile.load(file, &loaded)
+	testing.expect(t, read, load_why)
+	if read {
+		again := &loaded.meshes[len(loaded.meshes) - 1]
+		testing.expect(t, len(again.groups) == 2 && len(again.frames) == 1)
+		for name, g in again.groups {
+			tex, there, bad := texture.load_mesh_group(again, g)
+			testing.expect(t, there && tex.width > 0 && tex.pixels[2] == (0 if name == "lid" else 255), bad)
+		}
+	}
+
+	// What the game would refuse is found before it goes in, and nothing goes in that can't be written.
+	s = &app.pakdin.state
+	_, why = pakview.new_package(s, fmt.tprintf("%s/b.pk3", dir))
+	ball := scene.mesh_from_shape(scene.Sphere{radius = 1}, scene.Shape_Detail{segments = 56}) or_else {}
+	big := app.add_read_model(&sc, nil, ball, "Ball")
+	n = scene.find_node(&sc, big)
+	testing.expect(t, app.export_row_applies(&sc, .Package, big))
+	over := app.check_over(&sc, n, scene.find_mesh(&sc, n.kind.(scene.Shape).(scene.Mesh_Ref).mesh), n.kind.(scene.Shape).(scene.Mesh_Ref).mesh, .Package)
+	testing.expect(t, over.count == 1 && over.splits)
+	app.export_do(&sc, .Package, big)
+	testing.expect(t, app.check_box.open && app.check_box.row == .Package && len(s.packs[0].members) == 0, "the Check box asks first")
+	app.check_box = {}
+	n.xform.scale = {900, 900, 900}
+	said = app.pakdin_put_model(&sc, n)
+	testing.expect(t, strings.contains(said, "Not put into the package") && strings.contains(said, "511 units") && len(s.packs[0].members) == 0, said)
 }

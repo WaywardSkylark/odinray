@@ -59,19 +59,13 @@ find_paints :: proc(s: ^State, key: string, arena: mem.Allocator) -> (p: Paints)
 	return
 }
 
+// The picture of each of the model's surfaces, one without an archive for none. In temporary memory.
 @(private)
-load_shape :: proc(p: ^Preview, data: []byte, arena: mem.Allocator) -> string {
-	raw, _ := mem.make_aligned([]byte, len(data), 16)
-	defer delete(raw)
-	copy(raw, data)
-	m, err := md3.read(raw)
-	if err != "" do return strings.concatenate({"The game can't read this model: ", err}, arena)
-	defer md3.destroy(&m)
-
+worn :: proc(paints: ^Paints, m: ^md3.Model) -> []Source {
 	// A skin has a line for each part: its name, a comma and a shader.
 	skin := make(map[string]string, context.temp_allocator)
-	if p.paints.has_skin {
-		if text, bad := read_member(p.paints.skin.archive, p.paints.skin.entry, p.paints.skin.from); bad == nil {
+	if paints.has_skin {
+		if text, bad := read_member(paints.skin.archive, paints.skin.entry, paints.skin.from); bad == nil {
 			defer delete(text)
 			rest := string(text)
 			for line in strings.split_lines_iterator(&rest) {
@@ -82,30 +76,78 @@ load_shape :: proc(p: ^Preview, data: []byte, arena: mem.Allocator) -> string {
 		}
 	}
 
+	out := make([]Source, len(m.surfaces), context.temp_allocator)
+	for &sf, i in m.surfaces {
+		shader := ""
+		if len(sf.shaders) > 0 do shader, _ = md3.name(sf.shaders[0].name[:])
+		if its, ok := skin[pak.normalize(sf.name, context.temp_allocator)]; ok do shader = its
+		name := stem(pak.normalize(shader, context.temp_allocator))
+		if first, ok := paints.shaders[name]; ok do name = first
+		out[i] = paints.pictures[name]
+	}
+	return out
+}
+
+// A model as it is now, saved or not, with the pictures its preview shows: pictures are the contents of their files,
+// and wears has a place in them for each surface, -1 for none. All of it in the allocator.
+read_model :: proc(s: ^State, ref: Ref, allocator := context.allocator) -> (data: []byte, pictures: [][]byte, wears: []int, why: string) {
+	key := ref.pack.members[ref.member].key
+	raw, err := read(ref.pack, ref.member, context.temp_allocator)
+	if err != nil do return nil, nil, nil, say(s, "%s can't be read", key)
+	data, _ = mem.make_aligned([]byte, len(raw), 16, allocator)
+	copy(data, raw)
+	m, bad := md3.read(data)
+	if bad != "" {
+		delete(data, allocator)
+		return nil, nil, nil, say(s, "The game can't read this model: %s", bad)
+	}
+	defer md3.destroy(&m)
+	paints := find_paints(s, key, context.temp_allocator)
+	found := make([dynamic][]byte, allocator)
+	places := make(map[Source]int, context.temp_allocator)
+	wears = make([]int, len(m.surfaces), allocator)
+	for src, i in worn(&paints, &m) {
+		at, known := places[src]
+		if !known {
+			at = -1
+			if src.archive != nil do if file, no := read_member(src.archive, src.entry, src.from, allocator); no == nil {
+				at = len(found)
+				append(&found, file)
+			}
+			places[src] = at
+		}
+		wears[i] = at
+	}
+	return data, found[:], wears, ""
+}
+
+@(private)
+load_shape :: proc(p: ^Preview, data: []byte, arena: mem.Allocator) -> string {
+	raw, _ := mem.make_aligned([]byte, len(data), 16)
+	defer delete(raw)
+	copy(raw, data)
+	m, err := md3.read(raw)
+	if err != "" do return strings.concatenate({"The game can't read this model: ", err}, arena)
+	defer md3.destroy(&m)
+
 	corners := make([dynamic]Corner, arena)
 	paint := make([dynamic]int, arena)
 	pictures := make([dynamic]Picture, arena)
-	loaded := make(map[string]int, context.temp_allocator)
-	for &sf in m.surfaces {
-		shader := ""
-		if len(sf.shaders) > 0 do shader, _ = md3.name(sf.shaders[0].name[:])
-		if worn, ok := skin[pak.normalize(sf.name, context.temp_allocator)]; ok do shader = worn
-		name := stem(pak.normalize(shader, context.temp_allocator))
-		if first, ok := p.paints.shaders[name]; ok do name = first
-		which, known := loaded[name]
+	loaded := make(map[Source]int, context.temp_allocator)
+	for src, at in worn(&p.paints, &m) {
+		sf := &m.surfaces[at]
+		which, known := loaded[src]
 		if !known {
 			which = -1
-			if src, there := p.paints.pictures[name]; there {
-				if bytes_, bad := read_member(src.archive, src.entry, src.from); bad == nil {
-					defer delete(bytes_)
-					pic: Picture
-					if load_picture(&pic, bytes_, {256, 256}, arena) == "" {
-						which = len(pictures)
-						append(&pictures, pic)
-					}
+			if src.archive != nil do if bytes_, bad := read_member(src.archive, src.entry, src.from); bad == nil {
+				defer delete(bytes_)
+				pic: Picture
+				if load_picture(&pic, bytes_, {256, 256}, arena) == "" {
+					which = len(pictures)
+					append(&pictures, pic)
 				}
 			}
-			loaded[name] = which
+			loaded[src] = which
 		}
 		if which < 0 do p.shape.lacking += 1
 		for i in 0 ..< len(sf.indices) / 3 {

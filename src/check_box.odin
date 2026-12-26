@@ -92,7 +92,7 @@ export_held :: proc(s: ^scene.Scene, row: Export_Row, node: scene.Node_ID) -> bo
 	passed := check_passed
 	passed.row = {}
 	asked := passed == {scene_number = game_scene_number, mesh = ref.mesh, version = m.version}
-	held := row == .Player && !(asked && check_passed.row == .Player) && check_over(m^, ref.mesh).count > 0
+	held := (row == .Player || row == .Package) && !(asked && check_passed.row == row) && check_over(s, n, m, ref.mesh, row).count > 0
 	if !held && !asked {
 		problems := CHECK_EXPORT
 		if l := check_left_for(ref.mesh); l != nil do problems -= l.problems
@@ -110,20 +110,24 @@ check_optimized :: proc(mesh: scene.Mesh_ID) -> bool {
 	return l != nil && l.optimize
 }
 
-// The parts of a player Quake III would refuse, and that Optimize hasn't answered for.
-check_over :: proc(m: scene.Mesh, mesh: scene.Mesh_ID) -> quake3.Player_Over {
-	over := quake3.player_over(m)
+// The parts of a player or model Quake III would refuse, and that Optimize hasn't answered for.
+check_over :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, mesh: scene.Mesh_ID, row: Export_Row) -> (over: quake3.Player_Over) {
+	#partial switch row {
+	case .Player:  over = quake3.player_over(m^)
+	case .Package: over = quake3.model_over(quake3.model_to_export(m^, export_look(s, n), scene.node_world_xform(s, n).scale))
+	}
 	if check_optimized(mesh) && over.splits do return {}
 	return over
 }
 
 // The warning's two lines.
-check_over_text :: proc(over: quake3.Player_Over) -> (what, why: string) {
+check_over_text :: proc(over: quake3.Player_Over, player := true) -> (what, why: string) {
 	what = "1 part too big for Quake III" if over.count == 1 else fmt.tprintf("%d parts too big for Quake III", over.count)
 	if !over.splits do return what, "Too big even when split: simplify the model."
 	where_ := [quake3.Player_Part]string{.Legs = "Legs", .Upper = "Body", .Head = "Head"}
-	if over.triangles > quake.MD3_GAME_TRIANGLES do return what, fmt.tprintf("%s: %d triangles, and the game takes %d.", where_[over.model], over.triangles, quake.MD3_GAME_TRIANGLES)
-	return what, fmt.tprintf("%s: %d points, and the game takes %d.", where_[over.model], over.points, quake.MD3_GAME_VERTS)
+	part := where_[over.model] if player else "The biggest"
+	if over.triangles > quake.MD3_GAME_TRIANGLES do return what, fmt.tprintf("%s: %d triangles, and the game takes %d.", part, over.triangles, quake.MD3_GAME_TRIANGLES)
+	return what, fmt.tprintf("%s: %d points, and the game takes %d.", part, over.points, quake.MD3_GAME_VERTS)
 }
 
 check_box_rect :: proc(w, h: int) -> ui.Rect {
@@ -164,7 +168,7 @@ draw_check_box :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History,
 	}
 	if key := game_key(history); !check_box.counted || key != check_box.at {
 		for list, p in scene.mesh_check(m) do check_box.counts[p] = len(list)
-		check_box.over = check_over(m^, ref.mesh) if check_box.exporting && check_box.row == .Player else {}
+		check_box.over = check_over(s, n, m, ref.mesh, check_box.row) if check_box.exporting else {}
 		check_box.counted, check_box.at = true, key
 	}
 	left: scene.Mesh_Problems
@@ -223,12 +227,12 @@ draw_check_box :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History,
 	if over := check_box.over; over.count > 0 {
 		shown += 1
 		stopping += 1
-		what, about := check_over_text(over)
+		what, about := check_over_text(over, check_box.row == .Player)
 		x := r.x + r.w - 76
 		ui.label(c, r.x + 6, y + 2, what)
 		ui.label(c, r.x + 6, y + 15, about, true)
 		optimize = ui.button(c, CHECK_OPTIMIZE_ID, x, y, 70, 13, "Optimize", nil, over.splits)
-		ui.tooltip(c, x, y, 70, 13, "Split them in the file into parts the game takes. It looks the same, and the model here stays as it is" if over.splits else "The game takes 32 parts in each of legs, body and head: take some triangles out")
+		ui.tooltip(c, x, y, 70, 13, "Split them in the file into parts the game takes. It looks the same, and the model here stays as it is" if over.splits else "The game takes 32 parts in a model file, and a player has one each for legs, body and head: take some triangles out")
 	}
 	if shown == 0 do ui.label(c, r.x + 6, y + 2, "Nothing wrong with it." if left == {} else "Nothing else wrong with it.")
 	foot := r.y + r.h - 20

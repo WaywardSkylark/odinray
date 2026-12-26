@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The title bar's File menu: New, Open, Save, Save as, Import, Export (a second menu: the model as
-// OBJ or glTF, the player, the picture, the level) and Settings (sounds, colours, export folders).
+// OBJ, glTF or into a package, the player, the picture, the level) and Settings (sounds, colours, export folders).
 package main
 
 import "core:fmt"
@@ -10,6 +10,7 @@ import "src:meshio"
 import "src:panellayout"
 import "src:scene"
 import "src:games/quake3"
+import "src:levels"
 import "src:ui"
 
 ID_FILE_BUTTON :: 735
@@ -20,10 +21,10 @@ File_Row :: enum { New, Open, Save, Save_As, Import, Export, Settings }
 FILE_ROW_NAMES :: [len(File_Row)]string{"New", "Open...", "Save", "Save as...", "Import...", "Export", "Settings..."}
 FILE_ROW_KEYS :: [len(File_Row)]string{"Ctrl+N", "Ctrl+O", "Ctrl+S", "Ctrl+Shift+S", "", ">", ""}
 
-Export_Row :: enum { Model_OBJ, Model_GLTF, Player, Picture, Level }
+Export_Row :: enum { Model_OBJ, Model_GLTF, Player, Picture, Level, Package }
 // The rows in Export_Row's order, and what each one writes.
-EXPORT_ROW_NAMES :: [len(Export_Row)]string{"Model as OBJ", "Model as glTF", "Player", "Picture", "Level"}
-EXPORT_ROW_KEYS :: [len(Export_Row)]string{".obj", ".glb", ".pk3", "F12", ""}
+EXPORT_ROW_NAMES :: [len(Export_Row)]string{"Model as OBJ", "Model as glTF", "Player", "Picture", "Level", "Model into package"}
+EXPORT_ROW_KEYS :: [len(Export_Row)]string{".obj", ".glb", ".pk3", "F12", "", ".md3"}
 
 export_menu_x, export_menu_y: int
 
@@ -31,7 +32,7 @@ export_menu_x, export_menu_y: int
 export_row_applies :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) -> bool {
 	n := scene.find_node(s, selected)
 	switch row {
-	case .Model_OBJ, .Model_GLTF:
+	case .Model_OBJ, .Model_GLTF, .Package:
 		return n != nil && !n.hidden && can_edit_shape(n)
 	case .Player:
 		if n == nil || n.hidden do return false
@@ -88,7 +89,7 @@ file_menu :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID) {
 
 export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 	n := scene.find_node(s, selected)
-	if (row == .Model_OBJ || row == .Model_GLTF || row == .Player) && export_held(s, row, selected) do return
+	if row != .Picture && row != .Level && export_held(s, row, selected) do return
 	switch row {
 	case .Model_OBJ, .Model_GLTF:
 		if n == nil do return
@@ -104,9 +105,19 @@ export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 			edit_message = nodes_left_out(s, n, rig_export_player(s, n, m^))
 			rig_player_for, rig_player_status = selected, edit_message   // Rig's own line says it too
 		}
+	case .Package:
+		if n != nil do edit_message = fmt.bprintf(edit_message_buf[:], "%s", pakdin_put_model(s, n))
 	case .Picture: want_save_picture = true
 	case .Level:   want_export = true
 	}
+}
+
+// A thing's material as a game export takes it.
+export_look :: proc(s: ^scene.Scene, n: ^scene.Node) -> levels.Material {
+	i := int(n.material)
+	if i < 0 || i >= len(s.materials) do return {color = {1, 1, 1}}
+	m := s.materials[i]
+	return {color = m.color, pattern = m.pattern, graph = m.graph}
 }
 
 // Whether a thing's material is made of nodes.
@@ -128,7 +139,6 @@ shape_mesh: scene.Mesh
 
 // The mesh a thing exports as: its own, or one made from a plain shape (owned: the caller
 // destroys it).
-@(private = "file")
 export_mesh_of :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, owned: bool) {
 	if ref, is_mesh := mesh_ref_of(n); is_mesh do return scene.find_mesh(s, ref.mesh), false
 	shape, is_shape := n.kind.(scene.Shape)

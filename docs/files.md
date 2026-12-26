@@ -27,6 +27,7 @@ Scenes from older versions open in newer ones. A scene from a newer version may 
 | Player | the selected rigged model as a [Quake III player](models.md#a-quake-iii-player) |
 | Picture | what you see, as F12 does |
 | Level | the [level](levels.md) for the chosen game |
+| Model into package | the selected model or shape as an MD3, [into a game package](pakdin.md#models-both-ways) |
 
 ## Export folders
 

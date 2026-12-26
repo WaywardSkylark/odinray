@@ -47,6 +47,24 @@ picture from the game's own packages goes into your own package above them.
 Like every change in Pakdin, this can be undone there, and nothing is written before you press Save. The suite's own
 Save keeps the layers, not the package.
 
+## Models, both ways
+
+**Into a package.** Select a thing and choose **File > Export > Model into package**. It goes into the package you chose
+in the Pakdin window as `models/PACKAGE/NAME.md3`, with a .tga for each picture it wears, all as one change:
+
+- If you chose a **missing model** there, it gets exactly that name.
+- It is as big as in the scene, but not turned or moved: the map or the game places it.
+- Its animation frames go along. Moves made with bones become frames.
+- The same name again replaces the files, and odinray says which. **Undo** in Pakdin brings them back.
+- If a part is too big for the game, the Check box says so first, and **Optimize** splits it.
+
+The game draws every picture solid: see-through and shining parts would need a shader, which odinray doesn't write here.
+A whole player goes through **Export > Player** instead.
+
+**Out of a package.** Choose an .md3 and press **Add to the scene**. It is added to what is there, as one undo step,
+with the pictures you see in Pakdin. Changes you haven't saved there count too. Model and pictures are copies: the
+scene doesn't need the package afterwards. A player's three models come one at a time.
+
 ## Good to know
 
 - Ctrl+Z, Ctrl+S and Ctrl+O count for the window that has the keyboard. The scene's undo and the packages' undo have

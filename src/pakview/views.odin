@@ -35,6 +35,7 @@ Want :: enum {
 	New_Package,                  // a place and name for it
 	Open_Map,                     // the chosen map is to be shown by the program itself: only with View.takes_maps
 	Open_Picture,                 // the chosen picture is to be opened for painting: only with View.takes_pictures
+	Open_Model,                   // the chosen model is to be added to the program's scene: only with View.takes_models
 	Save,                         // nothing to ask: show the frame, then call answer
 	Quit,                         // nothing to ask: the window can go
 }
@@ -52,6 +53,7 @@ View :: struct {
 	look:    Look_At,
 	takes_maps: bool,     // the program can show a map in its own scene: there is a button for it
 	takes_pictures: bool, // and paint on a picture
+	takes_models: bool,   // and add a model to its scene
 
 	// Not for callers.
 	message:     [400]u8,
@@ -613,6 +615,11 @@ draw_middle :: proc(v: ^View, all: ui.Rect) {
 			box.h -= 22
 			v.preview_box.y = box.h - 4
 			if main_button(c, .Scene, {x, box.y + box.h + 5, 180, 16}, "Open in the Texture suite") do v.want = .Open_Picture
+		}
+		if v.takes_models && kind_of(m.key) == .Model {
+			box.h -= 22
+			v.preview_box.y = box.h - 4
+			if main_button(c, .Scene, {x, box.y + box.h + 5, 130, 16}, "Add to the scene") do v.want = .Open_Model
 		}
 		draw_preview(v, box, p, trouble(ref.pack, ref.member))
 		change_buttons(v, buttons, true)

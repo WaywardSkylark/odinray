@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+// One thing of the scene as an MD3 with its pictures, for a package.
+package quake3
+
+import "core:fmt"
+import "core:slice"
+import "core:strings"
+import "src:games/quake"
+import "src:levels"
+import "src:maths"
+import "src:scene"
+import "src:texture"
+
+// The model as the file holds it: as big as `scale` makes it in the scene, in the game's units, with the material's
+// pattern laid on the parts that have no picture of their own. It shares what doesn't change with m; the rest is in temp
+// memory. A model with keys has to be baked first.
+model_to_export :: proc(m: scene.Mesh, look: levels.Material, scale: scene.Vec3) -> scene.Mesh {
+	context.allocator = context.temp_allocator
+	out := m
+	sized :: proc(points: []scene.Vec3, by: scene.Vec3) -> [dynamic]scene.Vec3 {
+		list := make([dynamic]scene.Vec3, len(points))
+		for p, i in points do list[i] = p * by
+		return list
+	}
+	first := m.positions[:] if len(m.frames) > 0 else scene.mesh_points(m)
+	if levels.patterned(look) {
+		prop := levels.Prop{mesh = m}
+		prop.mesh.positions = sized(first, scale)
+		prop.mesh.faces = slice.clone_to_dynamic(m.faces[:])
+		for &f in prop.mesh.faces do f.group = 1 if own_picture(m, int(f.group)) else 0
+		out.corners = levels.prop_corners(&prop, look, true)
+	} else do out.corners = slice.clone_to_dynamic(m.corners[:])
+	if scale.x * scale.y * scale.z < 0 do for f in m.faces do slice.reverse(out.corners[f.first:][:f.count])
+	by := scale * quake.Q1_SCALE
+	out.positions = sized(first, by)
+	out.frames = make([dynamic][dynamic]scene.Vec3, len(m.frames))
+	for f, i in m.frames do out.frames[i] = sized(f[:], by)
+	out.tags = make([dynamic]scene.Mesh_Tag, len(m.tags))
+	for tag, i in m.tags {
+		out.tags[i] = {name = tag.name, frames = slice.clone_to_dynamic(tag.frames[:])}
+		for &f in out.tags[i].frames do f.origin *= by
+	}
+	return out
+}
+
+@(private = "file")
+own_picture :: proc(m: scene.Mesh, group: int) -> bool {
+	return group < len(m.group_images) && m.group_images[group] != "" || group < len(m.group_texture_paths) && m.group_texture_paths[group] != ""
+}
+
+// What Quake III would refuse of a model from model_to_export.
+model_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
+	over.splits = true
+	parts_over(m, .Legs, &over)
+	return
+}
+
+// The files of a model from model_to_export: STEM.md3, which is the last one, and before it a picture for each different
+// one it wears, STEM.tga or STEM_1.tga and on. Free them with player_entries_free. optimize is as in build_player.
+// look.color tints the model's own pictures, as it does in the scene.
+build_model :: proc(m: scene.Mesh, look: levels.Material, stem: string, optimize: bool) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+	if len(stem) + len("_99.tga") > 63 do return nil, false, fmt.tprintf("%s.md3 is too long a name for the game", stem)
+	m := m
+	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
+	for f in m.faces do if int(f.group) < len(used) do used[f.group] = true
+	files := make([]int, len(used), context.temp_allocator)   // each group's picture, by its place in pictures
+	pictures := make([dynamic]^texture.Texture, context.temp_allocator)   // nil is the material's
+	for u, g in used {
+		if !u do continue
+		tex: ^texture.Texture
+		if own_picture(m, g) {
+			why: string
+			if tex, ok, why = texture.load_mesh_group(&m, g); !ok do return nil, false, fmt.tprintf("the picture of %s can't be read: %s", m.groups[g], why)
+		}
+		at, had := slice.linear_search(pictures[:], tex)
+		if !had {
+			at = len(pictures)
+			append(&pictures, tex)
+		}
+		files[g] = at
+	}
+	name :: proc(stem: string, at, count: int) -> string {
+		return fmt.tprintf("%s.tga", stem) if count == 1 else fmt.tprintf("%s_%d.tga", stem, at + 1)
+	}
+	m.group_images = make([dynamic]string, len(used), context.temp_allocator)
+	for at, g in files do m.group_images[g] = name(stem, at, len(pictures))
+	bytes: []u8
+	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format)
+	if !ok do return nil, false, message
+	for tex, at in pictures {
+		data: []u8
+		if tex == nil do data = build_material_tga(look)
+		else {
+			rgba := slice.clone(tex.pixels, context.temp_allocator)
+			if look.color != {1, 1, 1} {
+				tint: [3][256]u8
+				for &row, k in tint do for &v, i in row do v = u8(maths.to_srgb8(texture.srgb_to_linear(f32(i) / 255) * look.color[k]))
+				for i := 0; i < len(rgba); i += 4 do for k in 0 ..< 3 do rgba[i + k] = tint[k][rgba[i + k]]
+			}
+			data = picture_tga(rgba, tex.width, tex.height)
+		}
+		append(&entries, Zip_Entry{strings.clone(name(stem, at, len(pictures))), data})
+	}
+	append(&entries, Zip_Entry{fmt.aprintf("%s.md3", stem), bytes})
+	return entries, true, ""
+}

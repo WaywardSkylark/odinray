@@ -268,14 +268,20 @@ player_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
 		some := m   // shares all but its faces
 		some.faces = make([dynamic]scene.Mesh_Face, 0, len(m.faces), context.temp_allocator)
 		for f, i in m.faces do if face_part[i] == model do append(&some.faces, f)
-		for p in quake.md3_parts(some, .Format) {
-			if len(p.points) <= quake.MD3_GAME_VERTS && len(p.tris) <= quake.MD3_GAME_TRIANGLES do continue
-			over.count += 1
-			if len(p.tris) > over.triangles do over.model, over.points, over.triangles = model, len(p.points), len(p.tris)
-		}
-		if len(quake.md3_parts(some, .Game)) > quake.MD3_MAX_SURFACES do over.splits = false
+		parts_over(some, model, &over)
 	}
 	return
+}
+
+// Counts the parts of one file.
+@(private)
+parts_over :: proc(m: scene.Mesh, model: Player_Part, over: ^Player_Over) {
+	for p in quake.md3_parts(m, .Format) {
+		if len(p.points) <= quake.MD3_GAME_VERTS && len(p.tris) <= quake.MD3_GAME_TRIANGLES do continue
+		over.count += 1
+		if len(p.tris) > over.triangles do over.model, over.points, over.triangles = model, len(p.points), len(p.tris)
+	}
+	if len(quake.md3_parts(m, .Game)) > quake.MD3_MAX_SURFACES do over.splits = false
 }
 
 // The bytes of every file of the player, named as they go in the pk3. Each entry's name and data

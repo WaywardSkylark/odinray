@@ -3,15 +3,19 @@
 // all they do are src/pakview, a copy from Pakdin itself (tools/take-pakview.sh); here is only their window.
 package main
 
+import "core:encoding/base64"
 import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "src:games"
+import "src:games/quake"
 import "src:games/quake3"
+import "src:lib/archive"
 import "src:pakview"
 import "src:platform"
 import "src:scene"
+import "src:sound"
 import "src:texture"
 import "src:ui"
 
@@ -80,7 +84,7 @@ pakdin_begin :: proc() {
 	pakdin = {open = true, now = new(Pakdin_State), look = ui.current_palette()}
 	pakview.init(&pakdin.state)
 	pakdin.view.s, pakdin.view.again, pakdin.view.takes_maps = &pakdin.state, true, true
-	pakdin.view.takes_pictures = true
+	pakdin.view.takes_pictures, pakdin.view.takes_models = true, true
 }
 
 pakdin_close :: proc() {
@@ -204,16 +208,29 @@ package_file_find :: proc(f: ^Package_File) -> (ref: pakview.Ref, ok: bool) {
 	return
 }
 
+// Where something new goes: the chosen package, else the one that wins of those that can be changed.
+@(private = "file")
+pakdin_own_package :: proc() -> (own: ^pakview.Pack) {
+	s := &pakdin.state
+	for p in s.packs do if p.locked == "" do own = p
+	if s.chosen.pack != nil && s.chosen.pack.locked == "" do own = s.chosen.pack
+	return
+}
+
+@(private = "file")
+pakdin_no_package :: proc() -> string {
+	why := "Open a package that can be changed first"
+	pakview.report(&pakdin.view, why)
+	return fmt.tprintf("%s, in the Pakdin window.", why)
+}
+
 // Put a picture (RGBA rows, top first) into a package, as a change there: over the file it came from, else under the
 // name of the missing picture that is chosen, else as a new file whose name can be typed at once. from is set to where
 // it went. Returns what to tell the user.
 pakdin_put_picture :: proc(rgba: []u8, w, h: int, name: string, from: ^Package_File) -> string {
 	if !pakdin_show() do return edit_message
 	s, v := &pakdin.state, &pakdin.view
-	// The chosen package, else the one that wins of those that can be changed.
-	own: ^pakview.Pack
-	for p in s.packs do if p.locked == "" do own = p
-	if s.chosen.pack != nil && s.chosen.pack.locked == "" do own = s.chosen.pack
+	own := pakdin_own_package()
 	old, back := package_file_find(from)
 	if back {
 		own = old.pack if old.pack.locked == "" else nil
@@ -223,11 +240,7 @@ pakdin_put_picture :: proc(rgba: []u8, w, h: int, name: string, from: ^Package_F
 			if p == old.pack do above = own == nil
 		}
 	}
-	if own == nil {
-		why := "Open a package that can be changed first"
-		pakview.report(v, why)
-		return fmt.tprintf("%s, in the Pakdin window.", why)
-	}
+	if own == nil do return pakdin_no_package()
 	data := quake3.picture_tga(rgba, w, h)
 	defer delete(data)
 	missing := false
@@ -304,6 +317,106 @@ pakdin_open_picture :: proc(sc: ^scene.Scene, h: ^scene.History) {
 	if opened, why := suite_open_from_package(sc, h, package_file_of(s.chosen), rgba, tw, th); !opened do pakview.report(&pakdin.view, why)
 }
 
+// Put a thing into a package as an MD3 with its pictures, as one change there: under the name of the missing model that is
+// chosen, else under its own. What was there under these names is replaced. Returns what to tell the user.
+pakdin_put_model :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
+	m, owned := export_mesh_of(s, n)
+	if m == nil do return "This thing can't be a model."
+	defer if owned do scene.mesh_destroy(m)
+	if !pakdin_show() do return edit_message
+	v, st := &pakdin.view, &pakdin.state
+	own := pakdin_own_package()
+	if own == nil do return pakdin_no_package()
+	stem := ""
+	if name := st.chosen.name; st.chosen.kind == .Missing && strings.has_suffix(name, ".md3") do stem = strings.clone(name[:len(name) - 4], context.temp_allocator)
+	else {
+		dir := quake3.player_clean_name(filepath.stem(own.label), "package")
+		stem = fmt.tprintf("models/%s/%s", dir[:min(len(dir), 24)], quake3.player_clean_name(n.name, "model")[:])
+		stem = stem[:min(len(stem), 56)]
+	}
+	mesh := m^
+	baked: scene.Mesh
+	defer scene.mesh_destroy(&baked)
+	if len(m.keys) > 0 {
+		baked = scene.mesh_bake_keys(m^)
+		mesh = baked
+	}
+	look := export_look(s, n)
+	ref, is_mesh := mesh_ref_of(n)
+	files, ok, why := quake3.build_model(quake3.model_to_export(mesh, look, scene.node_world_xform(s, n).scale), look, stem, !is_mesh || check_optimized(ref.mesh))
+	defer quake3.player_entries_free(&files)
+	if ok {
+		inputs := make([dynamic]archive.Input, context.temp_allocator)
+		over := make([dynamic]string, context.temp_allocator)
+		#reverse for f in files do if package_has(own, f.name) do append(&over, f.name)
+		for f in files do append(&inputs, archive.Input{name = f.name, data = f.data})
+		if why = pakview.add_files(st, own, inputs[:]); why == "" {
+			v.again = true
+			if len(over) == 0 do return fmt.tprintf("In %s as %s.md3. Save it in the Pakdin window.", own.label, stem)
+			said := fmt.tprintf("Replaced in %s: %s. Undo there brings it back.", own.label, strings.join(over[:], ", ", context.temp_allocator))
+			pakview.report(v, said)
+			return said
+		}
+	}
+	pakview.report(v, why)
+	return fmt.tprintf("Not put into the package: %s.", why)
+}
+
+// The chosen model is added to the scene with the pictures its preview shows: copies, the package isn't needed any more.
+@(private = "file")
+pakdin_open_model :: proc(sc: ^scene.Scene, h: ^scene.History) -> scene.Node_ID {
+	s, v := &pakdin.state, &pakdin.view
+	if s.chosen.kind != .File do return 0
+	if edit.on {
+		pakview.report(v, "Leave point editing in the main window first (Tab).")
+		return 0
+	}
+	data, pictures, wears, why := pakview.read_model(s, s.chosen, context.temp_allocator)
+	if why != "" {
+		pakview.report(v, why)
+		return 0
+	}
+	m, ok, wrong := quake.read_md3(data)
+	if !ok || len(m.faces) == 0 {
+		pakview.report(v, wrong if !ok else "There is nothing in it to see.")
+		scene.mesh_destroy(&m)
+		return 0
+	}
+	names := make([]string, len(pictures), context.temp_allocator)
+	unread := 0
+	for file, i in pictures do if names[i], ok = picture_inside(file); !ok do unread += 1
+	for _, g in m.groups {
+		at := wears[g] if g < len(wears) else -1
+		quake.model_picture(&m, g, strings.clone(names[at] if at >= 0 else ""))
+		if at < 0 do unread += 1
+	}
+	m.import_scale = 1 / quake.Q1_SCALE
+	name := filepath.stem(s.chosen.pack.members[s.chosen.member].name)
+	id := add_read_model(sc, h, m, name)
+	sound.play(.Add)
+	edit_message = fmt.bprintf(edit_message_buf[:], "added %s", name)
+	if unread > 0 do edit_message = fmt.bprintf(edit_message_buf[:], "added %s, but not all its parts have a picture", name)
+	return id
+}
+
+// A picture file's contents as a picture inside the scene (temp memory). JPEG and PNG stay as they are, the rest
+// becomes a PNG: the scene's model files take no other.
+@(private = "file")
+picture_inside :: proc(file: []u8) -> (name: string, ok: bool) {
+	kind, data := "png", file
+	switch {
+	case len(file) > 3 && file[0] == 0xff && file[1] == 0xd8: kind = "jpeg"
+	case len(file) > 8 && string(file[1:4]) == "PNG":
+	case:
+		tex: texture.Texture
+		tex.width, tex.height, tex.pixels = texture.decode_image(file, "") or_return
+		defer delete(tex.pixels)
+		data = texture.texture_png(&tex, quick = true) or_return
+	}
+	text, err := base64.encode(data, allocator = context.temp_allocator)
+	return fmt.tprintf("data:image/%s;base64,%s", kind, text), err == nil
+}
+
 pakdin_typing :: proc() -> bool { return pakdin.view.c.focus_id != 0 }
 
 pakdin_unsaved :: proc() -> bool { return pakview.unsaved(&pakdin.view) }
@@ -324,9 +437,9 @@ pakdin_drop_dialog :: proc() {
 	pakdin.sent = .None
 }
 
-// One turn of the window in the main loop, like suite_frame. The scene is not touched, but the Texture suite ends its
-// stroke on it when it opens another picture.
-pakdin_frame :: proc(s: ^scene.Scene, h: ^scene.History) {
+// One turn of the window in the main loop, like suite_frame. Returns the model it added to the scene, if one was asked
+// for. The Texture suite ends its stroke on the scene when it opens another picture. free as in suite_frame.
+pakdin_frame :: proc(s: ^scene.Scene, h: ^scene.History, free := true) -> (added: scene.Node_ID) {
 	if pakdin_left != nil do pakdin_free_left()
 	if !pakdin.open do return
 	v := &pakdin.view
@@ -344,10 +457,16 @@ pakdin_frame :: proc(s: ^scene.Scene, h: ^scene.History) {
 		v.play = false
 		pakview.report(v, "Sounds can't be played in this window yet.")
 	}
+	if v.want == .Open_Model {
+		v.want = .None
+		if free do added = pakdin_open_model(s, h)
+		else do pakview.report(v, "Answer the question in the main window first.")
+	}
 	pakdin_wants(s, h)
 	package_file_find(&suite.from)
 	package_file_find(&suite.next_from)
 	if pakdin.open && pakdin.quitting && !pakview.quitting(v) do pakdin.quitting = false   // Cancel: OdinRay stays open too
+	return
 }
 
 @(private = "file")
