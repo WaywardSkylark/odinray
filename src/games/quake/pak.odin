@@ -31,8 +31,9 @@ pak_files_add :: proc(p: ^Pak_Files, path: string) -> bool {
 	return true
 }
 
-// Add every pak*.pak in dir, sorted by file name, so lower paks win as in the games. If the
-// directory cannot be listed, try the usual pak0 names directly.
+// Add every pak*.pak in dir, sorted by file name whatever its case. Archives added later win, so
+// pak1 replaces files of pak0 as in the games. If the directory cannot be listed, try the usual
+// pak0 names directly.
 pak_files_add_dir :: proc(p: ^Pak_Files, dir: string) -> bool {
 	if dir == "" do return false
 	added := false
@@ -55,7 +56,9 @@ pak_files_add_dir :: proc(p: ^Pak_Files, dir: string) -> bool {
 			append(&paths, entry.fullpath)
 		}
 	}
-	slice.sort(paths[:])
+	slice.sort_by(paths[:], proc(a, b: string) -> bool {
+		return strings.to_lower(a, context.temp_allocator) < strings.to_lower(b, context.temp_allocator)
+	})
 	for path in paths {
 		if pak_files_add(p, path) do added = true
 	}
@@ -78,10 +81,10 @@ pak_read_entry_file :: proc(archive_path, want: string) -> ([]u8, bool) {
 	return out, true
 }
 
-// Find a file in the loaded PAK archives (case-insensitive); returned slice aliases archive
-// memory owned by p until pak_files_destroy.
+// Find a file in the loaded PAK archives (case-insensitive), the last one added first; returned
+// slice aliases archive memory owned by p until pak_files_destroy.
 pak_files_find :: proc(p: ^Pak_Files, want: string) -> ([]u8, bool) {
-	for data in p.files {
+	#reverse for data in p.files {
 		if entry, ok := read_pak_entry(data, want); ok do return entry, true
 	}
 	return nil, false

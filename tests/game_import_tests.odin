@@ -758,3 +758,18 @@ an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
 
 @(private = "file")
 gi_md3 :: proc(m: scene.Mesh, name: string) -> ([]u8, bool, string) { return quake.write_md3(m, name) }
+
+// Quake and Quake II read the highest pak first, whatever the case of its name.
+@(test)
+a_later_pak_replaces_files_of_an_earlier_one :: proc(t: ^testing.T) {
+	root := gi_begin(t, "pak-order")
+	defer gi_end()
+	gi_write(t, fmt.tprintf("%s/pak0.pak", root), gi_pak({{"textures/a.wal", {1}}, {"textures/b.wal", {2}}}))
+	gi_write(t, fmt.tprintf("%s/PAK1.PAK", root), gi_pak({{"textures/A.wal", {3}}}))
+	paks: quake.Pak_Files
+	defer quake.pak_files_destroy(&paks)
+	testing.expect(t, quake.pak_files_add_dir(&paks, root))
+	a, aok := quake.pak_files_find(&paks, "textures/a.wal")
+	b, bok := quake.pak_files_find(&paks, "textures/b.wal")
+	testing.expect(t, aok && bok && slice.equal(a, []u8{3}) && slice.equal(b, []u8{2}))
+}

@@ -46,9 +46,9 @@ wal_finder_load_paks :: proc(f: ^Wal_Texture_Finder) {
 	f.paks.files.allocator = context.allocator
 	roots: [dynamic]string
 	roots.allocator = context.temp_allocator
-	base2, berr := filepath.join({f.dir, "baseq2"}, context.temp_allocator)
-	if berr == .None && base2 != "" do append(&roots, base2)
 	append(&roots, f.dir)
+	base2, berr := filepath.join({f.dir, "baseq2"}, context.temp_allocator)
+	if berr == .None && base2 != "" do append(&roots, base2) // last, so it wins
 	for root in roots do pak_files_add_dir(&f.paks, root)
 }
 
