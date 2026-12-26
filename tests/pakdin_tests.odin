@@ -6,6 +6,7 @@ package tests
 import "base:runtime"
 import "core:crypto/hash"
 import "core:encoding/hex"
+import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
@@ -18,6 +19,8 @@ import "src:games/quake"
 import "src:games/quake3"
 import "src:platform"
 import "src:scene"
+import suitewindow "src:texsuite/window"
+import "src:texture"
 import "src:unsaved"
 
 @(private = "file")
@@ -29,7 +32,7 @@ rest :: proc(t: ^testing.T, input := platform.Input{}) {
 	app.pakdin.input = input
 	began := time.tick_now()
 	for time.tick_since(began) < 10 * time.Second {
-		app.pakdin_frame()
+		app.pakdin_frame(nil, nil)
 		app.pakdin.input = {mouse_x = -1, mouse_y = -1}
 		if !app.pakdin.open || !app.pakdin.view.again && app.pakdin.view.want == .None && !pakview.working(&app.pakdin.work) do return
 		time.sleep(time.Millisecond)
@@ -93,7 +96,7 @@ pakdin_window_mends_a_package :: proc(t: ^testing.T) {
 	// Closed in the middle of reading, then opened again: the file holds the picture.
 	app.pakdin_begin()
 	testing.expect_value(t, pakview.open(&app.pakdin.state, path), "")
-	app.pakdin_frame()
+	app.pakdin_frame(nil, nil)
 	app.pakdin_close()
 	app.pakdin_begin()
 	testing.expect_value(t, pakview.open(&app.pakdin.state, path), "")
@@ -303,4 +306,102 @@ pakdin_play_asks_before_it_replaces_the_games_copy :: proc(t: ^testing.T) {
 	quiet(t, place, bsp, false, "not an odinray level")
 	ask, _ = app.play_ready(place, "q1", bsp, false)
 	testing.expect(t, !ask, "Quake reads no package")
+}
+
+@(test)
+pakdin_pictures_go_both_ways :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	dir := test_temp_path(t, "pakdin_pictures")
+	_ = os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	app.pakdin_begin()
+	defer app.pakdin_close()
+	s := &app.pakdin.state
+	RED, CLEAR_GREEN :: [4]u8{255, 0, 0, 255}, [4]u8{0, 255, 0, 9}
+	solid := [4][4]u8{RED, RED, {0, 0, 255, 255}, {0, 0, 255, 255}}   // red above blue
+	glass := [4][4]u8{RED, CLEAR_GREEN, RED, RED}
+	bytes :: proc(p: ^[4][4]u8) -> []u8 { return (cast([^]u8)p)[:16] }
+	holds :: proc(t: ^testing.T, name: string, want: ^[4][4]u8, loc := #caller_location) {
+		p := app.pakdin.state.packs[0]
+		for m, i in p.members do if !m.gone && m.key == name {
+			data, err := pakview.read(p, i)
+			testing.expect(t, err == nil, loc = loc)
+			defer delete(data)
+			w, h, rgba, ok := texture.decode_image(data, name)
+			defer delete(rgba)
+			testing.expect(t, ok && w == 2 && h == 2 && string(rgba) == string(bytes(want)), name, loc = loc)
+			testing.expect(t, data[17] & 0x20 == 0, "rows from the bottom up, as the game reads them", loc = loc)
+			return
+		}
+		testing.expect(t, false, name, loc = loc)
+	}
+	from: app.Package_File
+	defer app.package_file_destroy(&from)
+	testing.expect(t, strings.contains(app.pakdin_put_picture(bytes(&solid), 2, 2, "x", &from), "Open a package"), "nothing is open")
+
+	// For the missing picture that is chosen.
+	path := tower(t, dir)
+	rest(t)
+	pakview.reveal(s, {kind = .Missing, pack = s.missing[0].pack, name = FAN})
+	app.pakdin_put_picture(bytes(&solid), 2, 2, "My Picture", &from)
+	rest(t)
+	holds(t, FAN, &solid)
+	testing.expect_value(t, s.counts[.Missing], 0)
+
+	// A new file, named at once; it is followed through that and a save.
+	app.package_file_destroy(&from)
+	app.pakdin_put_picture(bytes(&solid), 2, 2, "My Picture", &from)
+	testing.expect(t, app.pakdin.view.naming && from.name == "textures/tower/my_picture.tga", from.name)
+	testing.expect_value(t, pakview.rename(s, s.chosen, "textures/a/floor.tga"), "")
+	app.suite.from, from = from, {}   // the suite holds the one that is followed every turn
+	defer app.package_file_destroy(&app.suite.from)
+	rest(t)
+	testing.expect_value(t, pakview.save(s), "")
+	rest(t)
+	count := len(s.packs[0].members)
+	app.pakdin_put_picture(bytes(&glass), 2, 2, "My Picture", &app.suite.from)
+	holds(t, "textures/a/floor.tga", &glass)
+	testing.expect_value(t, len(s.packs[0].members), count)
+	testing.expect(t, pakview.undo(s))
+	holds(t, "textures/a/floor.tga", &solid)
+
+	// Out into the Texture suite, and back over the same file.
+	app.package_file_destroy(&app.suite.from)
+	sc := scene.default_scene()
+	defer scene.destroy(&sc)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	app.suite_begin()
+	defer { app.suite_close(&sc, &h); app.suite.quit_main = false }
+	for m, i in s.packs[0].members do if m.key == FAN do pakview.reveal(s, {kind = .File, pack = s.packs[0], member = i, name = m.key})
+	app.pakdin.view.want = .Open_Picture
+	rest(t)
+	app.suite_frame(&sc, &h, 0, true)
+	st := app.suite.state
+	testing.expect(t, string(suitewindow.finished_picture(st).pixels) == string(bytes(&solid)) && app.suite.from.name == FAN, app.suite.from.name)
+	st.picture_request = .Into_Package
+	before := len(s.steps)
+	app.suite_frame(&sc, &h, 0, true)
+	testing.expect(t, len(s.steps) == before + 1 && len(s.packs[0].members) == count, "replaced, not added")
+	testing.expect(t, strings.contains(suitewindow.status_string(st), FAN), suitewindow.status_string(st))
+	holds(t, FAN, &solid)
+	testing.expect(t, os.exists(path))
+	// From a package that can't be changed it goes into the one above, and nowhere when there is none.
+	game := s.packs[0]
+	game.locked = "it belongs to the game"
+	before = len(s.steps)
+	testing.expect(t, strings.contains(app.pakdin_put_picture(bytes(&glass), 2, 2, "x", &app.suite.from), "can be changed") && len(s.steps) == before)
+	high, _ := pakview.new_package(s, fmt.tprintf("%s/z.pk3", dir))
+	app.pakdin_put_picture(bytes(&glass), 2, 2, "x", &app.suite.from)
+	testing.expect(t, len(high.members) == 1 && high.members[0].key == FAN && app.suite.from.pack == high.path, "over it")
+	game.locked, high.locked = "", "it belongs to the game"
+	testing.expect(t, strings.contains(app.pakdin_put_picture(bytes(&solid), 2, 2, "x", &app.suite.from), "can be changed"), "one below doesn't count")
+	// Another texture in the suite has nothing to do with that file.
+	opened, _ := suitewindow.open_picture(st, 2, 2, bytes(&glass), "other")
+	for _ in 0 ..< 3 do app.suite_frame(&sc, &h, 0, true)
+	testing.expect(t, opened && (app.suite.from.pack == "" || suitewindow.picture_waiting(st)), "let go")
 }

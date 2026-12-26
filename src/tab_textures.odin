@@ -174,6 +174,8 @@ material_picture_rows :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.H
 		m.pattern.scale = ui.slider(c, 326, X, y + 22, W, 18, "Size", m.pattern.scale, 0.05, 4)
 		ui.tooltip(c, X, y + 22, W, 18, "How big the picture shows; it repeats across bigger faces")
 		picture_size_lines(c, s.level.game, m.pattern, X, y + 44, W)
+		if ui.button(c, 208, X, y + 66, W - ui.SHADOW, 18, "Into package") do pakdin_put_look(scene.picture_name(m.pattern.picture))
+		ui.tooltip(c, X, y + 66, W, 18, "Put this picture into the package open in Pakdin, as a new file or for the missing one chosen there")
 	}
 	scene.set_material(s, history, n.material, m, dragging = (c.pointer.down && !c.pointer.pressed) && !draw_new)   // one drag, one undo step
 	if draw_new do flat_open_material(s, int(n.material))

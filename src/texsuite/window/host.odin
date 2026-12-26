@@ -12,6 +12,7 @@ Picture_Request :: enum {
 	None,
 	Use_On_Selected,
 	Add_To_Library,
+	Into_Package,
 }
 
 // A finished picture: RGBA rows, top first. The pixels and the name are lent until the next call

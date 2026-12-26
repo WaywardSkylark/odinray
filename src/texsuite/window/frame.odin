@@ -1027,6 +1027,9 @@ draw_preview_panel :: proc(s: ^State, c: ^ui.Context) {
 	ui.tooltip(c, ur.x, ur.y, ur.w, ur.h, "Put this picture on the selected object" if s.host_selected else "Select an object in the scene first")
 	if ui.button(c, ID_ADD_TO_LIBRARY, lr.x, lr.y, lr.w, lr.h, "Add to library") do s.picture_request = .Add_To_Library
 	ui.tooltip(c, lr.x, lr.y, lr.w, lr.h, "Keep this picture in the library")
+	pr := INTO_PACKAGE_RECT
+	if ui.button(c, ID_INTO_PACKAGE, pr.x, pr.y, pr.w, pr.h, "Into package") do s.picture_request = .Into_Package
+	ui.tooltip(c, pr.x, pr.y, pr.w, pr.h, "Put this picture into the open package")
 }
 
 draw_palette_panel :: proc(s: ^State, c: ^ui.Context) {

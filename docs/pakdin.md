@@ -32,6 +32,21 @@ While the package has changes you haven't saved, nothing is exported.
 the level takes the scene's place, with the pictures from the packages that are open. It comes as plain shapes: the
 objects it was made from are only in its .odinray file. Save changes in the packages first.
 
+## Pictures, both ways
+
+**Into a package.** Select a thing with a picture and press **Into package** under Surface > Picture, or press it in
+the [Texture suite](textures.md). The picture becomes a .tga file in the package you chose in the Pakdin window:
+
+- If you chose a **missing picture** there, it gets exactly that name, so it is no longer missing.
+- Otherwise it is a new file in `textures/`, and you can type its name at once.
+
+**Out of a package.** Choose a picture and press **Open in the Texture suite**. Paint on it, then press **Into
+package** there: it goes back over the same file. A .jpg becomes a .tga of the same name; the game takes either. A
+picture from the game's own packages goes into your own package above them.
+
+Like every change in Pakdin, this can be undone there, and nothing is written before you press Save. The suite's own
+Save keeps the layers, not the package.
+
 ## Good to know
 
 - Ctrl+Z, Ctrl+S and Ctrl+O count for the window that has the keyboard. The scene's undo and the packages' undo have

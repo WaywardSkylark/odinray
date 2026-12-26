@@ -34,6 +34,7 @@ Want :: enum {
 	Take_Out,                     // a folder to copy to
 	New_Package,                  // a place and name for it
 	Open_Map,                     // the chosen map is to be shown by the program itself: only with View.takes_maps
+	Open_Picture,                 // the chosen picture is to be opened for painting: only with View.takes_pictures
 	Save,                         // nothing to ask: show the frame, then call answer
 	Quit,                         // nothing to ask: the window can go
 }
@@ -50,6 +51,7 @@ View :: struct {
 	played:  f32,         // seconds of it, told by that owner
 	look:    Look_At,
 	takes_maps: bool,     // the program can show a map in its own scene: there is a button for it
+	takes_pictures: bool, // and paint on a picture
 
 	// Not for callers.
 	message:     [400]u8,
@@ -113,7 +115,7 @@ view_destroy :: proc(v: ^View) {
 
 frame :: proc(v: ^View, pixels: []u32, w, h: int, input: Input) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
-	c, s := &v.c, v.s
+	c := &v.c
 	c.framebuffer, c.w, c.h, c.pointer = pixels, w, h, input.pointer
 	c.changed, v.again = false, false
 	// A box takes all clicks. Its own buttons are drawn after this is taken off.
@@ -125,12 +127,7 @@ frame :: proc(v: ^View, pixels: []u32, w, h: int, input: Input) {
 	}
 	if len(input.dropped) > 0 do drop(v, input.dropped)
 	keys(v, input.keys)
-	if !same_ref(v.seen, s.chosen) {
-		v.text_at, v.side_at, v.naming = 0, 0, false
-		v.play, v.look, v.turning = false, FRONT, false
-		v.seen = s.chosen
-		v.seen.name = string(v.seen_name[:copy(v.seen_name[:], s.chosen.name)])
-	}
+	see(v)
 
 	fill(c, {0, 0, w, h}, ui.COLORS.background)
 	draw_top(v)
@@ -612,6 +609,11 @@ draw_middle :: proc(v: ^View, all: ui.Rect) {
 				else do v.want = .Open_Map
 			}
 		}
+		if v.takes_pictures && kind_of(m.key) == .Picture {
+			box.h -= 22
+			v.preview_box.y = box.h - 4
+			if main_button(c, .Scene, {x, box.y + box.h + 5, 180, 16}, "Open in the Texture suite") do v.want = .Open_Picture
+		}
 		draw_preview(v, box, p, trouble(ref.pack, ref.member))
 		change_buttons(v, buttons, true)
 	}
@@ -643,20 +645,37 @@ change_buttons :: proc(v: ^View, r: ui.Rect, file: bool) {
 		x += 70
 	}
 	own := s.chosen.pack.locked == ""
-	if ui.button(c, int(ID.Rename), x, r.y, 60, 16, "Rename", nil, own) {
-		v.naming = true
-		name := s.chosen.name
-		for m, i in s.chosen.pack.members do if !m.gone && below(s.chosen, m, i) {
-			name = m.name[:len(name)]
-			break
-		}
-		// Typing replaces it. A click into the field keeps it, to change its end.
-		v.name_len = copy(v.name[:], last_part(name))
-		c.focus_id, c.text_fresh = int(ID.Name), true
-		c.text_start_len = copy(c.text_start[:], v.name[:v.name_len])
-		v.again = true
-	}
+	if ui.button(c, int(ID.Rename), x, r.y, 60, 16, "Rename", nil, own) do begin_rename(v)
 	if ui.button(c, int(ID.Delete), x + 64, r.y, 50, 16, "Delete", nil, own) do delete_chosen(v)
+}
+
+// Another file was chosen since the last look: nothing of the old one stays.
+@(private)
+see :: proc(v: ^View) {
+	s := v.s
+	if same_ref(v.seen, s.chosen) do return
+	v.text_at, v.side_at, v.naming = 0, 0, false
+	v.play, v.look, v.turning = false, FRONT, false
+	v.seen = s.chosen
+	v.seen.name = string(v.seen_name[:copy(v.seen_name[:], s.chosen.name)])
+}
+
+// Opens the field for a new name of the chosen file or folder.
+begin_rename :: proc(v: ^View) {
+	c, s := &v.c, v.s
+	if s.chosen.kind != .File && s.chosen.kind != .Folder do return
+	see(v)
+	v.naming = true
+	name := s.chosen.name
+	for m, i in s.chosen.pack.members do if !m.gone && below(s.chosen, m, i) {
+		name = m.name[:len(name)]
+		break
+	}
+	// Typing replaces it. A click into the field keeps it, to change its end.
+	v.name_len = copy(v.name[:], last_part(name))
+	c.focus_id, c.text_fresh = int(ID.Name), true
+	c.text_start_len = copy(c.text_start[:], v.name[:v.name_len])
+	v.again = true
 }
 
 @(private)

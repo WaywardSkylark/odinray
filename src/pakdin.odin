@@ -11,6 +11,8 @@ import "src:games"
 import "src:games/quake3"
 import "src:pakview"
 import "src:platform"
+import "src:scene"
+import "src:texture"
 import "src:ui"
 
 // The views' least size, and how large each of their pixels is on the screen.
@@ -46,6 +48,13 @@ level_to_open: struct {
 	packages: []string,   // that are open there, those that win first
 }
 
+// A file in a package that is open in the Pakdin window, found again after it was renamed or saved.
+Package_File :: struct {
+	pack:   string,   // the package's path, "" for none; owned
+	name:   string,   // the file's, as Pakdin compares it; owned
+	member: int,      // its place when it was last seen
+}
+
 // Closed while a thread was still reading: freed when that is over.
 @(private = "file")
 pakdin_left: [dynamic]^Pakdin_State
@@ -71,6 +80,7 @@ pakdin_begin :: proc() {
 	pakdin = {open = true, now = new(Pakdin_State), look = ui.current_palette()}
 	pakview.init(&pakdin.state)
 	pakdin.view.s, pakdin.view.again, pakdin.view.takes_maps = &pakdin.state, true, true
+	pakdin.view.takes_pictures = true
 }
 
 pakdin_close :: proc() {
@@ -162,6 +172,138 @@ pakdin_open_map :: proc() {
 	want_file_action = .Level
 }
 
+package_file_destroy :: proc(f: ^Package_File) {
+	delete(f.pack)
+	delete(f.name)
+	f^ = {}
+}
+
+@(private = "file")
+package_file_of :: proc(ref: pakview.Ref) -> Package_File {
+	return {strings.clone(ref.pack.path), strings.clone(ref.pack.members[ref.member].key), ref.member}
+}
+
+// Where the file is now. Called every turn: a new name at the same place is a renaming, the old name at another
+// place is what a save leaves.
+@(private = "file")
+package_file_find :: proc(f: ^Package_File) -> (ref: pakview.Ref, ok: bool) {
+	if f.pack == "" || !pakdin.open do return
+	for p in pakdin.state.packs do if p.path == f.pack {
+		if f.member >= len(p.members) || p.members[f.member].gone || p.members[f.member].key != f.name {
+			at := -1
+			for m, i in p.members do if !m.gone && m.key == f.name do at = i
+			if at >= 0 do f.member = at
+			else if f.member >= len(p.members) || p.members[f.member].gone do return
+			else {
+				delete(f.name)
+				f.name = strings.clone(p.members[f.member].key)
+			}
+		}
+		return {kind = .File, pack = p, member = f.member, name = p.members[f.member].key}, true
+	}
+	return
+}
+
+// Put a picture (RGBA rows, top first) into a package, as a change there: over the file it came from, else under the
+// name of the missing picture that is chosen, else as a new file whose name can be typed at once. from is set to where
+// it went. Returns what to tell the user.
+pakdin_put_picture :: proc(rgba: []u8, w, h: int, name: string, from: ^Package_File) -> string {
+	if !pakdin_show() do return edit_message
+	s, v := &pakdin.state, &pakdin.view
+	// The chosen package, else the one that wins of those that can be changed.
+	own: ^pakview.Pack
+	for p in s.packs do if p.locked == "" do own = p
+	if s.chosen.pack != nil && s.chosen.pack.locked == "" do own = s.chosen.pack
+	old, back := package_file_find(from)
+	if back {
+		own = old.pack if old.pack.locked == "" else nil
+		above := false   // a file of the game is only replaced from a package that comes after it
+		for p in s.packs {
+			if above && p.locked == "" do own = p
+			if p == old.pack do above = own == nil
+		}
+	}
+	if own == nil {
+		why := "Open a package that can be changed first"
+		pakview.report(v, why)
+		return fmt.tprintf("%s, in the Pakdin window.", why)
+	}
+	data := quake3.picture_tga(rgba, w, h)
+	defer delete(data)
+	missing := false
+	for m in s.missing do if s.chosen.kind == .Missing && s.result.files[m.file].name == s.chosen.name do missing = s.result.files[m.file].kind == .Picture
+	why: string
+	switch {
+	case back:
+		why = pakview.replace(s, old, ".tga", own if own != old.pack else nil, data)
+		if why == "" && own == old.pack do pakview.reveal(s, {kind = .File, pack = own, member = old.member, name = own.members[old.member].key})
+	case missing:
+		why = pakview.fix(s, own, s.chosen.name, ".tga", data)
+	case:
+		stem := filepath.stem(own.label)
+		base := strings.to_lower(library_file_name(name), context.temp_allocator)
+		base, _ = strings.replace_all(base, " ", "_", context.temp_allocator)
+		base = base[:min(len(base), max(63 - len("textures//99.tga") - len(stem), 1))]
+		file := fmt.tprintf("textures/%s/%s.tga", stem, base)
+		for k := 2; package_has(own, file); k += 1 do file = fmt.tprintf("textures/%s/%s%d.tga", stem, base, k)
+		why = pakview.add_bytes(s, own, file, data)
+		if why == "" do pakview.begin_rename(v)
+	}
+	v.again = true
+	if why != "" {
+		pakview.report(v, why)
+		return fmt.tprintf("Not put into the package: %s.", why)
+	}
+	package_file_destroy(from)
+	from^ = package_file_of(s.chosen)
+	return fmt.tprintf("In %s as %s. Save it in the Pakdin window.", own.label, from.name)
+}
+
+@(private = "file")
+package_has :: proc(p: ^pakview.Pack, name: string) -> bool {
+	key := strings.to_lower(name, context.temp_allocator)
+	for m in p.members do if !m.gone && m.key == key do return true
+	return false
+}
+
+// The picture on a thing's look goes into a package.
+pakdin_put_look :: proc(picture: string) {
+	tex := texture.texture_lookup(picture)
+	if tex == nil || !tex.painted {
+		ok: bool
+		why: string
+		if tex, ok, why = texture.texture_load(picture); !ok {
+			edit_message = fmt.bprintf(edit_message_buf[:], "The picture can't be read: %s", why)
+			return
+		}
+	}
+	name := picture_short_name(picture)
+	from: Package_File
+	defer package_file_destroy(&from)
+	edit_message = fmt.bprintf(edit_message_buf[:], "%s", pakdin_put_picture(tex.pixels, tex.width, tex.height, filepath.stem(name), &from))
+}
+
+// The chosen picture goes into the Texture suite.
+@(private = "file")
+pakdin_open_picture :: proc(sc: ^scene.Scene, h: ^scene.History) {
+	s := &pakdin.state
+	if s.chosen.kind != .File do return
+	m := s.chosen.pack.members[s.chosen.member]
+	data, err := pakview.read(s.chosen.pack, s.chosen.member)
+	if err != nil {
+		pakview.report(&pakdin.view, "This picture can't be read.")
+		return
+	}
+	defer delete(data)
+	tw, th, rgba, ok := texture.decode_image(data, m.name)
+	if !ok {
+		pakview.report(&pakdin.view, "It is damaged or not a picture OdinRay knows.")
+		return
+	}
+	defer delete(rgba)
+	if opened, why := suite_open_from_package(sc, h, package_file_of(s.chosen), rgba, tw, th); !opened do pakview.report(&pakdin.view, why)
+}
+
 pakdin_typing :: proc() -> bool { return pakdin.view.c.focus_id != 0 }
 
 pakdin_unsaved :: proc() -> bool { return pakview.unsaved(&pakdin.view) }
@@ -182,8 +324,9 @@ pakdin_drop_dialog :: proc() {
 	pakdin.sent = .None
 }
 
-// One turn of the window in the main loop, like suite_frame. The scene is not touched.
-pakdin_frame :: proc() {
+// One turn of the window in the main loop, like suite_frame. The scene is not touched, but the Texture suite ends its
+// stroke on it when it opens another picture.
+pakdin_frame :: proc(s: ^scene.Scene, h: ^scene.History) {
 	if pakdin_left != nil do pakdin_free_left()
 	if !pakdin.open do return
 	v := &pakdin.view
@@ -201,7 +344,9 @@ pakdin_frame :: proc() {
 		v.play = false
 		pakview.report(v, "Sounds can't be played in this window yet.")
 	}
-	pakdin_wants()
+	pakdin_wants(s, h)
+	package_file_find(&suite.from)
+	package_file_find(&suite.next_from)
 	if pakdin.open && pakdin.quitting && !pakview.quitting(v) do pakdin.quitting = false   // Cancel: OdinRay stays open too
 }
 
@@ -241,7 +386,7 @@ pakdin_draw :: proc() {
 
 // Does what the views can't do themselves.
 @(private = "file")
-pakdin_wants :: proc() {
+pakdin_wants :: proc(s: ^scene.Scene, h: ^scene.History) {
 	v, win := &pakdin.view, &pakdin.win
 	want := v.want
 	v.want = .None
@@ -252,6 +397,9 @@ pakdin_wants :: proc() {
 		return
 	case .Open_Map:
 		pakdin_open_map()
+		return
+	case .Open_Picture:
+		pakdin_open_picture(s, h)
 		return
 	case .Save:
 		pakview.answer(v, .Save, nil)

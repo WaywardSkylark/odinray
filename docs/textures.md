@@ -40,6 +40,7 @@ whole texture with only those colours.
 - On a thing, it is saved with the scene. The layers go in a `.texlab` file beside its picture, so you can go on later.
 - **Save** keeps a texture as a `.texlab` file of its own.
 - **Add to library** puts it in the `Textures` folder of your first [Library](library.md) folder.
+- **Into package** puts it into the package that is open in [Pakdin](pakdin.md), back over the file it came from.
 - **Export...** writes PNG and TGA files, in several sizes at once.
 
 A picture that came from a file is never written over: the thing gets a copy.

@@ -2040,7 +2040,7 @@ main :: proc() {
 
 		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
 		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
-		pakdin_frame()
+		pakdin_frame(&s, &history)
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()

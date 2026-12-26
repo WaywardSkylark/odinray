@@ -50,6 +50,7 @@ Texture_Suite :: struct {
 	sent:        suitewindow.Dialog_Kind,
 	at:          Suite_Place,   // where the open texture shows
 	next:        Suite_Place,   // where the one waiting for an answer about unsaved changes shows
+	from, next_from: Package_File,   // the same for one that came out of a package
 	number:      u64,           // the open texture, and the version of its picture that is in the scene
 	version:     u64,
 	step:        bool,          // an undo step is being made, from step_from in the history
@@ -95,6 +96,8 @@ suite_close :: proc(s: ^scene.Scene, h: ^scene.History) {
 	suite_keep_layers(s, &suite.at, doc)
 	suite_place_destroy(&suite.at)
 	suite_place_destroy(&suite.next)
+	package_file_destroy(&suite.from)
+	package_file_destroy(&suite.next_from)
 	suitewindow.state_destroy(suite.state)
 	free(suite.state)
 	delete(suite.fb)
@@ -180,6 +183,22 @@ suite_drop_dialog :: proc() {
 	platform.dialog_forget(&suite.win)
 	suitewindow.dialog_result_many(suite.state, suite.sent, nil, true, "")
 	suite.sent = .None
+}
+
+// Open a picture of a package in the suite. Into package puts it back there.
+suite_open_from_package :: proc(s: ^scene.Scene, h: ^scene.History, from: Package_File, rgba: []u8, w, h_: int) -> (ok: bool, message: string) {
+	from := from
+	if !suite_show() do return false, edit_message
+	suite_stroke_end(s, h)
+	suite_look_kept(s)
+	if ok, message = suitewindow.open_picture(suite.state, w, h_, rgba, filepath.base(from.name)); !ok {
+		package_file_destroy(&from)
+		return
+	}
+	suite_place_destroy(&suite.next)
+	package_file_destroy(&suite.next_from)
+	suite.next_from = from
+	return
 }
 
 // ---------------------------------------------------------------------------
@@ -344,6 +363,7 @@ suite_edit :: proc(s: ^scene.Scene, h: ^scene.History, place: Suite_Place) -> (o
 	else do ok, message = suitewindow.open_picture(suite.state, tex.width, tex.height, tex.pixels, short)
 	if !ok do return
 	suite_place_destroy(&suite.next)
+	package_file_destroy(&suite.next_from)
 	place.picture = strings.clone(name)
 	suite.next = place
 	return true, ""
@@ -505,8 +525,11 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 		suite_keep_layers(s, &suite.at, suitewindow.take_replaced(st))
 		suite_place_destroy(&suite.at)
 		suite.at, suite.next = suite.next, {}
+		package_file_destroy(&suite.from)
+		suite.from, suite.next_from = suite.next_from, {}
 		suite.number, suite.version = number, suitewindow.picture_version(st)
-	} else if suite.next.on && !suitewindow.picture_waiting(st) {
+	} else if (suite.next.on || suite.next_from.pack != "") && !suitewindow.picture_waiting(st) {
+		package_file_destroy(&suite.next_from)
 		suite_place_destroy(&suite.next)   // the question was answered with Cancel
 	}
 	if !free do return
@@ -520,6 +543,10 @@ suite_frame :: proc(s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID,
 	case .Add_To_Library:
 		path, ok, why := suite_to_library()
 		suitewindow.show_message(st, fmt.tprintf("In the library: %s", path) if ok else why)
+		changed = true
+	case .Into_Package:
+		pic := suitewindow.finished_picture(st)
+		suitewindow.show_message(st, pakdin_put_picture(pic.pixels, pic.width, pic.height, pic.name, &suite.from))
 		changed = true
 	}
 	return

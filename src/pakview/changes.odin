@@ -66,19 +66,20 @@ add_bytes :: proc(s: ^State, p: ^Pack, name: string, data: []byte) -> string {
 }
 
 // Gives a missing file its contents. The new file has the name that is asked for, and the ending of the file
-// it is taken from: the engine takes a .jpg where a .tga is asked for.
-fix :: proc(s: ^State, p: ^Pack, missing: string, path: string) -> string {
+// it is taken from: the engine takes a .jpg where a .tga is asked for. With data these are the contents, copied, and
+// path gives only the ending.
+fix :: proc(s: ^State, p: ^Pack, missing: string, path: string, data: []byte = nil) -> string {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	kind := needs.Kind.Script
 	for f in s.result.files do if f.state != .Found && f.name == missing do kind = f.kind
 	name, why := name_for(s, missing, path, kind)
 	if why != "" do return why
-	return put(s, p, {{name = name, path = path}})
+	return put(s, p, {{name = name, path = path if data == nil else "", data = data}})
 }
 
 // Takes the contents of a file from disk. With `into` the new contents go into that package, for a file of a
-// package that can't be changed.
-replace :: proc(s: ^State, ref: Ref, path: string, into: ^Pack = nil) -> string {
+// package that can't be changed. With data as in fix.
+replace :: proc(s: ^State, ref: Ref, path: string, into: ^Pack = nil, data: []byte = nil) -> string {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	if ref.kind != .File do return say(s, "Choose a file first")
 	p := ref.pack if into == nil else into
@@ -88,10 +89,13 @@ replace :: proc(s: ^State, ref: Ref, path: string, into: ^Pack = nil) -> string 
 	if why != "" do return why
 	if strings.equal_fold(name, m.name) do name = m.name
 	if p != ref.pack {
-		if name != m.name do return say(s, "It must be a %s here, else the game goes on taking the old one", os.ext(m.name))
-		return put(s, p, {{name = name, path = path}})
+		// Of two endings the game takes the .tga first. Only what asks for the other one by its name goes on with that.
+		if name != m.name && !strings.has_suffix(name, ".tga") do return say(s, "It must be a %s here, else the game goes on taking the old one", os.ext(m.name))
+		return put(s, p, {{name = name, path = path if data == nil else "", data = data}})
 	}
-	info, bad := look(s, path)
+	info, bad := len(data), ""
+	if data == nil do info, bad = look(s, path)
+	else if info > pak.MAX_MEMBER do bad = say(s, "%s is larger than 256 MB", name)
 	if bad != "" do return bad
 	edits := make([dynamic]Edit, context.temp_allocator)
 	arena := names_of(p)
@@ -100,7 +104,12 @@ replace :: proc(s: ^State, ref: Ref, path: string, into: ^Pack = nil) -> string 
 		m.name = strings.clone(name, arena)
 		m.key = pak.normalize(name, arena)
 	}
-	m.from, m.size, m.bad = {kind = .Disk, path = full_path(path, arena)}, info, ""
+	m.from, m.size, m.bad = {kind = .Disk}, info, ""
+	if data == nil do m.from.path = full_path(path, arena)
+	else {
+		own := slice.clone(data, arena)
+		m.from = {kind = .Bytes, data = raw_data(own), size = len(own)}
+	}
 	edit(&edits, p, ref.member, m)
 	finish(s, p, edits[:])
 	return ""
