@@ -62,7 +62,6 @@ game_data_dir :: proc(game, chosen: string) -> string {
 
 // Whether Play may write name into dest: it is not there yet, or it is a level odinray made
 // (its .bsp's worldspawn or its .pk3's asset folders carry "odinray").
-@(private = "file")
 play_may_replace :: proc(dest, name: string) -> bool {
 	path, _ := filepath.join({dest, name}, context.temp_allocator)
 	if !os.exists(path) do return true

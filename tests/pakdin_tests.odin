@@ -14,6 +14,7 @@ import "core:testing"
 import "core:time"
 import app "src:."
 import "src:pakview"
+import "src:games/quake"
 import "src:games/quake3"
 import "src:platform"
 import "src:scene"
@@ -258,4 +259,48 @@ pakdin_level_goes_both_ways :: proc(t: ^testing.T) {
 	count := len(sc.nodes)
 	ok, message = app.perform_open_level(&sc, &h, &mark, &selected, buf[:])
 	testing.expect(t, !ok && message != "" && len(sc.nodes) == count, "still the level from before")
+}
+
+@(test)
+pakdin_play_asks_before_it_replaces_the_games_copy :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)   // the Pakdin window is one
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	root := test_temp_path(t, "pakdin_play")
+	defer os.remove_all(root)
+	base, _ := filepath.join({root, ".q3a", "baseq3"}, context.temp_allocator)
+	_ = os.make_directory_all(base)
+	bsp, _ := filepath.join({root, "Hall.bsp"}, context.temp_allocator)
+	from := app.level_package(bsp)
+	to, _ := filepath.join({base, "Hall.pk3"}, context.temp_allocator)
+	place := quake.Play_Place{home = root}
+	export :: proc(t: ^testing.T, path, text: string) {
+		ok, why := quake3.write_pk3(path, {{"textures/odinray_Hall/a.txt", transmute([]byte)text}})
+		testing.expect(t, ok, why)
+	}
+	quiet :: proc(t: ^testing.T, place: quake.Play_Place, bsp: string, replace: bool, what: string) {
+		ask, why := app.play_ready(place, "q3", bsp, replace)
+		testing.expect(t, !ask && why == "", what)
+	}
+	export(t, from, "one")
+	quiet(t, place, bsp, false, "nothing there yet")
+	_, ok, why := quake.play_setup("q3", bsp, place)
+	testing.expect(t, ok, why)
+	export(t, from, "two")
+	quiet(t, place, bsp, false, "as Play left it")
+
+	// Mended there, as another program writes it: without odinray's mark.
+	mended := quake3.build_pk3({{"textures/odinray_Hall/a.txt", {65}}})
+	defer delete(mended)
+	testing.expect(t, os.write_entire_file(to, mended) == nil)
+	ask, _ := app.play_ready(place, "q3", bsp, false)
+	testing.expect(t, ask, "it was changed")
+	quiet(t, place, bsp, true, "agreed")
+	quiet(t, {home = root, windows = true}, bsp, false, "no such folder: play_setup says so")
+	// The same file on both sides is no loss, and another program's own is refused by play_setup.
+	testing.expect(t, os.write_entire_file(from, mended) == nil)
+	quiet(t, place, bsp, false, "the same on both sides")
+	testing.expect(t, os.write_entire_file(to, "PK of the game") == nil)
+	quiet(t, place, bsp, false, "not an odinray level")
+	ask, _ = app.play_ready(place, "q1", bsp, false)
+	testing.expect(t, !ask, "Quake reads no package")
 }

@@ -102,7 +102,7 @@ engine_buf: [PATH_CAP]u8  // optional engine executable; remembered in the setti
 engine_len: int
 export_job: Export_Job
 want_export: bool         // the Export level button was pressed
-export_replace: bool      // with want_export: the user agreed to replace a changed package
+export_replace: bool      // with want_export or want_play: the user agreed to replace a changed package
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
 game_job: Export_Job      // Game!'s own compile, into a private temp folder, never beside the scene
@@ -1184,7 +1184,7 @@ Quit_Choice :: enum { None, Save, Discard, Cancel }
 
 // Which prompt is open: unsaved changes on closing, starting a new scene or opening one, or at the
 // start the offer of a copy a crash left.
-Confirm_Kind :: enum { None, Quit, New, Open, Level, Recover, Replace }   // Replace: the package of an export
+Confirm_Kind :: enum { None, Quit, New, Open, Level, Recover, Replace, Replace_Played }   // Replace: the package of an export, or the copy the game reads
 
 confirm_title :: proc(kind: Confirm_Kind) -> string {
 	switch kind {
@@ -1192,7 +1192,7 @@ confirm_title :: proc(kind: Confirm_Kind) -> string {
 	case .New:  return "Save changes before starting a new scene?"
 	case .Open: return "Save changes before opening another scene?"
 	case .Level: return "Save changes before opening the level?"
-	case .Recover, .Replace:
+	case .Recover, .Replace, .Replace_Played:
 	case .None:
 	}
 	return "Save changes?"
@@ -1215,13 +1215,13 @@ draw_unsaved_dialog :: proc(c: ^ui.Context, title: string) -> Quit_Choice {
 }
 
 // Shown before an export replaces a package that something else changed.
-draw_replace_dialog :: proc(c: ^ui.Context, name: string) -> Quit_Choice {
+draw_replace_dialog :: proc(c: ^ui.Context, name: string, played: bool) -> Quit_Choice {
 	bw, bh := 320, 104
 	x := (c.w - bw) / 2
 	y := (c.h - bh) / 2
-	ui.panel(c, x, y, bw, bh, "Replace the package?")
-	ui.label(c, x + 12, y + 28, fmt.tprintf("%s isn't as the last export left it.", middle_cut(name, bw - 24 - 36 * ui.GLYPH_W)), true)
-	ui.label(c, x + 12, y + 42, "Exporting writes it anew: changes in it are lost.", true)
+	ui.panel(c, x, y, bw, bh, "Replace the package in the game's folder?" if played else "Replace the package?")
+	ui.label(c, x + 12, y + 28, fmt.tprintf("%s isn't as %s left it.", middle_cut(name, bw - 24 - 36 * ui.GLYPH_W), "the last Play" if played else "the last export"), true)
+	ui.label(c, x + 12, y + 42, fmt.tprintf("%s writes it anew: changes in it are lost.", "Play" if played else "Exporting"), true)
 	if ui.button(c, 160, x + 67, y + 68, 92, 24, "Replace") do return .Discard
 	if ui.button(c, 162, x + 161, y + 68, 92, 24, "Cancel") do return .Cancel
 	return .None
@@ -2500,7 +2500,8 @@ main :: proc() {
 			}
 		}
 		if want_play {
-			want_play = false
+			replace := export_replace
+			want_play, export_replace = false, false
 			if export_job_current_state(&export_job) == .Done {
 				play_path_buf: [PATH_CAP]u8
 				bsp_path := export_job_out_path_copy(&export_job, play_path_buf[:])
@@ -2511,7 +2512,8 @@ main :: proc() {
 					if found.source == .None {
 						level_play_status = engine_missing_message(game, level_play_status_buf[:])
 					} else {
-						ok, msg := launch_engine(&found, game, bsp_path, string(game_buf[:game_len]), level_play_status_buf[:])
+						ok, msg, ask := launch_engine(&found, game, bsp_path, string(game_buf[:game_len]), level_play_status_buf[:], replace)
+						if ask do confirm_kind = .Replace_Played
 						level_play_status = msg
 						notice = msg   // the status line is wide enough for the whole folder
 						notice_until = time.time_add(time.now(), 8 * time.Second)
@@ -3355,13 +3357,16 @@ main :: proc() {
 					case .None:
 					}
 					if confirm_kind == .None do redraw_next, status_at = true, {}
-				} else if action_kind == .Replace {
+				} else if action_kind == .Replace || action_kind == .Replace_Played {
+					played := action_kind == .Replace_Played
 					out_path, _, _ := level_output_path(&s)
-					choice := draw_replace_dialog(&quit_ctx, filepath.base(level_package(out_path)))
+					played_buf: [PATH_CAP]u8
+					if played do out_path = export_job_out_path_copy(&export_job, played_buf[:])
+					choice := draw_replace_dialog(&quit_ctx, filepath.base(level_package(out_path)), played)
 					if choice != .None {
 						confirm_kind = .None
-						want_export = choice == .Discard
-						export_replace = want_export
+						export_replace = choice == .Discard
+						want_export, want_play = export_replace && !played, export_replace && played
 						redraw_next, status_at = true, {}
 					}
 				} else do switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
@@ -3372,7 +3377,7 @@ main :: proc() {
 					case .New:  after = .New
 					case .Open: after = .Open
 					case .Level: after = .Level
-					case .None, .Recover, .Replace:
+					case .None, .Recover, .Replace, .Replace_Played:
 					}
 					if path_len == 0 {
 						pending_after_save = after
@@ -3435,7 +3440,7 @@ main :: proc() {
 							notice_until = time.time_add(time.now(), 3 * time.Second)
 							sound.play(.Error)
 						}
-					case .None, .Recover, .Replace:
+					case .None, .Recover, .Replace, .Replace_Played:
 					}
 				case .Cancel:
 					confirm_kind = .None

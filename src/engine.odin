@@ -8,6 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "src:games/quake"
+import "src:games/quake3"
 
 Engine_Source :: enum { None, Custom, Path, Flatpak }
 
@@ -139,11 +140,29 @@ engine_processes: [16]os.Process
 @(private = "file")
 engine_count: int
 
+// Before Play copies a Quake III or OpenArena level into the game's folder: makes the Pakdin window let go of the copy
+// there. ask: that copy isn't as odinray left it, so it stays until the user says so (replace). why: Play can't go on now.
+play_ready :: proc(place: quake.Play_Place, game, bsp_path: string, replace: bool) -> (ask: bool, why: string) {
+	home := quake.q3_home(game, place) if game == "q3" || game == "oa" else ""
+	if home == "" do return
+	from := level_package(bsp_path)
+	name := filepath.base(from)
+	dir, _ := filepath.join({home, "baseoa" if game == "oa" else "baseq3"}, context.temp_allocator)
+	if !quake.play_may_replace(dir, name) do return   // play_setup refuses it
+	to, _ := filepath.join({dir, name}, context.temp_allocator)
+	if why = pakdin_let_go(to); why != "" || replace || !quake3.pk3_changed(to) do return
+	// What was mended beside the scene and copied before is no loss.
+	new, _ := os.read_entire_file(from, context.temp_allocator)
+	old, _ := os.read_entire_file(to, context.temp_allocator)
+	if ask = string(new) != string(old); ask do pakdin_take_back()
+	return
+}
+
 // Put the level where the engine reads it, then start the engine in the background and keep its
 // handle so the main loop can reap it without waiting. game_dir is the Level tab's game folder.
-// The message in buf says where the level went, or in one line what is missing.
-launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, buf: []u8) -> (ok: bool, message: string) {
-	if found.source == .None do return false, fmt.bprintf(buf, "no engine to play")
+// The message in buf says where the level went, or in one line what is missing. ask and replace: see play_ready.
+launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, buf: []u8, replace: bool) -> (ok: bool, message: string, ask: bool) {
+	if found.source == .None do return false, fmt.bprintf(buf, "no engine to play"), false
 	place := quake.Play_Place{
 		game_dir = game_dir,
 		home     = os.get_env("HOME", context.temp_allocator),
@@ -151,8 +170,12 @@ launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, bu
 		flatpak  = engine_flatpak_id(found) if found.source == .Flatpak else "",
 		windows  = ODIN_OS == .Windows,
 	}
+	question, wait := play_ready(place, game, bsp_path, replace)
+	if question do return false, "", true
+	if wait != "" do return false, fmt.bprintf(buf, "not started: %s", wait), false
 	setup, ready, why := quake.play_setup(game, bsp_path, place)
-	if !ready do return false, fmt.bprintf(buf, "%s", why)
+	pakdin_take_back()
+	if !ready do return false, fmt.bprintf(buf, "%s", why), false
 	cmd := make([dynamic]string, context.temp_allocator)
 	if found.source == .Flatpak {
 		append(&cmd, "flatpak", "run", engine_flatpak_id(found))
@@ -162,10 +185,10 @@ launch_engine :: proc(found: ^Engine_Found, game, bsp_path, game_dir: string, bu
 	append(&cmd, ..setup.args)
 	child, err := os.process_start(os.Process_Desc{command = cmd[:]})
 	if err != nil {
-		return false, fmt.bprintf(buf, "could not start %s: %v", cmd[0], err)
+		return false, fmt.bprintf(buf, "could not start %s: %v", cmd[0], err), false
 	}
 	track_engine_process(child)
-	return true, fmt.bprintf(buf, "Playing: level copied to %s", setup.copied_to)
+	return true, fmt.bprintf(buf, "Playing: level copied to %s", setup.copied_to), false
 }
 
 track_engine_process :: proc(p: os.Process) {
