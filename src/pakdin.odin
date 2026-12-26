@@ -3,7 +3,11 @@
 // all they do are src/pakview, a copy from Pakdin itself (tools/take-pakview.sh); here is only their window.
 package main
 
+import "core:fmt"
+import "core:os"
+import "core:path/filepath"
 import "core:strings"
+import "src:games"
 import "src:pakview"
 import "src:platform"
 import "src:ui"
@@ -34,6 +38,13 @@ Pakdin_Window :: struct {
 }
 pakdin: Pakdin_Window
 
+// The map that was asked for in the Pakdin window, for perform_open_level.
+level_to_open: struct {
+	path:     string,     // "x.pk3:maps/y.bsp"
+	dir:      string,     // the package's folder
+	packages: []string,   // that are open there, those that win first
+}
+
 // Closed while a thread was still reading: freed when that is over.
 @(private = "file")
 pakdin_left: [dynamic]^Pakdin_State
@@ -58,7 +69,7 @@ pakdin_show :: proc() -> bool {
 pakdin_begin :: proc() {
 	pakdin = {open = true, now = new(Pakdin_State), look = ui.current_palette()}
 	pakview.init(&pakdin.state)
-	pakdin.view.s, pakdin.view.again = &pakdin.state, true
+	pakdin.view.s, pakdin.view.again, pakdin.view.takes_maps = &pakdin.state, true, true
 }
 
 pakdin_close :: proc() {
@@ -84,6 +95,60 @@ pakdin_free_left :: proc() {
 		delete(pakdin_left)
 		pakdin_left = nil
 	}
+}
+
+// The PK3 that the export of a Quake III or OpenArena level writes beside its .bsp.
+level_package :: proc(bsp_path: string) -> string {
+	return strings.concatenate({strings.trim_suffix(bsp_path, ".bsp"), ".pk3"}, context.temp_allocator)
+}
+
+// An export is about to write this file: the Pakdin window lets go of it until pakdin_take_back. Returns why not.
+pakdin_let_go :: proc(path: string) -> string {
+	return pakview.let_go(&pakdin.work, &pakdin.view, path) if pakdin.open else ""
+}
+
+pakdin_take_back :: proc() {
+	if !pakdin.open do return
+	if why := pakview.take_back(&pakdin.view); why != "" do pakview.report(&pakdin.view, why)
+}
+
+// Show an exported level's package with its map chosen. When nothing is open yet the game's own packages go below
+// it, if their folder is known: what is in them isn't missing.
+pakdin_show_level :: proc(bsp_path, game: string) {
+	if !pakdin_show() do return
+	s := &pakdin.state
+	if at := games.index_of(game); len(s.packs) == 0 && at >= 0 && games.folder_of(at) != "" {
+		for sub in ([2]string{"baseoa" if game == "oa" else "baseq3", ""}) {
+			dir, _ := filepath.join({games.folder_of(at), sub}, context.temp_allocator)
+			files, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
+			for f in files do if pakview.game_name(f.name) do pakview.open(s, f.fullpath)
+			if len(s.packs) > 0 do break
+		}
+	}
+	path, _ := os.get_absolute_path(level_package(bsp_path), context.temp_allocator)
+	why := pakview.open(s, path)
+	map_name := strings.to_lower(fmt.tprintf("maps/%s", filepath.base(bsp_path)), context.temp_allocator)
+	for p in s.packs do if p.path == path do for m, i in p.members do if m.key == map_name do pakview.reveal(s, {kind = .File, pack = p, member = i, name = m.key})
+	pakview.report(&pakdin.view, why)
+}
+
+// The chosen map goes into the scene: the main loop asks about unsaved work first.
+@(private = "file")
+pakdin_open_map :: proc() {
+	s := &pakdin.state
+	if s.chosen.kind != .File do return
+	p := s.chosen.pack
+	l := &level_to_open
+	delete(l.path)
+	delete(l.dir)
+	for path in l.packages do delete(path)
+	delete(l.packages)
+	l.path = strings.concatenate({p.path, ":", p.members[s.chosen.member].on_disk})
+	l.dir = strings.clone(filepath.dir(p.path))
+	list := make([dynamic]string)
+	#reverse for q in s.packs do if q.format == .PK3 do append(&list, strings.clone(q.path))
+	l.packages = list[:]
+	want_file_action = .Level
 }
 
 pakdin_typing :: proc() -> bool { return pakdin.view.c.focus_id != 0 }
@@ -123,7 +188,7 @@ pakdin_frame :: proc() {
 	if redraw || v.again do pakdin_draw()
 	if v.play {
 		v.play = false
-		pakview.report(v, "Sounds can't be played here yet. Pakdin itself plays them.")
+		pakview.report(v, "Sounds can't be played in this window yet.")
 	}
 	pakdin_wants()
 	if pakdin.open && pakdin.quitting && !pakview.quitting(v) do pakdin.quitting = false   // Cancel: OdinRay stays open too
@@ -173,6 +238,9 @@ pakdin_wants :: proc() {
 	case .None: return
 	case .Quit:
 		pakdin_close()
+		return
+	case .Open_Map:
+		pakdin_open_map()
 		return
 	case .Save:
 		pakview.answer(v, .Save, nil)

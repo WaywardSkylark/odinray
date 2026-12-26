@@ -41,6 +41,8 @@ The Quake games need the level compilers. They come with the Windows download. F
   you go on working. **Cancel** stops it. It only replaces files odinray made.
 - **Play** copies the level to where the game reads it and starts the game: Quakespasm, Yamagi Quake II, ioquake3
   or OpenArena. **Engine...** picks another program. Play and Game! are for the Quake games only.
+- **Pakdin** opens the exported package of a Quake III or OpenArena level and shows what is missing in it: see
+  [Pakdin](pakdin.md).
 - **Light with odinray** (Quake III Arena and OpenArena) lights the level with odinray's own raytracer: soft
   shadows, sky, glowing materials and one bounce. It takes longer, and looks like odinray's own picture.
 - **Pattern per shape** starts each pattern at the middle of its shape. Without it, patterns run on from wall to

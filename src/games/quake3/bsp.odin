@@ -199,8 +199,9 @@ q3_shader_surface_flags :: proc(shader_data: []u8, index: int) -> u32 {
 
 // Read a Quake III BSP46 file into game-agnostic imported-level data. When game_dir is set,
 // shader textures are looked up as loose files and PK3 entries there; otherwise textures keep
-// their deterministic flat fallback colours. On failure message is owned by the caller.
-read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Imported_Level, ok: bool, message: string) {
+// their deterministic flat fallback colours. The PK3 files in packages come before those, the first one first.
+// On failure message is owned by the caller.
+read_bsp_level :: proc(data: []u8, game_dir: string = "", packages: []string = nil) -> (out: levels.Imported_Level, ok: bool, message: string) {
 	version, lumps, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION {
 		return out, false, fmt.aprintf("not a Quake III BSP (IBSP version 46)")
@@ -352,9 +353,9 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "") -> (out: levels.Import
 			break
 		}
 	}
-	if strings.trim_space(game_dir) != "" {
+	if strings.trim_space(game_dir) != "" || len(packages) > 0 {
 		resolver: Q3_Texture_Resolver
-		q3_resolver_init(&resolver, game_dir)
+		q3_resolver_init(&resolver, game_dir, packages)
 		defer q3_resolver_destroy(&resolver)
 		for &tex in out.textures {
 			resolved := q3_resolver_resolve(&resolver, tex.name)

@@ -8,7 +8,7 @@ import "src:games/quake3"
 import "src:games/quake2"
 import "src:games/quake"
 
-File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds, Colours }
+File_Action :: enum { None, New, Open, Save, Save_As, Import, Sounds, Colours, Level }   // Level: level_to_open
 
 // Which platform dialog a queued result belongs to. The platform reports only the broad kind,
 // so the main loop remembers what it asked for.
@@ -31,12 +31,13 @@ Dialog_Request :: enum {
 }
 
 // What to do after a save succeeds, when the save started from an unsaved-changes prompt.
-After_Save :: enum { None, Quit, New, Open }
+After_Save :: enum { None, Quit, New, Open, Level }
 
 File_Outcome_Kind :: enum {
 	None,
 	Cancelled,
 	New_Scene,
+	Open_Level,
 	Load_Scene,
 	Save_To,
 	Import_Model,
@@ -144,6 +145,9 @@ plan_file_action :: proc(action: File_Action, current_path: string, dirty: bool,
 		} else {
 			plan.dialog = .Open_Scene
 		}
+	case .Level:
+		if dirty do plan.needs_confirm = true
+		else do plan.immediate = File_Outcome{kind = .Open_Level}
 	case .Save:
 		if current_path != "" {
 			plan.immediate = File_Outcome{kind = .Save_To, path = current_path}

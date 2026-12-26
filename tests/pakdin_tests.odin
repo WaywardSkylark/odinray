@@ -14,7 +14,10 @@ import "core:testing"
 import "core:time"
 import app "src:."
 import "src:pakview"
+import "src:games/quake3"
 import "src:platform"
+import "src:scene"
+import "src:unsaved"
 
 @(private = "file")
 FAN :: "textures/tower/fan.tga"
@@ -123,4 +126,115 @@ pakview_is_an_unchanged_copy :: proc(t: ^testing.T) {
 		for f in all do if strings.has_suffix(f.name, ".odin") do files += 1
 	}
 	testing.expect_value(t, seen, files)
+}
+
+// A map of one brush, two triangles, their shader and a player start.
+@(private = "file")
+little_map :: proc() -> []byte {
+	entities := "{\n\"classname\" \"worldspawn\"\n}\n{\n\"classname\" \"info_player_deathmatch\"\n\"origin\" \"0 0 32\"\n}\n\x00"
+	sizes := [17]int{len(entities), 72, 16, 36, 48, 0, 0, 40, 12, 6 * 8, 4 * 44, 6 * 4, 0, 104, 0, 0, 0}
+	n := 8 + 17 * 8
+	for s in sizes do n += (s + 3) / 4 * 4
+	out := make([]byte, n, context.temp_allocator)
+	put :: proc(b: []byte, at: int, v: $T) { v := v; copy(b[at:], (cast([^]byte)&v)[:size_of(T)]) }
+	copy(out, "IBSP")
+	put(out, 4, i32(46))
+	starts: [17]int
+	at := 8 + 17 * 8
+	for s, i in sizes {
+		starts[i] = at
+		put(out, 8 + i * 8, i32(at))
+		put(out, 12 + i * 8, i32(s))
+		at += (s + 3) / 4 * 4
+	}
+	copy(out[starts[0]:], entities)
+	copy(out[starts[1]:], FAN[:len(FAN) - 4])
+	put(out, starts[2] + 8, f32(1))
+	put(out, starts[3] + 4, [2]i32{-1, -1})
+	put(out, starts[4], [2]i32{-1, -1})
+	put(out, starts[7] + 28, i32(1))   // the world has one surface and one brush
+	put(out, starts[7] + 36, i32(1))
+	put(out, starts[8] + 4, i32(6))
+	for corner, i in ([4][2]f32{{0, 0}, {64, 0}, {64, 64}, {0, 64}}) {
+		put(out, starts[10] + i * 44, [3]f32{corner.x, corner.y, 0})
+		put(out, starts[10] + i * 44 + 28, [3]f32{0, 0, 1})
+	}
+	for v, i in ([6]i32{0, 1, 2, 0, 2, 3}) do put(out, starts[11] + i * 4, v)
+	s := starts[13]
+	put(out, s + 4, i32(-1))
+	put(out, s + 8, i32(1))
+	put(out, s + 16, i32(4))
+	put(out, s + 24, i32(6))
+	put(out, s + 28, i32(-3))
+	return out
+}
+
+@(test)
+pakdin_level_goes_both_ways :: proc(t: ^testing.T) {
+	context.allocator = runtime.heap_allocator()
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	dir := test_temp_path(t, "pakdin_level")
+	_ = os.make_directory_all(dir)
+	defer os.remove_all(dir)
+	bsp, _ := filepath.join({dir, "Hall.bsp"}, context.temp_allocator)
+	path := app.level_package(bsp)
+	picture: [18 + 4 * 4 * 3]byte
+	picture[2], picture[12], picture[14], picture[16] = 2, 4, 4, 24
+	export :: proc(t: ^testing.T, path: string, entries: []quake3.Zip_Entry) {
+		ok, why := quake3.write_pk3(path, entries)
+		testing.expect(t, ok, why)
+	}
+	export(t, path, {{"maps/Hall.bsp", little_map()}})
+
+	// Out of the scene: the new package with its map chosen.
+	app.pakdin_begin()
+	defer app.pakdin_close()
+	app.pakdin_show_level(bsp, "q3")
+	rest(t)
+	s := &app.pakdin.state
+	testing.expect(t, len(s.packs) == 1 && s.chosen.kind == .File && s.chosen.name == "maps/hall.bsp", "the map is chosen")
+	testing.expect(t, s.counts[.Missing] == 1 && s.counts[.Damaged] == 0)
+
+	// Exported again, now with the picture: refused while there are changes, else the window shows the new file.
+	testing.expect_value(t, pakview.add_bytes(s, s.packs[0], "a.txt", {65}), "")
+	testing.expect(t, strings.contains(app.pakdin_let_go(path), "not saved"), "unsaved changes stop the export")
+	testing.expect(t, pakview.undo(s))
+	testing.expect_value(t, app.pakdin_let_go(path), "")
+	export(t, path, {{"maps/Hall.bsp", little_map()}, {FAN, picture[:]}})
+	app.pakdin_take_back()
+	rest(t)
+	testing.expect(t, len(s.packs[0].members) == 2 && s.counts[.Missing] == 0, "read anew")
+
+	// Into the scene. The question about unsaved work is the main loop's, by the plan of the action.
+	app.pakdin_show_level(bsp, "q3")
+	app.pakdin.view.want = .Open_Map
+	rest(t)
+	testing.expect_value(t, app.want_file_action, app.File_Action.Level)
+	app.want_file_action = .None
+	testing.expect(t, app.plan_file_action(.Level, "", true, nil).needs_confirm)
+	testing.expect_value(t, app.plan_file_action(.Level, "", false, nil).immediate.kind, app.File_Outcome_Kind.Open_Level)
+	sc := scene.default_scene()
+	defer scene.destroy(&sc)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	mark: unsaved.Mark
+	selected: scene.Node_ID
+	buf: [300]u8
+	ok, message := app.perform_open_level(&sc, &h, &mark, &selected, buf[:])
+	testing.expect(t, ok, message)
+	starts, pictures := 0, 0
+	for n in sc.nodes do if _, is_start := n.kind.(scene.Player_Start); is_start && !n.hidden do starts += 1
+	for m in sc.meshes do for image in m.group_images do if image != "" do pictures += 1
+	testing.expect(t, starts == 1 && pictures == 1, "the level with the package's picture")
+	testing.expect(t, !unsaved.is_dirty(&sc, &h, &mark), "nothing to save yet")
+	testing.expect_value(t, sc.level.game, app.GAME_Q3)
+
+	// A damaged map leaves the scene alone.
+	export(t, path, {{"maps/Hall.bsp", {1, 2, 3}}})
+	count := len(sc.nodes)
+	ok, message = app.perform_open_level(&sc, &h, &mark, &selected, buf[:])
+	testing.expect(t, !ok && message != "" && len(sc.nodes) == count, "still the level from before")
 }

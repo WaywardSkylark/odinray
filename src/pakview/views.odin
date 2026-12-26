@@ -33,6 +33,7 @@ Want :: enum {
 	One_File,                     // the contents for a file: v.ends has the endings that fit
 	Take_Out,                     // a folder to copy to
 	New_Package,                  // a place and name for it
+	Open_Map,                     // the chosen map is to be shown by the program itself: only with View.takes_maps
 	Save,                         // nothing to ask: show the frame, then call answer
 	Quit,                         // nothing to ask: the window can go
 }
@@ -48,6 +49,7 @@ View :: struct {
 	play:    bool,        // the preview's sound shall be heard. The owner of the sound card turns it off at its end
 	played:  f32,         // seconds of it, told by that owner
 	look:    Look_At,
+	takes_maps: bool,     // the program can show a map in its own scene: there is a button for it
 
 	// Not for callers.
 	message:     [400]u8,
@@ -89,7 +91,7 @@ bright :: proc(c: u32) -> bool { return (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6
 @(private) RIGHT :: 203
 @(private) ROW :: 13
 
-@(private) ID :: enum int { None, Open, Open_Menu, Add, Add_Menu, Take, Undo, Save, Show, Keys, Search, Clear, Only, Fix = 20, Replace, Rename, Delete, Name, Name_Ok, Name_No, Play, Box = 40 }
+@(private) ID :: enum int { None, Open, Open_Menu, Add, Add_Menu, Take, Undo, Save, Show, Keys, Search, Clear, Only, Fix = 20, Replace, Rename, Delete, Name, Name_Ok, Name_No, Play, Scene, Box = 40 }
 
 // The program's own colours. OdinRay keeps its look, so there this is not called.
 dark :: proc() {
@@ -600,6 +602,16 @@ draw_middle :: proc(v: ^View, all: ui.Rect) {
 		if p != nil && len(p.shape.paint) > 0 do facts = fmt.tprintf("%s, %s", plural(len(p.shape.paint), "triangle", "triangles"), plural(p.shape.frames, "frame", "frames"))
 		if m.hidden do facts = fmt.tprintf("%s, hidden by %s", facts, hidden_by(s, m.key))
 		text(c, r, x, y, fit(facts, wide))
+		if v.takes_maps && strings.has_suffix(m.key, ".bsp") {
+			box.h -= 34
+			v.preview_box.y = box.h - 4
+			open_map := main_button(c, .Scene, {x, box.y + box.h + 5, 130, 16}, "Open in the scene")
+			text(c, r, x, box.y + box.h + 24, "It comes as plain shapes only.", ui.COLORS.dim)
+			if open_map {
+				if len(list) > 0 do tell(v, "Save first: the scene reads the packages from the disk.", true)
+				else do v.want = .Open_Map
+			}
+		}
 		draw_preview(v, box, p, trouble(ref.pack, ref.member))
 		change_buttons(v, buttons, true)
 	}

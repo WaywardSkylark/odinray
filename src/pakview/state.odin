@@ -73,6 +73,8 @@ Pack :: struct {
 	archive: pak.Archive,
 	damage:  map[int]string,  // by place in the file on disk
 	verified: bool,
+	away:     bool,           // see let_go
+	was_locked: string,
 	order:   [dynamic]Item,   // the files by folder and name, and the missing ones
 	names:   mem.Dynamic_Arena,
 }
@@ -270,7 +272,6 @@ has_end :: proc(name, end: string) -> bool {
 }
 
 // pak0 to pak8, as the game and Team Arena name theirs.
-@(private)
 game_name :: proc(name: string) -> bool {
 	return len(name) == 8 && strings.equal_fold(name[:3], "pak") && '0' <= name[3] && name[3] <= '8' && (has_end(name, ".pk3") || has_end(name, ".pak"))
 }

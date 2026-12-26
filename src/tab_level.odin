@@ -139,15 +139,21 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)
 	if hint_full != "" do ui.tooltip(c, X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H, hint_full)
 
-	half := (W - 2) / 2
+	play_w, pakdin_w :: 36, 44
 	can_play := job_state == .Done && !game_is_unreal(level.game)
-	if ui.button(c, 214, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, "Play", nil, can_play) {
+	if ui.button(c, 214, X, panellayout.LEVEL_PLAY_Y, play_w, panellayout.LEVEL_PLAY_H, "Play", nil, can_play) {
 		want_play = true
 	}
 	play_tip := "An Unreal map is built and played from UnrealEd" if game_is_unreal(level.game) else "Start an installed engine on the exported level"
-	ui.tooltip(c, X, panellayout.LEVEL_PLAY_Y, half, panellayout.LEVEL_PLAY_H, play_tip)
-	engine_x := X + half + 2
-	engine_w := W - half - 2
+	ui.tooltip(c, X, panellayout.LEVEL_PLAY_Y, play_w, panellayout.LEVEL_PLAY_H, play_tip)
+	pakdin_x := X + play_w + 2
+	if ui.button(c, 209, pakdin_x, panellayout.LEVEL_PLAY_Y, pakdin_w, panellayout.LEVEL_PLAY_H, "Pakdin", nil, job_state == .Done && q3_family) {
+		pakdin_show_level(export_job_out_path_copy(&export_job, detail_buf[:]), game_code_for_index(level.game))
+	}
+	pakdin_tip := "Look into the exported package, and see what is missing in it" if q3_family else "Only Quake III and OpenArena levels are exported as a package"
+	ui.tooltip(c, pakdin_x, panellayout.LEVEL_PLAY_Y, pakdin_w, panellayout.LEVEL_PLAY_H, pakdin_tip)
+	engine_x := pakdin_x + pakdin_w + 2
+	engine_w := X + W - engine_x
 	if ui.button(c, 215, engine_x, panellayout.LEVEL_PLAY_Y, engine_w, panellayout.LEVEL_PLAY_H, "Engine...") {
 		request_file_dialog(.Engine_Path, "")
 	}

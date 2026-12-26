@@ -687,6 +687,29 @@ perform_open_scene :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	return true, lmsg
 }
 
+// Show the level of level_to_open in place of the scene, as a new scene without a file. One that can't be read
+// leaves the scene as it is. Returns what to tell the user.
+perform_open_level :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID, buf: []u8) -> (ok: bool, message: string) {
+	loaded := scene.default_scene()
+	clear_starter_scene(&loaded, nil)
+	name := filepath.base(level_to_open.path)
+	if _, why := import_level_file(&loaded, nil, level_to_open.path, level_to_open.dir, level_to_open.packages); why != "" {
+		defer delete(why)
+		scene.destroy(&loaded)
+		return false, fmt.bprintf(buf, "could not open %s: %s", name, why)
+	}
+	view_from_player_start(&loaded)
+	// The next export is for the game it came from. A .pak can be of Quake or Quake II: that stays with the user.
+	archive, _, _ := split_archive_path(level_to_open.path)
+	loaded.level.game = s.level.game
+	if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pk3") && s.level.game != GAME_OA do loaded.level.game = GAME_Q3
+	perform_new_scene(s, history, mark, selected)
+	scene.destroy(s)
+	s^ = loaded
+	unsaved.mark_clean(s, history, mark)
+	return true, fmt.bprintf(buf, "opened %s as plain shapes: what it was made from is only in its .odinray file", name)
+}
+
 // Open a copy a crash left, as unsaved work on the scene it was made from.
 perform_recover :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsaved.Mark, selected: ^scene.Node_ID, st: ^autosave.State, left: ^autosave.Left) -> (ok: bool, message: string) {
 	ok, message = perform_open_scene(s, history, mark, selected, left.path)
@@ -808,7 +831,7 @@ read_archive_entry :: proc(archive, entry: string) -> ([]u8, bool) {
 }
 
 @(private)
-import_level_data :: proc(s: ^scene.Scene, history: ^scene.History, data: []u8, game_dir: string) -> (scene.Node_ID, string) {
+import_level_data :: proc(s: ^scene.Scene, history: ^scene.History, data: []u8, game_dir: string, packages: []string = nil) -> (scene.Node_ID, string) {
 	imp: levels.Imported_Level
 	ok := false
 	message := ""
@@ -818,7 +841,7 @@ import_level_data :: proc(s: ^scene.Scene, history: ^scene.History, data: []u8, 
 		case quake2.BSP_VERSION:
 			imp, ok, message = quake2.read_bsp_level(data, game_dir)
 		case quake3.BSP_VERSION:
-			imp, ok, message = quake3.read_bsp_level(data, game_dir)
+			imp, ok, message = quake3.read_bsp_level(data, game_dir, packages)
 		case:
 			return 0, fmt.aprintf("unsupported IBSP version %d", version)
 		}
@@ -870,16 +893,16 @@ import_unreal_map :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 // start nodes. An archive path (archive.pak:maps/x.bsp or archive.pk3:maps/x.bsp) reads the
 // entry through the existing PAK/PK3 readers first. Returns the first added node, or 0 and an
 // owned message.
-import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string) -> (scene.Node_ID, string) {
+import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string, packages: []string = nil) -> (scene.Node_ID, string) {
 	if archive, entry, is_archive := split_archive_path(path); is_archive {
 		data, aok := read_archive_entry(archive, entry)
 		if !aok do return 0, fmt.aprintf("could not read %s from archive %s", entry, archive)
 		defer delete(data)
-		return import_level_data(s, history, data, game_dir)
+		return import_level_data(s, history, data, game_dir, packages)
 	}
 	data, rerr := os.read_entire_file(path, context.temp_allocator)
 	if rerr != nil do return 0, fmt.aprintf("could not read %s", path)
-	return import_level_data(s, history, data, game_dir)
+	return import_level_data(s, history, data, game_dir, packages)
 }
 
 // Remove the starter scene's ground and ball when nothing has been done to them yet. With history,
@@ -1160,13 +1183,14 @@ Quit_Choice :: enum { None, Save, Discard, Cancel }
 
 // Which prompt is open: unsaved changes on closing, starting a new scene or opening one, or at the
 // start the offer of a copy a crash left.
-Confirm_Kind :: enum { None, Quit, New, Open, Recover }
+Confirm_Kind :: enum { None, Quit, New, Open, Level, Recover }
 
 confirm_title :: proc(kind: Confirm_Kind) -> string {
 	switch kind {
 	case .Quit: return "Save changes before closing?"
 	case .New:  return "Save changes before starting a new scene?"
 	case .Open: return "Save changes before opening another scene?"
+	case .Level: return "Save changes before opening the level?"
 	case .Recover:
 	case .None:
 	}
@@ -1989,6 +2013,7 @@ main :: proc() {
 			changed = true
 			redraw_next = true
 			status_at = {}
+			if job_state_now != .Running do pakdin_take_back()
 			if sound_name, play := export_state_sound(job_state_now); play do sound.play(sound_name)
 			// The drawer is too narrow for the reason: the status line shows it whole.
 			if job_state_now == .Failed {
@@ -2014,7 +2039,7 @@ main :: proc() {
 			outcome_buf: [PATH_CAP]u8
 			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
 			switch outcome.kind {
-			case .None, .Toggle_Sounds, .Next_Palette:
+			case .None, .Toggle_Sounds, .Next_Palette, .Open_Level:
 			case .Path_Too_Long:
 				pending_after_save = .None
 				notice = fmt.bprintf(notice_buf[:], "path too long (over %d characters): pick a shorter one", PATH_CAP - len(".odinray") - 1)
@@ -2072,6 +2097,11 @@ main :: proc() {
 					case .New:
 						perform_new_scene(&s, &history, &save_mark, &selected)
 						notice = "new scene"
+						redraw_next = true
+					case .Level:
+						opened: bool
+						opened, notice = perform_open_level(&s, &history, &save_mark, &selected, notice_buf[:])
+						if !opened do sound.play(.Error)
 						redraw_next = true
 					case .Open:
 						if !request_file_dialog(.Open_Scene, "") {
@@ -2216,12 +2246,17 @@ main :: proc() {
 			else if input.save_scene do desired_action = .Save
 			else if input.save_scene_as do desired_action = .Save_As
 		}
+		if desired_action == .Level do platform.raise(&win)   // it was asked for in the Pakdin window
 		if desired_action != .None && confirm_kind == .None {
 			plan_buf: [200]u8
 			dirty_now := unsaved.is_dirty(&s, &history, &save_mark)
 			plan := plan_file_action(desired_action, string(path_buf[:path_len]), dirty_now, plan_buf[:])
 			if plan.needs_confirm {
-				confirm_kind = .New if desired_action == .New else .Open
+				#partial switch desired_action {
+				case .New:   confirm_kind = .New
+				case .Level: confirm_kind = .Level
+				case:        confirm_kind = .Open
+				}
 				panel.focus_id = 0
 				name_editing = false
 				quit_ctx.active = 0
@@ -2234,6 +2269,14 @@ main :: proc() {
 					changed = true
 					status_at = {}
 				}
+			} else if plan.immediate.kind == .Open_Level {
+				opened: bool
+				opened, notice = perform_open_level(&s, &history, &save_mark, &selected, notice_buf[:])
+				notice_until = time.time_add(time.now(), 8 * time.Second)
+				if !opened do sound.play(.Error)
+				changed = true
+				redraw_next = true
+				status_at = {}
 			} else if plan.immediate.kind == .New_Scene {
 				perform_new_scene(&s, &history, &save_mark, &selected)
 				notice = "new scene"
@@ -2258,6 +2301,11 @@ main :: proc() {
 					case .New:
 						perform_new_scene(&s, &history, &save_mark, &selected)
 						notice = "new scene"
+						redraw_next = true
+					case .Level:
+						opened: bool
+						opened, notice = perform_open_level(&s, &history, &save_mark, &selected, notice_buf[:])
+						if !opened do sound.play(.Error)
 						redraw_next = true
 					case .Open:
 						if !request_file_dialog(.Open_Scene, "") {
@@ -2352,7 +2400,12 @@ main :: proc() {
 					notice = fmt.bprintf(notice_buf[:], "%s", out_why)
 					notice_until = time.time_add(time.now(), 8 * time.Second)
 					sound.play(.Error)
+				} else if why := pakdin_let_go(level_package(out_path)) if game == "q3" || game == "oa" else ""; why != "" {
+					notice = fmt.bprintf(notice_buf[:], "nothing is exported: %s", why)
+					notice_until = time.time_add(time.now(), 8 * time.Second)
+					sound.play(.Error)
 				} else if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
+					pakdin_take_back()
 					notice = "an export is already running"
 					notice_until = time.time_add(time.now(), 3 * time.Second)
 					sound.play(.Error)
@@ -3290,6 +3343,7 @@ main :: proc() {
 					case .Quit: after = .Quit
 					case .New:  after = .New
 					case .Open: after = .Open
+					case .Level: after = .Level
 					case .None, .Recover:
 					}
 					if path_len == 0 {
@@ -3317,6 +3371,10 @@ main :: proc() {
 							case .New:
 								perform_new_scene(&s, &history, &save_mark, &selected)
 								redraw_next = true
+							case .Level:
+								opened: bool
+								opened, notice = perform_open_level(&s, &history, &save_mark, &selected, notice_buf[:])
+								if !opened do sound.play(.Error)
 							case .Open:
 								if !request_file_dialog(.Open_Scene, "") {
 									notice = "could not open the file dialog"
@@ -3334,6 +3392,13 @@ main :: proc() {
 						quit_after = true
 					case .New:
 						perform_new_scene(&s, &history, &save_mark, &selected)
+						redraw_next = true
+						status_at = {}
+					case .Level:
+						opened: bool
+						opened, notice = perform_open_level(&s, &history, &save_mark, &selected, notice_buf[:])
+						notice_until = time.time_add(time.now(), 8 * time.Second)
+						if !opened do sound.play(.Error)
 						redraw_next = true
 						status_at = {}
 					case .Open:

@@ -82,10 +82,11 @@ q3_resolver_add_root :: proc(r: ^Q3_Texture_Resolver, root: string) {
 }
 
 @(private="package")
-q3_resolver_init :: proc(r: ^Q3_Texture_Resolver, game_dir: string) {
+q3_resolver_init :: proc(r: ^Q3_Texture_Resolver, game_dir: string, packages: []string = nil) {
 	r.roots.allocator = context.allocator
 	r.pk3s.allocator = context.allocator
 	r.indices = make(map[string]^Zip_Index, context.allocator)
+	for p in packages do append(&r.pk3s, strings.clone(p, context.allocator))
 	q3_resolver_add_root(r, game_dir)
 	for sub in ([2]string{"baseq3", "baseoa"}) {
 		joined, jerr := filepath.join({game_dir, sub}, context.temp_allocator)

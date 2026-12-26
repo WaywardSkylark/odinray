@@ -2,6 +2,8 @@
 // Checks and previews on threads of their own, so that whoever shows the views never waits for them.
 package pakview
 
+import "base:runtime"
+import "core:os"
 import "core:thread"
 
 // The state's allocator has to be one for many threads, as the default is.
@@ -67,6 +69,49 @@ work_stop :: proc(w: ^Work, v: ^View) {
 		thread.join(w.previewer)
 		end_preview(w, v)
 	}
+}
+
+// Someone else is about to write this package: closes the file until take_back. Waits for what is at work. Refused when
+// the package has changes that are not saved. "" also when it is not open.
+let_go :: proc(w: ^Work, v: ^View, path: string) -> string {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	s := v.s
+	context.allocator = s.allocator
+	full, _ := os.get_absolute_path(path, context.temp_allocator)
+	p := find_pack(s, full)
+	if p == nil || p.away do return ""
+	for c in changes(s, context.temp_allocator) do if c.pack == p do return say(s, "%s has changes in the Pakdin window that are not saved", p.label)
+	work_stop(w, v)
+	#reverse for step, i in s.steps do if step.pack == p do ordered_remove(&s.steps, i)
+	unload(p)
+	p.away, p.was_locked, p.locked = true, p.locked, "it is being written"
+	drop_result(s)
+	refresh(s)
+	v.again = true
+	return ""
+}
+
+// Reads the packages that were let go again, as they are now.
+take_back :: proc(v: ^View) -> (why: string) {
+	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
+	s := v.s
+	context.allocator = s.allocator
+	some := false
+	for p in s.packs do if p.away {
+		some = true
+		p.away, p.locked = false, p.was_locked
+		if bad := load(p); bad != "" {
+			p.locked = "it can't be read any more"
+			why = say(s, "%s can't be opened: %s", p.label, bad)
+		}
+	}
+	if !some do return
+	// The same place can hold another file now.
+	preview_free(v.preview)
+	v.preview = nil
+	refresh(s)
+	v.again = true
+	return
 }
 
 @(private)

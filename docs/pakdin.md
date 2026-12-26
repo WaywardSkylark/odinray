@@ -4,7 +4,7 @@
 
 **Pakdin**, in the top row, opens a window of its own for game packages: the pk3 files of Quake III and OpenArena, and
 the pak files of Quake and Quake II. It shows what is in them, which files are missing and who asks for them, and it
-mends them. Pakdin is also a program of its own; this window is the same thing beside your scene.
+mends them.
 
 ![The Pakdin window with a missing picture](pakdin.png)
 
@@ -19,10 +19,22 @@ mends them. Pakdin is also a program of its own; this window is the same thing b
 
 The game's own packages are read only. A change to one of their files goes into a package of yours.
 
+## Levels, both ways
+
+**From the scene into a package.** After an export for Quake III or OpenArena, press **Pakdin** beside **Play** in the
+[Level drawer](levels.md). The new package opens with its map chosen. The game's own packages open too if odinray knows
+the game's folder. Export again as often as you like: the window shows the new file by itself. An export writes the
+whole package anew, so files you put into it by hand are gone afterwards; better keep them in a package of their own.
+While the package has changes you haven't saved, nothing is exported.
+
+**From a package into the scene.** Choose a map and press **Open in the scene**. odinray asks about unsaved work, then
+the level takes the scene's place, with the pictures from the packages that are open. It comes as plain shapes: the
+objects it was made from are only in its .odinray file. Save changes in the packages first.
+
 ## Good to know
 
 - Ctrl+Z, Ctrl+S and Ctrl+O count for the window that has the keyboard. The scene's undo and the packages' undo have
   nothing to do with each other.
 - When you close odinray, it asks about package changes that are not saved too.
 - **Keys** in the window lists its keys.
-- Sounds can't be played here yet, and Ogg sounds can't be opened. Pakdin itself does both.
+- Sounds can't be played in this window yet, and Ogg sounds can't be opened.
