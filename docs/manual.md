@@ -8,6 +8,7 @@ This page gets you started and describes the window and the keys. The rest is on
 | [Looks and light](looks.md) | materials, pictures, painting, sun, sky, lamps and rendering |
 | [Texture suite](textures.md) | textures made of layers, atlases and Quake III shaders |
 | [Shape nodes](nodes.md) | shapes made from connected nodes, with sliders, formulas and random values |
+| [Pakdin](pakdin.md) | game packages: what is in them, what is missing, and mending them |
 | [Library and importing](library.md) | your own files, the games you own, opening models and maps |
 | [Making a level](levels.md) | the Level drawer, and levels for the Quake games and OpenArena |
 | [Unreal maps](unreal.md) | levels for Unreal Tournament (UT99) and UT2004 |
@@ -43,8 +44,8 @@ over it; `off` turns that off.
 right. Click the tool that is already on to fold the drawer away, and any tool to open it again.
 While you edit a shape's points only Shape can be used.
 
-**Nodes** and **Textures**, beside the tools, open windows of their own: [Shape nodes](nodes.md) and the
-[Texture suite](textures.md).
+**Nodes**, **Textures** and **Pakdin**, beside the tools, open windows of their own: [Shape nodes](nodes.md), the
+[Texture suite](textures.md) and [Pakdin](pakdin.md) for game packages.
 
 **Stamps**, at the foot of the drawer: shapes in Add, materials and paint colours in Surface, quality in
 Render.

@@ -131,11 +131,12 @@ suite_poll :: proc(win: ^platform.Window, s: ^scene.Scene, typing: bool) -> plat
 	win.typing = typing
 	suite.win.typing = suite.open && suitewindow.typing(suite.state)
 	nodes.win.typing = nodes.open && shapewindow.typing(nodes.state)
-	inputs: [3]platform.Input
-	platform.poll_all({win, &suite.win, &nodes.win}, inputs[:])
-	suite.input, nodes.input = inputs[1], inputs[2]
+	pakdin.win.typing = pakdin.open && pakdin_typing()
+	inputs: [4]platform.Input
+	platform.poll_all({win, &suite.win, &nodes.win, &pakdin.win}, inputs[:])
+	suite.input, nodes.input, pakdin.input = inputs[1], inputs[2], inputs[3]
 	raw := inputs[0]
-	if suite.quit_main || nodes.quit_main do raw.quit, suite.quit_main, nodes.quit_main = true, false, false
+	if suite.quit_main || nodes.quit_main || pakdin.quit_main do raw.quit, suite.quit_main, nodes.quit_main, pakdin.quit_main = true, false, false, false
 	if raw.quit && suite.open && suite_unsaved(s) {   // its question comes first
 		raw.quit = false
 		suite_drop_dialog()
@@ -147,6 +148,11 @@ suite_poll :: proc(win: ^platform.Window, s: ^scene.Scene, typing: bool) -> plat
 		nodes_drop_dialog()
 		if !shapewindow.is_asking(nodes.state) do nodes.quitting, nodes.input.quit = true, true
 		platform.raise(&nodes.win)
+	}
+	if raw.quit && pakdin.open && pakdin_unsaved() {   // and Pakdin's
+		raw.quit = false
+		pakdin_ask_quit()
+		platform.raise(&pakdin.win)
 	}
 	return raw
 }

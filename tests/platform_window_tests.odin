@@ -307,7 +307,9 @@ a_second_window_opens_and_closes_fifty_times :: proc(t: ^testing.T) { with_windo
 	full, open := two.third.window != nil, i32(two.third.window != nil ? 2 : 1)
 	if full {
 		fourth, ok := platform.open("fourth", 100, 100, 100, 100)
-		testing.expect(t, !ok && fourth == {}, "there are three windows at most")
+		fifth, too_many := platform.open("fifth", 100, 100, 100, 100)
+		testing.expect(t, ok && !too_many && fifth.window == nil, "there are four windows at most")
+		platform.close(&fourth)
 	}
 	picture: [100 * 100]u32
 	vsync: i32
@@ -396,4 +398,59 @@ a_dialog_answers_the_window_that_asked :: proc(t: ^testing.T) { with_windows(t, 
 	platform.dialog_answer_for_test(again, "/new.png")
 	_, path, _, ready = platform.poll_dialog_result(&two.suite)
 	testing.expect(t, ready && path == "/new.png", "and is answered")
+}) }
+
+@(test)
+a_window_hears_of_dropped_files_and_moving_keys :: proc(t: ^testing.T) { with_windows(t, proc(t: ^testing.T, two: ^Two) {
+	drop :: proc(id: sdl.WindowID, type: sdl.EventType, path: cstring = nil) {
+		e: sdl.Event
+		e.drop = {type = type, windowID = id, data = path}
+		push(e)
+	}
+	drop(two.id[1], .DROP_BEGIN)
+	drop(two.id[1], .DROP_FILE, "/one.tga")
+	drop(two.id[1], .DROP_FILE, "/two.tga")
+	main, suite := two_poll(two)
+	testing.expect(t, !suite.dropped, "not all of them are there yet")
+	drop(two.id[1], .DROP_COMPLETE)
+	main, suite = two_poll(two)
+	testing.expect(t, suite.dropped && !main.dropped && len(two.suite.dropped) == 2 && two.suite.dropped[1] == "/two.tga", "both, in their own window")
+	drop(two.id[1], .DROP_BEGIN)
+	drop(two.id[1], .DROP_COMPLETE)
+	_, suite = two_poll(two)
+	testing.expect(t, !suite.dropped && len(two.suite.dropped) == 0, "the next drop starts anew")
+
+	// A list is walked while its search is typed.
+	for typing in ([2]bool{false, true}) {
+		two.suite.typing = typing
+		push_key(two, two.id[1], .DOWN, sdl.K_DOWN, true)
+		push_key(two, two.id[1], .DOWN, sdl.K_DOWN, false)
+		push_key(two, two.id[1], .RETURN, sdl.K_RETURN, true)
+		push_key(two, two.id[1], .RETURN, sdl.K_RETURN, false)
+		push_key(two, two.id[1], .F, sdl.K_F, true, sdl.KMOD_CTRL)
+		push_key(two, two.id[1], .F, sdl.K_F, false)
+		main, suite = two_poll(two)
+		testing.expect(t, suite.moves == {.Down} && suite.find && !suite.focus && main.moves == {}, "down, and Ctrl+F")
+		testing.expect(t, suite.enter == typing && suite.confirm == !typing, "Enter says whether a field had it")
+	}
+}) }
+
+@(test)
+a_picture_grows_with_its_window :: proc(t: ^testing.T) { with_windows(t, proc(t: ^testing.T, two: ^Two) {
+	w, h := platform.fit(&two.suite, 40, 40, 2)
+	testing.expectf(t, w == 50 && h == 50, "100 by 100 in twos, got %v %v", w, h)
+	push_motion(two.id[1], 80, 40, 4, 2, {})
+	_, suite := two_poll(two)
+	testing.expectf(t, suite.mouse_x == 40 && suite.mouse_y == 20, "the pointer is in the picture's pixels, got %v %v", suite.mouse_x, suite.mouse_y)
+	_ = sdl.SetWindowSize(two.suite.window, 201, 120)
+	_ = sdl.SyncWindow(two.suite.window)
+	w, h = platform.fit(&two.suite, 40, 40, 2)
+	testing.expectf(t, w == 101 && h == 60, "more to see, and no empty strip, got %v %v", w, h)
+	_ = sdl.SetWindowSize(two.suite.window, 60, 60)
+	_ = sdl.SyncWindow(two.suite.window)
+	w, h = platform.fit(&two.suite, 40, 40, 2)
+	testing.expectf(t, w == 60 && h == 60, "too small for twos, got %v %v", w, h)
+	pixels := make([]u32, w * h)
+	defer delete(pixels)
+	platform.present(&two.suite, pixels)
 }) }

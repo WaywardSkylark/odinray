@@ -3,13 +3,14 @@
 package platform
 
 import "core:c"
+import "core:strings"
 import sdl "vendor:sdl3"
 
 DOUBLE_CLICK_MS :: u64(350)
 DOUBLE_CLICK_PX :: f32(6)
 
-// OdinRay's own window, the texture suite and the shape nodes.
-MAX_WINDOWS :: 3
+// OdinRay's own window, the texture suite, the shape nodes and Pakdin.
+MAX_WINDOWS :: 4
 
 // The open windows, by slot. The first one opened is the main window.
 @(private)
@@ -32,7 +33,11 @@ Window :: struct {
 	last_click_ticks: u64,
 	last_click_x, last_click_y: f32,
 	cursors:    [Pointer]^sdl.Cursor,   // made when the window opens
+	dropped:    [dynamic]string,   // files and folders let go over the window: see Input.dropped
 }
+
+// Keys that do the same whether a text field has the keyboard or not, so a list can be walked while its search is typed.
+Move_Key :: enum { Up, Down, Left, Right, Page_Up, Page_Down }
 
 // What happened since the last frame, already turned into what the program cares about.
 Input :: struct {
@@ -78,6 +83,11 @@ Input :: struct {
 	text:          [32]u8,
 	text_len:      int,
 	backspace, enter, escape: bool,
+	moves:         bit_set[Move_Key],   // arrow and page keys, also while they repeat
+	confirm:       bool,   // Enter when no text field has the keyboard
+	find:          bool,   // Ctrl+F
+	full_screen:   bool,   // F11
+	dropped:       bool,   // files were let go over the window: their paths are in Window.dropped until the next drop
 }
 
 // A window of win_w by win_h showing a framebuffer of fb_w by fb_h, scaled up. Later ones open
@@ -182,8 +192,37 @@ set_pointer :: proc(w: ^Window, p: Pointer) {
 	_ = sdl.SetCursor(cursor)
 }
 
+// For a window whose picture grows with it: gives the size to draw in now. Each of its pixels covers zoom by
+// zoom of the screen's, more on an enlarged desktop, fewer where least_w by least_h would not fit. Call it before
+// each frame; present then wants a framebuffer of this size.
+fit :: proc(w: ^Window, least_w, least_h, zoom: int) -> (fb_w, fb_h: int) {
+	cw, ch: c.int
+	if !sdl.GetWindowSizeInPixels(w.window, &cw, &ch) || cw <= 0 || ch <= 0 do return w.fb_w, w.fb_h
+	scale := max(int(f32(zoom) * sdl.GetWindowDisplayScale(w.window) + 0.5), 1)
+	scale = clamp(min(int(cw) / least_w, int(ch) / least_h), 1, scale)
+	// Rounded up, so that no strip stays empty at the edge.
+	fb_w, fb_h = max((int(cw) + scale - 1) / scale, least_w), max((int(ch) + scale - 1) / scale, least_h)
+	if fb_w != w.fb_w || fb_h != w.fb_h {
+		texture := sdl.CreateTexture(w.renderer, .XRGB8888, .STREAMING, c.int(fb_w), c.int(fb_h))
+		if texture == nil do return w.fb_w, w.fb_h
+		sdl.DestroyTexture(w.texture)
+		sdl.SetTextureScaleMode(texture, .NEAREST)
+		w.texture, w.fb_w, w.fb_h = texture, fb_w, fb_h
+	}
+	sdl.SetRenderLogicalPresentation(w.renderer, 0, 0, .DISABLED)
+	sdl.SetRenderScale(w.renderer, f32(scale), f32(scale))
+	return
+}
+
+set_least_size :: proc(w: ^Window, win_w, win_h: int) { _ = sdl.SetWindowMinimumSize(w.window, c.int(win_w), c.int(win_h)) }
+
+// To the whole screen, or back.
+full_screen :: proc(w: ^Window) { _ = sdl.SetWindowFullscreen(w.window, .FULLSCREEN not_in sdl.GetWindowFlags(w.window)) }
+
 // Close a window; closing the last one ends SDL. Nothing happens for a closed one.
 close :: proc(w: ^Window) {
+	for path in w.dropped do delete(path)
+	delete(w.dropped)
 	if w.window != nil {
 		dialog_forget(w)
 		for cur in w.cursors do if cur != nil do sdl.DestroyCursor(cur)
@@ -340,6 +379,13 @@ window_event :: proc(w: ^Window, e: ^sdl.Event, input: ^Input) {
 		}
 	case .MOUSE_WHEEL:
 		input.wheel += e.wheel.y
+	case .DROP_BEGIN:
+		for path in w.dropped do delete(path)
+		clear(&w.dropped)
+	case .DROP_FILE:
+		append(&w.dropped, strings.clone_from_cstring(e.drop.data))
+	case .DROP_COMPLETE:
+		input.dropped = len(w.dropped) > 0
 	case .TEXT_INPUT:
 		if !w.typing do return
 		for b in transmute([]u8)string(e.text.text) do if input.text_len < len(input.text) {
@@ -347,6 +393,14 @@ window_event :: proc(w: ^Window, e: ^sdl.Event, input: ^Input) {
 			input.text_len += 1
 		}
 	case .KEY_DOWN:
+		if e.key.mod & sdl.KMOD_CTRL == {} do switch e.key.key {
+		case sdl.K_UP:       input.moves += {.Up}
+		case sdl.K_DOWN:     input.moves += {.Down}
+		case sdl.K_LEFT:     input.moves += {.Left}
+		case sdl.K_RIGHT:    input.moves += {.Right}
+		case sdl.K_PAGEUP:   input.moves += {.Page_Up}
+		case sdl.K_PAGEDOWN: input.moves += {.Page_Down}
+		}
 		if w.typing && e.key.mod & sdl.KMOD_CTRL == {} {
 			switch e.key.key {
 			case sdl.K_BACKSPACE:           input.backspace = true
@@ -374,6 +428,7 @@ window_event :: proc(w: ^Window, e: ^sdl.Event, input: ^Input) {
 			case sdl.K_N: input.new_scene = true
 			case sdl.K_Q: input.quit = true
 			case sdl.K_O: input.open_scene = true
+			case sdl.K_F: input.find = true
 			case sdl.K_X: input.cut = true
 			case sdl.K_C: input.copy = true
 			case sdl.K_V: input.paste = true
@@ -396,6 +451,8 @@ window_event :: proc(w: ^Window, e: ^sdl.Event, input: ^Input) {
 		case sdl.K_F1:     input.help = true
 		case sdl.K_F2:     input.rename = true
 		case sdl.K_F3:     input.speed = true
+		case sdl.K_F11:    input.full_screen = true
+		case sdl.K_RETURN, sdl.K_KP_ENTER: input.confirm = true
 		case sdl.K_DELETE: input.delete = true
 		case sdl.K_PERIOD, sdl.K_KP_PERIOD: input.again = true
 		}
@@ -406,7 +463,8 @@ window_event :: proc(w: ^Window, e: ^sdl.Event, input: ^Input) {
 present :: proc(w: ^Window, pixels: []u32) {
 	sdl.UpdateTexture(w.texture, nil, raw_data(pixels), c.int(w.fb_w * size_of(u32)))
 	sdl.RenderClear(w.renderer)
-	sdl.RenderTexture(w.renderer, w.texture, nil, nil)
+	to := sdl.FRect{0, 0, f32(w.fb_w), f32(w.fb_h)}
+	sdl.RenderTexture(w.renderer, w.texture, nil, &to)
 	sdl.RenderPresent(w.renderer)
 }
 

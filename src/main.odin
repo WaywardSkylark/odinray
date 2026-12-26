@@ -1779,6 +1779,7 @@ main :: proc() {
 	defer suite_layers_clear()
 	defer suite_close(&s, &history)
 	defer nodes_close()
+	defer pakdin_close()
 	defer delete(rig_weight_hits)
 	defer delete(sculpt_hits)
 	defer raster.weight_brush_cache_destroy(&rig_weight_cache)
@@ -2000,6 +2001,7 @@ main :: proc() {
 
 		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
 		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
+		pakdin_frame()
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
 		dialog_kind, dialog_path, dialog_cancelled, dialog_ready := platform.poll_dialog_result()

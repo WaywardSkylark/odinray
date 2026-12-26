@@ -235,12 +235,13 @@ PANEL_TAB_BLURBS := [7]string{
 }
 PANEL_TAB_CONTENT_Y :: CONTENT_Y
 
-// The two workshops with a window of their own, at the end of the same row.
+// The three workshops with a window of their own, at the end of the same row.
 TOOL_NODES :: len(PANEL_TAB_NAMES)
 TOOL_TEXTURES :: TOOL_NODES + 1
-TOOL_COUNT :: TOOL_TEXTURES + 1
-WORKSHOP_NAMES := [2]string{"Nodes", "Textures"}
-WORKSHOP_ICONS := [2]ui.Icon{.Nodes, .Textures}
+TOOL_PAKDIN :: TOOL_TEXTURES + 1
+TOOL_COUNT :: TOOL_PAKDIN + 1
+WORKSHOP_NAMES := [3]string{"Nodes", "Textures", "Pakdin"}
+WORKSHOP_ICONS := [3]ui.Icon{.Nodes, .Textures, .Package}
 WORKSHOP_GAP :: 6   // sets them apart from the drawer's tools
 
 // Level tab rows. Everything fits between the content row and PANEL_BOTTOM. Under the game, a
@@ -437,15 +438,18 @@ RIG_EXPORT_Y :: CONTENT_Y + 181
 
 
 
-// All nine hit boxes and their shadows fit even at the minimum width.
+// All ten hit boxes and their shadows fit even at the minimum width.
 tool_rect :: proc(index: int, w := MIN_W) -> ui.Rect {
-	n :: TOOL_COUNT
-	if index < 0 || index >= n do return {}
+	if index < 0 || index >= TOOL_COUNT do return {}
 	gap := ui.current_look().gap
 	row := w - WORKSHOP_GAP
+	tools := row * 67 / 100   // the workshops' names are longer
+	edge :: proc(i, row, tools: int) -> int {
+		return i * tools / TOOL_NODES if i <= TOOL_NODES else tools + (i - TOOL_NODES) * (row - tools) / (TOOL_COUNT - TOOL_NODES)
+	}
 	shift := WORKSHOP_GAP if index >= TOOL_NODES else 0
-	x := index*row/n + gap
-	return {x + shift, TOOL_Y, (index+1)*row/n - x - gap, TOOL_BUTTON_H}
+	x := edge(index, row, tools) + gap
+	return {x + shift, TOOL_Y, edge(index + 1, row, tools) - x - gap, TOOL_BUTTON_H}
 }
 
 // The tray's top edge in a window h pixels high.

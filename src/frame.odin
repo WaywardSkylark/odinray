@@ -364,16 +364,19 @@ draw_tool_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, 
 		tip := fmt.tprintf("%s: click again to fold the drawer away for a bigger picture", name) if chosen && drawer_open else fmt.tprintf("Open the drawer on %s", name)
 		ui.tooltip(c, r.x, r.y, r.w, r.h, tip)
 	}
-	// Nodes and Textures open a window beside this one, on what is selected if it was made there.
+	// Nodes, Textures and Pakdin open a window beside this one, on what is selected if it was made there.
 	made := nodes_model(s, selected) != nil
-	tips := [2]string{
+	tips := [3]string{
 		"Change the nodes this thing was made with, in a window of its own" if made else "Make shapes from connected nodes, with sliders, formulas and random values, in a window of its own",
 		"Make textures from layers in a window of its own; it opens with the selected thing's picture, if it has one",
+		"Look into game packages (pk3, pak), find what is missing in them and mend it, in a window of its own",
 	}
+	open := [3]bool{nodes.open, suite.open, pakdin.open}
 	for name, i in panellayout.WORKSHOP_NAMES {
 		r := panellayout.tool_rect(panellayout.TOOL_NODES + i, c.w)
-		if ui.picture_button(c, ID_TOOL + panellayout.TOOL_NODES + i, r, panellayout.WORKSHOP_ICONS[i], name, nodes.open if i == 0 else suite.open, enabled = !editing) {
+		if ui.picture_button(c, ID_TOOL + panellayout.TOOL_NODES + i, r, panellayout.WORKSHOP_ICONS[i], name, open[i], enabled = !editing) {
 			if i == 1 do suite_open_for(s, history, look_node(s, selected))
+			else if i == 2 do pakdin_show()
 			else if made && !(nodes.open && nodes.at == selected) do nodes_edit_shown(s, selected)
 			else do nodes_show()
 		}
