@@ -15,12 +15,6 @@ Engine_Result :: struct {
 	error_count: int,
 }
 
-// What one graph may hold and work out, over all its nodes.
-@(private)
-MAX_GRAPH_POINTS :: 1_000_000
-@(private)
-MAX_FORMULA_WORK :: 30_000_000   // points times the parts of the formula
-
 Cache_Entry :: struct($V: typeid) {
 	id:         string,
 	serial:     u64,
@@ -317,7 +311,7 @@ engine_run :: proc(e: ^Engine($V, $T), g: ^Graph(V, T), time_in: f64) -> Engine_
 	changed_ids := make(map[string]bool)
 	computed_ids := make([dynamic]string)
 	time_changed := !e.has_last_time || time != e.last_time
-	full := false   // the points ran out: every shape after that is refused before it is made
+	full := false   // limits.amount ran out: every value of counted_type after that is refused before it is made
 	limits := g.kinds.limits
 	used_amount, used_work := 0, 0   // by the nodes so far, in order: the same whatever was kept from before
 
