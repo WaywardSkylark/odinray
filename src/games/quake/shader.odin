@@ -6,6 +6,7 @@ package quake
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
+import "src:lib/material/q3shader"
 import "src:scene"
 
 // Fill in each part's alpha cut-out from its shader script. Parts that already have one keep it.
@@ -77,101 +78,10 @@ skin_override :: proc(model_path, group_name, image_name: string) -> string {
 Alpha_Test :: enum u8 { None, GT0, LT128, GE128 }
 
 shader_lookup :: proc(data: string, want, want_stem: string) -> Alpha_Test {
-	tokens: [dynamic]string
-	tokens.allocator = context.temp_allocator
-	i := 0
-	n := len(data)
-	for i < n {
-		c := data[i]
-		if c == ' ' || c == '\t' || c == '\r' || c == '\n' {
-			i += 1
-			continue
-		}
-		if c == '/' && i + 1 < n && data[i + 1] == '/' {
-			for i < n && data[i] != '\n' do i += 1
-			continue
-		}
-		if c == '/' && i + 1 < n && data[i + 1] == '*' {
-			i += 2
-			for i + 1 < n && !(data[i] == '*' && data[i + 1] == '/') do i += 1
-			i = min(n, i + 2)
-			continue
-		}
-		if c == '{' || c == '}' {
-			append(&tokens, string(data[i:i + 1]))
-			i += 1
-			continue
-		}
-		if c == '"' {
-			i += 1
-			start := i
-			for i < n && data[i] != '"' do i += 1
-			append(&tokens, string(data[start:i]))
-			if i < n do i += 1
-			continue
-		}
-		start := i
-		for i < n {
-			ch := data[i]
-			if ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '{' || ch == '}' do break
-			if ch == '/' && i + 1 < n && (data[i + 1] == '/' || data[i + 1] == '*') do break
-			i += 1
-		}
-		if i > start do append(&tokens, string(data[start:i]))
-	}
-	ti := 0
-	for ti < len(tokens) {
-		if tokens[ti] == "{" || tokens[ti] == "}" {
-			ti += 1
-			continue
-		}
-		name := tokens[ti]
-		ti += 1
-		for ti < len(tokens) && tokens[ti] != "{" {
-			if tokens[ti] == "}" {
-				ti += 1
-				break
-			}
-			ti += 1
-		}
-		if ti >= len(tokens) || tokens[ti] != "{" do break
-		ti += 1
-		depth := 1
-		func := Alpha_Test.None
-		for ti < len(tokens) && depth > 0 {
-			t := tokens[ti]
-			ti += 1
-			if t == "{" {
-				depth += 1
-				continue
-			}
-			if t == "}" {
-				depth -= 1
-				continue
-			}
-			if strings.equal_fold(t, "alphaFunc") && ti < len(tokens) {
-				arg := strings.to_lower(tokens[ti], context.temp_allocator)
-				ti += 1
-				switch arg {
-				case "ge128": func = .GE128
-				case "gt0":   func = .GT0
-				case "lt128": func = .LT128
-				}
-			}
-		}
-		if func != .None {
-			norm := name
-			if nn, nerr := os.replace_path_separators(name, '/', context.temp_allocator); nerr == nil do norm = nn
-			low := strings.to_lower(norm, context.temp_allocator)
-			low_stem := low
-			for ext in ([4]string{".tga", ".jpg", ".jpeg", ".png"}) {
-				if strings.has_suffix(low_stem, ext) {
-					low_stem = low_stem[:len(low_stem) - len(ext)]
-					break
-				}
-			}
-			if low == want || low == want_stem || low_stem == want || low_stem == want_stem do return func
-		}
+	switch q3shader.cutout(data, want, want_stem) {
+	case q3shader.GE128: return .GE128
+	case q3shader.GT0:   return .GT0
+	case q3shader.LT128: return .LT128
 	}
 	return .None
 }

@@ -147,3 +147,12 @@ md3_refuses_nan_texture_coordinates :: proc(t: ^testing.T) {
 	defer delete(data)
 	testing.expect(t, !ok && data == nil && strings.contains(why, "texture coordinate"))
 }
+
+@(test)
+md3_cutout_matches_first_name_or_stem :: proc(t: ^testing.T) {
+	text := `Models\Leaf.tga { { alphaFunc GE128 } }
+	         models/leaf.other { { alphaFunc LT128 } }`
+	testing.expect_value(t, quake.shader_lookup(text, "models/leaf.other", "models/leaf"), quake.Alpha_Test.GE128)
+	testing.expect_value(t, quake.shader_lookup(text, "models/leaf.other", "models/leaf.other"), quake.Alpha_Test.LT128)
+	testing.expect_value(t, quake.shader_lookup("Été { alphaFunc GT0 }", "été", "été"), quake.Alpha_Test.None)
+}
