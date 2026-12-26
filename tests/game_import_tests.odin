@@ -775,6 +775,25 @@ a_later_pak_replaces_files_of_an_earlier_one :: proc(t: ^testing.T) {
 }
 
 @(test)
+first_valid_pak_copy_wins_in_the_library :: proc(t: ^testing.T) {
+	root := gi_begin(t, "pak-copies")
+	defer gi_end()
+	data := gi_pak({{"a.wal", {1}}, {"A.WAL", {2}}, {"a.wal", {3}}})
+	data[15 + 56] = 255 // First range starts beyond the file.
+	path := fmt.tprintf("%s/pak0.pak", root)
+	gi_write(t, path, data)
+	f: gamecore.Files
+	defer gamecore.files_destroy(&f)
+	gamecore.files_add_dir(&f, root, ".pak", quake.pak_archive_open)
+	got, ok := gamecore.files_read(&f, "a.wal")
+	defer delete(got)
+	testing.expect(t, ok && slice.equal(got, []u8{2}))
+	entry, found := quake.pak_read_entry_file(path, "a.wal")
+	defer delete(entry)
+	testing.expect(t, found && slice.equal(entry, got))
+}
+
+@(test)
 pk3_lookup_recovers_duplicates_and_missing_directory :: proc(t: ^testing.T) {
 	root := gi_begin(t, "zip-recovery")
 	defer gi_end()

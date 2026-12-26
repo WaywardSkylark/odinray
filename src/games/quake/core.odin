@@ -8,6 +8,7 @@ import "core:strconv"
 import "core:strings"
 import "src:games/gamecore"
 import "src:levels"
+import "src:lib/archive"
 import "src:scene"
 
 CORE :: gamecore.Core{
@@ -28,7 +29,8 @@ Core_Files :: struct {
 	seen:        map[string]bool,    // pictures listed already: levels share many
 }
 
-// A mapped .pak: its directory is read once.
+// The library lists valid ranges even after a damaged record. Keep the
+// mapping for large members and directories with a partial final record.
 @(private = "file")
 Pak :: struct {
 	data:  []u8,
@@ -46,6 +48,7 @@ pak_archive_open :: proc(path: string) -> (a: gamecore.Archive, ok: bool) {
 	pak.data = data
 	names :: proc(data: rawptr, user: rawptr, add: proc(user: rawptr, name: string, index: int)) {
 		p := (^Pak)(data)
+		seen := make(map[string]bool, context.temp_allocator)
 		at, size := int(read_le32(p.data, 4)), int(read_le32(p.data, 8))
 		if at < 0 || size < 0 || at > len(p.data) || size > len(p.data) - at do return
 		for i in 0 ..< size / 64 {
@@ -54,6 +57,10 @@ pak_archive_open :: proc(path: string) -> (a: gamecore.Archive, ok: bool) {
 			for n < 56 && e[n] != 0 do n += 1
 			pos, length := int(read_le32(e, 56)), int(read_le32(e, 60))
 			if n == 0 || pos < 0 || length <= 0 || length > len(p.data) || pos > len(p.data) - length do continue
+			// Only the first copy in this PAK wins. A later PAK can override it.
+			key := archive.normalize(string(e[:n]), context.temp_allocator)
+			if key in seen do continue
+			seen[key] = true
 			append(&p.files, [2]int{pos, length})
 			add(user, string(e[:n]), len(p.files) - 1)
 		}
