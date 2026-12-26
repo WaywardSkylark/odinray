@@ -49,7 +49,7 @@ write :: proc(m:^Model,allocator:=context.allocator) -> (data:[]byte,err:string)
 		h.end+=i32(108+68*len(s.shaders)+4*len(s.indices)+8*len(s.uv)+8*len(s.points))
 		if h.end>MAX_FILE do return nil,"MD3 length"
 	}
-	data=make([]byte,h.end,allocator)
+	data=make_aligned([]byte,h.end,align_of(Header),allocator)   // read needs it, and arenas pack bytes
 	(cast(^Header)raw_data(data))^=h
 	put(data[h.frame_at:],m.frames)
 	put(data[h.tag_at:],m.tags)
