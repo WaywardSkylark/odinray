@@ -24,7 +24,8 @@ The game's own packages are read only. A change to one of their files goes into 
 **From the scene into a package.** After an export for Quake III or OpenArena, press **Pakdin** beside **Play** in the
 [Level drawer](levels.md). The new package opens with its map chosen. The game's own packages open too if odinray knows
 the game's folder. Export again as often as you like: the window shows the new file by itself. An export writes the
-whole package anew, so files you put into it by hand are gone afterwards; better keep them in a package of their own.
+whole package anew. If you changed it since the last export, odinray asks before it replaces it; files you add are best
+kept in a package of their own.
 While the package has changes you haven't saved, nothing is exported.
 
 **From a package into the scene.** Choose a map and press **Open in the scene**. odinray asks about unsaved work, then

@@ -89,11 +89,31 @@ build_pk3 :: proc(entries: []Zip_Entry) -> []u8 {
 	return out[:]
 }
 
-// Write a PK3 archive to path. On failure message is a plain error owned by the caller.
+// The comment at the end of every PK3 odinray writes: this and the CRC-32 of all before the comment, in 8 hex digits.
+@(private = "file")
+PK3_MARK :: "written by odinray "
+
+// Whether the file is there and not as write_pk3 left it: something else wrote or changed it.
+pk3_changed :: proc(path: string) -> bool {
+	if !os.exists(path) do return false
+	data, err := os.read_entire_file(path, context.allocator)
+	if err != nil do return true
+	defer delete(data)
+	n := len(data) - len(PK3_MARK) - 8
+	if n < 0 do return true
+	buf: [len(PK3_MARK) + 8]u8
+	return string(data[n:]) != fmt.bprintf(buf[:], "%s%08x", PK3_MARK, hash.crc32(data[:n]))
+}
+
+// Write a PK3 archive to path, with the mark that pk3_changed looks for. On failure message is a plain error owned by
+// the caller.
 write_pk3 :: proc(path: string, entries: []Zip_Entry) -> (ok: bool, message: string) {
 	bytes := build_pk3(entries)
 	defer delete(bytes)
-	if err := os.write_entire_file(path, bytes); err != nil {
+	bytes[len(bytes) - 2] = len(PK3_MARK) + 8   // the comment's length, the last field
+	marked := fmt.aprintf("%s%s%08x", string(bytes), PK3_MARK, hash.crc32(bytes))
+	defer delete(marked)
+	if err := os.write_entire_file(path, marked); err != nil {
 		return false, fmt.aprintf("could not write %s: %v", path, err)
 	}
 	return true, ""

@@ -208,6 +208,27 @@ pakdin_level_goes_both_ways :: proc(t: ^testing.T) {
 	rest(t)
 	testing.expect(t, len(s.packs[0].members) == 2 && s.counts[.Missing] == 0, "read anew")
 
+	// Mended and saved: the next export asks, also after a restart, and writes nothing until the answer.
+	ask, why := app.export_ready(bsp, "q3", false)
+	testing.expect(t, !ask && why == "", "as the last export left it")
+	app.pakdin_take_back()
+	testing.expect_value(t, pakview.add_bytes(s, s.packs[0], "a.txt", {65}), "")
+	ask, why = app.export_ready(bsp, "q1", false)
+	testing.expect(t, !ask && why == "", "a Quake export writes no package")
+	ask, why = app.export_ready(bsp, "q3", true)
+	testing.expect(t, strings.contains(why, "not saved"), "changes that wait stop it, whatever was answered")
+	testing.expect_value(t, pakview.save(s), "")
+	mended, _ := os.read_entire_file(path, context.temp_allocator)
+	ask, why = app.export_ready(bsp, "q3", false)
+	after, _ := os.read_entire_file(path, context.temp_allocator)
+	testing.expect(t, ask && why == "" && string(after) == string(mended), "asks, and the file is untouched")
+	testing.expect_value(t, len(s.packs[0].members), 3)   // and still open
+	ask, why = app.export_ready(bsp, "q3", true)
+	testing.expect(t, !ask && why == "", "agreed")
+	export(t, path, {{"maps/Hall.bsp", little_map()}, {FAN, picture[:]}})
+	app.pakdin_take_back()
+	testing.expect(t, !quake3.pk3_changed(path) && len(s.packs[0].members) == 2, "replaced")
+
 	// Into the scene. The question about unsaved work is the main loop's, by the plan of the action.
 	app.pakdin_show_level(bsp, "q3")
 	app.pakdin.view.want = .Open_Map

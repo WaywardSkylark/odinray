@@ -8,6 +8,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strings"
 import "src:games"
+import "src:games/quake3"
 import "src:pakview"
 import "src:platform"
 import "src:ui"
@@ -110,6 +111,16 @@ pakdin_let_go :: proc(path: string) -> string {
 pakdin_take_back :: proc() {
 	if !pakdin.open do return
 	if why := pakview.take_back(&pakdin.view); why != "" do pakview.report(&pakdin.view, why)
+}
+
+// Before a level's export: makes the Pakdin window let go of the package it writes. ask: that package isn't as the last
+// export left it, so nothing may be written until the user says so (replace). why: it can't be exported now.
+export_ready :: proc(bsp_path, game: string, replace: bool) -> (ask: bool, why: string) {
+	if game != "q3" && game != "oa" do return   // no package
+	path := level_package(bsp_path)
+	if why = pakdin_let_go(path); why != "" do return
+	if ask = !replace && quake3.pk3_changed(path); ask do pakdin_take_back()
+	return
 }
 
 // Show an exported level's package with its map chosen. When nothing is open yet the game's own packages go below

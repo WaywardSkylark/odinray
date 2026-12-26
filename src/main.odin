@@ -102,6 +102,7 @@ engine_buf: [PATH_CAP]u8  // optional engine executable; remembered in the setti
 engine_len: int
 export_job: Export_Job
 want_export: bool         // the Export level button was pressed
+export_replace: bool      // with want_export: the user agreed to replace a changed package
 want_export_cancel: bool  // the Cancel button was pressed while exporting
 want_play: bool           // the Play button was pressed
 game_job: Export_Job      // Game!'s own compile, into a private temp folder, never beside the scene
@@ -1183,7 +1184,7 @@ Quit_Choice :: enum { None, Save, Discard, Cancel }
 
 // Which prompt is open: unsaved changes on closing, starting a new scene or opening one, or at the
 // start the offer of a copy a crash left.
-Confirm_Kind :: enum { None, Quit, New, Open, Level, Recover }
+Confirm_Kind :: enum { None, Quit, New, Open, Level, Recover, Replace }   // Replace: the package of an export
 
 confirm_title :: proc(kind: Confirm_Kind) -> string {
 	switch kind {
@@ -1191,7 +1192,7 @@ confirm_title :: proc(kind: Confirm_Kind) -> string {
 	case .New:  return "Save changes before starting a new scene?"
 	case .Open: return "Save changes before opening another scene?"
 	case .Level: return "Save changes before opening the level?"
-	case .Recover:
+	case .Recover, .Replace:
 	case .None:
 	}
 	return "Save changes?"
@@ -1210,6 +1211,19 @@ draw_unsaved_dialog :: proc(c: ^ui.Context, title: string) -> Quit_Choice {
 	if ui.button(c, 160, bx, by, bw_button, bh_button, "Save") do return .Save
 	if ui.button(c, 161, bx + bw_button + gap, by, bw_button, bh_button, "Don't save") do return .Discard
 	if ui.button(c, 162, bx + 2 * (bw_button + gap), by, bw_button, bh_button, "Cancel") do return .Cancel
+	return .None
+}
+
+// Shown before an export replaces a package that something else changed.
+draw_replace_dialog :: proc(c: ^ui.Context, name: string) -> Quit_Choice {
+	bw, bh := 320, 104
+	x := (c.w - bw) / 2
+	y := (c.h - bh) / 2
+	ui.panel(c, x, y, bw, bh, "Replace the package?")
+	ui.label(c, x + 12, y + 28, fmt.tprintf("%s isn't as the last export left it.", middle_cut(name, bw - 24 - 36 * ui.GLYPH_W)), true)
+	ui.label(c, x + 12, y + 42, "Exporting writes it anew: changes in it are lost.", true)
+	if ui.button(c, 160, x + 67, y + 68, 92, 24, "Replace") do return .Discard
+	if ui.button(c, 162, x + 161, y + 68, 92, 24, "Cancel") do return .Cancel
 	return .None
 }
 
@@ -2388,7 +2402,8 @@ main :: proc() {
 			status_at = {}
 		}
 		if want_export {
-			want_export = false
+			replace := export_replace
+			want_export, export_replace = false, false
 			if export_job_running(&game_job) {
 				notice = "Export waits for Game! to finish compiling"
 				notice_until = time.time_add(time.now(), 3 * time.Second)
@@ -2396,14 +2411,18 @@ main :: proc() {
 			} else if !export_job_running(&export_job) {
 				out_path, out_ok, out_why := level_output_path(&s)
 				game := game_code_for_index(s.level.game)
+				ask: bool
+				if out_ok do ask, out_why = export_ready(out_path, game, replace)
 				if !out_ok {
 					notice = fmt.bprintf(notice_buf[:], "%s", out_why)
 					notice_until = time.time_add(time.now(), 8 * time.Second)
 					sound.play(.Error)
-				} else if why := pakdin_let_go(level_package(out_path)) if game == "q3" || game == "oa" else ""; why != "" {
-					notice = fmt.bprintf(notice_buf[:], "nothing is exported: %s", why)
+				} else if out_why != "" {
+					notice = fmt.bprintf(notice_buf[:], "nothing is exported: %s", out_why)
 					notice_until = time.time_add(time.now(), 8 * time.Second)
 					sound.play(.Error)
+				} else if ask {
+					confirm_kind = .Replace
 				} else if !export_job_start(&export_job, &s, game, out_path, string(game_buf[:game_len]), s.level.bake) {
 					pakdin_take_back()
 					notice = "an export is already running"
@@ -3336,6 +3355,15 @@ main :: proc() {
 					case .None:
 					}
 					if confirm_kind == .None do redraw_next, status_at = true, {}
+				} else if action_kind == .Replace {
+					out_path, _, _ := level_output_path(&s)
+					choice := draw_replace_dialog(&quit_ctx, filepath.base(level_package(out_path)))
+					if choice != .None {
+						confirm_kind = .None
+						want_export = choice == .Discard
+						export_replace = want_export
+						redraw_next, status_at = true, {}
+					}
 				} else do switch draw_unsaved_dialog(&quit_ctx, confirm_title(action_kind)) {
 				case .Save:
 					after: After_Save = .None
@@ -3344,7 +3372,7 @@ main :: proc() {
 					case .New:  after = .New
 					case .Open: after = .Open
 					case .Level: after = .Level
-					case .None, .Recover:
+					case .None, .Recover, .Replace:
 					}
 					if path_len == 0 {
 						pending_after_save = after
@@ -3407,7 +3435,7 @@ main :: proc() {
 							notice_until = time.time_add(time.now(), 3 * time.Second)
 							sound.play(.Error)
 						}
-					case .None, .Recover:
+					case .None, .Recover, .Replace:
 					}
 				case .Cancel:
 					confirm_kind = .None
