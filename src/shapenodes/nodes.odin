@@ -1,72 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package shapenodes
 
-Param_Kind :: enum {
-	Number,
-	Text,
-	Select,
-	Formula,
-}
-
-Param_Value :: struct {
-	kind:   Param_Kind,
-	number: f64,
-	text:   string,
-}
-
-Node :: struct {
-	id:     string,
-	kind:   string,
-	x, y:   f64,
-	serial: u64,
-	params: map[string]Param_Value,
-	inputs: map[string]Value,   // numbers and true/false set for inputs without a wire; an input at its default is not in here
-}
-
-Edge :: struct {
-	id:                     string,
-	from_node, from_port:   string,
-	to_node, to_port:       string,
-}
-
-Port :: struct {
-	name, label: string,
-	type:        Type,
-	has_default: bool,
-	default:     Value,
-	whole:       bool,   // the node rounds this number itself
-}
-
-Param_Option :: struct {
-	value, label: string,
-}
-
-Param_Def :: struct {
-	name, label:   string,
-	kind:          Param_Kind,
-	default_number: f64,
-	default_text:  string,
-	min, max, step: f64,
-	has_range:     bool,
-	options:       []Param_Option,
-}
-
-Compute_Context :: struct {
-	time:      f64,
-	work:      ^int,   // what the node adds to the graph's formula work; nil: not counted
-	work_left: int,
-	data:      rawptr,   // the engine's
-}
-
-Node_Type :: struct {
-	kind, title, description, category: string,
-	inputs:         []Port,
-	outputs:        []Port,
-	params:         []Param_Def,
-	time_dependent: proc(node: ^Node, data: rawptr) -> bool,
-	compute:        proc(inputs: []Value, node: ^Node, ctx: Compute_Context, err: ^Error) -> (Value, bool),
-}
-
 mk_port :: proc "contextless" (name, label: string, t: Type, has_default := false, default := Value{}, whole := false) -> Port {
 	return Port{name = name, label = label, type = t, has_default = has_default, default = default, whole = whole}
 }
@@ -432,64 +366,9 @@ NODE_TYPES := []Node_Type{
 	},
 }
 
-get_node_type :: proc(kind: string) -> ^Node_Type {
-	for i in 0..<len(NODE_TYPES) {
-		if NODE_TYPES[i].kind == kind {
-			return &NODE_TYPES[i]
-		}
-	}
-	return nil
-}
-
-node_param_number :: proc(node: ^Node, name: string) -> f64 {
-	if node == nil {
-		return 0
-	}
-	pv, ok := node.params[name]
-	if !ok {
-		return 0
-	}
-	return pv.number
-}
-
-node_param_text :: proc(node: ^Node, name: string) -> string {
-	if node == nil {
-		return ""
-	}
-	pv, ok := node.params[name]
-	if !ok {
-		return ""
-	}
-	return pv.text
-}
-
-node_param_value :: proc(node: ^Node, name: string) -> (Param_Value, bool) {
-	if node == nil {
-		return Param_Value{}, false
-	}
-	pv, ok := node.params[name]
-	return pv, ok
-}
-
 input_at :: proc(inputs: []Value, idx: int) -> Value {
 	if idx >= 0 && idx < len(inputs) {
 		return inputs[idx]
 	}
 	return Value{}
-}
-
-node_param_number_or :: proc(node: ^Node, name: string, fallback: f64) -> f64 {
-	pv, ok := node_param_value(node, name)
-	if !ok {
-		return fallback
-	}
-	return pv.number
-}
-
-node_param_text_or :: proc(node: ^Node, name: string, fallback: string) -> string {
-	pv, ok := node_param_value(node, name)
-	if !ok {
-		return fallback
-	}
-	return pv.text
 }

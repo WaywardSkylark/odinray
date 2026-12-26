@@ -2,6 +2,7 @@
 package shapenodes
 
 import "core:math"
+import "core:strings"
 import "src:lib/formula"
 
 js_round :: formula.js_round
@@ -17,4 +18,10 @@ free_owned_string :: proc(s: string) {
 	if len(s) > 0 {
 		delete(s)
 	}
+}
+
+// The text of a builder in memory of its own; frees the builder.
+builder_finish :: proc(sb: ^strings.Builder) -> string {
+	defer delete(sb.buf)
+	return strings.clone(strings.to_string(sb^))
 }
