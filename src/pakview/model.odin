@@ -46,7 +46,10 @@ stem :: proc(name: string) -> string {
 @(private)
 find_paints :: proc(s: ^State, key: string, arena: mem.Allocator) -> (p: Paints) {
 	p.pictures.allocator, p.shaders.allocator = arena, arena
-	skin := strings.concatenate({stem(key), "_default.skin"}, arena)
+	// The smaller copies x_1.md3 and x_2.md3 wear the skin of x.md3.
+	whole := stem(key)
+	if strings.has_suffix(whole, "_1") || strings.has_suffix(whole, "_2") do whole = whole[:len(whole) - 2]
+	skin := strings.concatenate({whole, "_default.skin"}, arena)
 	for q in s.packs do for m in q.members do if !m.gone && !m.hidden {
 		if kind_of(m.key) == .Picture do p.pictures[stem(m.key)] = {&q.archive, m.entry, m.from}
 		if m.key == skin do p.skin, p.has_skin = {&q.archive, m.entry, m.from}, true
@@ -80,7 +83,9 @@ worn :: proc(paints: ^Paints, m: ^md3.Model) -> []Source {
 	for &sf, i in m.surfaces {
 		shader := ""
 		if len(sf.shaders) > 0 do shader, _ = md3.name(sf.shaders[0].name[:])
-		if its, ok := skin[pak.normalize(sf.name, context.temp_allocator)]; ok do shader = its
+		part := pak.normalize(sf.name, context.temp_allocator)
+		if len(part) > 2 && part[len(part) - 2] == '_' do part = part[:len(part) - 2]   // so does the game: "legs" of "legs_1"
+		if its, ok := skin[part]; ok do shader = its
 		name := stem(pak.normalize(shader, context.temp_allocator))
 		if first, ok := paints.shaders[name]; ok do name = first
 		out[i] = paints.pictures[name]
