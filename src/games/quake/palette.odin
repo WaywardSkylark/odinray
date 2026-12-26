@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// Shared palette type, PAK lookup and nearest-colour matching for id Tech games.
+// Shared palette type and nearest-colour matching for id Tech games.
 package quake
 
 import "src:maths"
@@ -13,37 +13,6 @@ fallback_palette :: proc() -> Palette {
 	p: Palette
 	for i in 0 ..< 256 do p[i] = {u8(i), u8(i), u8(i)}
 	return p
-}
-
-// Find a file in a PAK archive by case-insensitive name; the returned slice aliases data.
-read_pak_entry :: proc(data: []u8, want_name: string) -> ([]u8, bool) {
-	if len(data) < 12 || string(data[:4]) != "PACK" do return nil, false
-	dirofs := int(read_le32(data, 4))
-	dirlen := int(read_le32(data, 8))
-	if dirofs < 0 || dirlen < 0 || dirlen % 64 != 0 || dirofs > len(data) - dirlen do return nil, false
-	for i in 0 ..< dirlen / 64 {
-		entry := data[dirofs + i * 64 : dirofs + i * 64 + 64]
-		n := 0
-		for n < 56 && entry[n] != 0 do n += 1
-		if n != len(want_name) do continue
-		match := true
-		for k in 0 ..< n {
-			c := entry[k]
-			if c >= 'A' && c <= 'Z' do c += 'a' - 'A'
-			w := want_name[k]
-			if w >= 'A' && w <= 'Z' do w += 'a' - 'A'
-			if c != w {
-				match = false
-				break
-			}
-		}
-		if !match do continue
-		pos := int(read_le32(entry, 56))
-		length := int(read_le32(entry, 60))
-		if pos < 0 || length < 0 || length > len(data) || pos > len(data) - length do continue
-		return data[pos : pos + length], true
-	}
-	return nil, false
 }
 
 // Read a palette entry from a full PAK file and decode its bytes with the game's decoder.

@@ -103,11 +103,12 @@ q3_resolver_surface_lights :: proc(r: ^Q3_Texture_Resolver) -> map[string]Q3_Sur
 	}
 	for pk3 in r.pk3s {
 		idx := q3_resolver_archive(r, pk3)
-		if idx == nil || !idx.have_central do continue
-		for e in idx.entries {
+		if idx == nil || idx.fallback != "" do continue
+		for e, i in idx.source.entries {
+			if !zip_visible(e) do continue
 			lower := strings.to_lower(e.name, context.temp_allocator)
 			if !strings.has_prefix(lower, "scripts/") || !strings.has_suffix(lower, ".shader") do continue
-			data, ok := zip_read_central_entry(idx.file, idx.size, e)
+			data, ok := zip_read(idx, i)
 			if !ok do continue
 			q3_parse_surface_lights(string(data), &out)
 			delete(data)

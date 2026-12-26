@@ -773,3 +773,21 @@ a_later_pak_replaces_files_of_an_earlier_one :: proc(t: ^testing.T) {
 	b, bok := quake.pak_files_find(&paks, "textures/b.wal")
 	testing.expect(t, aok && bok && slice.equal(a, []u8{3}) && slice.equal(b, []u8{2}))
 }
+
+@(test)
+pk3_lookup_recovers_duplicates_and_missing_directory :: proc(t: ^testing.T) {
+	root := gi_begin(t, "zip-recovery")
+	defer gi_end()
+	path := fmt.tprintf("%s/test.pk3", root)
+	data := quake3.build_pk3({{"a", {1}}, {"A", {2}}})
+	defer delete(data)
+	gi_write(t, path, data[:32])
+	first, ok := quake3.read_pk3_entry(path, "A")
+	defer delete(first)
+	testing.expect(t, ok && slice.equal(first, []u8{1}))
+	data[31] = 3 // First copy fails CRC verification.
+	gi_write(t, path, data)
+	second, found := quake3.read_pk3_entry(path, "a")
+	defer delete(second)
+	testing.expect(t, found && slice.equal(second, []u8{2}))
+}
