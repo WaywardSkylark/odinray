@@ -12,17 +12,16 @@
 package quake
 
 import "core:fmt"
-import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
+import "src:lib/models/md3"
 import "src:scene"
 
 MD3_HEADER :: 108
 MD3_FRAME :: 56
 MD3_TAG :: 112
 MD3_SURFACE :: 108
-MD3_SHADER :: 68
 // The format's limits; a file past them does not load anywhere.
 MD3_MAX_FRAMES :: 1024
 MD3_MAX_TAGS :: 16
@@ -154,24 +153,11 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	return m, true, ""
 }
 
-// Pack a unit normal as Quake III does: high byte the angle round the up axis, low byte the
-// angle down from it, each 0..255 for a full turn.
-@(private)
-pack_normal :: proc(n: [3]f32) -> i16 {
-	if n.x == 0 && n.y == 0 do return 0 if n.z > 0 else 128
-	a := int(math.atan2(n.y, n.x) * 255 / (2 * math.PI)) & 255
-	b := int(math.acos(clamp(n.z, -1, 1)) * 255 / (2 * math.PI)) & 255
-	return i16(a << 8 | b)
-}
-
+// Little-endian byte helpers shared by the MD2 and MDL exporters.
 @(private)
 put_i32 :: proc(out: ^[dynamic]u8, v: i32) { u := u32(v); append(out, u8(u), u8(u >> 8), u8(u >> 16), u8(u >> 24)) }
 @(private)
-put_i16 :: proc(out: ^[dynamic]u8, v: i16) { u := u16(v); append(out, u8(u), u8(u >> 8)) }
-@(private)
 put_f32 :: proc(out: ^[dynamic]u8, v: f32) { put_i32(out, transmute(i32)v) }
-@(private)
-put_vec :: proc(out: ^[dynamic]u8, v: [3]f32) { for x in v do put_f32(out, x) }
 @(private)
 put_name :: proc(out: ^[dynamic]u8, s: string, size: int) {
 	n := min(len(s), size - 1)   // always ends with a zero
@@ -303,23 +289,20 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes:
 	}
 	for p in frame_pos do for v in p do for x in md3_to_quake(v) do if abs(x) * 64 > 32767 do return nil, false, "a point is more than 511 units from the middle"
 
-	out: [dynamic]u8
-	put_name(&out, "IDP3", 4)
-	out[3] = '3'   // put_name keeps a zero at the end; the ident has none
-	put_i32(&out, 15)
-	put_name(&out, name, 64)
-	put_i32(&out, 0)
-	put_i32(&out, i32(frames))
-	put_i32(&out, i32(len(m.tags)))
-	put_i32(&out, i32(len(parts)))
-	put_i32(&out, 0)   // skins: unused by the engine
-	ofs_frames := MD3_HEADER
-	ofs_tags := ofs_frames + frames * MD3_FRAME
-	ofs_surfaces := ofs_tags + frames * len(m.tags) * MD3_TAG
-	put_i32(&out, i32(ofs_frames))
-	put_i32(&out, i32(ofs_tags))
-	put_i32(&out, i32(ofs_surfaces))
-	put_i32(&out, 0)   // end of file, set below
+	// Avoid allocating all animation samples when the points alone exceed the file limit.
+	point_count := 0
+	for part in parts do point_count += len(part.points) * frames
+	if point_count > md3.MAX_FILE / size_of(md3.Point) do return nil, false, "the MD3 file would be larger than 64 MiB"
+
+	header: md3.Header
+	copy(header.name[:63], name)
+	model := md3.Model{
+		header = &header,
+		frames = make([]md3.Frame, frames, context.temp_allocator),
+		tag_count = len(m.tags),
+		tags = make([]md3.Tag, frames * len(m.tags), context.temp_allocator),
+		surfaces = make([]md3.Surface, len(parts), context.temp_allocator),
+	}
 
 	// Bounds cover only the points this file's faces use: a player's head.md3 holds the whole
 	// model's points, and Quake III sizes the head on the status bar from these bounds.
@@ -338,55 +321,34 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes:
 			radius = max(radius, linalg.length(q))
 		}
 		if lo.x > hi.x do lo, hi = {}, {}
-		put_vec(&out, lo)
-		put_vec(&out, hi)
-		put_vec(&out, {})
-		put_f32(&out, radius)
-		put_name(&out, m.frame_names[f] if f < len(m.frame_names) else "", 16)
-	}
-	for f in 0 ..< frames {
-		for t in m.tags {
+		frame := &model.frames[f]
+		frame.bounds = {lo, hi}
+		frame.radius = radius
+		if f < len(m.frame_names) do copy(frame.name[:15], m.frame_names[f])
+		for t, i in m.tags {
 			tf := t.frames[f] if f < len(t.frames) else scene.Mesh_Tag_Frame{axis = {{1, 0, 0}, {0, 1, 0}, {0, 0, 1}}}
-			put_name(&out, t.name, 64)
-			put_vec(&out, md3_to_quake(tf.origin))
+			tag := &model.tags[f * model.tag_count + i]
+			copy(tag.name[:63], t.name)
+			tag.pose.origin = md3_to_quake(tf.origin)
 			// Inverse of the reader's basis conversion: [P^T c0, P^T (-c2), P^T c1].
-			put_vec(&out, md3_to_quake(tf.axis[0]))
-			put_vec(&out, md3_to_quake({-tf.axis[2].x, -tf.axis[2].y, -tf.axis[2].z}))
-			put_vec(&out, md3_to_quake(tf.axis[1]))
+			tag.pose.axis = {md3_to_quake(tf.axis[0]), md3_to_quake(-tf.axis[2]), md3_to_quake(tf.axis[1])}
 		}
 	}
 
-	for part in parts {
+	for part, si in parts {
+		surface := &model.surfaces[si]
+		surface.name = part.name
+		surface.shaders = make([]md3.Shader, 1, context.temp_allocator)
+		if part.group < len(m.group_images) do copy(surface.shaders[0].name[:63], m.group_images[part.group])
+		surface.indices = make([]i32, 3 * len(part.tris), context.temp_allocator)
+		for &tri, i in part.tris do copy(surface.indices[3 * i:], tri[:])
+		surface.uv = make([]md3.UV, len(part.points), context.temp_allocator)
+		for i, j in part.points do surface.uv[j] = part.keys[i].uv
+		surface.points = make([]md3.Point, frames * len(part.points), context.temp_allocator)
+
 		// Smooth normals per frame, in Quake space: each point takes the faces around it, those in
 		// the group's other surfaces too, so a split leaves no seam in the light.
 		normals := make([][3]f32, len(part.keys), context.temp_allocator)
-		start := len(out)
-		ofs_shaders := MD3_SURFACE
-		ofs_tris := ofs_shaders + MD3_SHADER
-		ofs_st := ofs_tris + len(part.tris) * 12
-		ofs_xyz := ofs_st + len(part.points) * 8
-		ofs_end := ofs_xyz + frames * len(part.points) * 8
-		put_name(&out, "IDP3", 4)
-		out[start + 3] = '3'
-		put_name(&out, part.name, 64)
-		put_i32(&out, 0)
-		put_i32(&out, i32(frames))
-		put_i32(&out, 1)
-		put_i32(&out, i32(len(part.points)))
-		put_i32(&out, i32(len(part.tris)))
-		put_i32(&out, i32(ofs_tris))
-		put_i32(&out, i32(ofs_shaders))
-		put_i32(&out, i32(ofs_st))
-		put_i32(&out, i32(ofs_xyz))
-		put_i32(&out, i32(ofs_end))
-		put_name(&out, m.group_images[part.group] if part.group < len(m.group_images) else "", 64)
-		put_i32(&out, 0)
-		for t in part.tris do for i in t do put_i32(&out, i)
-		for i in part.points {
-			k := part.keys[i]
-			put_f32(&out, k.uv.x)
-			put_f32(&out, k.uv.y)   // t counts from the top row of the picture, as odinray's v does
-		}
 		for f in 0 ..< frames {
 			for &n in normals do n = {}
 			for t in part.all {
@@ -396,17 +358,26 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes:
 				n := linalg.cross(c - a, b - a)   // the triangle is clockwise, so this looks out
 				for i in t do normals[i] += n
 			}
-			for i in part.points {
+			for i, j in part.points {
 				q := md3_to_quake(frame_pos[f][part.keys[i].vertex])
-				for x in q do put_i16(&out, i16(math.round(x * 64)))
 				l := linalg.length(normals[i])
-				put_i16(&out, pack_normal(normals[i] / l if l > 1e-12 else {0, 0, 1}))
+				n := normals[i] / l if l > 1e-12 else scene.Vec3{0, 0, 1}
+				point, err := md3.pack_point(q, n)
+				if err != "" do return nil, false, "a point or its normal has an invalid coordinate"
+				surface.points[f * len(part.points) + j] = point
 			}
 		}
-		assert(len(out) - start == ofs_end, "an MD3 surface's size does not match its offsets")
 	}
-	set_i32(&out, 104, i32(len(out)))
-	return out[:], true, ""
+	data, err := md3.write(&model)
+	switch err {
+	case "": return data, true, ""
+	case "MD3 length": return nil, false, "the MD3 file would be larger than 64 MiB"
+	case "MD3 surface name": return nil, false, "a part name contains a zero byte"
+	case "Invalid MD3 texture coordinates": return nil, false, "a texture coordinate is invalid or too large"
+	case "Invalid MD3 tag", "Invalid MD3 tag axis": return nil, false, "a tag has an invalid or oversized position or axis"
+	case "Invalid MD3 frame": return nil, false, "an animation frame has invalid bounds"
+	}
+	return nil, false, "the mesh cannot be stored in an MD3 file"
 }
 
 load_md3 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 package tests
 
+import "core:hash"
 import "core:math/linalg"
 import "core:strings"
 import "core:testing"
@@ -122,4 +123,27 @@ md3_bounds_cover_only_points_in_use :: proc(t: ^testing.T) {
 	// The first frame follows the 108-byte header: mins then maxs. odinray's y is Quake's z.
 	testing.expect_value(t, (cast(^f32le)&bytes[108 + 8])^, f32le(0))
 	testing.expect_value(t, (cast(^f32le)&bytes[108 + 20])^, f32le(1))
+}
+
+@(test)
+md3_static_export_bytes :: proc(t: ^testing.T) {
+	m := scene.mesh_box({20, 40, 10})
+	defer scene.mesh_destroy(&m)
+	append(&m.group_images, strings.clone("models/test/box.tga"))
+	data, ok, why := quake.write_md3(m, "static.md3")
+	defer delete(data)
+	testing.expectf(t, ok, "writes: %s", why)
+	// The complete file from the original writer, including padding and packed normals.
+	testing.expect_value(t, len(data), 868)
+	testing.expect_value(t, hash.crc32(data), u32(0xd8e839ac))
+}
+
+@(test)
+md3_refuses_nan_texture_coordinates :: proc(t: ^testing.T) {
+	m := scene.mesh_box({1, 1, 1})
+	defer scene.mesh_destroy(&m)
+	m.corners[0].uv.x = transmute(f32)u32(0x7fc00000)
+	data, ok, why := quake.write_md3(m, "invalid.md3")
+	defer delete(data)
+	testing.expect(t, !ok && data == nil && strings.contains(why, "texture coordinate"))
 }
