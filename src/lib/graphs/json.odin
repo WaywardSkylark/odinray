@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-package shapenodes
+package graphs
 
 import "core:math"
 import "core:strconv"
 import "core:strings"
+import "../errortext"
 
 JSON_MAX_NESTING :: 64
 
@@ -30,7 +31,9 @@ Json_Value :: struct {
 	members: [dynamic]Json_Member,
 }
 
-json_destroy :: proc(v: ^Json_Value) {
+// Frees a whole tree; give the allocator json_parse_text got.
+json_destroy :: proc(v: ^Json_Value, allocator := context.allocator) {
+	context.allocator = allocator
 	if v == nil {
 		return
 	}
@@ -52,21 +55,24 @@ json_destroy :: proc(v: ^Json_Value) {
 	free(v)
 }
 
+@(private)
 Json_Parser :: struct {
 	text:   string,
 	pos:    int,
-	err:    ^Error,
+	err:    ^errortext.Error,
 	failed: bool,
 }
 
+@(private)
 json_parse_fail :: proc(p: ^Json_Parser, format: string, args: ..any) {
 	if p.failed {
 		return
 	}
 	p.failed = true
-	err_set(p.err, format, ..args)
+	errortext.set(p.err, format, ..args)
 }
 
+@(private)
 json_skip_ws :: proc(p: ^Json_Parser) {
 	for p.pos < len(p.text) {
 		c := p.text[p.pos]
@@ -78,6 +84,7 @@ json_skip_ws :: proc(p: ^Json_Parser) {
 	}
 }
 
+@(private)
 json_append_utf8 :: proc(buf: ^[dynamic]u8, r: u32) {
 	cp := r
 	if cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF) {
@@ -100,6 +107,7 @@ json_append_utf8 :: proc(buf: ^[dynamic]u8, r: u32) {
 	}
 }
 
+@(private)
 json_hex_val :: proc(c: byte) -> (u32, bool) {
 	if c >= '0' && c <= '9' {
 		return u32(c - '0'), true
@@ -113,6 +121,7 @@ json_hex_val :: proc(c: byte) -> (u32, bool) {
 	return 0, false
 }
 
+@(private)
 json_parse_hex4 :: proc(p: ^Json_Parser) -> (u32, bool) {
 	if p.pos+4 > len(p.text) {
 		json_parse_fail(p, "Invalid JSON at position %d: incomplete unicode escape.", p.pos)
@@ -131,6 +140,7 @@ json_parse_hex4 :: proc(p: ^Json_Parser) -> (u32, bool) {
 	return val, true
 }
 
+@(private)
 json_bytes_to_string :: proc(buf: ^[dynamic]u8) -> string {
 	if len(buf) == 0 {
 		delete(buf^)
@@ -142,6 +152,7 @@ json_bytes_to_string :: proc(buf: ^[dynamic]u8) -> string {
 	return string(out)
 }
 
+@(private)
 json_parse_string :: proc(p: ^Json_Parser) -> (string, bool) {
 	// Assumes p.text[p.pos] == '"'
 	p.pos += 1
@@ -231,6 +242,12 @@ json_parse_string :: proc(p: ^Json_Parser) -> (string, bool) {
 	}
 }
 
+@(private)
+is_digit_byte :: proc(c: byte) -> bool {
+	return c >= '0' && c <= '9'
+}
+
+@(private)
 json_parse_number :: proc(p: ^Json_Parser) -> (f64, bool) {
 	start := p.pos
 	if p.pos < len(p.text) && p.text[p.pos] == '-' {
@@ -283,6 +300,7 @@ json_parse_number :: proc(p: ^Json_Parser) -> (f64, bool) {
 	return val, true
 }
 
+@(private)
 json_parse_value :: proc(p: ^Json_Parser, depth: int) -> (^Json_Value, bool) {
 	json_skip_ws(p)
 	if p.pos >= len(p.text) {
@@ -429,8 +447,11 @@ json_parse_value :: proc(p: ^Json_Parser, depth: int) -> (^Json_Value, bool) {
 	return nil, false
 }
 
-json_parse_text :: proc(text: string, err: ^Error) -> (^Json_Value, bool) {
-	err_clear(err)
+// Reads any JSON text into a tree of its own, up to JSON_MAX_NESTING deep. The caller frees it with json_destroy; after
+// an error there is nothing to free.
+json_parse_text :: proc(text: string, err: ^errortext.Error, allocator := context.allocator) -> (^Json_Value, bool) {
+	context.allocator = allocator
+	errortext.clear(err)
 	p := Json_Parser{text = text, pos = 0, err = err}
 	json_skip_ws(&p)
 	if p.pos >= len(p.text) {
@@ -450,6 +471,7 @@ json_parse_text :: proc(text: string, err: ^Error) -> (^Json_Value, bool) {
 	return val, true
 }
 
+// A member of an object. It is the tree's.
 json_lookup :: proc(obj: ^Json_Value, key: string) -> (^Json_Value, bool) {
 	if obj == nil || obj.kind != .Object {
 		return nil, false
@@ -465,6 +487,7 @@ json_lookup :: proc(obj: ^Json_Value, key: string) -> (^Json_Value, bool) {
 
 // ---- JSON writing ----
 
+@(private)
 builder_finish :: proc(sb: ^strings.Builder) -> string {
 	s := string(sb.buf[:])
 	out := strings.clone(s)
@@ -506,7 +529,7 @@ json_write_escaped_string :: proc(sb: ^strings.Builder, s: string) {
 }
 
 json_write_number :: proc(sb: ^strings.Builder, v: f64) {
-	if !is_finite_f64(v) {
+	if !is_finite(v) {
 		strings.write_string(sb, "null")
 		return
 	}
