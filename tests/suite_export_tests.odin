@@ -2,6 +2,7 @@
 package tests
 
 import "core:fmt"
+import "core:image"
 import "core:image/png"
 import "core:image/tga"
 import "core:os"
@@ -10,6 +11,7 @@ import "core:slice"
 import "core:strings"
 import "core:testing"
 import "src:texsuite"
+import "src:texture"
 
 @(private = "file")
 free_export_paths :: proc(paths: [dynamic]string) {
@@ -360,5 +362,37 @@ export_all_non_square_document_writes_scaled_dimensions_and_pixels :: proc(t: ^t
 			}
 		}
 		delete(expected)
+	}
+}
+
+@(test)
+suite_tga_rows_go_from_the_bottom_up :: proc(t: ^testing.T) {
+	// ioquake3 reads them so whatever the header says. 2 x 3 pixels, each row of its own colour, one see-through.
+	pixels := [24]u8{255, 0, 0, 255, 255, 0, 0, 255, 0, 255, 0, 9, 0, 255, 0, 9, 0, 0, 255, 255, 0, 0, 255, 255}
+	doc := texsuite.doc_init(2, 3, 1)
+	defer texsuite.doc_destroy(&doc)
+	doc.see_through = true
+	texsuite.doc_add_layer(&doc, .Paint)
+	copy(doc.layers[0].pixels, pixels[:])
+	dir := test_temp_path(t, "suite_tga_rows")
+	defer os.remove_all(dir)
+	_ = os.make_directory_all(dir)
+	ok, message := texsuite.export_all(&doc, dir, "rows", {3})
+	testing.expect(t, ok, message)
+	data, err := os.read_entire_file(fmt.tprintf("%s/rows-2x3.tga", dir), context.temp_allocator)
+	testing.expect(t, err == nil && len(data) >= 18 + 24)
+	if len(data) < 18 + 24 do return
+	testing.expect(t, data[17] & 0x20 == 0 && data[18] == 255 && data[20] == 0, "the blue row comes first")
+
+	// Files from before have the top row first and say so: both read the same.
+	img := image.Image{width = 2, height = 3, channels = 4, depth = 8}
+	img.pixels = make([dynamic]u8, 0, 24, context.temp_allocator)
+	append(&img.pixels, ..pixels[:])
+	old := make([dynamic]u8, context.temp_allocator)
+	testing.expect(t, tga.save_to_buffer(&old, &img) == nil && old[17] & 0x20 != 0)
+	for file in ([2][]u8{data, old[:]}) {
+		w, h, rgba, read := texture.decode_image(file, "rows")
+		defer delete(rgba)
+		testing.expect(t, read && w == 2 && h == 3 && string(rgba) == string(pixels[:]), "as it was painted")
 	}
 }

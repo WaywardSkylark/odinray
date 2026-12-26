@@ -2,11 +2,10 @@
 // Palette-free 24-bit TGA generation for Quake III level textures and skybox faces.
 package quake3
 
-import "core:image"
-import "core:image/tga"
 import "src:maths"
 import "src:scene"
 import "src:levels"
+import "src:texture"
 
 TGA_DEFAULT_SIZE :: 64
 Q3_TILES :: levels.Tile_Rule{max = 1024, powers = true}
@@ -21,42 +20,17 @@ tga_dim :: proc(value: int) -> int {
 // Encode RGB rows (top row first) as an uncompressed 24-bit TGA; caller deletes the result.
 @(private)
 encode_tga :: proc(rgb: [dynamic]u8, w, h: int) -> []u8 {
-	return encode_tga_of(rgb, w, h, 3)
+	defer delete(rgb)
+	return texture.tga_bytes(rgb[:], w, h, 3)
 }
 
 // A picture (RGBA rows, top first) as a TGA the game reads, 32-bit only if something in it is see-through; caller
 // deletes the result.
 picture_tga :: proc(rgba: []u8, w, h: int) -> []u8 {
-	clear_ := false
-	for i := 3; i < len(rgba); i += 4 do if rgba[i] != 255 do clear_ = true
-	n := 4 if clear_ else 3
-	pixels := make([dynamic]u8, 0, w * h * n)
-	for i := 0; i < len(rgba); i += 4 do append(&pixels, ..rgba[i:][:n])
-	return encode_tga_of(pixels, w, h, n)
-}
-
-@(private = "file")
-encode_tga_of :: proc(pixels: [dynamic]u8, w, h, channels: int) -> []u8 {
-	img := image.Image{width = w, height = h, channels = channels, depth = 8, pixels = pixels}
-	defer delete(pixels)
-	out: [dynamic]u8
-	if tga.save_to_buffer(&out, &img) != nil {
-		delete(out)
-		return nil
-	}
-	// core:image/tga writes rows top first and says so in the header; ioquake3 ignores that flag
-	// and would draw the picture upside down. Store rows bottom first, the TGA default.
-	HEADER :: 18
-	row := w * channels
-	if len(out) == HEADER + row * h {
-		for y in 0 ..< h / 2 {
-			top := out[HEADER + y * row:][:row]
-			bottom := out[HEADER + (h - 1 - y) * row:][:row]
-			for i in 0 ..< row do top[i], bottom[i] = bottom[i], top[i]
-		}
-		out[17] &~= 0x20
-	}
-	return out[:]
+	for i := 3; i < len(rgba); i += 4 do if rgba[i] != 255 do return texture.tga_bytes(rgba, w, h, 4)
+	rgb := make([dynamic]u8, 0, w * h * 3)
+	for i := 0; i < len(rgba); i += 4 do append(&rgb, ..rgba[i:][:3])
+	return encode_tga(rgb, w, h)
 }
 
 @(private)

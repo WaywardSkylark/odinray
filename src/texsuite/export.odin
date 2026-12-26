@@ -2,8 +2,6 @@
 package texsuite
 
 import "core:fmt"
-import "core:image"
-import "core:image/tga"
 import "core:math"
 import "core:os"
 import "core:path/filepath"
@@ -91,15 +89,9 @@ write_png_file :: proc(path: string, pixels: []u8, w, h: int) -> bool {
 
 @(private)
 write_tga_file :: proc(path: string, pixels: []u8, w, h: int) -> bool {
-	img := image.Image{width = w, height = h, channels = 4, depth = 8}
-	img.pixels = make([dynamic]u8, len(pixels))
-	defer delete(img.pixels)
-	copy(img.pixels[:], pixels)
-	buf := make([dynamic]u8)
-	defer delete(buf)
-	if tga.save_to_buffer(&buf, &img) != nil do return false
-	if savefile.write(path, buf[:]) != nil do return false
-	return true
+	data := texture.tga_bytes(pixels, w, h, 4)
+	defer delete(data)
+	return data != nil && savefile.write(path, data) == nil
 }
 
 export_all :: proc(doc: ^Document, dir, base_name: string, sizes: []int, overwrite := false) -> (ok: bool, message: string) {
