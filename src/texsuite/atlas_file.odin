@@ -5,7 +5,7 @@ import "core:fmt"
 import "core:os"
 import "core:path/filepath"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 @(private)
 atlas_hex_value :: proc(c: u8) -> (v: int, ok: bool) {
@@ -255,7 +255,7 @@ atlas_save :: proc(a: ^Atlas, path: string, overwrite := false) -> (ok: bool, me
 		strings.write_string(&b, "picture ")
 		atlas_write_quoted(&b, pic.name)
 		strings.write_byte(&b, ' ')
-		atlas_write_quoted(&b, savefile.written_path(stored))
+		atlas_write_quoted(&b, savefile.written_path(stored, allocator = context.temp_allocator))
 		strings.write_byte(&b, '\n')
 		delete(stored)
 	}

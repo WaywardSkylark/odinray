@@ -11,7 +11,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "core:sync"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:scene"
 import "src:texture"
 

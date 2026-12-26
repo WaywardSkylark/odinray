@@ -72,16 +72,16 @@ core_close :: proc(files: rawptr) {
 @(private = "file")
 pk3_archive_open :: proc(path: string) -> (a: gamecore.Archive, ok: bool) {
 	idx := zip_index_open(path) or_return
-	if !idx.have_central {
+	if idx.fallback != "" {
 		zip_index_destroy(idx)
 		return {}, false
 	}
 	names :: proc(data: rawptr, user: rawptr, add: proc(user: rawptr, name: string, index: int)) {
-		for e, i in (^Zip_Index)(data).entries do add(user, e.name, i)
+		for e, i in (^Zip_Index)(data).source.entries do if zip_visible(e) do add(user, e.name, i)
 	}
 	read :: proc(data: rawptr, index: int) -> (bytes: []u8, ok: bool) {
 		idx := (^Zip_Index)(data)
-		return zip_read_central_entry(idx.file, idx.size, idx.entries[index])
+		return zip_read(idx, index)
 	}
 	close :: proc(data: rawptr) { zip_index_destroy((^Zip_Index)(data)) }
 	return {idx, names, read, close}, true

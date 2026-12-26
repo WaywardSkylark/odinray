@@ -4,7 +4,7 @@ package texsuite
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 Shader_Map_Kind :: enum {
 	None,

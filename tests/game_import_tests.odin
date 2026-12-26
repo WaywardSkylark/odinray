@@ -758,3 +758,69 @@ an_item_without_its_model_is_the_pickup :: proc(t: ^testing.T) {
 
 @(private = "file")
 gi_md3 :: proc(m: scene.Mesh, name: string) -> ([]u8, bool, string) { return quake.write_md3(m, name) }
+
+// Quake and Quake II read the highest pak first, whatever the case of its name.
+@(test)
+a_later_pak_replaces_files_of_an_earlier_one :: proc(t: ^testing.T) {
+	root := gi_begin(t, "pak-order")
+	defer gi_end()
+	gi_write(t, fmt.tprintf("%s/pak0.pak", root), gi_pak({{"textures/a.wal", {1}}, {"textures/b.wal", {2}}}))
+	gi_write(t, fmt.tprintf("%s/PAK1.PAK", root), gi_pak({{"textures/A.wal", {3}}}))
+	paks: quake.Pak_Files
+	defer quake.pak_files_destroy(&paks)
+	testing.expect(t, quake.pak_files_add_dir(&paks, root))
+	a, aok := quake.pak_files_find(&paks, "textures/a.wal")
+	b, bok := quake.pak_files_find(&paks, "textures/b.wal")
+	testing.expect(t, aok && bok && slice.equal(a, []u8{3}) && slice.equal(b, []u8{2}))
+}
+
+@(test)
+first_valid_pak_copy_wins_in_the_library :: proc(t: ^testing.T) {
+	root := gi_begin(t, "pak-copies")
+	defer gi_end()
+	data := gi_pak({{"a.wal", {1}}, {"A.WAL", {2}}, {"a.wal", {3}}})
+	data[15 + 56] = 255 // First range starts beyond the file.
+	path := fmt.tprintf("%s/pak0.pak", root)
+	gi_write(t, path, data)
+	f: gamecore.Files
+	defer gamecore.files_destroy(&f)
+	gamecore.files_add_dir(&f, root, ".pak", quake.pak_archive_open)
+	got, ok := gamecore.files_read(&f, "a.wal")
+	defer delete(got)
+	testing.expect(t, ok && slice.equal(got, []u8{2}))
+	entry, found := quake.pak_read_entry_file(path, "a.wal")
+	defer delete(entry)
+	testing.expect(t, found && slice.equal(entry, got))
+}
+
+@(test)
+pk3_lookup_recovers_duplicates_and_missing_directory :: proc(t: ^testing.T) {
+	root := gi_begin(t, "zip-recovery")
+	defer gi_end()
+	path := fmt.tprintf("%s/test.pk3", root)
+	data := quake3.build_pk3({{"a", {1}}, {"A", {2}}})
+	defer delete(data)
+	gi_write(t, path, data[:32])
+	first, ok := quake3.read_pk3_entry(path, "A")
+	defer delete(first)
+	testing.expect(t, ok && slice.equal(first, []u8{1}))
+	data[28], data[29] = 255, 255 // First local payload extends beyond the directory.
+	gi_write(t, path, data)
+	second, found := quake3.read_pk3_entry(path, "a")
+	defer delete(second)
+	testing.expect(t, found && slice.equal(second, []u8{2}))
+}
+
+@(test)
+pk3_lookup_keeps_a_readable_copy_with_a_stale_crc :: proc(t: ^testing.T) {
+	root := gi_begin(t, "zip-stale-crc")
+	defer gi_end()
+	path := fmt.tprintf("%s/test.pk3", root)
+	data := quake3.build_pk3({{"a", {1}}, {"A", {2}}})
+	defer delete(data)
+	data[31] = 3 // Both headers still describe the previous contents.
+	gi_write(t, path, data)
+	got, ok := quake3.read_pk3_entry(path, "a")
+	defer delete(got)
+	testing.expect(t, ok && slice.equal(got, []u8{3}))
+}

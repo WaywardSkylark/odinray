@@ -7,7 +7,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 import sdl "vendor:sdl3"
 
 SETTINGS_FILE_NAME :: "settings.txt"

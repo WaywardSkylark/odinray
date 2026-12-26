@@ -8,15 +8,15 @@ import "core:path/filepath"
 import "core:strings"
 import "core:testing"
 import "src:meshio"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:scene"
 import "src:scenefile"
 
 @(test)
 paths_in_files_are_written_with_slashes :: proc(t: ^testing.T) {
-	testing.expect_value(t, savefile.written_path(`C:\models\a b.png`, windows = true), "C:/models/a b.png")
-	testing.expect_value(t, savefile.written_path(`C:/models\a.png`, windows = true), "C:/models/a.png")
-	testing.expect_value(t, savefile.written_path(`odd\name.png`, windows = false), `odd\name.png`)
+	testing.expect_value(t, savefile.written_path(`C:\models\a b.png`, windows = true, allocator = context.temp_allocator), "C:/models/a b.png")
+	testing.expect_value(t, savefile.written_path(`C:/models\a.png`, windows = true, allocator = context.temp_allocator), "C:/models/a.png")
+	testing.expect_value(t, savefile.written_path(`odd\name.png`, windows = false, allocator = context.temp_allocator), `odd\name.png`)
 }
 
 @(test)

@@ -9,7 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:maths"
 import "src:meshio"
 import "src:scene"
@@ -367,7 +367,7 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 			if m := scene.find_mesh(s, ref.mesh); m != nil {
 				if m.library != "" {
 					wstr(w, "  library \"")
-					write_escaped(w, savefile.written_path(m.library))
+					write_escaped(w, savefile.written_path(m.library, allocator = context.temp_allocator))
 					wstr(w, "\"")
 					wline(w)
 				}
@@ -1905,10 +1905,10 @@ path_from :: proc(base, source: string) -> string {
 	if base == "" || is_data(source) do return source
 	full, err := filepath.abs(source, context.temp_allocator)
 	if err != nil do full = source
-	if !filepath.is_abs(full) do return savefile.written_path(source)
+	if !filepath.is_abs(full) do return savefile.written_path(source, allocator = context.temp_allocator)
 	r, rerr := filepath.rel(base, full, context.temp_allocator)
-	if rerr != .None || r == ".." || strings.has_prefix(r, "../") || strings.has_prefix(r, "..\\") do return savefile.written_path(full)
-	return savefile.written_path(r)
+	if rerr != .None || r == ".." || strings.has_prefix(r, "../") || strings.has_prefix(r, "..\\") do return savefile.written_path(full, allocator = context.temp_allocator)
+	return savefile.written_path(r, allocator = context.temp_allocator)
 }
 
 // The other way: a path from a file as this system spells it (a name for a picture is one of the

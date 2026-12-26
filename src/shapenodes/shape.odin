@@ -3,7 +3,7 @@ package shapenodes
 
 import "core:fmt"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 shape_empty_points :: proc() -> []Point3 {
 	buf := make([]Point3, 1)
