@@ -3,6 +3,7 @@ package shapenodes
 
 import "core:fmt"
 import "core:strings"
+import "src:lib/formula"
 
 Engine_Result :: struct {
 	ok:          bool,
@@ -37,6 +38,7 @@ Engine :: struct {
 	last_time:      f64,
 	has_last_time:  bool,
 	global_failure: bool,
+	formulas:       Formula_Cache,
 	made:           u64,
 }
 
@@ -103,6 +105,7 @@ engine_destroy :: proc(e: ^Engine) {
 	}
 	engine_clear_cache(e)
 	free_engine_last(e)
+	formula.cache_destroy(&e.formulas)
 	e^ = Engine{}
 }
 
@@ -117,14 +120,14 @@ engine_reset :: proc(e: ^Engine) {
 	e.global_failure = false
 }
 
-is_time_dependent :: proc(entry: ^Node_Type, node: ^Node) -> bool {
+is_time_dependent :: proc(entry: ^Node_Type, node: ^Node, data: rawptr = nil) -> bool {
 	if entry == nil || entry.time_dependent == nil {
 		return false
 	}
 	if node == nil {
 		return false
 	}
-	return entry.time_dependent(node)
+	return entry.time_dependent(node, data)
 }
 
 append_u64_bytes :: proc(buf: ^[dynamic]u8, v: u64) {
@@ -360,7 +363,7 @@ engine_run :: proc(e: ^Engine, g: ^Graph, time_in: f64) -> Engine_Result {
 		}
 		conn_key := node_conn_key(g, node, entry)
 		prev, has_prev := e.cache[node.id]
-		time_dep := is_time_dependent(entry, node)
+		time_dep := is_time_dependent(entry, node, &e.formulas)
 		dirty := !has_prev ||
 			prev.serial != node.serial ||
 			prev.params_key != params_key ||
@@ -453,7 +456,7 @@ engine_run :: proc(e: ^Engine, g: ^Graph, time_in: f64) -> Engine_Result {
 		}
 		if input_ok {
 			cerr: Error
-			result_val, cok := entry.compute(inputs[:], node, Compute_Context{time = time, work = &work, work_left = MAX_FORMULA_WORK - used_work}, &cerr)
+			result_val, cok := entry.compute(inputs[:], node, Compute_Context{time = time, data = &e.formulas, work = &work, work_left = MAX_FORMULA_WORK - used_work}, &cerr)
 			if !cok {
 				value_destroy(&result_val)
 				new_error = prefix_error_owned(title, err_text(&cerr))

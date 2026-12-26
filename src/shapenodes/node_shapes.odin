@@ -694,11 +694,12 @@ compute_bend_formula :: proc(inputs: []Value, node: ^Node, ctx: Compute_Context,
 		err_set(err, "The formula must be text.")
 		return Value{}, false
 	}
-	f, fok := compile_formula(formula_source, err)
+	once: Formula
+	defer destroy_formula(&once)
+	f, fok := formula_from(formula_source, ctx.data, &once, err)
 	if !fok {
 		return Value{}, false
 	}
-	defer destroy_formula(&f)
 	if ctx.work != nil {
 		// No part of a formula runs more than once for a point, so this is the most it can take.
 		ctx.work^ = len(shape.points) * len(f.nodes)
@@ -724,7 +725,7 @@ compute_bend_formula :: proc(inputs: []Value, node: ^Node, ctx: Compute_Context,
 		scope_set_slot_number(&scope, .Y, p.y)
 		scope_set_slot_number(&scope, .Z, p.z)
 		scope_set_slot_number(&scope, .I, f64(i))
-		res, eok := evaluate_formula_fast(&f, &scope, err)
+		res, eok := evaluate_formula_fast(f, &scope, err)
 		if !eok {
 			f_value_destroy(&res)
 			delete(new_points)

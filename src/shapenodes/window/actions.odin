@@ -32,7 +32,7 @@ play_engine :: proc(s: ^State) {
 has_time_dependent_node :: proc(s: ^State) -> bool {
 	for &node in s.graph.nodes {
 		entry := shapenodes.get_node_type(node.kind)
-		if entry != nil && shapenodes.is_time_dependent(entry, &node) do return true
+		if entry != nil && shapenodes.is_time_dependent(entry, &node, &s.engine.formulas) do return true
 	}
 	return false
 }

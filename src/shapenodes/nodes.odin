@@ -55,6 +55,7 @@ Compute_Context :: struct {
 	time:      f64,
 	work:      ^int,   // what the node adds to the graph's formula work; nil: not counted
 	work_left: int,
+	data:      rawptr,   // the engine's
 }
 
 Node_Type :: struct {
@@ -62,7 +63,7 @@ Node_Type :: struct {
 	inputs:         []Port,
 	outputs:        []Port,
 	params:         []Param_Def,
-	time_dependent: proc(node: ^Node) -> bool,
+	time_dependent: proc(node: ^Node, data: rawptr) -> bool,
 	compute:        proc(inputs: []Value, node: ^Node, ctx: Compute_Context, err: ^Error) -> (Value, bool),
 }
 
@@ -93,15 +94,18 @@ mk_formula_param :: proc "contextless" (name, label, def: string) -> Param_Def {
 	return Param_Def{name = name, label = label, kind = .Formula, default_text = def}
 }
 
-time_node_is_time_dependent :: proc(node: ^Node) -> bool {
+time_node_is_time_dependent :: proc(node: ^Node, data: rawptr) -> bool {
 	return true
 }
 
-formula_node_is_time_dependent :: proc(node: ^Node) -> bool {
+formula_node_is_time_dependent :: proc(node: ^Node, data: rawptr) -> bool {
 	if node == nil {
 		return false
 	}
-	return formula_source_uses_time(node_param_text(node, "formula"))
+	once: Formula
+	defer destroy_formula(&once)
+	f, ok := formula_from(node_param_text(node, "formula"), data, &once, nil)
+	return ok && formula_uses_time(f)
 }
 
 NODE_TYPES := []Node_Type{

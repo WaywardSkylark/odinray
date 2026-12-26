@@ -231,6 +231,11 @@ json_parse_string :: proc(p: ^Json_Parser) -> (string, bool) {
 	}
 }
 
+@(private)
+is_digit_byte :: proc(c: byte) -> bool {
+	return c >= '0' && c <= '9'
+}
+
 json_parse_number :: proc(p: ^Json_Parser) -> (f64, bool) {
 	start := p.pos
 	if p.pos < len(p.text) && p.text[p.pos] == '-' {
