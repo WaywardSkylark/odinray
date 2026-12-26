@@ -8,7 +8,7 @@ import "core:strings"
 import "core:testing"
 import app "src:."
 import "src:meshio"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:scene"
 import "src:sound"
 

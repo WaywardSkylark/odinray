@@ -5,7 +5,7 @@ import "core:encoding/base64"
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 @(private)
 layer_kind_name :: proc(kind: Layer_Kind) -> string {

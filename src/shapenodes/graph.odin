@@ -4,7 +4,7 @@ package shapenodes
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 Graph :: struct {
 	nodes:       [dynamic]Node,

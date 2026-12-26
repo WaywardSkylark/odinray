@@ -11,7 +11,7 @@ import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
 import "src:games/quake"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:paint"
 import "src:scene"
 import "src:texture"
@@ -281,7 +281,7 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 		out_path := resolved
 		base := obj_dir if obj_dir != "" else "."
 		if rel, rerr := filepath.rel(base, resolved, context.temp_allocator); rerr == .None && rel != "" do out_path = rel
-		append(&entries, Mtl_Entry{obj_material_name(m, g), savefile.written_path(out_path)})
+		append(&entries, Mtl_Entry{obj_material_name(m, g), savefile.written_path(out_path, allocator = context.temp_allocator)})
 	}
 	if len(entries) > 0 {
 		// Only replace a material file that carries our marker.

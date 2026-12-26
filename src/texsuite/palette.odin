@@ -4,7 +4,7 @@ package texsuite
 import "core:fmt"
 import "core:os"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 
 palette_add :: proc(pal: ^[dynamic][3]u8, colour: [3]u8) -> int {
 	if pal == nil do return -1

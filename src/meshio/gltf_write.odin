@@ -7,7 +7,7 @@ import "core:fmt"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:scene"
 import "src:texture"
 

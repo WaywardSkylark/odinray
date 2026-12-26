@@ -9,7 +9,7 @@ import "core:os"
 import "core:path/filepath"
 import "core:strconv"
 import "core:strings"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:scene"
 
 MATERIAL_EXT :: ".odinmat"

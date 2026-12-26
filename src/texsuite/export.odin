@@ -7,7 +7,7 @@ import "core:image/tga"
 import "core:math"
 import "core:os"
 import "core:path/filepath"
-import "src:savefile"
+import "src:lib/savefile"
 import "src:texture"
 
 export_dims :: proc(size, src_w, src_h: int) -> (w, h: int) {
