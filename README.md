@@ -1,7 +1,12 @@
-# odinray
+# OdinRay
 
-A small 3D modeler with its own raytracer, and a level maker for the Quake games and Unreal
-Tournament. It runs on an ordinary computer: no graphics card needed.
+**From a simple shape to a rendered scene or playable level.**
+
+OdinRay combines mesh editing, procedural geometry, layered textures, animation, CPU ray tracing and level design in one desktop application written in Odin. No dedicated graphics card is required.
+
+**Try a variation.** Build a shape with nodes, change a dimension and layer dirt or scratches over its surface. See the material on the model before rendering. The hall example below shows the same scene in the editor and the ray tracer.
+
+[Latest release](https://github.com/WaywardSkylark/odinray/releases/latest) · [All releases](https://github.com/WaywardSkylark/odinray/releases)
 
 ![The odinray window with the hall example open](docs/odinray.png)
 
@@ -51,6 +56,10 @@ your application menu. Building on Windows is in the [notes](docs/notes.md#build
 The [manual](docs/manual.md) starts with a first picture in five minutes and has a page for each part of
 the program. The [roadmap](docs/roadmap.md) says what is new since the last release and what may come
 next. The [notes](docs/notes.md) say how odinray is built.
+
+## Development and attribution
+
+Project direction by [WaywardSkylark](https://github.com/WaywardSkylark). AI coding agents implemented the software under my direction, coordinated through [PingPong](https://github.com/WaywardSkylark/pingpong). Models used include Claude Fable 5.2, Opus 5.5 and 5.6, DeepSeek Flash v4.1 and GPT-6.3 Astra.
 
 ## About
 
