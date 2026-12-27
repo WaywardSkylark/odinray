@@ -53,6 +53,11 @@ The [manual](docs/manual.md) starts with a first picture in five minutes and has
 the program. The [roadmap](docs/roadmap.md) says what is new since the last release and what may come
 next. The [notes](docs/notes.md) say how odinray is built.
 
+## Development and attribution
+
+Development was coordinated through [pingpong](https://github.com/WaywardSkylark/pingpong).
+Coding agents contributed to the implementation using Claude Fable 5.2, Opus 5.5 and 5.6, DeepSeek Flash v4.1 and GPT-6.3 Astra.
+
 ## About
 
 odinray is a hobby project, provided as is without support.
