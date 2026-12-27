@@ -1,7 +1,8 @@
 # odinray
 
-A small 3D modeler with its own raytracer, and a level maker for the Quake games and Unreal
-Tournament. It runs on an ordinary computer: no graphics card needed.
+A 3D modeler and level editor written in Odin. Build shapes by hand or with nodes, paint textures
+and animate models. Render a scene with the built-in CPU raytracer or turn it into a playable level
+for the Quake games, OpenArena or Unreal Tournament. No dedicated graphics card is needed.
 
 ![The odinray window with the hall example open](docs/odinray.png)
 
@@ -23,7 +24,7 @@ Tournament. It runs on an ordinary computer: no graphics card needed.
 - **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
   shows the models and textures of the games you own.
 
-No game files come with odinray; you play the levels in your own copies of the games.
+Use your own copies of the games to play the levels. No game files come with odinray.
 
 ## Get it
 
@@ -54,7 +55,6 @@ next. The [notes](docs/notes.md) say how odinray is built.
 
 ## About
 
-odinray is a hobby project, shared as it is, without support. It is not trying to replace Blender or a
-full level editor.
+odinray is a hobby project, provided as is without support.
 
 GPL-2.0-or-later. The map compilers keep their own licences, listed in `tools/LICENSES`.
