@@ -169,6 +169,8 @@ set_i32 :: proc(out: ^[dynamic]u8, at: int, v: i32) { u := u32(v); out[at], out[
 
 // What a surface of the file may hold: all the format can (q3map2 takes that), or what the game
 // loads, for which a bigger group is split into several surfaces.
+MD3_Limits :: struct {points, triangles: int}
+GAME_LIMITS :: MD3_Limits{MD3_GAME_VERTS, MD3_GAME_TRIANGLES}
 MD3_Fit :: enum { Format, Game }
 
 MD3_Key :: struct { vertex: u32, uv: [2]f32 }
@@ -185,7 +187,7 @@ MD3_Part :: struct {
 // The surfaces a mesh makes, one per group that has faces or more when split. In temp memory.
 // shortcut: a split takes triangles in the mesh's order; one in a shuffled order makes more
 // surfaces than it needs, so grow them over neighbours if real models hit the 32.
-md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit) -> []MD3_Part {
+md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit, limits := GAME_LIMITS) -> []MD3_Part {
 	context.allocator = context.temp_allocator
 	groups := max(len(m.groups), 1)
 	keys := make([][dynamic]MD3_Key, groups)
@@ -220,7 +222,7 @@ md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit) -> []MD3_Part {
 	for g in 0 ..< groups {
 		if !used[g] do continue
 		part := MD3_Part{name = m.groups[g] if g < len(m.groups) else "surface", group = g, keys = keys[g][:], all = tris[g][:]}
-		if fit == .Format || len(keys[g]) <= MD3_GAME_VERTS && len(tris[g]) <= MD3_GAME_TRIANGLES {
+		if fit == .Format || len(keys[g]) <= limits.points && len(tris[g]) <= limits.triangles {
 			points := make([]i32, len(keys[g]))
 			for &p, i in points do p = i32(i)
 			part.points, part.tris = points, tris[g][:]
@@ -234,7 +236,7 @@ md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit) -> []MD3_Part {
 		for t, ti in tris[g] {
 			fresh := 0
 			for i, k in t do if at[i] < 0 && (k == 0 || i != t[0]) && (k < 2 || i != t[1]) do fresh += 1
-			if len(points) + fresh > MD3_GAME_VERTS || len(filled) == MD3_GAME_TRIANGLES {
+			if len(points) + fresh > limits.points || len(filled) == limits.triangles {
 				part.points, part.tris = points[:], filled[:]
 				append(&out, part)
 				for i in points do at[i] = -1
@@ -272,7 +274,7 @@ md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit) -> []MD3_Part {
 // The file bytes for a mesh, or a message saying why it cannot be an MD3 (too many points in a
 // part, a point too far out for 16-bit numbers). Each group becomes a surface, or several to fit the
 // game. The caller owns the bytes.
-write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes: []u8, ok: bool, message: string) {
+write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format, limits := GAME_LIMITS) -> (bytes: []u8, ok: bool, message: string) {
 	frames := 1 + len(m.frames)
 	frame_pos := make([][]scene.Vec3, frames, context.temp_allocator)
 	frame_pos[0] = m.positions[:]
@@ -282,7 +284,7 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format) -> (bytes:
 	}
 	if frames > MD3_MAX_FRAMES do return nil, false, "more than 1024 frames"
 	if len(m.tags) > MD3_MAX_TAGS do return nil, false, "more than 16 tags"
-	parts := md3_parts(m, fit)
+	parts := md3_parts(m, fit, limits)
 	if len(parts) > MD3_MAX_SURFACES do return nil, false, "more than 32 parts"
 	for p in parts do if len(p.points) > MD3_MAX_VERTS || len(p.tris) > MD3_MAX_TRIANGLES {
 		return nil, false, fmt.tprintf("part %q has %d points and %d triangles; an MD3 takes %d and %d", p.name, len(p.points), len(p.tris), MD3_MAX_VERTS, MD3_MAX_TRIANGLES)

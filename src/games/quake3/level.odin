@@ -11,6 +11,22 @@ import "src:levels"
 
 Game :: enum { Quake3, OpenArena }
 
+Target :: struct {
+	code, name, folder: string,
+	limits: quake.MD3_Limits,
+	tiles: levels.Tile_Rule,
+}
+
+TARGETS :: [Game]Target{
+	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES},
+	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES},
+}
+
+target :: proc(game: Game) -> Target {
+	all := TARGETS
+	return all[game]
+}
+
 BSP_MAGIC :: "IBSP"
 BSP_VERSION :: 46
 BSP_LUMP_COUNT :: 17
@@ -37,12 +53,12 @@ read_bsp_header :: proc(data: []u8) -> (version: int, lumps: [BSP_LUMP_COUNT]BSP
 // folder baseoa in q3map2's search path.
 @(private)
 basegame_dir :: proc(game: Game) -> string {
-	return "baseoa" if game == .OpenArena else "baseq3"
+	return target(game).folder
 }
 
 @(private)
 q3map2_basegame :: proc(game: Game) -> string {
-	return "baseoa" if game == .OpenArena else ""
+	return target(game).folder if game != .Quake3 else ""
 }
 
 @(private)
@@ -69,7 +85,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	lvl.asset_dir = levels.asset_dir_for_stem(stem)
 	defer lvl.asset_dir = ""
 
-	res := build_map(lvl)
+	res := build_map(lvl, game)
 	defer delete(res.text)
 	props, entities, left_out := q3_props(lvl)
 	map_text := strings.concatenate({res.text, entities}, context.temp_allocator)
@@ -80,7 +96,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 		return false, fmt.aprintf("could not write %s", map_path)
 	}
 
-	asset_ok, asset_msg := write_level_assets(lvl, out_dir)
+	asset_ok, asset_msg := write_level_assets(lvl, out_dir, game)
 	if !asset_ok do return false, asset_msg
 	if asset_msg != "" do delete(asset_msg)
 
@@ -100,7 +116,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if os.write_entire_file(stage_map, transmute([]u8)map_text) != nil {
 		return false, fmt.aprintf("could not write %s", stage_map)
 	}
-	stage_assets_ok, stage_assets_msg := write_level_assets(lvl, stage_base)
+	stage_assets_ok, stage_assets_msg := write_level_assets(lvl, stage_base, game)
 	if !stage_assets_ok do return false, stage_assets_msg
 	if stage_assets_msg != "" do delete(stage_assets_msg)
 	for folder in ([]string{out_dir, stage_base}) do if why := write_props(props, folder); why != "" do return false, why

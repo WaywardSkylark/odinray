@@ -259,7 +259,7 @@ Player_Over :: struct {
 	splits:    bool,          // build_player's optimize makes it fit
 }
 
-player_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
+player_over :: proc(m: scene.Mesh, limits := quake.GAME_LIMITS) -> (over: Player_Over) {
 	pb, why := player_bones(m)
 	if why != "" do return
 	face_part := player_face_parts(m, pb)
@@ -268,26 +268,26 @@ player_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
 		some := m   // shares all but its faces
 		some.faces = make([dynamic]scene.Mesh_Face, 0, len(m.faces), context.temp_allocator)
 		for f, i in m.faces do if face_part[i] == model do append(&some.faces, f)
-		parts_over(some, model, &over)
+		parts_over(some, model, &over, limits)
 	}
 	return
 }
 
 // Counts the parts of one file.
 @(private)
-parts_over :: proc(m: scene.Mesh, model: Player_Part, over: ^Player_Over) {
+parts_over :: proc(m: scene.Mesh, model: Player_Part, over: ^Player_Over, limits: quake.MD3_Limits) {
 	for p in quake.md3_parts(m, .Format) {
-		if len(p.points) <= quake.MD3_GAME_VERTS && len(p.tris) <= quake.MD3_GAME_TRIANGLES do continue
+		if len(p.points) <= limits.points && len(p.tris) <= limits.triangles do continue
 		over.count += 1
 		if len(p.tris) > over.triangles do over.model, over.points, over.triangles = model, len(p.points), len(p.tris)
 	}
-	if len(quake.md3_parts(m, .Game)) > quake.MD3_MAX_SURFACES do over.splits = false
+	if len(quake.md3_parts(m, .Game, limits)) > quake.MD3_MAX_SURFACES do over.splits = false
 }
 
 // The bytes of every file of the player, named as they go in the pk3. Each entry's name and data
 // are the caller's: free them with player_entries_free. On failure message says why. optimize splits
 // parts that are too big for the game, which player_over finds.
-build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false, limits := quake.GAME_LIMITS) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(m.bones) == 0 do return nil, false, "Add bones on the Rig tab first"
 	pb, why := player_bones(m)
 	if why != "" do return nil, false, why
@@ -404,14 +404,14 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32
 		}
 		file_name := PART_FILES[part]
 		fit := quake.MD3_Fit.Game if optimize else .Format
-		bytes, wok, wmsg := quake.write_md3(pm, fmt.tprintf("%s%s.md3", dir, file_name), fit)
+		bytes, wok, wmsg := quake.write_md3(pm, fmt.tprintf("%s%s.md3", dir, file_name), fit, limits)
 		if !wok do return fail(&entries, fmt.tprintf("%s.md3: %s", file_name, wmsg))
 		add(&entries, fmt.tprintf("%s%s.md3", dir, file_name), bytes)
 
 		// Its skin: the tags, then every surface of this part.
 		sb := strings.builder_make(context.temp_allocator)
 		for tn in tag_names do fmt.sbprintf(&sb, "%s,\n", tn)
-		for p in quake.md3_parts(pm, fit) do fmt.sbprintf(&sb, "%s,%s%s.tga\n", p.name, dir, surf[p.group])
+		for p in quake.md3_parts(pm, fit, limits) do fmt.sbprintf(&sb, "%s,%s%s.tga\n", p.name, dir, surf[p.group])
 		add(&entries, fmt.tprintf("%s%s_default.skin", dir, file_name), transmute([]u8)strings.clone(strings.to_string(sb)))
 	}
 
@@ -551,8 +551,8 @@ player_icon :: proc(m: scene.Mesh, e: Export_Space, face_part: []Player_Part, pi
 }
 
 // Write NAME.pk3 into out_dir. Returns the path written, or ok false and why.
-export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (path: string, ok: bool, message: string) {
-	entries, bok, why := build_player(m, color, name, height, front, optimize)
+export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false, limits := quake.GAME_LIMITS) -> (path: string, ok: bool, message: string) {
+	entries, bok, why := build_player(m, color, name, height, front, optimize, limits)
 	if !bok do return "", false, why
 	defer player_entries_free(&entries)
 	path, _ = filepath.join({out_dir, fmt.tprintf("%s.pk3", name)}, context.temp_allocator)

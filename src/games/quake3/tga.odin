@@ -49,9 +49,9 @@ build_solid_tga :: proc(color: scene.Vec3, width := TGA_DEFAULT_SIZE, height := 
 }
 
 // Uncompressed 24-bit TGA of a material's picture, pattern or flat colour, in true colour.
-build_material_tga :: proc(m: levels.Material) -> []u8 {
+build_material_tga :: proc(m: levels.Material, tiles := Q3_TILES) -> []u8 {
 	if !levels.patterned(m) do return build_solid_tga(m.color)
-	size := levels.tile_size(m, Q3_TILES)
+	size := levels.tile_size(m, tiles)
 	tile := levels.render_material_tile(m, size)
 	defer delete(tile)
 	rgb := make([dynamic]u8, 0, size.x * size.y * 3)

@@ -17,7 +17,7 @@ write_asset_file :: proc(path: string, data: []u8) -> bool {
 // Write textures/<dir>/matN.tga, scripts/<dir>.shader and env/<dir>_*.tga below out_dir, where
 // <dir> is the level's asset folder.
 // On failure message is a plain error owned by the caller; "" on success.
-write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, message: string) {
+write_level_assets :: proc(lvl: ^levels.Level, out_dir: string, game := Game.Quake3) -> (ok: bool, message: string) {
 	if lvl == nil do return false, fmt.aprintf("no level to export")
 	dir := levels.asset_dir(lvl)
 	tex_dir, te := filepath.join({out_dir, "textures", dir}, context.temp_allocator)
@@ -37,7 +37,7 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string) -> (ok: bool, me
 		if i < len(lvl.materials) {
 			m := lvl.materials[i]
 			if levels.patterned(m) {
-				data = build_material_tga(m)
+				data = build_material_tga(m, target(game).tiles)
 			} else {
 				data = build_solid_tga(m.color)
 			}

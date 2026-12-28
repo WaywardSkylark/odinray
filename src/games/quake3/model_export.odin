@@ -52,16 +52,16 @@ own_picture :: proc(m: scene.Mesh, group: int) -> bool {
 }
 
 // What Quake III would refuse of a model from model_to_export.
-model_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
+model_over :: proc(m: scene.Mesh, limits := quake.GAME_LIMITS) -> (over: Player_Over) {
 	over.splits = true
-	parts_over(m, .Legs, &over)
+	parts_over(m, .Legs, &over, limits)
 	return
 }
 
 // The files of a model from model_to_export: STEM.md3, which is the last one, and before it a picture for each different
 // one it wears, STEM.tga or STEM_1.tga and on. Free them with player_entries_free. optimize is as in build_player.
 // looks is each group's material, whose colour tints the model's own pictures, as it does in the scene.
-build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optimize: bool) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optimize: bool, game := Game.Quake3) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(stem) + len("_99.tga") > 63 do return nil, false, fmt.tprintf("%s.md3 is too long a name for the game", stem)
 	m := m
 	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
@@ -91,12 +91,12 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	m.group_images = make([dynamic]string, len(used), context.temp_allocator)
 	for at, g in files do m.group_images[g] = name(stem, at, len(pictures))
 	bytes: []u8
-	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format)
+	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format, target(game).limits)
 	if !ok do return nil, false, message
 	for skin, at in pictures {
 		data: []u8
 		tex, look := skin.tex, skin.look
-		if tex == nil do data = build_material_tga(look)
+		if tex == nil do data = build_material_tga(look, target(game).tiles)
 		else {
 			rgba := slice.clone(tex.pixels, context.temp_allocator)
 			if look.color != {1, 1, 1} {

@@ -134,9 +134,9 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 	}
 }
 
-q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
+q3_map_format :: proc(ctx: ^Q3_Map_Context = nil, game := Game.Quake3) -> quake.Map_Format {
 	return quake.Map_Format{
-		tiles = Q3_TILES,
+		tiles = target(game).tiles,
 		write_texture_name = q3_write_texture_name,
 		write_face_tail = q3_write_face_tail,
 		write_worldspawn_keys = q3_write_worldspawn_keys,
@@ -161,7 +161,7 @@ q3_map_format :: proc(ctx: ^Q3_Map_Context = nil) -> quake.Map_Format {
 }
 
 // Build the Quake III map text from a plain level description. Caller owns the returned text.
-build_map :: proc(lvl: ^levels.Level) -> quake.Map_Result {
+build_map :: proc(lvl: ^levels.Level, game := Game.Quake3) -> quake.Map_Result {
 	ctx := Q3_Map_Context{lvl = lvl}
-	return quake.build_map_with_format(lvl, q3_map_format(&ctx), "")
+	return quake.build_map_with_format(lvl, q3_map_format(&ctx, game), "")
 }
