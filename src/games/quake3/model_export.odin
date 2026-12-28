@@ -161,7 +161,7 @@ missing_preview :: proc(b: ^strings.Builder, m: ^scene.Mesh, g: int, keep := tru
 	shader := m.group_shaders[g]
 	if len(strings.to_string(b^)) > 0 do strings.write_byte(b, '\n')
 	fmt.sbprintf(b, "Surface %s %s shader %s. No preview. ", m.groups[g], "keeps" if keep else "used", shader)
-	if strings.has_prefix(m.source, texture.GAME_FILE) {
+	if m.source == "" || strings.has_prefix(m.source, texture.GAME_FILE) {
 		fmt.sbprintf(b, "Tried scripts/*.shader and %s in the game packages", m.group_texture_paths[g] if g < len(m.group_texture_paths) && m.group_texture_paths[g] != "" else shader)
 		return
 	}

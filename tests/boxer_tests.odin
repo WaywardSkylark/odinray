@@ -65,6 +65,14 @@ boxer_shader_without_preview :: proc(t: ^testing.T) {
 	a, loaded, _ := quake.read_md3(bytes)
 	defer scene.mesh_destroy(&a)
 	testing.expect(t, made && loaded)
+	path := fmt.tprintf("%s/missing.pk3", test_temp_path(t))
+	script := "models/helmet/glass\n{\n {\n map textures/helmet/missing.tga\n }\n}\n"
+	if wrote, why := quake3.write_pk3(path, {{"a.md3",bytes},{"scripts/test.shader",transmute([]byte)script}}); !testing.expect(t, wrote, why) do return
+	packed, unpacked, note := quake3.read_pk3_model(path, "a.md3")
+	defer scene.mesh_destroy(&packed)
+	for token in ([]string{"visor","models/helmet/glass","scripts/","textures/helmet/missing.tga"}) {
+		testing.expectf(t, unpacked && strings.contains(note, token), "%s", note)
+	}
 	clone := scene.mesh_clone(a)
 	defer scene.mesh_destroy(&clone)
 	files, ok, warning := quake3.build_model(clone, []levels.Material{{}}, "other", false, .Boxer)

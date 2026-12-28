@@ -189,12 +189,24 @@ read_pk3_model :: proc(package_path, entry: string) -> (m: scene.Mesh, ok: bool,
 	}
 	m, ok, why = core_model(f, name, proc(code, path: string) -> string { return strings.clone(path) })
 	if !ok do return
-	for file, g in m.group_images do if file != "" {
+	warnings := strings.builder_make(context.temp_allocator)
+	for file, g in m.group_images {
+		if file == "" {
+			shader := m.group_shaders[g]
+			key := strings.to_lower(skin_shader(f, name, m.groups[g], shader), context.temp_allocator)
+			stem, _ := gamecore.split_ending(key)
+			image := f.shaders[key] or_else (f.shaders[stem] or_else key)
+			if image == "" do continue
+			if len(strings.to_string(warnings)) > 0 do strings.write_byte(&warnings, '\n')
+			fmt.sbprintf(&warnings, "Surface %s keeps shader %s. No preview in %s. Tried scripts/*.shader, %s and %s (.tga, .jpg, .jpeg, .png)", m.groups[g], shader, package_path, image, key)
+			continue
+		}
 		data, read := gamecore.files_read(&f.files, file)
 		defer delete(data)
 		_, kind := gamecore.split_ending(file)
 		quake.model_picture(&m, g, q3_data_uri(data, q3_mime_for_ext(kind)) if read else strings.clone(""))
 	}
+	why = strings.to_string(warnings)
 	m.version += 1
 	return
 }

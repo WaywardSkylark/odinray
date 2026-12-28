@@ -995,7 +995,7 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		m, ok, message = quake3.read_pk3_model(archive, entry)
 	} else do m, ok, message = meshio.load_mesh(path)
 	if !ok do return 0, message
-	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), ""
+	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), message
 }
 
 // Put a model that was just read into the scene, which owns it then: on the floor under the view, one undo step.
@@ -1635,7 +1635,8 @@ main :: proc() {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)
 		} else if message != "" {
-			fmt.printf("%s\n", message)
+			if with_json do fmt.eprintf("%s\n", message)
+			else do fmt.printf("%s\n", message)
 		}
 	}
 	faulty := false   // what a script's check found decides the exit code, once everything is written
@@ -2176,7 +2177,7 @@ main :: proc() {
 					if node != 0 {
 						selected = node
 						sound.play(.Add)
-						// A .map import says what it skipped; other imports have no message.
+						// Show any skipped items or missing previews.
 						edit_message = fmt.bprintf(edit_message_buf[:], "%s", message) if message != "" else fmt.bprintf(edit_message_buf[:], "imported %s", ipath)
 					} else {
 						edit_message = fmt.bprintf(edit_message_buf[:], "could not import %s: %s", ipath, message)
