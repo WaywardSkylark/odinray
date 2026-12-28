@@ -187,7 +187,8 @@ The names in an `.md3` begin at the folder `models`, when its path has one: `myp
 `models/props/crate.tga`.
 
 For Boxer, run `game boxer` before `export`. New looks also write a shader file in
-`mypack/scripts`. Keep that folder beside `models` when packing the game.
+`mypack/scripts`. Keep that folder beside `models` when packing the game. Glow uses the pigment colour.
+A separate emission colour does not carry over to Boxer.
 
 An imported MD3 surface keeps its original shader name even when its picture is missing.
 Keep the original shader script and its pictures, including any mask, installed in the game.

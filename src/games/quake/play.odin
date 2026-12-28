@@ -29,12 +29,13 @@ Play_Setup :: struct {
 // baseoa inside it), or "" when it is not known.
 q3_home :: proc(game: string, p: Play_Place) -> string {
 	if game == "boxer" {
-		if p.windows && p.appdata != "" {
-			dir, _ := filepath.join({p.appdata, "Boxer"}, context.temp_allocator)
+		if p.windows {
+			if p.appdata == "" do return ""
+			dir, _ := filepath.join({p.appdata, "boxer"}, context.temp_allocator)
 			return dir
 		}
 		if p.home == "" do return ""
-		dir, _ := filepath.join({p.home, ".boxer"}, context.temp_allocator)
+		dir, _ := filepath.join({p.home, ".local", "share", "boxer"}, context.temp_allocator)
 		return dir
 	}
 	name := ".openarena" if game == "oa" else ".q3a"

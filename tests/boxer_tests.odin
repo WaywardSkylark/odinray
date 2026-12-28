@@ -3,6 +3,7 @@ package tests
 
 import app "src:."
 import "core:fmt"
+import "core:path/filepath"
 import "src:meshio"
 import "core:strings"
 import "core:testing"
@@ -17,6 +18,11 @@ boxer_target :: proc(t: ^testing.T) {
 	for code, i in scene.LEVEL_GAME_KEYS {
 		testing.expect(t, games.index_of(code) == i)
 		testing.expect(t, app.game_code_for_index(i) == code)
+	}
+	for windows in ([2]bool{false, true}) {
+		dir, _ := filepath.join({"home", ".local", "share", "boxer"}, context.temp_allocator)
+		if windows do dir, _ = filepath.join({"appdata", "boxer"}, context.temp_allocator)
+		testing.expect(t, quake.q3_home("boxer", {windows=windows, appdata="appdata", home="home"}) == dir)
 	}
 	target := quake3.BOXER
 	testing.expect(t, app.GAME_NAMES[app.GAME_BOXER] == target.name)
