@@ -60,7 +60,7 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 graph_hit :: proc(fs: ^Flat_Scene, h: ^Hit, rng: ^maths.Rng) {
 	if h.metal > 0 && h.metal < 1 do h.metal = 1 if maths.rng_f32(rng) < h.metal else 0
 	if len(fs.graphs) == 0 do return
-	use, found := fs.graphs[h.node]
+	use, found := fs.graphs[{h.node, u32(h.mat)}]
 	if !found do return
 	m := &fs.graph_materials[use.mat]
 	f := scene.material_surface(m, h.local, h.normal, use.over)

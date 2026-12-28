@@ -50,9 +50,8 @@ glass_for_triangle :: proc(t: ^Target, s: ^scene.Scene, tri: World_Tri, view: ma
 		g.opacity = tri.glass_opacity
 		return g, true
 	}
-	n := scene.find_node(s, scene.Node_ID(tri.node))
-	if n == nil || int(n.material) < 0 || int(n.material) >= len(s.materials) do return
-	m := s.materials[int(n.material)]
+	if int(tri.material) >= len(s.materials) do return
+	m := s.materials[tri.material]
 	g.opacity = -1
 	if t.game_glass != nil {
 		g.opacity = clamp(t.game_glass(m.transmission), 0, 1)

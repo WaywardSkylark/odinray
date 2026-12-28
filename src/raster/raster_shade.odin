@@ -70,15 +70,16 @@ collect_point_lights :: proc(s: ^scene.Scene) -> Point_Lights {
 			out.count += 1
 			continue
 		}
-		i := int(n.material)
-		if i < 0 || i >= len(s.materials) do continue
-		if s.materials[i].graph.out[.Glow] > 0 do continue   // as in the raytracer: seen, but no lamp
-		e := s.materials[i].emission
-		if maths.length(e) < 1e-6 do continue
-		xf := scene.node_world_xform(s, &n)
-		out.items[out.count] = {pos = xf.position, color = e}
-		out.count += 1
-		out.glows += 1
+		for id in scene.node_looks(s, &n) {
+			if int(id) >= len(s.materials) || out.count >= len(out.items) do continue
+			if s.materials[id].graph.out[.Glow] > 0 do continue   // as in the raytracer: seen, but no lamp
+			e := s.materials[id].emission
+			if maths.length(e) < 1e-6 do continue
+			xf := scene.node_world_xform(s, &n)
+			out.items[out.count] = {pos = xf.position, color = e}
+			out.count += 1
+			out.glows += 1
+		}
 	}
 	return out
 }

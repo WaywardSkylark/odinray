@@ -83,11 +83,8 @@ heightfield_slope :: proc(hf: scene.Heightfield, ix, iz: int, dx, dz: f32) -> (g
 	return
 }
 
-heightfield_node_transmissive :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
-	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
-		return s.materials[int(n.material)].transmission > 1e-5
-	}
-	return false
+material_transmissive :: proc(s: ^scene.Scene, id: scene.Material_ID) -> bool {
+	return int(id) < len(s.materials) && s.materials[id].transmission > 1e-5
 }
 
 // Build one terrain cell's 0, 1 or 2 triangles into out (which must have room for the triangles
@@ -132,6 +129,7 @@ heightfield_cell_triangles :: proc(
 	{
 		tri := smooth_tri(p00, p10, p11, maths.normalize(n00 + n10 + n11), c00, c10, c11)
 		tri.node = u32(n.id)
+		tri.material = n.material
 		tri.pattern = pattern
 		tri.pattern_base = pattern_base
 		tri.pattern_pixel = pattern_pixel
@@ -142,6 +140,7 @@ heightfield_cell_triangles :: proc(
 	{
 		tri := smooth_tri(p00, p11, p01, maths.normalize(n00 + n11 + n01), c00, c11, c01)
 		tri.node = u32(n.id)
+		tri.material = n.material
 		tri.pattern = pattern
 		tri.pattern_base = pattern_base
 		tri.pattern_pixel = pattern_pixel
@@ -300,7 +299,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		dx := sh.size.x / f32(resx - 1)
 		dz := sh.size.z / f32(resz - 1)
 		pattern, base, pattern_pixel := material_pattern(s, n.material)
-		transmissive := heightfield_node_transmissive(s, n)
+		transmissive := material_transmissive(s, n.material)
 		for j in 0 ..< nz {
 			for i in 0 ..< nx {
 				remaining := out[count^:]
@@ -337,11 +336,13 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
 		tri_buf := make([]u32, max_tris * 3)
 		defer delete(tri_buf)
+		look := n^   // the thing as each face wears it
 		for f in m.faces {
 			if f.count < 3 do continue
 			fn := mesh_face_normal(m, f)
 			if maths.length(fn) < 1e-9 do continue
 			face_n := local_normal(n, fn)
+			look.material = scene.face_material(n, m, int(f.group))
 			tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
 			face_tex: ^Mesh_Group_Tex
 			if int(f.group) < len(group_tex) do face_tex = group_tex[f.group]
@@ -365,35 +366,36 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 				if light_tex != nil {
 					// the material's own colour, unlit: the baked light is all the light there is
 					base := maths.Vec3{0.8, 0.8, 0.8}
-					if int(n.material) >= 0 && int(n.material) < len(s.materials) do base = s.materials[n.material].color
+					if int(look.material) < len(s.materials) do base = s.materials[look.material].color
 					tri = flat_tri(pw[0], pw[1], pw[2], face, base, false)
 					tri.light = light_tex
 					if int(f.group) < len(bright_tex) do tri.bright = bright_tex[f.group]
 					tri.luv0, tri.luv1, tri.luv2 = luvs[0], luvs[1], luvs[2]
 				} else if prelit {
-					base := material_color(s, n.material)
+					base := material_color(s, look.material)
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
 						base * scene.corner_color(m.corners[ci[0]]),
 						base * scene.corner_color(m.corners[ci[1]]),
 						base * scene.corner_color(m.corners[ci[2]]))
 				} else if f.smooth {
 					tri = smooth_tri(pw[0], pw[1], pw[2], face,
-						shade_node_lit(s, lights, n, nw[0], pw[0]),
-						shade_node_lit(s, lights, n, nw[1], pw[1]),
-						shade_node_lit(s, lights, n, nw[2], pw[2]))
+						shade_node_lit(s, lights, &look, nw[0], pw[0]),
+						shade_node_lit(s, lights, &look, nw[1], pw[1]),
+						shade_node_lit(s, lights, &look, nw[2], pw[2]))
 					// Seen from behind (a lathe outline turning back out), it is lit as its front would be.
 					tri.back_lit = true
-					tri.b0 = shade_node_lit(s, lights, n, -nw[0], pw[0])
-					tri.b1 = shade_node_lit(s, lights, n, -nw[1], pw[1])
-					tri.b2 = shade_node_lit(s, lights, n, -nw[2], pw[2])
+					tri.b0 = shade_node_lit(s, lights, &look, -nw[0], pw[0])
+					tri.b1 = shade_node_lit(s, lights, &look, -nw[1], pw[1])
+					tri.b2 = shade_node_lit(s, lights, &look, -nw[2], pw[2])
 				} else {
-					c := shade_node_lit(s, lights, n, face_n, pw[0])
+					c := shade_node_lit(s, lights, &look, face_n, pw[0])
 					tri = flat_tri(pw[0], pw[1], pw[2], face, c, false)
 					tri.back_lit = true
-					tri.b0 = shade_node_lit(s, lights, n, -face_n, pw[0])
+					tri.b0 = shade_node_lit(s, lights, &look, -face_n, pw[0])
 					tri.b1, tri.b2 = tri.b0, tri.b0
 				}
 				tri.tex = face_tex
+				tri.material = look.material
 				// an imported level shows its glass only in Game light; a model has no such light and always does
 				if (light_tex != nil || m.lightmap == "") && int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
 				tri.uv0, tri.uv1, tri.uv2 = uvs[0], uvs[1], uvs[2]
@@ -427,15 +429,13 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		}
 	}
 	pattern: scene.Pattern
-	base := material_color(s, n.material)
-	pixel := false
-	if int(n.material) >= 0 && int(n.material) < len(s.materials) {
-		pattern = s.materials[int(n.material)].pattern
-		base = s.materials[int(n.material)].color
-		pixel = shown_by_pixel(&s.materials[int(n.material)])
-	}
+	base: maths.Vec3
+	pixel: bool
+	_, is_mesh := shape.(scene.Mesh_Ref)
 	for i in start ..< count^ {
 		out[i].node = u32(n.id)
+		if !is_mesh do out[i].material = n.material
+		if i == start || out[i].material != out[i - 1].material do pattern, base, pixel = material_pattern(s, out[i].material)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
 		out[i].pattern_pixel = pixel
@@ -796,13 +796,9 @@ tessellate_scene_node :: proc(
 		node.xform = xf
 		start := count^
 		tessellate_node(s, &node, t, out, count, lights)
-		transmissive := false
-		if int(node.material) >= 0 && int(node.material) < len(s.materials) {
-			transmissive = s.materials[int(node.material)].transmission > 1e-5
-		}
 		for i in start ..< count^ {
 			out[i].ghost = ghost
-			out[i].transmissive = transmissive || out[i].glass_opacity > 0
+			out[i].transmissive = material_transmissive(s, out[i].material) || out[i].glass_opacity > 0
 		}
 		// Children of a shape (such as a node attached to one of its mesh tags) sit under
 		// the shape's world transform.
@@ -1078,7 +1074,7 @@ partial_heightfield_update :: proc(t: ^Target, s: ^scene.Scene, lights: Point_Li
 		node_copy := node^
 		node_copy.xform = scene.node_place(s, node, scene.IDENTITY)
 		pattern, base, pattern_pixel := material_pattern(s, node.material)
-		transmissive := heightfield_node_transmissive(s, &node_copy)
+		transmissive := material_transmissive(s, node.material)
 		dx := hf.size.x / f32(resx - 1)
 		dz := hf.size.z / f32(resz - 1)
 		for j in j0 ..= j1 {

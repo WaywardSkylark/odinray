@@ -95,7 +95,7 @@ apply_patterns :: proc(fs: ^Flat_Scene) {
 	use :: proc(fs: ^Flat_Scene, sh: ^Flat_Shape) {
 		if sh.mat < 0 || sh.mat >= len(fs.graph_materials) || fs.graph_materials[sh.mat].graph.count == 0 do return
 		over := max(sh.hf.size.x, sh.hf.size.z) if sh.kind == .Heightfield else 0
-		fs.graphs[sh.node] = {sh.mat, sh.rot, over}
+		fs.graphs[{sh.node, u32(sh.mat)}] = {sh.mat, sh.rot, over}
 	}
 	for &sh in fs.shapes {
 		if sh.mat >= 0 && sh.mat < len(fs.patterns) do sh.pattern = fs.patterns[sh.mat]
@@ -145,8 +145,12 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 		if _, is_group := n.kind.(scene.Group); is_group do continue
 		if _, is_op := n.kind.(scene.CSG_Op); is_op do continue
 		x := scene.node_world_xform(s, &n)
-		sh, ok := flat_shape_x(n, x, s)
-		if ok do append(&out, sh)
+		look := n   // one shape for each look it wears
+		for id in scene.node_looks(s, &n) {
+			look.material = id
+			sh, ok := flat_shape_x(look, x, s)
+			if ok do append(&out, sh)
+		}
 	}
 	return out
 }
