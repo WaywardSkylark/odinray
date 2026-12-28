@@ -72,6 +72,18 @@ get_name :: proc(b: ^Bytes, at, size: int) -> string {
 	return strings.clone(string(b.data[at:at + n]))
 }
 
+// A packed normal: two angles, of which the writer cuts what is past the step. So they are read a little past it, and
+// written again they are the same bytes.
+@(private)
+md3_normal :: proc(packed: u16) -> [3]f32 {
+	STEP :: 2 * math.PI / 255
+	if packed == 128 do return {0, 0, -1}   // straight down has a code of its own
+	round, down := int(packed >> 8), int(packed & 255)
+	lat := (f32(round) + 0.01) * STEP if round < 128 else (f32(round - 256) - 0.01) * STEP
+	lng := (f32(down) + 0.01) * STEP if down < 128 else f32(down) * 2 * math.PI / 256
+	return {math.cos(lat) * math.sin(lng), math.sin(lat) * math.sin(lng), math.cos(lng)}
+}
+
 read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 	b := Bytes{data = data}
 	fail :: proc(m: ^scene.Mesh, what: string) -> (scene.Mesh, bool, string) {
@@ -136,6 +148,9 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 				append(pos, md3_from_quake(q))
 			}
 		}
+		for v in 0 ..< num_verts do for f in 0 ..< num_frames {
+			append(&m.kept_normals, md3_from_quake(md3_normal(u16(get_i16(&b, ofs_xyz + (f * num_verts + v) * 8 + 6)))))
+		}
 		for tri in 0 ..< num_tris {
 			p := ofs_tris + tri * 12
 			idx := [3]i32{get_i32(&b, p), get_i32(&b, p + 8), get_i32(&b, p + 4)}   // reversed: clockwise to counter-clockwise
@@ -152,6 +167,11 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		at += ofs_end
 	}
 	if b.bad do return fail(&m, "the file is shorter than its header says")
+	frames := scene.mesh_all_frames(&m)
+	for f in m.faces {
+		v := [3]u32{m.corners[f.first].vertex, m.corners[f.first + 1].vertex, m.corners[f.first + 2].vertex}
+		scene.mesh_keep_normals(&m, frames, v, v)
+	}
 	m.version += 1
 	return m, true, ""
 }
@@ -176,7 +196,7 @@ MD3_Limits :: struct {points, triangles: int}
 GAME_LIMITS :: MD3_Limits{MD3_GAME_VERTS, MD3_GAME_TRIANGLES}
 MD3_Fit :: enum { Format, Game }
 
-MD3_Key :: struct { vertex: u32, uv: [2]f32 }
+MD3_Key :: struct { vertex: u32, uv: [2]f32, kept: i32 }   // kept: the normal the model came with, counted from 1
 // A surface to write: some of a group's points and triangles.
 MD3_Part :: struct {
 	name:   string,
@@ -200,6 +220,8 @@ md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit, limits := GAME_LIMITS) -> []MD3_P
 	for f in m.faces do if f.count >= 3 do max_tris = max(max_tris, int(f.count) - 2)
 	tri_buf := make([]u32, max_tris * 3)
 	used := make([]bool, groups)
+	whole := m
+	corner_normals := scene.mesh_corner_normals(&whole)
 	for f in m.faces {
 		g := int(f.group)
 		if g >= groups do continue
@@ -208,7 +230,7 @@ md3_parts :: proc(m: scene.Mesh, fit: MD3_Fit, limits := GAME_LIMITS) -> []MD3_P
 		for ti in 0 ..< tn {
 			tri: [3]i32
 			for c, k in ([3]u32{tri_buf[ti * 3], tri_buf[ti * 3 + 2], tri_buf[ti * 3 + 1]}) {
-				key := MD3_Key{m.corners[c].vertex, m.corners[c].uv}
+				key := MD3_Key{m.corners[c].vertex, m.corners[c].uv, corner_normals[c] + 1 if corner_normals != nil else 0}
 				i, found := index[g][key]
 				if !found {
 					i = i32(len(keys[g]))
@@ -378,6 +400,7 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format, limits := 
 				q := md3_to_quake(frame_pos[f][part.keys[i].vertex])
 				l := linalg.length(normals[i])
 				n := normals[i] / l if l > 1e-12 else scene.Vec3{0, 0, 1}
+				if kept := part.keys[i].kept; kept > 0 do n = md3_to_quake(scene.mesh_kept_normal(m, kept - 1, f))
 				point, err := md3.pack_point(q, n)
 				if err != "" do return nil, false, "a point or its normal has an invalid coordinate"
 				surface.points[f * len(part.points) + j] = point

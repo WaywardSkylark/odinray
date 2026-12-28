@@ -96,6 +96,8 @@ Mesh :: struct {
 	keys:         [dynamic]Bone_Key,   // animation keys on the bones, see rig_keys.odin
 	moves:        [dynamic]Move_Mark,  // named moves on the key timeline, see rig_moves.odin
 	loop:         bool,                // the keys play round: after the last key the pose blends back to the first
+	kept_normals:   [dynamic]Vec3,     // the model file's own, see mesh_kept.odin
+	kept_triangles: [dynamic]Kept_Triangle,
 	posed:        [dynamic]Vec3,       // `positions` in the current pose; empty when unposed
 	recipe:       Recipe,              // the numbers it was made from, see recipe.odin
 	library:      string,              // the library file it was added from, "" for none; the model is its own copy
@@ -131,6 +133,8 @@ mesh_destroy :: proc(m: ^Mesh) {
 	for n in m.frame_names do delete(n)
 	delete(m.frame_names)
 	delete(m.frame_loops)
+	delete(m.kept_normals)
+	delete(m.kept_triangles)
 	for g in m.group_shaders do delete(g)
 	for g in m.group_images do delete(g)
 	delete(m.group_shaders)
@@ -207,6 +211,8 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.keys, ..m.keys[:])
 	append(&out.moves, ..m.moves[:])
 	append(&out.posed, ..m.posed[:])
+	append(&out.kept_normals, ..m.kept_normals[:])
+	append(&out.kept_triangles, ..m.kept_triangles[:])
 	out.recipe = recipe_clone(m.recipe)
 	out.library = strings.clone(m.library)
 	out.stand_in = m.stand_in

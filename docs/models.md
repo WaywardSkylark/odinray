@@ -156,6 +156,12 @@ Select a model and choose **Rig**.
 
 Quake III refuses a model with 1,000 points or 2,000 triangles in one part. OdinRay warns you before the export: press **Optimize** and the file gets those parts split into pieces the game takes. It looks the same, and your model in the scene does not change.
 
+### The light on an imported model
+
+An `.md3` says at each point which way the surface faces for the light. OdinRay keeps that, also in a saved scene and when
+you join, turn or scale the model, and writes it again on export. Where you change the shape, it works it out from the faces.
+The view here always works it out. Of other files, `.glb` too, it isn't kept.
+
 ### Far versions
 
 A model that is small on the screen needs fewer triangles. Turn on **Far versions** in the **Check** box and an exported
