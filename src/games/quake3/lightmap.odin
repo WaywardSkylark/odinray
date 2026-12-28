@@ -160,7 +160,7 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 
 // Replace the BSP's lightmap texels with baked ones, in place. progress counts nothing itself:
 // the baker reports its own. Texels no surface covers keep q3map2's values.
-bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, message: string) {
+bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker, share := f32(0.5)) -> (ok: bool, message: string) {
 	texels, pages, found, why := lightmap_texels(data)
 	defer delete(texels)
 	if !found do return false, why
@@ -180,7 +180,7 @@ bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, m
 	lm := data[lumps[LIGHTMAP_LUMP].offset:]
 	for t, i in texels {
 		at := t.page * LIGHTMAP_BYTES + (t.y * LIGHTMAP_SIZE + t.x) * 3
-		rgb := levels.lightmap_rgb(colors[i])
+		rgb := levels.lightmap_rgb(colors[i], share)
 		lm[at + 0], lm[at + 1], lm[at + 2] = rgb[0], rgb[1], rgb[2]
 	}
 	return true, ""

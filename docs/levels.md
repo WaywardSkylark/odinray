@@ -26,7 +26,8 @@ Choose **Level → Game → Boxer** before checking a model. A part can hold 4,0
 
 **Export level** uses the Quake III tools and writes a `.pk3` for the game's `base` folder.
 New walls and models carry the look's roughness and a paint, metal, glass or glow shader.
-Glass opacity is in the colour picture. **Play** starts Boxer with the map you exported.
+A glowing look shows its own light only, not the room's. Glass opacity is in the colour
+picture. **Play** starts Boxer with the map you exported.
 
 ## Things
 

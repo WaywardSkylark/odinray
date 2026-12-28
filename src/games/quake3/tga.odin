@@ -110,3 +110,12 @@ build_gradient_tga :: proc(top, bottom: scene.Vec3, width := TGA_DEFAULT_SIZE, h
 	}
 	return encode_tga(rgb, w, h)
 }
+
+BOXER_GLOW :: f32(1.7)   // how much brighter than its picture Boxer draws a glowing surface
+
+// Multiply the colours of a picture built above; alpha stays.
+@(private)
+dim_tga :: proc(data: []u8, by: f32) {
+	size := int(data[16]) / 8
+	for i := 18; i + size <= len(data); i += size do for &c in data[i:i + 3] do c = u8(f32(c) * by + 0.5)
+}
