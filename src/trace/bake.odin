@@ -90,7 +90,7 @@ bake_light_spots :: proc(b: ^Baker) {
 		ray := Ray{p + n * surface_offset(p), cosine_dir(n, u1, u2)}
 		h, ok := hit_copy(fs, ray, 1e-4)
 		if !ok do continue
-		graph_hit(fs, &h, &rng)
+		surface_hit(fs, &h, &rng)
 		if h.emission != {} || !bake_matte(h) do continue
 		face := h.normal if dot(h.normal, ray.dir) < 0 else -h.normal
 		spot = {
@@ -173,9 +173,10 @@ bake_ray :: proc(b: ^Baker, p, n: Vec3, r: Ray, rng: ^maths.Rng, sample: u64) ->
 		}
 		return {}
 	}
-	graph_hit(fs, &h, rng)
+	surface_hit(fs, &h, rng)
 	if h.emission != {} do return apply_haze(fs, h.emission, h.t)
-	if !bake_matte(h) do return path_light(fs, r, h, rng, sample, 1, false)
+	over := apply_haze(fs, h.glow, h.t) if h.glow != {} else Vec3{}
+	if !bake_matte(h) do return path_light(fs, r, h, rng, sample, 1, false) + over
 	face := h.normal if dot(h.normal, r.dir) < 0 else -h.normal
 	lit := Vec3{}
 	if fs.has_sun && dot(face, fs.sun_dir) > 0 {
@@ -188,7 +189,7 @@ bake_ray :: proc(b: ^Baker, p, n: Vec3, r: Ray, rng: ^maths.Rng, sample: u64) ->
 		light, facing, _ := direct_emitter_one(fs, h.point, face, rng, sample)
 		lit += light * bake_path_share(dot(n, r.dir) * -dot(face, r.dir) / (h.t * h.t), facing)
 	}
-	return apply_haze(fs, pattern_color(h) * lit, h.t)
+	return apply_haze(fs, pattern_color(h) * lit, h.t) + over
 }
 
 // Bake every point on all cores. progress(done, total) is called now and then from this thread;

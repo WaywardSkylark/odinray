@@ -142,7 +142,10 @@ Paint_Active :: struct {
 	on:            bool,
 	mesh:          scene.Mesh_ID,
 	group:         int,
-	tex:           ^texture.Texture,
+	tex:           ^texture.Texture,   // the colours, nil when only the finish is painted
+	mask:          ^texture.Texture,   // the finish, or nil
+	from:          int,                // h.at before the stroke
+	finish:        bool,
 	last_pointer:  [2]f32,
 	last_uv:       [2]f32,
 }
@@ -2648,40 +2651,25 @@ main :: proc() {
 					uv, group, hit := raster.pick_mesh_uv(&s, n, int(input.mouse_x), int(input.mouse_y), w, h)
 					if hit {
 						paint_press_consumed = true
-						tex, ok, message := paint.paint_prepare(&s, &history, ref.mesh, group)
-						if !ok || tex == nil {
-							if message == "" do message = "painting is not available yet"
+						active, message := paint_press(&s, &history, n, ref.mesh, group)
+						if !active.on {
 							edit_message = fmt.bprintf(edit_message_buf[:], "%s", message)
 						} else {
-							if paint.paint_stroke_begin(&s, &history, ref.mesh, group) {
-								// Preparing may have unwrapped the mesh: pick the texture position again.
-								uv_now := uv
-								if n2 := scene.find_node(&s, selected); n2 != nil {
-									if uv2, _, hit2 := raster.pick_mesh_uv(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h); hit2 do uv_now = uv2
+							// Preparing may have unwrapped the mesh: pick the texture position again.
+							uv_now := uv
+							radius := paint_fallback(active)
+							if n2 := scene.find_node(&s, selected); n2 != nil {
+								if uv2, _, hit2 := raster.pick_mesh_uv(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h); hit2 do uv_now = uv2
+								if uv_r, _, radius_r, hit_r := raster.pick_mesh_uv_radius(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h, int(math.round(paint_size / 2)), radius); hit_r {
+									uv_now = uv_r
+									radius = radius_r
 								}
-								if tex.width > 0 && tex.height > 0 {
-									fallback := paint_size / 2 / f32(min(tex.width, tex.height))   // Size is the brush width in screen pixels
-									radius := fallback
-									if n2 := scene.find_node(&s, selected); n2 != nil {
-										if uv_r, _, radius_r, hit_r := raster.pick_mesh_uv_radius(&s, n2, int(input.mouse_x), int(input.mouse_y), w, h, int(math.round(paint_size / 2)), fallback); hit_r {
-											uv_now = uv_r
-											radius = radius_r
-										}
-									}
-									paint.paint_stamp(tex, uv_now, radius, paint_color, 1 - paint_softness, paint_opacity)
-								}
-								paint_active = Paint_Active{
-									on = true,
-									mesh = ref.mesh,
-									group = group,
-									tex = tex,
-									last_pointer = {input.mouse_x, input.mouse_y},
-									last_uv = uv_now,
-								}
-								status_at = {}
-							} else {
-								edit_message = fmt.bprintf(edit_message_buf[:], "%s", "could not start painting stroke")
 							}
+							paint_dab(active, uv_now, radius)
+							paint_active = active
+							paint_active.last_pointer = {input.mouse_x, input.mouse_y}
+							paint_active.last_uv = uv_now
+							status_at = {}
 						}
 					}
 				}
@@ -2840,7 +2828,7 @@ main :: proc() {
 		}
 		if paint_active.on {
 			if input.released || (!input.held && !input.pressed) {
-				_ = paint.paint_stroke_end(&s, &history, paint_active.mesh, paint_active.group)
+				paint_release(&s, &history, paint_active)
 				paint_active = {}
 				status_at = {}
 			} else if input.held && !over_panel {
@@ -2852,16 +2840,11 @@ main :: proc() {
 							from := paint_active.last_pointer
 							to := [2]f32{input.mouse_x, input.mouse_y}
 							steps := clamp(int(math.ceil(linalg.length(to - from) / 3)), 1, 64)
-							tex := paint_active.tex
-							have_tex := tex != nil && tex.width > 0 && tex.height > 0
-							fallback: f32
-							if have_tex do fallback = paint_size / 2 / f32(min(tex.width, tex.height))
+							fallback := paint_fallback(paint_active)
 							for k in 1 ..= steps {
 								at := from + (to - from) * (f32(k) / f32(steps))
 								if uv, _, radius, hit := raster.pick_mesh_uv_radius(&s, n, int(at.x), int(at.y), w, h, int(math.round(paint_size / 2)), fallback); hit {
-									if have_tex {
-										paint.paint_stamp(tex, uv, radius, paint_color, 1 - paint_softness, paint_opacity)
-									}
+									paint_dab(paint_active, uv, radius)
 									paint_active.last_uv = uv
 								}
 							}

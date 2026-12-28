@@ -24,6 +24,7 @@ Mesh_Geometry :: struct {
 	textures:    []^texture.Texture,   // one per mesh group; nil when missing
 	cutoffs:     []f32,                // alpha cutoff per group; 0 means opaque
 	cutoff_above: []bool,              // true: cut when alpha >= cutoff instead
+	masks:       []^texture.Texture,   // per group: its painted finish, nil for none
 	glows:       []Vec3,               // light given off per group (Mesh.group_emission)
 	sharp:       []bool,               // per group: a tile sheet, each texel a hard square
 	tex_generation: u64,               // texture cache generation this geometry belongs to
@@ -106,6 +107,8 @@ build_mesh_geometry :: proc(m: ^scene.Mesh, part := Mesh_Part{}) -> ^Mesh_Geomet
 	g.cutoffs = make([]f32, len(m.groups))
 	g.cutoff_above = make([]bool, len(m.groups))
 	g.glows = make([]Vec3, len(m.groups))
+	g.masks = make([]^texture.Texture, len(m.group_mask))
+	for &mask, gi in g.masks do mask = texture.load_mesh_mask(m, gi)
 	g.sharp = make([]bool, len(m.groups))
 	for gi in 0 ..< len(m.groups) {
 		g.sharp[gi] = m.groups[gi] == scene.TILES_GROUP
@@ -150,7 +153,7 @@ prune_mesh_cache :: proc(cache: ^[dynamic]Mesh_Cache) {
 
 @(private)
 release_mesh_geometry :: proc(g: ^Mesh_Geometry) {
-	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.cutoffs); delete(g.cutoff_above); delete(g.glows); delete(g.sharp); free(g)
+	delete(g.tris); delete(g.order); delete(g.bvh); delete(g.textures); delete(g.masks); delete(g.cutoffs); delete(g.cutoff_above); delete(g.glows); delete(g.sharp); free(g)
 }
 
 @(private)
@@ -271,7 +274,7 @@ hit_mesh :: proc(sh: Flat_Shape, r: Ray, t_min: f32) -> (Hit, bool) {
 	return Hit{
 		t = best, point = point, normal = normalize_or(mul4(sh.rot, div3(nl, sh.scale)), nl),
 		shadow_normal = geo_normal,
-		uv = uv, picture = picture, color = sh.color, emission = sh.emission + glow,
+		uv = uv, picture = picture, mask = g.masks[tri.group] if int(tri.group) < len(g.masks) else nil, color = sh.color, emission = sh.emission + glow,
 		local = lr.origin + lr.dir * best, pattern = sh.pattern,
 		roughness = sh.roughness, metal = sh.metal, ior = sh.ior, transmission = sh.transmission,
 	}, true

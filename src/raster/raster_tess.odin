@@ -323,7 +323,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 			}
 			for &v in point_n do if maths.length(v) > 1e-9 do v = maths.normalize(v)
 		}
-		group_tex := mesh_group_textures(t, s, m, sh.mesh)
+		group_tex, masks := mesh_group_textures(t, m, sh.mesh)
 		// Game light: a mesh with baked light is drawn in it alone, as the game does; one without
 		// keeps the usual preview
 		light_tex: ^Mesh_Group_Tex
@@ -395,6 +395,10 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 					tri.b1, tri.b2 = tri.b0, tri.b0
 				}
 				tri.tex = face_tex
+				if light_tex == nil && !prelit && int(f.group) < len(masks) && masks[f.group] != nil {
+					tri.mask = masks[f.group]
+					tri.n0, tri.n1, tri.n2 = (nw[0] if f.smooth else face_n), (nw[1] if f.smooth else face_n), (nw[2] if f.smooth else face_n)
+				}
 				tri.material = look.material
 				// an imported level shows its glass only in Game light; a model has no such light and always does
 				if (light_tex != nil || m.lightmap == "") && int(f.group) < len(m.group_opacity) do tri.glass_opacity = m.group_opacity[f.group]
@@ -438,7 +442,7 @@ tessellate_node :: proc(s: ^scene.Scene, n: ^scene.Node, t: ^Target, out: []Worl
 		if i == start || out[i].material != out[i - 1].material do pattern, base, pixel = material_pattern(s, out[i].material)
 		out[i].pattern = pattern
 		out[i].pattern_base = base
-		out[i].pattern_pixel = pixel
+		out[i].pattern_pixel = pixel || out[i].mask != nil
 		if n.reference {
 			out[i].c0 *= REFERENCE_DIM
 			out[i].c1 *= REFERENCE_DIM
@@ -457,30 +461,27 @@ local_point :: proc(n: ^scene.Node, p: maths.Vec3, radius: f32) -> maths.Vec3 {
 // The picture for every group of a mesh, loaded through texture.load_mesh_group once per
 // mesh version (keyed by mesh id, so camera moves and repeated draws do not reload).  Each
 // group keeps its ^Texture and a linear-light copy for fast perspective-correct sampling.
-mesh_group_textures :: proc(t: ^Target, s: ^scene.Scene, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> []^Mesh_Group_Tex {
-	for &set in t.tex_cache {
-		if set.mesh == mesh_id && set.version == m.version && len(set.groups) == len(m.groups) do return set.groups
+mesh_group_textures :: proc(t: ^Target, m: ^scene.Mesh, mesh_id: scene.Mesh_ID) -> (groups, masks: []^Mesh_Group_Tex) {
+	set: ^Mesh_Textures
+	for &old in t.tex_cache {
+		if old.mesh != mesh_id do continue
+		if old.version == m.version && len(old.groups) == len(m.groups) do return old.groups, old.masks
+		if set == nil do set = &old
 	}
-	for &set in t.tex_cache {
-		if set.mesh != mesh_id do continue
-		delete(set.groups)
-		delete(set.bright)
-		set.version = m.version
-		set.light, set.bright = nil, nil
-		set.groups = make([]^Mesh_Group_Tex, len(m.groups))
-		for g in 0 ..< len(m.groups) {
-			tex, ok, _ := texture.load_mesh_group(m, g, view = m.groups[g] != scene.TILES_GROUP)
-			if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
-		}
-		return set.groups
+	if set == nil {
+		append(&t.tex_cache, Mesh_Textures{})
+		set = &t.tex_cache[len(t.tex_cache) - 1]
 	}
-	set := Mesh_Textures{mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups))}
+	delete(set.groups)
+	delete(set.masks)
+	delete(set.bright)
+	set^ = {mesh = mesh_id, version = m.version, groups = make([]^Mesh_Group_Tex, len(m.groups)), masks = make([]^Mesh_Group_Tex, len(m.group_mask))}
 	for g in 0 ..< len(m.groups) {
 		tex, ok, _ := texture.load_mesh_group(m, g, view = m.groups[g] != scene.TILES_GROUP)
 		if ok do set.groups[g] = cached_group_tex(t, tex, m.groups[g] == scene.TILES_GROUP)
 	}
-	append(&t.tex_cache, set)
-	return set.groups
+	for &mask, g in set.masks do if tex := texture.load_mesh_mask(m, g); tex != nil do mask = cached_group_tex(t, tex, raw = true)
+	return set.groups, set.masks
 }
 
 // A mesh's lightmap, kept with its group pictures (so one load per mesh version); call after
@@ -516,9 +517,9 @@ view_copy_size :: proc(w, h, side: int, whole: bool) -> (int, int) {
 	return w, h
 }
 
-cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whole := false) -> ^Mesh_Group_Tex {
+cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whole := false, raw := false) -> ^Mesh_Group_Tex {
 	g: ^Mesh_Group_Tex
-	for old in t.tex_groups do if old.tex == tex {
+	for old in t.tex_groups do if old.tex == tex && old.raw == raw {
 		old.sharp = sharp
 		if old.version == tex.version && (old.whole || !(sharp || whole)) do return old
 		g = old   // painted since, or needed whole now: refill the copy in place
@@ -531,7 +532,7 @@ cached_group_tex :: proc(t: ^Target, tex: ^texture.Texture, sharp := false, whol
 		append(&t.tex_groups, g)
 	}
 	g.tex = tex
-	g.sharp = sharp
+	g.sharp, g.raw = sharp, raw
 	g.whole = g.whole || sharp || whole || tex.painted
 	for {
 		total := 0
@@ -588,7 +589,11 @@ group_tex_fill :: proc(g: ^Mesh_Group_Tex, w, h: int) {
 			sum: simd.f32x4
 			for sy in y0 ..< y1 do for sx in x0 ..< x1 {
 				b := (sy * tex.width + sx) * 4
-				if b + 2 >= len(pix) do continue
+				if b + 3 >= len(pix) do continue
+				if g.raw {
+					sum += simd.f32x4{f32(pix[b]), f32(pix[b + 1]), f32(pix[b + 2]), f32(pix[b + 3])} / 255
+					continue
+				}
 				sum += simd.f32x4{srgb_to_linear(f32(pix[b])), srgb_to_linear(f32(pix[b + 1])), srgb_to_linear(f32(pix[b + 2])), 1}
 			}
 			n := f32((x1 - x0) * (y1 - y0))
@@ -606,14 +611,18 @@ group_tex_fill :: proc(g: ^Mesh_Group_Tex, w, h: int) {
 }
 
 fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> maths.Vec3 #no_bounds_check {
+	return texel_rgb(fast_texel_sample(tex, uv))
+}
+
+fast_texel_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> simd.f32x4 #no_bounds_check {
 	w, h := tex.w, tex.h
-	if w <= 0 || h <= 0 do return {1, 1, 1}
+	if w <= 0 || h <= 0 do return {1, 1, 1, 1}
 	u := uv.x
 	if u < 0 || u >= 1 do u -= math.floor(u)
 	v := uv.y
 	if v < 0 || v >= 1 do v -= math.floor(v)
 	if tex.sharp {   // the texel the point is in, unblended
-		return texel_rgb(tex.linear[(min(int(v * tex.fh), tex.h - 1) + 1) * tex.pw + min(int(u * tex.fw), tex.w - 1) + 1])
+		return tex.linear[(min(int(v * tex.fh), tex.h - 1) + 1) * tex.pw + min(int(u * tex.fw), tex.w - 1) + 1]
 	}
 	x := u * tex.fw - 0.5
 	y := v * tex.fh - 0.5
@@ -632,8 +641,7 @@ fast_texture_sample :: #force_inline proc(tex: ^Mesh_Group_Tex, uv: [2]f32) -> m
 	c11 := pix[row1 + 1]
 	f1x := 1 - fx
 	f1y := 1 - fy
-	out := (c00 * f1x + c10 * fx) * f1y + (c01 * f1x + c11 * fx) * fy
-	return {simd.extract(out, 0), simd.extract(out, 1), simd.extract(out, 2)}
+	return (c00 * f1x + c10 * fx) * f1y + (c01 * f1x + c11 * fx) * fy
 }
 
 @(private = "file")
@@ -780,6 +788,7 @@ scene_static_signature :: proc(s: ^scene.Scene) -> u64 {
 
 scene_has_metal :: proc(s: ^scene.Scene) -> bool {
 	for &m in s.materials do if material_is_metal(&m) do return true
+	for m in s.meshes do if scene.mesh_has_finish(m) do return true
 	return false
 }
 

@@ -695,7 +695,9 @@ tool_hint :: proc(s: ^scene.Scene, n: ^scene.Node, editing: bool) -> string {
 	case panellayout.TAB_SHAPE: return "Drag a thing to slide it; Shift+drag lifts it; right-drag turns the view. F looks at it." if n != nil else "Click a thing to move, size or turn it."
 	case panellayout.TAB_SURFACE:
 		switch surface_part {
-		case .Material: return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
+		case .Material:
+			if has_finish(s, n) do return "Its painted finish decides how matte, metal and glowing it is. Paint > Finish takes it away."
+			return "Try a ready-made look, then tweak it." if n != nil else "Click a thing to change how it looks."
 		case .Picture:  return picture_hint(s, n)
 		case .Paint:    return paint_hint(s, n)
 		}
@@ -754,6 +756,7 @@ draw_name_tag :: proc(c: ^ui.Context, s: ^scene.Scene, selected: scene.Node_ID, 
 // What the helper says in Surface's Paint part.
 paint_hint :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
 	if paint_kind == .Colours && paint_target_of(s, n) == .Paintable do return "Drag on the model to colour its corners; the colours blend across each face. Ctrl+Z undoes a stroke."
+	if paint_kind == .Finish && paint_target_of(s, n) == .Paintable do return "Tick what the brush changes, then drag on the model. Ctrl+Z undoes a stroke."
 	switch paint_target_of(s, n) {
 	case .None:        return "Click a thing in the picture to paint it."
 	case .Paintable:   return "Drag on the model to brush on colour. Ctrl+Z undoes a stroke."

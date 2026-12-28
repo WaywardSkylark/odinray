@@ -154,6 +154,8 @@ Hit :: struct {
 	shadow_eps:    f32,
 	uv:      [2]f32,
 	picture: ^texture.Texture,   // mesh group texture, nil for untextured hits
+	mask:    ^texture.Texture,   // the group's painted finish, nil for none
+	glow:    Vec3,               // painted glow: seen over the light the surface sends back
 	color:   Vec3,
 	emission: Vec3,
 	local:   Vec3,

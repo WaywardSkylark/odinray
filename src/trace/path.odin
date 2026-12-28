@@ -38,11 +38,13 @@ trace_path :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, depth:
 	if depth > 0 do count_ray(.Bounce)
 	h, ok := hit_copy(fs, r, 1e-4)
 	if !ok do return sky_color_at(fs, r.dir)
-	graph_hit(fs, &h, rng)
+	surface_hit(fs, &h, rng)
 	if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
 		return apply_haze(fs, h.emission, h.t)
 	}
-	return path_light(fs, r, h, rng, sample, depth, can_diffuse, seen)
+	light := path_light(fs, r, h, rng, sample, depth, can_diffuse, seen)
+	if h.glow != {} do light += apply_haze(fs, h.glow, h.t)
+	return light
 }
 
 // What the surface that the ray hit sends back; it doesn't glow itself.
@@ -174,11 +176,12 @@ radiance_loop :: proc(fs: ^Flat_Scene, r: Ray, rng: ^maths.Rng, sample: u64, see
 			out += throughput * sky_color_at(fs, ray.dir)
 			break
 		}
-		graph_hit(fs, &h, rng)
+		surface_hit(fs, &h, rng)
 		if h.emission.x > 0 || h.emission.y > 0 || h.emission.z > 0 {
 			out += throughput * apply_haze(fs, h.emission, h.t)
 			break
 		}
+		if h.glow != {} do out += throughput * apply_haze(fs, h.glow, h.t)
 		h.color = pattern_color(h)
 		original_n := h.normal
 		n := original_n

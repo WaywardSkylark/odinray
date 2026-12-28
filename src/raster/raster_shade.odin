@@ -123,7 +123,7 @@ shade_node_local :: proc(
 }
 
 shade_node_local_lit :: proc(
-	s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3, tint := maths.Vec3{1, 1, 1},
+	s: ^scene.Scene, lights: Point_Lights, n: ^scene.Node, normal: maths.Vec3, point, local: maths.Vec3, tint := maths.Vec3{1, 1, 1}, finish: ^[scene.Finish]f32 = nil,
 ) -> maths.Vec3 {
 	i := int(n.material)
 	if i < 0 || i >= len(s.materials) do return {0.8, 0.8, 0.8}
@@ -137,7 +137,12 @@ shade_node_local_lit :: proc(
 	} else if m.pattern.kind != .None {
 		base = pattern_color(m.color * tint, m.pattern, local, normal)
 	}
-	if maths.length(glow) > 1e-6 do return glow
+	open := f32(1)
+	if finish != nil {   // painted on: in place of the look's own, and its glow comes over the light
+		rough, metal, open = clamp(finish[.Rough], 0.04, 1), finish[.Metal], scene.finish_shade(finish[.Shade])
+		if finish[.Glow] >= 1 && glow != {} do return glow
+		glow = scene.finish_glow(base, glow) * finish[.Glow]
+	} else if maths.length(glow) > 1e-6 do return glow
 	light := maths.Vec3{0, 1, 0}
 	light_col := maths.Vec3{1, 1, 1}
 	if len(s.lights) > 0 {
@@ -155,14 +160,15 @@ shade_node_local_lit :: proc(
 	if bands := scene.cel_bands(s.sky); bands > 0 {
 		lit := ambient + light_col * d
 		for pi in 0 ..< lights.count do lit += lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
-		return base * scene.cel_light(lit, bands)
+		out := base * scene.cel_light(lit, bands)
+		return out if finish == nil else out * open + glow
 	}
 	out := base * (ambient + light_col * d)
 	for pi in 0 ..< lights.count do out += base * lights.items[pi].color * point_light_at(lights.items[pi], point, normal)
 	if metal > 0 {
 		out = out * (1 - metal) + base * metal_mirrors(s, lights, n, normal, point, rough) * metal
 	}
-	return out
+	return out if finish == nil else out * open + glow
 }
 
 // Whether a material changes too finely across a surface for the colours at its corners to do.
