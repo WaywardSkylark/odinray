@@ -98,6 +98,8 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 | Option | Does |
 |---|---|
 | `--import FILE` | adds a model or map first; `pak0.pk3:maps/q3dm1.bsp` names a file in an archive |
+| `--do SCRIPT` | changes, checks and exports the scene without a window: see [Scripts](#scripts) |
+| `--json` | with `--do`: `list` and `check` answer in JSON, one document a line |
 | `--save SCENE` | writes the scene and exits |
 | `--shot FILE.png` | draws a picture and exits; `--trace` raytraces it, `--size WxH` sets the size, `--panel` adds the window |
 | `--draft`, `--fine` | faster and blockier, or slower and cleaner |
@@ -107,3 +109,75 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 | `--palette NAME` | the look for this run |
 
 `--help` lists them all, with the ones for measuring speed.
+
+## Scripts
+
+```sh
+./odinray --do crate.txt --save crate.odinray --shot crate.png     # from an empty scene (the script says new)
+./odinray crate.odinray --do - --json <<< "check"                   # the commands from standard input
+```
+
+A script is a text file with one command a line. It uses the same tools as the window.
+
+```
+new
+add box Crate 1 1 1 at 0 0.5 0       # width, height, depth
+look Crate 0.6 0.4 0.2 rough 0.8     # red, green, blue from 0 to 1
+pick Crate edges sharp 60
+bevel 0.05
+check
+export Crate crate.md3
+```
+
+`#` starts a comment, and a name with spaces goes in quotes. Lengths are the scene's units with Y up, angles are degrees.
+Things are chosen by name, so a name has to be the only one of its kind. Faces, edges and points are picked by where they
+are and how they lie, because their numbers change with every edit.
+
+A mistake stops the script and says which line it is in; no file is written then, not even by an `export` before it.
+The exit code is 0 when all went well, 1 when `check` found something an export would wait for, 2 for a mistake.
+
+| Look | |
+|---|---|
+| `list [THING]` | things with their kind, place, size, triangles and look |
+| `check [THING...]` | what the Check box says, and what Quake III would refuse |
+| `view YAW PITCH [THING]` | turns the camera for `--shot` and fits everything, or one thing, into the picture |
+
+| Make | |
+|---|---|
+| `new` | takes everything away |
+| `add box NAME W H D` | also `sphere NAME R`, `cylinder NAME R H`, `cone NAME R H`, `torus NAME R THICKNESS` |
+| `lathe NAME SIDES R,H R,H ...` | an outline from bottom to top, spun round |
+
+After these, in any order: `at X Y Z`, `turn TURN [TILT [ROLL]]`, `sides N`, `wear THING`. A new thing's middle is at 0 0 0;
+a lathe's axis and height 0 are.
+
+| Things | |
+|---|---|
+| `move THING X Y Z`, `move THING by X Y Z` | |
+| `turn THING TURN [TILT [ROLL]]` | round Y, then X, then Z |
+| `scale THING S`, `scale THING X Y Z` | |
+| `sides THING N` | of a round shape that is no mesh yet |
+| `rename THING NAME`, `copy THING NAME`, `remove THING` | |
+| `join THING OTHER...` | makes them one mesh in the first one's look |
+| `look THING R G B [rough N] [metal N] [glow R G B] [picture FILE SIZE]` | a look of its own |
+| `wear THING OTHER` | the look of another thing |
+
+The mesh tools make a mesh of a plain shape first, as Edit shape does.
+
+| Mesh | |
+|---|---|
+| `pick THING faces\|edges\|points` | `all`, or `within X Y Z X Y Z` (a box in the scene); faces `facing X Y Z [DEGREES]`; edges `open`, or `sharp DEGREES` |
+| `grow`, `shrink`, `shift X Y Z` | what is picked |
+| Faces | `extrude [LENGTH]`, `inset`, `flip`, `delete`, `smooth`, `flat`, `subdivide`, `duplicate`, `separate NAME` |
+| Edges | `bevel [WIDTH]`, `split`, `loopcut`, `dissolve`, `fill`, `bridge`, `extend [LENGTH]` |
+| Points | `merge`, `connect` |
+| The whole thing | `weld THING`, `quads THING`, `triangles THING`, `mirror THING` (across its own X), `round THING`, `unwrap THING` |
+
+| Finish | |
+|---|---|
+| `fix THING` | every safe repair, as Fix all |
+| `optimize THING` | splits parts that are too big for the game when they are written |
+| `export THING FILE [anyway]` | `.md3` with its pictures beside it, `.glb` or `.obj`, as File > Export writes them. A faulty model isn't written unless you say `anyway` |
+
+The names in an `.md3` begin at the folder `models`, when its path has one: `mypack/models/props/crate.md3` looks for
+`models/props/crate.tga`.

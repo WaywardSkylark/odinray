@@ -40,12 +40,14 @@ FB_W :: 640
 FB_H :: 360
 SPLASH_SECONDS :: f32(1.5)
 
-USAGE :: `usage: odinray [SCENE] [--import FILE] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
+USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Ctrl+Q quits
   SCENE            open this scene file instead of the first scene
   --help, -h       print this help and exit
   --version        print the version and exit
   --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
+  --do SCRIPT      change, check and export the scene without a window: one command a line, - reads them from standard input (docs/files.md lists them)
+  --json           with --do: list and check answer in JSON, one document a line
   --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.t3d, .unr, .ut2), or archive.pak/pk3:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
@@ -1443,8 +1445,9 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
-	shot, scene_path, save_path, import_path, level_game, level_out, game_dir: string
+	shot, scene_path, save_path, import_path, script_path, level_game, level_out, game_dir: string
 	use_trace := false
+	with_json := false
 	with_panel := false
 	with_profile := false
 	with_bench := false
@@ -1484,6 +1487,8 @@ main :: proc() {
 			quality = .Fine
 		case "--bake":
 			level_bake = true
+		case "--json":
+			with_json = true
 		case "--panel":
 			with_panel = true
 		case "--splash":   // with --shot: draw the startup splash
@@ -1540,7 +1545,7 @@ main :: proc() {
 			}
 			game_len = copy(game_buf[:], game_dir)
 			i += 1
-		case "--shot", "--size", "--save", "--import":
+		case "--shot", "--size", "--save", "--import", "--do":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
@@ -1551,6 +1556,8 @@ main :: proc() {
 				import_path = args[i + 1]
 			} else if args[i] == "--save" {
 				save_path = args[i + 1]
+			} else if args[i] == "--do" {
+				script_path = args[i + 1]
 			} else {
 				parts := strings.split(args[i + 1], "x", context.temp_allocator)
 				pw, okw := strconv.parse_int(parts[0])
@@ -1598,7 +1605,7 @@ main :: proc() {
 			os.exit(2)
 		}
 		// The window opens what is good of a damaged file; a job run from a script stops at it.
-		ok, message := scenefile.load(scene_path, &s, keep = shot == "" && level_game == "" && save_path == "")
+		ok, message := scenefile.load(scene_path, &s, keep = shot == "" && level_game == "" && save_path == "" && script_path == "")
 		if !ok {
 			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
 			os.exit(1)
@@ -1620,14 +1627,23 @@ main :: proc() {
 			fmt.printf("%s\n", message)
 		}
 	}
+	faulty := false   // what a script's check found decides the exit code, once everything is written
+	if script_path != "" {
+		done: bool
+		if faulty, done = do_script(&s, script_path, with_json, w, h); !done do os.exit(2)
+	}
 	if save_path != "" {
 		saved_meshes := meshio.save_scene_meshes(&s, save_path)
 		if !saved_meshes || !scenefile.save(save_path, &s) {
 			fmt.eprintf("odinray: could not write %s\n", save_path)
 			os.exit(1)
 		}
-		if shot == "" && level_game == "" do return
 	}
+	if (save_path != "" || script_path != "") && shot == "" && level_game == "" {
+		if faulty do os.exit(1)
+		return
+	}
+	defer if faulty do os.exit(1)
 	if level_game != "" {
 		keys := scene.LEVEL_GAME_KEYS
 		if !slice.contains(keys[:], level_game) {
