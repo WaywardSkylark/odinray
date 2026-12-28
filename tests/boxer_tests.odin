@@ -7,6 +7,9 @@ import "core:path/filepath"
 import "src:meshio"
 import "core:strings"
 import "core:testing"
+import "core:sync"
+import "src:paint"
+import "src:texture"
 import "src:games"
 import "src:games/quake"
 import "src:games/quake3"
@@ -156,4 +159,62 @@ md3_only_edited_look_is_replaced :: proc(t: ^testing.T) {
 			testing.expectf(t, back.group_images[g] == want, "%s, got %s", want, back.group_images[g])
 		}
 	}
+}
+
+@(test)
+paint_changes_one_shader :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	s: scene.Scene
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	model: scene.Mesh
+	HELMET :: #config(HELMET, "")
+	when HELMET != "" {
+		loaded: bool
+		reason: string
+		model, loaded, reason = quake3.read_pk3_model(HELMET, "models/helmet/helmet.md3")
+		if !testing.expect(t, loaded, reason) do return
+	} else {
+		mesh := scene.mesh_box({1,1,1})
+		defer scene.mesh_destroy(&mesh)
+		for g in mesh.groups do delete(g)
+		clear(&mesh.groups)
+		for name in ([]string{"paint","metal","glass","glow"}) {
+			append(&mesh.groups, strings.clone(name))
+			append(&mesh.group_images, strings.concatenate({"models/helmet/",name}))
+		}
+		for &f,i in mesh.faces do f.group = u16(i%4)
+		data, _, _ := quake.write_md3(mesh,"helmet")
+		defer delete(data)
+		model, _, _ = quake.read_md3(data)
+		for g in 0..<len(model.groups) do quake.model_picture(&model, g, strings.clone(""))
+	}
+	id := scene.add_mesh(&s, model)
+	m := scene.find_mesh(&s, id)
+	before := scene.mesh_clone(m^)
+	defer scene.mesh_destroy(&before)
+	g := -1
+	for name,i in m.group_shaders do if name == "models/helmet/paint" do g = i
+	if !testing.expect(t, g >= 0 && len(m.groups) == 4) do return
+	tex, ok, why := paint.paint_prepare(&s,&h,id,g)
+	if !testing.expect(t, ok, why) do return
+	testing.expect(t, paint.paint_stroke_begin(&s,&h,id,g))
+	paint.paint_stamp(tex,{0.5,0.5},0.04,{1,0,0},1,1)
+	testing.expect(t, paint.paint_stroke_end(&s,&h,id,g))
+	files, wrote, note := quake3.build_model(m^, []levels.Material{{color={1,1,1}}}, "stroke", true, .Boxer)
+	defer quake3.player_entries_free(&files)
+	if !testing.expect(t, wrote && len(files)==3 && strings.contains(note, "paint") && strings.contains(note,"stroke.tga"), note) do return
+	tga := files[0].data
+	centre := 18 + (tex.height/2*tex.width+tex.width/2)*int(tga[16]/8)
+	testing.expect(t, tga[centre]==0 && tga[centre+1]==0 && tga[centre+2]==255, "red stroke in the exported TGA")
+	back, read, _ := quake.read_md3(files[2].data)
+	defer scene.mesh_destroy(&back)
+	if !testing.expect(t, read && len(back.group_images)==4) do return
+	for name,i in before.group_shaders do testing.expect(t, back.group_images[i] == ("stroke" if i==g else name))
+	for h.at > 0 do scene.undo(&s,&h)
+	testing.expect(t, scene.find_mesh(&s,id).group_shaders[g] == "models/helmet/paint")
 }

@@ -115,9 +115,13 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		image := name(stem, at, len(pictures))
 		m.group_images[g] = original[g] if original[g] != "" else image
 		if game == .Boxer && original[g] == "" do m.group_images[g] = image[:len(image) - 4]
-		if used[g] && original[g] == "" && g < len(m.group_shaders) && m.group_shaders[g] != "" {
+		if used[g] && original[g] == "" && g < len(m.group_shaders) {
 			if len(strings.to_string(warnings)) > 0 do strings.write_byte(&warnings, '\n')
-			fmt.sbprintf(&warnings, "Surface %s changed. Replaced shader %s with %s", m.groups[g], m.group_shaders[g], image)
+			if m.group_shaders[g] == "" {
+				fmt.sbprintf(&warnings, "Surface %s uses the new picture %s", m.groups[g], image)
+			} else {
+				fmt.sbprintf(&warnings, "Surface %s changed. Replaced shader %s with %s", m.groups[g], m.group_shaders[g], image)
+			}
 		}
 	}
 	bytes: []u8

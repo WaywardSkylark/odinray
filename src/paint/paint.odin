@@ -93,7 +93,7 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	// The tile sheet is painted where it is: its faces share tiles on purpose. A picture odinray
 	// painted (its file carries the mark) keeps its places too: odinray or the user laid them out.
 	if m.groups[group] != scene.TILES_GROUP && !paint_file_is_ours(m, group) {
-		if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id); !rok do return nil, false, rmsg
+		if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id, group); !rok do return nil, false, rmsg
 	}
 	m = scene.find_mesh(s, mesh_id)
 	if m == nil do return nil, false, "mesh does not exist"
@@ -133,6 +133,10 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	new_tex := texture.texture_register_painted(name, w, hgt, pixels)
 	new_tex.owner_scene = s
 	new_tex.owner_mesh = mesh_id
+	record := h != nil && group < len(m.group_shaders) && m.group_shaders[group] != ""
+	before: scene.Mesh
+	if record do before = scene.mesh_edit_begin(s, mesh_id)
+	scene.mesh_drop_shader(m, group)
 	delete(m.group_images[group])
 	m.group_images[group] = strings.clone(name)
 	delete(m.group_texture_paths[group])
@@ -140,6 +144,7 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	delete(name)
 	m.version += 1
 	scene.touch(s)
+	if record do scene.mesh_edit_commit(s, h, mesh_id, before)
 	return new_tex, true, ""
 }
 
@@ -148,7 +153,7 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 // another. Pictures already on it are carried over to the new layout, so it looks the same.
 // One undo step, which also brings the old pictures back.
 @(private)
-paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID) -> (ok: bool, message: string) {
+paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> (ok: bool, message: string) {
 	m := scene.find_mesh(s, mesh_id)
 	if m == nil do return false, "mesh does not exist"
 	tiles := scene.mesh_tiles_group(m^)
@@ -156,6 +161,7 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 	old_tex := make([]^texture.Texture, len(m.groups), context.temp_allocator)
 	for g in 0 ..< min(len(m.groups), len(m.group_images)) {
 		if m.group_images[g] == "" || g == tiles do continue
+		if g != group && g < len(m.group_shaders) && m.group_shaders[g] != "" do continue
 		t, tok, tmsg := texture.load_mesh_group(m, g)
 		if !tok do return false, tmsg
 		old_tex[g] = t
@@ -168,8 +174,8 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 		if h != nil do scene.mesh_destroy(&before)
 		return false, "could not lay out the mesh's texture for painting"
 	}
-	// Tiled faces keep their tiles.
-	for f in m.faces do if int(f.group) == tiles {
+	// A shader still samples its original picture, so keep its original UVs too.
+	for f in m.faces do if int(f.group) == tiles || (int(f.group) != group && int(f.group) < len(m.group_shaders) && m.group_shaders[f.group] != "") {
 		for k in f.first ..< f.first + f.count do m.corners[k].uv = old_uv[k]
 	}
 	for t, g in old_tex {
@@ -181,6 +187,7 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 		new_tex.owner_scene = s
 		new_tex.owner_mesh = mesh_id
 		new_tex.paint_dirty = true
+		scene.mesh_drop_shader(m, g)
 		delete(m.group_images[g])
 		m.group_images[g] = name
 		if g < len(m.group_texture_paths) {
@@ -545,6 +552,7 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false
 			}
 			if !copy_only do texture.texture_mark_clean(tex)
 			texture.texture_alias(saved_path, tex)
+			scene.mesh_drop_shader(&m, g)
 			delete(m.group_images[g])
 			m.group_images[g] = strings.clone(saved_path)
 			delete(m.group_texture_paths[g])

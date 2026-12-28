@@ -108,6 +108,7 @@ mesh_tiles_group_ensure :: proc(m: ^Mesh, image: string) -> int {
 	for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
 	for len(m.group_texture_paths) < len(m.groups) do append(&m.group_texture_paths, strings.clone(""))
 	if m.group_images[g] != image {
+		mesh_drop_shader(m, g)
 		delete(m.group_images[g])
 		m.group_images[g] = strings.clone(image)
 		delete(m.group_texture_paths[g])

@@ -517,3 +517,11 @@ Mesh_Edge_Key :: struct { a, b: u32 }
 mesh_edge_key :: proc(a, b: u32) -> Mesh_Edge_Key {
 	return Mesh_Edge_Key{min(a, b), max(a, b)}
 }
+
+// A picture supplied by the artist replaces the imported surface's shader.
+// Resolving a preview of that shader leaves the name intact.
+mesh_drop_shader :: proc(m: ^Mesh, group: int) {
+	if group < 0 || group >= len(m.group_shaders) do return
+	delete(m.group_shaders[group])
+	m.group_shaders[group] = ""
+}

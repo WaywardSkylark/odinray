@@ -384,6 +384,7 @@ pakdin_open_model :: proc(sc: ^scene.Scene, h: ^scene.History) -> scene.Node_ID 
 	for file, i in pictures do if names[i], ok = picture_inside(file); !ok do unread += 1
 	for _, g in m.groups {
 		at := wears[g] if g < len(wears) else -1
+		if at >= 0 && names[at] != "" do scene.mesh_drop_shader(&m, g)
 		quake.model_picture(&m, g, strings.clone(names[at] if at >= 0 else ""))
 		if at < 0 do unread += 1
 	}
