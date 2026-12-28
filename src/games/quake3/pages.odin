@@ -131,3 +131,46 @@ page_format :: proc(tga: []u8) -> bool {
 	return len(tga) == 18+3*BOXER_PAGE*BOXER_PAGE && tga[0] == 0 && tga[1] == 0 && tga[2] == 2 &&
 		   quake.read_le32(tga, 12) == BOXER_PAGE*65537 && tga[16] == 24 && tga[17] == 0
 }
+
+// Only accept the relative paths written by page_name.
+@(private)
+is_page_name :: proc(name: string) -> bool {
+	if !strings.has_prefix(name, "maps/") || !strings.has_suffix(name, ".tga") || len(name) < 18 do return false
+	tail := name[len(name)-12:]
+	if !strings.has_prefix(tail, "/lm_") do return false
+	for c in tail[4:8] do if c < '0' || c > '9' do return false
+	dir := name[5:len(name)-12]
+	return dir != "." && dir != ".." && !strings.contains_any(dir, "/\\:\x00")
+}
+
+@(private)
+page_picture :: proc(r: ^Q3_Texture_Resolver, name: string) -> []u8 {
+	for root in r.roots {
+		path, _ := filepath.join({root, name}, context.temp_allocator)
+		if data, err := os.read_entire_file(path, context.allocator); err == nil do return data
+	}
+	for pk3 in r.pk3s {
+		idx := q3_resolver_archive(r, pk3)
+		if _, data, ok := zip_index_find(idx, {{path=name}}); ok do return data
+	}
+	return nil
+}
+
+// Game! reads the same picture as Boxer. The atlas is drawn at double brightness.
+@(private)
+preview_page :: proc(r: ^Q3_Texture_Resolver, atlas: ^levels.Lightmap_Atlas, name: string) -> Maybe(Q3_Light) {
+	tga := page_picture(r, name)
+	defer delete(tga)
+	if !page_format(tga) do return nil
+	side :: BOXER_PAGE
+	rgb := make([]u8, side*side*3)
+	defer delete(rgb)
+	for y in 0..<side do for x in 0..<side {
+		i := 18 + ((side-1-y)*side+x)*3
+		j := (y*side+x)*3
+		rgb[j], rgb[j+1], rgb[j+2] = tga[i+2]/2, tga[i+1]/2, tga[i]/2
+	}
+	ax, ay, ok := levels.lightmap_atlas_add(atlas, side, side, rgb)
+	if ok do return Q3_Light{x=ax, y=ay, large=true}
+	return nil
+}

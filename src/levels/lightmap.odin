@@ -29,7 +29,7 @@ lightmap_atlas_destroy :: proc(a: ^Lightmap_Atlas) {
 
 // Put a w x h block of RGB samples into the atlas. Returns where its first sample sits.
 lightmap_atlas_add :: proc(a: ^Lightmap_Atlas, w, h: int, rgb: []u8) -> (x, y: int, ok: bool) {
-	if w <= 0 || h <= 0 || len(rgb) < w * h * 3 || w + 2 > LIGHTMAP_ATLAS_W do return 0, 0, false
+	if w <= 0 || h <= 0 || len(rgb) < w * h * 3 || w + 2 > (a.width if a.width > 0 else LIGHTMAP_ATLAS_W) do return 0, 0, false
 	if a.width == 0 do a.width = LIGHTMAP_ATLAS_W
 	if a.shelf_x + w + 2 > a.width {
 		a.shelf_y += a.shelf_h

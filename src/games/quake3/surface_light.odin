@@ -17,6 +17,7 @@ import "src:texture"
 SURFACE_LIGHT_GLOW :: f32(1.0 / 300)
 
 Q3_Surface_Light :: struct {
+	page:    string,       // external light stage of an exported wall
 	value:   f32,          // q3map_surfacelight
 	rgb:     scene.Vec3,   // q3map_lightRGB, when has_rgb
 	has_rgb: bool,
@@ -68,7 +69,12 @@ q3_parse_surface_lights :: proc(text: string, out: ^map[string]Q3_Surface_Light)
 			depth += 1
 		case tok == "}":
 			depth = max(depth - 1, 0)
-			if depth == 0 && (current.value > 0 || current.alpha > 0) && name != "" do out[strings.to_lower(name, context.temp_allocator)] = current
+			if depth == 0 && (current.value > 0 || current.alpha > 0 || current.page != "") && name != "" {
+				// A script extracted from an archive is freed as soon as it is parsed.
+				current.image = strings.clone(current.image, context.temp_allocator)
+				current.page = strings.clone(current.page, context.temp_allocator)
+				out[strings.to_lower(name, context.temp_allocator)] = current
+			}
 		case depth == 0:
 			name = tok
 		case depth == 1 && strings.equal_fold(tok, "q3map_surfacelight"):
@@ -80,9 +86,13 @@ q3_parse_surface_lights :: proc(text: string, out: ^map[string]Q3_Surface_Light)
 			current.image, _ = next(&rest)
 		case depth == 2 && strings.equal_fold(tok, "alphagen"):
 			if kind, _ := next(&rest); strings.equal_fold(kind, "const") do current.alpha = number(&rest)
-		case depth == 2 && current.image == "" && strings.equal_fold(tok, "map"):
+		case depth == 2 && strings.equal_fold(tok, "map"):
 			img, _ := next(&rest)
-			if !strings.has_prefix(img, "$") do current.image = img
+			if is_page_name(img) {
+				current.page = img
+			} else if current.image == "" && !strings.has_prefix(img, "$") {
+				current.image = img
+			}
 		}
 	}
 }
@@ -121,8 +131,7 @@ q3_resolver_surface_lights :: proc(r: ^Q3_Texture_Resolver) -> map[string]Q3_Sur
 // shader is a surface light its glow: the light's colour (its
 // q3map_lightRGB, else the average of its picture, else its flat colour) times its strength.
 @(private="package")
-q3_apply_surface_lights :: proc(r: ^Q3_Texture_Resolver, textures: []levels.Imported_Texture) {
-	lights := q3_resolver_surface_lights(r)
+q3_apply_surface_lights :: proc(r: ^Q3_Texture_Resolver, textures: []levels.Imported_Texture, lights: map[string]Q3_Surface_Light) {
 	if len(lights) == 0 do return
 	for &tex in textures {
 		sl, has := lights[strings.to_lower(tex.name, context.temp_allocator)]

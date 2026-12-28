@@ -109,6 +109,26 @@ boxer_bake_and_missing_page :: proc(t: ^testing.T) {
 		checked += 1
 	}
 	testing.expect(t, checked > 0)
+	// Game! uses loose files. A page variant must still show the wall picture.
+	preview :: proc(t: ^testing.T, data: []u8, dir: string, packages: []string) {
+		imported, loaded, reason := quake3.read_bsp_level(data, dir, packages)
+		defer levels.destroy_imported_level(&imported)
+		defer delete(reason)
+		if !testing.expect(t, loaded, reason) do return
+		pictured, lit := false, false
+		for tex in imported.textures do if strings.has_suffix(tex.name, "_p0") && tex.image_path != "" do pictured = true
+		for model in imported.models {
+			a := model.lightmap
+			if a.width < 1026 || a.height < 1026 do continue
+			for v in model.corners {
+				i := 3*(int(v.light_uv.y)*a.width+int(v.light_uv.x))
+				if i >= 0 && i+2 < len(a.pixels) && a.pixels[i] == 127 && a.pixels[i+1] == 0 && a.pixels[i+2] == 0 do lit = true
+			}
+		}
+		testing.expect(t, pictured && lit)
+	}
+	preview(t, data, root, nil)
+	preview(t, data, "", {fmt.tprintf("%s/room.pk3", root)})
 	page_found(t, fmt.tprintf("%s/room.pk3", root), true)
 	short := fmt.tprintf("%s/incomplete.pk3", root)
 	wrote, msg := quake3.write_pk3(short, {{"maps/room.bsp",data},{"scripts/odinray_room.shader",read(root,"scripts/odinray_room.shader")}})
