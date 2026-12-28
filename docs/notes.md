@@ -19,6 +19,11 @@ Start the `.ps1` files from odinray's folder with `powershell -NoProfile -Execut
 the file. The [tools page](../tools/README.md) lists what the compilers need. The tests fail when they take longer
 than ten minutes, because then one of them hangs. Tests that need the compilers or a game's files skip without them.
 
+Building takes 10 to 15 minutes on a laptop, the tests longer: the optimiser works through the whole program on one
+core. For a quick try, `odin build src -collection:src=src -o:minimal -out:odinray` takes one or two. Adding
+`-use-separate-modules` to the full build uses every core and took 5 minutes instead of 15, but raytracing was 20 %
+slower, so the build doesn't.
+
 ## The parts
 
 A folder under `src` is a package, and packages can't import in a circle, so the engine never touches the interface.
