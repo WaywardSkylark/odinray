@@ -135,23 +135,27 @@ check_box_rect :: proc(w, h: int) -> ui.Rect {
 	return {v.x + 8, v.y + 6, min(CHECK_BOX_W, v.w - 16), 42 + CHECK_ROW_H * max(check_box.rows, 1)}
 }
 
-// Repair these problems as one undo step.
-check_fix :: proc(s: ^scene.Scene, history: ^scene.History, mesh: scene.Mesh_ID, problems: scene.Mesh_Problems) {
+// Repair these problems as one undo step. left counts the ones it could do nothing about.
+mesh_fix_step :: proc(s: ^scene.Scene, history: ^scene.History, mesh: scene.Mesh_ID, problems: scene.Mesh_Problems) -> (changed: bool, left: int) {
 	m := scene.find_mesh(s, mesh)
 	before := scene.mesh_edit_begin(s, mesh)
-	changed := false
 	for p in scene.Mesh_Problem do if p in problems do changed |= scene.mesh_fix(m, p)
+	if changed do scene.mesh_edit_commit(s, history, mesh, before)
+	else do scene.mesh_destroy(&before)
+	for list, p in scene.mesh_check(m) do if p in problems do left += len(list)
+	return
+}
+
+// The Check box's repairs.
+check_fix :: proc(s: ^scene.Scene, history: ^scene.History, mesh: scene.Mesh_ID, problems: scene.Mesh_Problems) {
+	changed, left := mesh_fix_step(s, history, mesh, problems)
 	if !changed {
-		scene.mesh_destroy(&before)
 		sound.play(.Error)
 		edit_message = "That can't be mended by itself: Select shows where it is"
 		return
 	}
-	scene.mesh_edit_commit(s, history, mesh, before)
 	if edit.on do clear(&edit.selected)   // the picks' numbers are the old ones
 	edit.changed = true
-	left := 0
-	for list, p in scene.mesh_check(m) do if p in problems do left += len(list)
 	edit_message = "Fixed (Ctrl+Z puts it back)" if left == 0 else fmt.bprintf(edit_message_buf[:], "Fixed what it could; %d left (Select shows where)", left)
 }
 

@@ -334,16 +334,7 @@ pakdin_put_model :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
 		stem = fmt.tprintf("models/%s/%s", dir[:min(len(dir), 24)], quake3.player_clean_name(n.name, "model")[:])
 		stem = stem[:min(len(stem), 56)]
 	}
-	mesh := m^
-	baked: scene.Mesh
-	defer scene.mesh_destroy(&baked)
-	if len(m.keys) > 0 {
-		baked = scene.mesh_bake_keys(m^)
-		mesh = baked
-	}
-	look := export_look(s, n)
-	ref, is_mesh := mesh_ref_of(n)
-	files, ok, why := quake3.build_model(quake3.model_to_export(mesh, look, scene.node_world_xform(s, n).scale), look, stem, !is_mesh || check_optimized(ref.mesh))
+	files, ok, why := model_files(s, n, m, stem)
 	defer quake3.player_entries_free(&files)
 	if ok {
 		inputs := make([dynamic]archive.Input, context.temp_allocator)

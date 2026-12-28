@@ -161,16 +161,33 @@ export_mesh_gltf :: proc(s: ^scene.Scene, m: ^scene.Mesh, n: ^scene.Node) -> str
 		return fmt.bprintf(edit_message_buf[:], "%s exists: pick Export > Model as glTF again to replace it", path)
 	}
 	export_armed = ""
-	ok: bool
-	message: string
-	if node_material(s, n) {
-		ok, message = meshio.save_glb_nodes(path, m^, s.materials[int(n.material)], scene.node_world_xform(s, n))
-	} else {
-		plain := scene.Material{color = m.import_color if m.has_import_color else {1, 1, 1}, roughness = 1}
-		if int(n.material) >= 0 && int(n.material) < len(s.materials) do plain = s.materials[int(n.material)]
-		ok, message = meshio.save_glb(path, m^, plain.color, &meshio.Nodes_Bake{metal = plain.metal, roughness = plain.roughness})
-	}
+	ok, message := write_mesh_gltf(path, m^, mesh_look(s, n, m^), scene.node_world_xform(s, n))
 	if !ok do return fmt.bprintf(edit_message_buf[:], "COULD NOT WRITE %s: %s", path, message)
 	if message != "" do return fmt.bprintf(edit_message_buf[:], "wrote %s: %s", path, message)
 	return fmt.bprintf(edit_message_buf[:], "wrote %s", path)
+}
+
+// The material a thing's mesh is written in.
+mesh_look :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> scene.Material {
+	if int(n.material) >= 0 && int(n.material) < len(s.materials) do return s.materials[int(n.material)]
+	return {color = m.import_color if m.has_import_color else {1, 1, 1}, roughness = 1}
+}
+
+write_mesh_gltf :: proc(path: string, m: scene.Mesh, look: scene.Material, placed: scene.Transform) -> (ok: bool, message: string) {
+	if look.graph.count > 0 do return meshio.save_glb_nodes(path, m, look, placed)
+	return meshio.save_glb(path, m, look.color, &meshio.Nodes_Bake{metal = look.metal, roughness = look.roughness})
+}
+
+// The MD3 of a thing and its pictures, as Quake III takes them, under the name `stem` in a package (see quake3.build_model).
+model_files :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, stem: string) -> (files: [dynamic]quake3.Zip_Entry, ok: bool, message: string) {
+	mesh := m^
+	baked: scene.Mesh
+	defer scene.mesh_destroy(&baked)
+	if len(m.keys) > 0 {
+		baked = scene.mesh_bake_keys(m^)
+		mesh = baked
+	}
+	look := export_look(s, n)
+	ref, is_mesh := mesh_ref_of(n)
+	return quake3.build_model(quake3.model_to_export(mesh, look, scene.node_world_xform(s, n).scale), look, stem, !is_mesh || check_optimized(ref.mesh))
 }
