@@ -5,10 +5,13 @@ package tests
 import "core:math"
 import "core:math/linalg"
 import "core:strings"
+import "core:sync"
 import "core:testing"
+import app "src:."
 import "src:games/quake"
 import "src:games/quake3"
 import "src:scene"
+import "src:ui"
 
 // A ball with a picture round it, its two halves in groups of their own, and a second frame that leans over.
 @(private = "file")
@@ -153,4 +156,85 @@ a_model_that_cannot_lose_triangles_says_so :: proc(t: ^testing.T) {
 	small, sok, said := quake3.build_model(box, {{color = 1}}, "square", false, far = true)
 	defer quake3.player_entries_free(&small)
 	testing.expectf(t, sok && len(small) == 2 && strings.contains(said, "no square_1.md3"), "a square has no far version: %q", said)
+}
+
+@(test)
+the_check_box_shows_far_versions_and_the_scene_keeps_its_model :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	app.check_box, app.check_left, app.check_passed = {}, {}, {}
+	defer app.check_box, app.check_left, app.check_passed = {}, {}, {}
+	defer app.edit_message = ""
+	defer {
+		for &far in app.far_preview.far do scene.mesh_destroy(&far)
+		app.far_preview = {}
+	}
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	history: scene.History
+	defer scene.history_destroy(&history)
+	id := scene.add_mesh(&s, ball())
+	node := scene.add_node(&s, "Ball", scene.Shape(scene.Mesh_Ref{mesh = id}), {0, 0, 0}, 0)
+	m := scene.find_mesh(&s, id)
+	full, version := len(m.faces), m.version
+
+	fb := make([]u32, 640 * 360)
+	defer delete(fb)
+	c := ui.Context{framebuffer = fb, w = 640, h = 360}
+	click :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, node: scene.Node_ID, x, y: int) {
+		c.pointer = {x = x, y = y, down = true, pressed = true}
+		app.draw_check_box(c, s, h, node)
+		c.pointer = {x = x, y = y, released = true}
+		app.draw_check_box(c, s, h, node)
+		c.pointer = {x = x, y = y}
+		app.draw_check_box(c, s, h, node)
+	}
+	app.check_open(node)
+	app.draw_check_box(&c, &s, &history, node)
+	r := app.check_box_rect(640, 360)
+	click(&c, &s, &history, node, r.x + 80, r.y + r.h - 12)
+	testing.expect(t, app.check_far(id), "the switch is on")
+	_, far := app.far_preview_shown(&s)
+	testing.expect(t, far == nil, "the view shows the model itself at first")
+	last := full
+	for _ in 1 ..= 2 {
+		click(&c, &s, &history, node, r.x + 190, r.y + r.h - 12)
+		of: ^scene.Mesh
+		of, far = app.far_preview_shown(&s)
+		if !testing.expect(t, of == m && far != nil && len(far.faces) < last && far.version != version, "then each far version, smaller each time") do return
+		last = len(far.faces)
+	}
+	click(&c, &s, &history, node, r.x + 190, r.y + r.h - 12)
+	_, far = app.far_preview_shown(&s)
+	testing.expect(t, far == nil, "and the model again")
+	testing.expect(t, len(m.faces) == full && m.version == version && history.at == 0, "nothing has changed in the scene")
+	click(&c, &s, &history, node, r.x + 80, r.y + r.h - 12)
+	testing.expect(t, !app.check_far(id), "the switch is off again")
+}
+
+@(test)
+a_script_simplifies_in_one_step_and_exports_far_versions :: proc(t: ^testing.T) {
+	sync.mutex_lock(&PANEL_TEST_LOCK)
+	defer sync.mutex_unlock(&PANEL_TEST_LOCK)
+	app.check_left = {}
+	defer app.check_left = {}
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	h: scene.History
+	defer scene.history_destroy(&h)
+	sc := app.Script{s = &s, h = &h, w = 640, h_px = 360}
+	defer app.script_destroy(&sc)
+	why, ok := app.script_run(&sc, "script", "new\nadd sphere A 1 sides 32\nweld A\nfar A\nexport A far_ball.md3 anyway\n")
+	if !testing.expect(t, ok, why) do return
+	names := 0
+	for f in sc.exports[0].files do if f.name == "far_ball_1.md3" || f.name == "far_ball_2.md3" || f.name == "far_ball.md3" do names += 1
+	testing.expectf(t, names == 3, "the model and two far versions: %d", names)
+	at := h.at
+	m := scene.find_mesh(&s, scene.Mesh_ID(len(s.meshes)))
+	full := len(m.faces)
+	why, ok = app.script_run(&sc, "script", "simplify A 0.5\n")
+	testing.expect(t, ok && h.at == at + 1, why)
+	testing.expect(t, scene.undo(&s, &h) && len(m.faces) == full, "one undo step brings it back")
+	why, ok = app.script_run(&sc, "script", "simplify A 2\n")
+	testing.expect(t, !ok && strings.contains(why, "share goes from"), why)
 }
