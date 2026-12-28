@@ -4,12 +4,14 @@ package tests
 
 import "core:math"
 import "core:math/linalg"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:games/quake"
 import "src:games/quake3"
+import "src:raster"
 import "src:scene"
 import "src:ui"
 
@@ -196,6 +198,11 @@ the_check_box_shows_far_versions_and_the_scene_keeps_its_model :: proc(t: ^testi
 	testing.expect(t, app.check_far(id), "the switch is on")
 	_, far := app.far_preview_shown(&s)
 	testing.expect(t, far == nil, "the view shows the model itself at first")
+	view := raster.target_make(320, 180)
+	defer raster.target_destroy(&view)
+	raster.draw(&view, &s)
+	seen := slice.clone(view.color)
+	defer delete(seen)
 	last := full
 	for _ in 1 ..= 2 {
 		click(&c, &s, &history, node, r.x + 190, r.y + r.h - 12)
@@ -203,6 +210,11 @@ the_check_box_shows_far_versions_and_the_scene_keeps_its_model :: proc(t: ^testi
 		of, far = app.far_preview_shown(&s)
 		if !testing.expect(t, of == m && far != nil && len(far.faces) < last && far.version != version, "then each far version, smaller each time") do return
 		last = len(far.faces)
+		of^, far^ = far^, of^   // as the main loop draws it
+		raster.draw(&view, &s)
+		of^, far^ = far^, of^
+		testing.expect(t, !slice.equal(seen, view.color), "and the picture changes")
+		copy(seen, view.color)
 	}
 	click(&c, &s, &history, node, r.x + 190, r.y + r.h - 12)
 	_, far = app.far_preview_shown(&s)

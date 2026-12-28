@@ -739,6 +739,7 @@ node_signature :: proc(h: u64, s: ^scene.Scene, n: ^scene.Node, static_terrain: 
 			h = hu32(h, u32(sh.mesh))
 			if m := scene.find_mesh(s, sh.mesh); m != nil {
 				h = hu32(h, u32(m.version))
+				h = hu32(h, u32(m.version >> 32))
 				h = hu32(h, u32(m.shown))
 				for tag in m.tags {
 					h = hstr(h, tag.name)
