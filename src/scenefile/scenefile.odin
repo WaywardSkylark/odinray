@@ -377,6 +377,14 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wstr(w, fmt.tprintf("\" %d", look - 1))
 					wline(w)
 				}
+				for mask, g in m.group_mask do if mask != "" && g < len(m.groups) && (scene.mesh_waits(m) || scene.mesh_group_used(m^, g)) {
+					wstr(w, "  mask \"")
+					write_escaped(w, m.groups[g])
+					wstr(w, "\" \"")
+					write_escaped(w, path_from(w.base, mask))
+					wstr(w, "\"")
+					wline(w)
+				}
 				if m.shown > 0 {
 					wstr(w, "  frame ")
 					wfloat(w, f32(m.shown))
@@ -1849,29 +1857,20 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		s.nodes[current].material = scene.Material_ID(integer(r, 1))
 		if current < len(r.material_line) do r.material_line[current] = r.line
 	case "look":   // look "GROUP" MATERIAL: the faces of a model's group wear another material
-		group, next, name_ok := read_name(r.rest, len("look"))
-		defer delete(group)
-		shape, _ := s.nodes[current].kind.(scene.Shape)
-		ref, is_mesh := shape.(scene.Mesh_Ref)
-		m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
-		number, number_ok := strconv.parse_uint(strings.trim_space(r.rest[next:]) if name_ok else "", 10)
-		if m == nil || !number_ok || number >= 1 << 31 {
-			fail(r, "look needs a model, a quoted group name and a material's number")
-			return false
-		}
-		at := -1
-		for g, i in m.groups do if g == group && at < 0 do at = i
-		if at < 0 && m.stand_in {   // the model can't be read just now: keep the line's words for the next save
-			at = len(m.groups)
-			append(&m.groups, strings.clone(group))
-		}
-		if at < 0 {
-			fail(r, fmt.tprintf("the model has no group \"%s\"", group))
-			return false
-		}
+		m, at, next, found := read_group(r, s, current, "look")
+		number, number_ok := strconv.parse_uint(strings.trim_space(r.rest[next:]) if found else "", 10)
+		if found && (!number_ok || number >= 1 << 31) do fail(r, "look needs a material's number after the group")
+		if r.err != "" do return false
 		for len(m.group_look) <= at do append(&m.group_look, 0)
 		m.group_look[at] = u32(number) + 1
 		if current < len(r.material_line) do r.material_line[current] = r.line
+	case "mask":   // mask "GROUP" "FILE": the picture of a group's painted finish
+		m, at, next, found := read_group(r, s, current, "mask")
+		file, _, file_ok := read_name(r.rest, next)
+		defer delete(file)
+		if found && !file_ok do fail(r, "mask needs a quoted file name after the group")
+		if r.err != "" do return false
+		scene.group_mask_put(m, at, path_read(r.base, file))
 	case "hidden":
 		if !need(r, 1) { return false }
 		s.nodes[current].hidden = true
@@ -1930,6 +1929,27 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		return false
 	}
 	return true
+}
+
+// The model of the thing being read and the group a line names, in quotes after `word`; next is where the
+// rest of the line starts. A model that can't be read just now gets the group, so the line is kept for
+// the next save.
+@(private)
+read_group :: proc(r: ^Reader, s: ^scene.Scene, current: int, word: string) -> (m: ^scene.Mesh, at, next: int, ok: bool) {
+	group, after, name_ok := read_name(r.rest, len(word))
+	defer delete(group)
+	if ref, is_mesh := scene.mesh_of(&s.nodes[current]); is_mesh do m = scene.find_mesh(s, ref)
+	if m == nil || !name_ok {
+		fail(r, fmt.tprintf("%s needs a model and a quoted group name", word))
+		return
+	}
+	for g, i in m.groups do if g == group do return m, i, after, true
+	if !m.stand_in {
+		fail(r, fmt.tprintf("the model has no group \"%s\"", group))
+		return
+	}
+	append(&m.groups, strings.clone(group))
+	return m, len(m.groups) - 1, after, true
 }
 
 // Not a file: what is in the scene itself (data:), or a name for a thing in a game's files. Never

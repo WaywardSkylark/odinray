@@ -11,6 +11,7 @@ picture. The files you imported are never written over.
 Scenes from older versions open in newer ones. A scene from a newer version may be refused, with a message.
 A version from before models had several looks opens such a scene, says it skipped lines, and shows the whole model in
 its first look; saving it there loses the others.
+The same goes for a painted finish: the older version leaves it out.
 
 **If something goes wrong**
 
@@ -190,6 +191,9 @@ The names in an `.md3` begin at the folder `models`, when its path has one: `myp
 For Boxer, run `game boxer` before `export`. New looks also write a shader file in
 `mypack/scripts`. Keep that folder beside `models` when packing the game. Glow uses the pigment colour.
 A separate emission colour does not carry over to Boxer.
+A painted finish goes with a model as `NAME_mask.tga`, 32 bits, named at the end of the shader's `q3map_material`
+line: shade, roughness, metal and glow in red, green, blue and alpha. A pattern under it is left out, with a
+message. Levels don't take a painted finish along yet.
 
 An imported MD3 surface keeps its original shader name even when its picture is missing.
 Keep the original shader script and its pictures, including any mask, installed in the game.

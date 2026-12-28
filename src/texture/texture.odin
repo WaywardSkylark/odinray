@@ -523,7 +523,19 @@ texture_texel_linear :: proc(tex: ^Texture, x, y: int) -> [4]f32 {
 }
 
 // Bilinear sample with repeat wrapping, returned as linear RGBA (RGB linearised, alpha linear).
-sample :: proc(tex: ^Texture, uv: [2]f32) -> [4]f32 {
+sample :: proc(tex: ^Texture, uv: [2]f32) -> [4]f32 { return sample_texels(tex, uv, false) }
+
+// The same of a picture that holds numbers and not colours: its bytes as they are, from 0 to 1.
+sample_raw :: proc(tex: ^Texture, uv: [2]f32) -> [4]f32 { return sample_texels(tex, uv, true) }
+
+@(private = "file")
+sample_texels :: #force_inline proc(tex: ^Texture, uv: [2]f32, $raw: bool) -> [4]f32 {
+	texel :: #force_inline proc(tex: ^Texture, x, y: int) -> [4]f32 {
+		when raw {
+			i := (((y % tex.height) + tex.height) % tex.height * tex.width + ((x % tex.width) + tex.width) % tex.width) * 4
+			return {f32(tex.pixels[i]), f32(tex.pixels[i + 1]), f32(tex.pixels[i + 2]), f32(tex.pixels[i + 3])} / 255
+		} else do return texture_texel_linear(tex, x, y)
+	}
 	if tex == nil || tex.width <= 0 || tex.height <= 0 || len(tex.pixels) < tex.width * tex.height * 4 do return {0, 0, 0, 1}
 	u := uv.x - math.floor(uv.x)
 	v := uv.y - math.floor(uv.y)
@@ -533,10 +545,10 @@ sample :: proc(tex: ^Texture, uv: [2]f32) -> [4]f32 {
 	y0 := int(math.floor(y))
 	fx := x - f32(x0)
 	fy := y - f32(y0)
-	c00 := texture_texel_linear(tex, x0, y0)
-	c10 := texture_texel_linear(tex, x0 + 1, y0)
-	c01 := texture_texel_linear(tex, x0, y0 + 1)
-	c11 := texture_texel_linear(tex, x0 + 1, y0 + 1)
+	c00 := texel(tex, x0, y0)
+	c10 := texel(tex, x0 + 1, y0)
+	c01 := texel(tex, x0, y0 + 1)
+	c11 := texel(tex, x0 + 1, y0 + 1)
 	out: [4]f32
 	for c in 0 ..< 4 {
 		top := c00[c] * (1 - fx) + c10[c] * fx
@@ -645,4 +657,12 @@ load_mesh_group :: proc(m: ^scene.Mesh, group: int, view := false) -> (tex: ^Tex
 		if cached, cok, _ := texture_load(img); cok do return cached, true, ""
 	}
 	return loaded, lok, lmsg
+}
+
+// The picture of a group's painted finish, nil when it has none or its file is gone.
+load_mesh_mask :: proc(m: ^scene.Mesh, group: int) -> ^Texture {
+	name := scene.group_mask(m^, group)
+	if name == "" do return nil
+	tex, ok, _ := texture_load(name)
+	return tex if ok else nil
 }

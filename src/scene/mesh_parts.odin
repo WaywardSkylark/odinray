@@ -67,6 +67,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	append(&part.group_emission, ..m.group_emission[:])
 	append(&part.group_opacity, ..m.group_opacity[:])
 	append(&part.group_look, ..m.group_look[:])
+	for g in m.group_mask do append(&part.group_mask, strings.clone(g))
 	for g in m.group_fullbright do append(&part.group_fullbright, strings.clone(g))
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
@@ -112,7 +113,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int, looks: []u32
 		shader := src.group_shaders[gi] if gi < len(src.group_shaders) else ""
 		for d, di in dst.groups {
 			if shader != (dst.group_shaders[di] if di < len(dst.group_shaders) else "") do continue
-			if d == g && group_look(dst^, di) == (looks[gi] if gi < len(looks) else 0) {
+			if d == g && group_mask(dst^, di) == group_mask(src, gi) && group_look(dst^, di) == (looks[gi] if gi < len(looks) else 0) {
 				idx = di
 				break
 			}
@@ -127,6 +128,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int, looks: []u32
 				for len(dst.group_look) < idx do append(&dst.group_look, 0)
 				append(&dst.group_look, looks[gi])
 			}
+			if mask := group_mask(src, gi); mask != "" do group_mask_put(dst, idx, mask)
 			img := ""
 			if gi < len(src.group_images) do img = src.group_images[gi]
 			texture_path := ""

@@ -695,6 +695,16 @@ library_keep :: proc(s: ^scene.Scene, id: scene.Node_ID, material_only: bool) ->
 			m.group_texture_paths[g] = strings.clone(own)
 		}
 	}
+	for &m, i in clip.meshes do for &mask, g in m.group_mask {
+		if !texture.texture_is_painted(mask) do continue
+		own := fmt.tprintf("%s-mesh%d-group%d-mask.png", base, i + 1, g)
+		if !library_keep_picture(mask, own) {
+			pictures = false
+			continue
+		}
+		delete(mask)
+		mask = strings.clone(own)
+	}
 	for &m, i in clip.materials do if !library_keep_pictures(&m, fmt.tprintf("%s-picture%d", base, i + 1)) do pictures = false
 	if !pictures do return "", false, fmt.tprintf("could not save its pictures in %s", dir)
 	if !meshio.save_scene_meshes(&clip, path, copy_only = true) || !scenefile.save(path, &clip) do return "", false, fmt.tprintf("could not save %s", path)
