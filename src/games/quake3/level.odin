@@ -15,12 +15,13 @@ Target :: struct {
 	code, name, folder: string,
 	limits: quake.MD3_Limits,
 	tiles: levels.Tile_Rule,
+	light: f32,   // see levels.lightmap_rgb
 }
 
 TARGETS :: [Game]Target{
-	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES},
-	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES},
-	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}},
+	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES, 0.5},
+	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES, 0.5},
+	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}, 0.25},   // shows the light stored in a level four times as strong
 }
 BOXER :: TARGETS[Game.Boxer]
 
@@ -135,7 +136,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 	if baker.bake != nil {
 		if progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
-		if baked, why := bake_lightmaps(bsp_data, baker); !baked do return false, why
+		if baked, why := bake_lightmaps(bsp_data, baker, target(game).light); !baked do return false, why
 		// bspc puts the checksum of the level it reads into the .aas; the game wants the finished level's
 		stage_bsp, _ := filepath.join({stage, bsp_rel}, context.temp_allocator)
 		if os.write_entire_file(stage_bsp, bsp_data) != nil do return false, fmt.aprintf("could not write %s", stage_bsp)
