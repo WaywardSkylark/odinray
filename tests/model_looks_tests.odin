@@ -280,14 +280,11 @@ looks_outlast_a_model_that_cannot_be_read :: proc(t: ^testing.T) {
 	r: Run
 	defer run_end(&r)
 	if !run(t, &r, BOX) do return
-	path := test_temp_path(t, "looks.odinray")
-	if !testing.expect(t, meshio.save_scene_meshes(&r.s, path), "the mesh is saved") do return
-	whole := scenefile.write(&r.s)
-	defer delete(whole)
 	_, m := thing(&r.s, "A")
-	MODEL :: texture.GAME_FILE + "nogame,models/a.md3"
-	text, replaced := strings.replace_all(whole, m.source, MODEL, context.temp_allocator)
-	testing.expect(t, replaced, "the scene names the model")
+	delete(m.source)
+	m.source = strings.clone(texture.GAME_FILE + "nogame,models/a.md3")
+	text := scenefile.write(&r.s)
+	defer delete(text)
 
 	s: scene.Scene
 	defer scene.destroy(&s)
