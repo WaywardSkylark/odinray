@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Lightmaps baked outside q3map2: find where each lightmap texel sits on the level, let a baker
-// light those points, and write the result into the BSP's lightmap lump. q3map2's own -light
+// light those points, and write the result into the BSP or its external page. q3map2's own -light
 // stage still allocates the lightmaps and writes the light grid; only the texels are replaced.
 package quake3
 
@@ -10,6 +10,7 @@ import "src:games/quake"
 import "src:levels"
 import "src:scene"
 
+BOXER_PAGE :: 1024
 LIGHTMAP_SIZE :: 128
 LIGHTMAP_LUMP :: 14
 @(private = "file") LIGHTMAP_BYTES :: LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3
@@ -34,24 +35,24 @@ Lm_Vert :: struct {
 // The texel grid of one page. Each texel keeps the best candidate: inside a triangle beats the pad.
 @(private = "file")
 Page :: struct {
-	set:    [LIGHTMAP_SIZE * LIGHTMAP_SIZE]u8,   // 0 none, 1 pad, 2 inside
-	texels: [LIGHTMAP_SIZE * LIGHTMAP_SIZE]Lightmap_Texel,
+	set:    []u8,   // 0 none, 1 pad, 2 inside
+	texels: []Lightmap_Texel,
 }
 
 // Mark the texels of one triangle on a page: centres inside it, plus a half-texel pad round its
 // edges so bilinear filtering never reaches an unlit texel. Point and normal are interpolated with
 // the barycentric weights clamped onto the triangle, so pad texels stay on the surface.
-rasterize_lightmap_triangle :: proc(page: int, set: []u8, texels: []Lightmap_Texel, a, b, c: Lm_Vert) {
+rasterize_lightmap_triangle :: proc(page: int, set: []u8, texels: []Lightmap_Texel, a, b, c: Lm_Vert, side := LIGHTMAP_SIZE) {
 	P :: [2]f32
-	pa := P{a.st[0], a.st[1]} * LIGHTMAP_SIZE
-	pb := P{b.st[0], b.st[1]} * LIGHTMAP_SIZE
-	pc := P{c.st[0], c.st[1]} * LIGHTMAP_SIZE
+	pa := P{a.st[0], a.st[1]} * f32(side)
+	pb := P{b.st[0], b.st[1]} * f32(side)
+	pc := P{c.st[0], c.st[1]} * f32(side)
 	area := (pb.x - pa.x) * (pc.y - pa.y) - (pb.y - pa.y) * (pc.x - pa.x)
 	if abs(area) < 1e-8 do return
 	x0 := max(int(math.floor(min(pa.x, pb.x, pc.x) - 0.5)), 0)
 	y0 := max(int(math.floor(min(pa.y, pb.y, pc.y) - 0.5)), 0)
-	x1 := min(int(math.ceil(max(pa.x, pb.x, pc.x) + 0.5)), LIGHTMAP_SIZE - 1)
-	y1 := min(int(math.ceil(max(pa.y, pb.y, pc.y) + 0.5)), LIGHTMAP_SIZE - 1)
+	x1 := min(int(math.ceil(max(pa.x, pb.x, pc.x) + 0.5)), side - 1)
+	y1 := min(int(math.ceil(max(pa.y, pb.y, pc.y) + 0.5)), side - 1)
 	// Signed distance of q from edge u->v, in texels, positive inside (for either winding).
 	edge :: proc(u, v, q: [2]f32, sign: f32) -> f32 {
 		d := v - u
@@ -65,7 +66,7 @@ rasterize_lightmap_triangle :: proc(page: int, set: []u8, texels: []Lightmap_Tex
 		e0, e1, e2 := edge(pb, pc, q, sign), edge(pc, pa, q, sign), edge(pa, pb, q, sign)
 		inside := e0 >= 0 && e1 >= 0 && e2 >= 0
 		if !inside && (e0 < -0.5 || e1 < -0.5 || e2 < -0.5) do continue
-		i := y * LIGHTMAP_SIZE + x
+		i := y * side + x
 		level: u8 = 2 if inside else 1
 		if set[i] >= level do continue
 		// Barycentric weights from the (unclamped) edge areas, clamped onto the triangle.
@@ -101,8 +102,8 @@ lm_mix :: proc(a, b, c: Lm_Vert, w0, w1, w2: f32) -> Lm_Vert {
 }
 
 // Every texel the BSP's lightmapped surfaces cover, in page order. Pages are allocated in the
-// temp allocator while working; the result uses context.allocator.
-lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: int, ok: bool, message: string) {
+// working memory. For large external pictures process just one page at a time.
+lightmap_texels :: proc(data: []u8, external := -1) -> (texels: [dynamic]Lightmap_Texel, pages: int, ok: bool, message: string) {
 	version, lumps, header_ok := read_bsp_header(data)
 	if !header_ok || version != BSP_VERSION do return {}, 0, false, fmt.aprintf("not a Quake III BSP")
 	for l in lumps do if l.offset < 0 || l.length < 0 || l.offset + l.length > len(data) {
@@ -111,14 +112,31 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 	lump :: proc(data: []u8, l: BSP_Lump) -> []u8 { return data[l.offset:l.offset + l.length] }
 	verts, indexes, surfaces := lump(data, lumps[10]), lump(data, lumps[11]), lump(data, lumps[13])
 	pages = lumps[LIGHTMAP_LUMP].length / LIGHTMAP_BYTES
+	side := LIGHTMAP_SIZE
+	if external >= 0 {
+		pages, side = 1, BOXER_PAGE
+	}
 	vert_count, index_count := len(verts) / 44, len(indexes) / 4
 	if pages == 0 do return {}, 0, true, ""
-	grid := make([]Page, pages, context.temp_allocator)
+	grid := make([]Page, pages)
+	defer delete(grid)
+	marks := make([]u8, pages * side * side)
+	defer delete(marks)
+	samples := make([]Lightmap_Texel, len(marks))
+	defer delete(samples)
+	for &g, i in grid {
+		start := i * side * side
+		g = {marks[start:][:side*side], samples[start:][:side*side]}
+	}
 	for si in 0 ..< len(surfaces) / 104 {
 		at := si * 104
 		get :: proc(b: []u8, at: int) -> int { return int(i32(quake.read_le32(b, at))) }
 		kind, first_vert, num_verts := get(surfaces, at + 8), get(surfaces, at + 12), get(surfaces, at + 16)
 		first_index, num_indexes, page := get(surfaces, at + 20), get(surfaces, at + 24), get(surfaces, at + 28)
+		if external >= 0 {
+			if page != external do continue
+			page = 0
+		}
 		if page < 0 || page >= pages do continue   // vertex-lit or unlit
 		if first_vert < 0 || num_verts <= 0 || first_vert + num_verts > vert_count do continue
 		g := &grid[page]
@@ -130,7 +148,7 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 				i1 := get(indexes, (first_index + k + 1) * 4)
 				i2 := get(indexes, (first_index + k + 2) * 4)
 				if i0 < 0 || i1 < 0 || i2 < 0 || i0 >= num_verts || i1 >= num_verts || i2 >= num_verts do continue
-				rasterize_lightmap_triangle(page, g.set[:], g.texels[:], lm_vert(verts, first_vert + i0), lm_vert(verts, first_vert + i1), lm_vert(verts, first_vert + i2))
+				rasterize_lightmap_triangle(page, g.set[:], g.texels[:], lm_vert(verts, first_vert + i0), lm_vert(verts, first_vert + i1), lm_vert(verts, first_vert + i2), side)
 			}
 		case 2:   // curved patch: biquadratic 3x3 blocks of control points, tessellated finely
 			w, h := get(surfaces, at + 96), get(surfaces, at + 100)
@@ -148,8 +166,8 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 					pts[j][i] = lm_mix(row[0], row[1], row[2], v0, v1, v2)
 				}
 				for j in 0 ..< N do for i in 0 ..< N {
-					rasterize_lightmap_triangle(page, g.set[:], g.texels[:], pts[j][i], pts[j][i + 1], pts[j + 1][i + 1])
-					rasterize_lightmap_triangle(page, g.set[:], g.texels[:], pts[j][i], pts[j + 1][i + 1], pts[j + 1][i])
+					rasterize_lightmap_triangle(page, g.set[:], g.texels[:], pts[j][i], pts[j][i + 1], pts[j + 1][i + 1], side)
+					rasterize_lightmap_triangle(page, g.set[:], g.texels[:], pts[j][i], pts[j + 1][i + 1], pts[j + 1][i], side)
 				}
 			}
 		}
@@ -160,8 +178,8 @@ lightmap_texels :: proc(data: []u8) -> (texels: [dynamic]Lightmap_Texel, pages: 
 
 // Replace the BSP's lightmap texels with baked ones, in place. progress counts nothing itself:
 // the baker reports its own. Texels no surface covers keep q3map2's values.
-bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, message: string) {
-	texels, pages, found, why := lightmap_texels(data)
+bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker, external := -1, tga: []u8 = nil) -> (ok: bool, message: string) {
+	texels, pages, found, why := lightmap_texels(data, external)
 	defer delete(texels)
 	if !found do return false, why
 	if pages == 0 || len(texels) == 0 do return true, ""
@@ -181,7 +199,13 @@ bake_lightmaps :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, m
 	for t, i in texels {
 		at := t.page * LIGHTMAP_BYTES + (t.y * LIGHTMAP_SIZE + t.x) * 3
 		rgb := levels.lightmap_rgb(colors[i])
-		lm[at + 0], lm[at + 1], lm[at + 2] = rgb[0], rgb[1], rgb[2]
+		if external >= 0 {
+			// q3map2 numbers texels from the top, but writes 24-bit BGR bottom row first.
+			dst := 18 + ((BOXER_PAGE - 1 - t.y) * BOXER_PAGE + t.x) * 3
+			tga[dst], tga[dst+1], tga[dst+2] = rgb[2], rgb[1], rgb[0]
+		} else {
+			lm[at + 0], lm[at + 1], lm[at + 2] = rgb[0], rgb[1], rgb[2]
+		}
 	}
 	return true, ""
 }
