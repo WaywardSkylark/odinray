@@ -113,14 +113,15 @@ Lightmap_Baker :: struct {
 // How a baked colour is stored. The engine doubles lightmap values (its overbright shift), and a
 // texture is already in sRGB, so storing half the sRGB of the light makes texture x lightmap x 2
 // come out as the sRGB of colour x light: odinray's own picture. Light brighter than the byte can
-// hold is scaled down as a whole, keeping its colour, as q3map2 does.
-lightmap_rgb :: proc(c: scene.Vec3) -> [3]u8 {
-	enc :: proc(v: f32) -> f32 {
+// hold is scaled down as a whole, keeping its colour, as q3map2 does. share: one over what the engine
+// multiplies by, for one that doesn't double.
+lightmap_rgb :: proc(c: scene.Vec3, share := f32(0.5)) -> [3]u8 {
+	enc :: proc(v, share: f32) -> f32 {
 		c := max(v, 0)
 		s := c * 12.92 if c <= 0.0031308 else 1.055 * math.pow(c, 1 / 2.4) - 0.055
-		return s * 0.5 * 255
+		return s * share * 255
 	}
-	v := [3]f32{enc(c.x), enc(c.y), enc(c.z)}
+	v := [3]f32{enc(c.x, share), enc(c.y, share), enc(c.z, share)}
 	top := max(v[0], v[1], v[2])
 	if top > 255 do v *= 255 / top
 	return {u8(v[0] + 0.5), u8(v[1] + 0.5), u8(v[2] + 0.5)}

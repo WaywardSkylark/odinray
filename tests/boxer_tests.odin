@@ -3,6 +3,7 @@ package tests
 
 import app "src:."
 import "core:fmt"
+import "core:os"
 import "core:path/filepath"
 import "src:meshio"
 import "core:strings"
@@ -127,6 +128,33 @@ boxer_triangle :: proc() -> (m: scene.Mesh) {
 }
 
 // A scene's side file can put the groups in a different order.
+// Boxer uses external pages directly and shows a glow 1.7 times as bright as its picture.
+@(test)
+boxer_light_strength :: proc(t: ^testing.T) {
+	testing.expect(t, quake3.target(.Boxer).light == 1 && quake3.target(.Quake3).light == 0.5 && quake3.target(.OpenArena).light == 0.5)
+	testing.expect(t, levels.lightmap_rgb(1) == {127, 127, 127} && levels.lightmap_rgb(1, 0.25) == {64, 64, 64} && levels.lightmap_rgb(1, 1) == {255, 255, 255})
+	testing.expect(t, levels.lightmap_rgb({100, 1, 0}, 1).r == 255 && levels.lightmap_rgb({100, 1, 0}, 1).g < 60, "too bright keeps its colour")
+
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	append(&lvl.materials, levels.Material{color = {1, 0.5, 0}, glows = true})
+	lit := quake3.build_shader(&lvl, .Boxer)
+	defer delete(lit)
+	testing.expect(t, !strings.contains(lit, "$lightmap") && strings.contains(lit, "surfaceparm nolightmap\n\tq3map_material glow"))
+	plain := quake3.build_shader(&lvl)
+	defer delete(plain)
+	testing.expect(t, strings.contains(plain, "$lightmap"))
+	for game, i in ([]quake3.Game{.Quake3, .Boxer}) {
+		dir, _ := os.make_directory_temp("", "glow-*", context.temp_allocator)
+		defer os.remove_all(dir)
+		ok, why := quake3.write_level_assets(&lvl, dir, game)
+		testing.expect(t, ok, why)
+		data, err := os.read_entire_file(fmt.tprintf("%s/textures/%s/mat0.tga", dir, levels.asset_dir(&lvl)), context.temp_allocator)
+		if !testing.expect(t, err == nil && len(data) > 20) do return
+		testing.expect_value(t, [3]u8{data[18], data[19], data[20]}, [3]u8{0, 188, 255} if i == 0 else {0, 111, 150})
+	}
+}
+
 @(test)
 md3_only_edited_look_is_replaced :: proc(t: ^testing.T) {
 	m := scene.mesh_box({1,1,1})

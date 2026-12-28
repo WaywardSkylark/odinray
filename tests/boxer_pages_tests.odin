@@ -80,7 +80,7 @@ boxer_bake_and_missing_page :: proc(t: ^testing.T) {
 	root := test_temp_path(t, "boxer-page")
 	defer os.remove_all(root)
 	red :: proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool {
-		for &v in out do v = {1,0,0}
+		for &v in out do v = {0.25,0,0}
 		return true
 	}
 	ok, why := quake3.export_level(&lvl, fmt.tprintf("%s/room.bsp", root), "", .Boxer, nil, {bake=red})
@@ -116,7 +116,7 @@ boxer_bake_and_missing_page :: proc(t: ^testing.T) {
 		x := clamp(int(quake.read_f32(data, v+20)*1024), 0, 1023)
 		y := clamp(int(quake.read_f32(data, v+24)*1024), 0, 1023)
 		k := 18+((1023-y)*1024+x)*3
-		testing.expect(t, tga[k]==0 && tga[k+1]==0 && tga[k+2]==255)
+		testing.expect(t, tga[k]==0 && tga[k+1]==0 && tga[k+2]==137)
 		checked += 1
 	}
 	testing.expect(t, checked > 0 && dense)
@@ -133,7 +133,7 @@ boxer_bake_and_missing_page :: proc(t: ^testing.T) {
 			if a.width < 1026 || a.height < 1026 do continue
 			for v in model.corners {
 				i := 3*(int(v.light_uv.y)*a.width+int(v.light_uv.x))
-				if i >= 0 && i+2 < len(a.pixels) && a.pixels[i] == 127 && a.pixels[i+1] == 0 && a.pixels[i+2] == 0 do lit = true
+				if i >= 0 && i+2 < len(a.pixels) && a.pixels[i] == 68 && a.pixels[i+1] == 0 && a.pixels[i+2] == 0 do lit = true
 			}
 		}
 		testing.expect(t, pictured && lit)

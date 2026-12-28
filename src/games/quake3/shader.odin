@@ -191,7 +191,9 @@ write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int,
 @(private)
 write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material, game: Game) {
 	if game == .Boxer {
+		if m.glows do strings.write_string(b, "\n\tsurfaceparm nolightmap")   // its own light is all it shows
 		material_stage(b, drawn_image_name(dir, index, m), m)
+		if m.glows do return
 		strings.write_string(b, "\t{\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n")
 		return
 	}

@@ -15,12 +15,13 @@ Target :: struct {
 	code, name, folder: string,
 	limits: quake.MD3_Limits,
 	tiles: levels.Tile_Rule,
+	light: f32,   // see levels.lightmap_rgb
 }
 
 TARGETS :: [Game]Target{
-	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES},
-	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES},
-	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}},
+	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES, 0.5},
+	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES, 0.5},
+	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}, 1},   // external pages are sampled directly
 }
 BOXER :: TARGETS[Game.Boxer]
 
@@ -142,7 +143,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if game == .Boxer {
 		if why := external_pages(&bsp_data, stage, out_dir, stem, dir, baker, &entries); why != "" do return false, why
 	} else if baker.bake != nil {
-		if baked, why := bake_lightmaps(bsp_data, baker); !baked do return false, why
+		if baked, why := bake_lightmaps(bsp_data, baker, share=target(game).light); !baked do return false, why
 	}
 	if game == .Boxer || baker.bake != nil {
 		// bspc puts the checksum of the level it reads into the .aas; the game wants the finished level's

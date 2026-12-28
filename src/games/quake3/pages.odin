@@ -103,10 +103,11 @@ external_pages :: proc(data: ^[]u8, stage, folder, stem, dir: string, baker: lev
 		if !read || !page_format(tga) {
 			return fmt.aprintf("expected a 1024 by 1024 light picture in %s", name)
 		}
-		if baker.bake != nil {
-			if baked, why := bake_lightmaps(data^, baker, n, tga); !baked do return why
-		}
+		// Only compiler texels need the shift. The baker writes full sRGB.
 		page_gain(tga[18:])
+		if baker.bake != nil {
+			if baked, why := bake_lightmaps(data^, baker, n, tga, BOXER.light); !baked do return why
+		}
 		append(entries, Zip_Entry{name, tga})
 	}
 	path, _ := filepath.join({folder, shader_file_name(dir)}, context.temp_allocator)

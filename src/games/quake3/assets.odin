@@ -41,6 +41,7 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string, game := Game.Qua
 			} else {
 				data = build_solid_tga(m.color)
 			}
+			if game == .Boxer && m.glows && m.transmission <= 0 do dim_tga(data, 1 / BOXER_GLOW)
 		} else {
 			data = build_solid_tga(scene.Vec3{0.5, 0.5, 0.5})
 		}
