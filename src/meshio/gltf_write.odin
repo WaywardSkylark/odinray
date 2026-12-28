@@ -147,6 +147,8 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		smooth: bool,
 	}
 	vmap := make(map[V_Key]u32, context.temp_allocator)
+	seen := make([]bool, len(m.positions), context.temp_allocator)
+	split := false   // a point became several vertices
 	for f, fi in m.faces {
 		gi := int(f.group)
 		pi := part_of[gi]
@@ -169,6 +171,8 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 				if !has {
 					li = u32(len(p.positions))
 					vmap[vk] = li
+					split |= seen[c.vertex]
+					seen[c.vertex] = true
 					append(&p.positions, m.positions[c.vertex])
 					append(&p.uvs, c.uv)
 					append(&p.luvs, c.light_uv)
@@ -328,6 +332,16 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		}
 		bv_norm := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 		anorm := add_acc(&acc_s, &acc_count, bv_norm, len(p.normals), "VEC3", 5126, "")
+		// _POINT: the point each vertex was, for the reader to join a seam's again. (glTF has no whole
+		// numbers of this size for a vertex; a float counts exactly to 2^24.)
+		apoint := -1
+		if split && len(m.positions) <= 1 << 24 {
+			gltf_pad4(&bin)
+			off = len(bin)
+			for old_v in p.old_vertex do gltf_put_f32_le(&bin, f32(old_v))
+			bv_point := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			apoint = add_acc(&acc_s, &acc_count, bv_point, len(p.old_vertex), "SCALAR", 5126, "")
+		}
 		// JOINTS_0 / WEIGHTS_0 for rigged meshes.
 		ajoints, aweights := -1, -1
 		if len(m.bones) > 0 {
@@ -454,6 +468,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		if len(m.bones) > 0 do fmt.sbprintf(&mj, ",\"JOINTS_0\":%d,\"WEIGHTS_0\":%d", ajoints, aweights)
 		if aluv >= 0 do fmt.sbprintf(&mj, ",\"TEXCOORD_1\":%d", aluv)
 		if acol >= 0 do fmt.sbprintf(&mj, ",\"COLOR_0\":%d", acol)
+		if apoint >= 0 do fmt.sbprintf(&mj, ",\"_POINT\":%d", apoint)
 		fmt.sbprintf(&mj, "}},\"indices\":%d", aidx)
 		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)
 		names_json := ""

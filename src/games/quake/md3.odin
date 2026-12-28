@@ -394,7 +394,6 @@ load_md3 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 		m.saved = m.version
 		mesh_shader_cutouts(&m)
 		resolve_model_images(&m)
-		resolve_shader_images(&m)
 		m.import_scale = 1.0 / 32.0
 	}
 	return

@@ -99,9 +99,9 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 
 | Option | Does |
 |---|---|
-| `--import FILE` | adds a model or map first; `pak0.pk3:maps/q3dm1.bsp` names a file in an archive |
+| `--import FILE` | adds a model or map first; `pak0.pk3:maps/q3dm1.bsp` names a level in an archive, `my.pk3:models/x.md3` a model with its pictures |
 | `--do SCRIPT` | changes, checks and exports the scene without a window: see [Scripts](#scripts) |
-| `--json` | with `--do`: `list` and `check` answer in JSON, one document a line |
+| `--json` | with `--do`: `list`, `check` and `fix` answer in JSON, one document a line |
 | `--save SCENE` | writes the scene and exits |
 | `--shot FILE.png` | draws a picture and exits; `--trace` raytraces it, `--size WxH` sets the size, `--panel` adds the window |
 | `--draft`, `--fine` | faster and blockier, or slower and cleaner |
@@ -178,7 +178,7 @@ The mesh tools make a mesh of a plain shape first, as Edit shape does.
 
 | Finish | |
 |---|---|
-| `fix THING` | every safe repair, as Fix all |
+| `fix THING` | every safe repair, as Fix all; says how many faults it took out and how many are left |
 | `optimize THING` | splits parts that are too big for the game when they are written |
 | `export THING FILE [anyway]` | `.md3` with its pictures beside it, `.glb` or `.obj`, as File > Export writes them. A faulty model isn't written unless you say `anyway` |
 

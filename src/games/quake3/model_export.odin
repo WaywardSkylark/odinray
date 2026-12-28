@@ -168,6 +168,6 @@ missing_preview :: proc(b: ^strings.Builder, m: ^scene.Mesh, g: int, keep := tru
 	root, pictures := quake.model_scripts(m.source)
 	image, found := pictures[strings.to_lower(shader, context.temp_allocator)]
 	fmt.sbprintf(b, "Shader %s in %sscripts/*.shader. Tried ", "found" if found else "not found", root)
-	if found do fmt.sbprintf(b, "%s, ", quake.stage_picture(root, image))
+	if found do fmt.sbprintf(b, "%s, ", strings.concatenate({root, image}, context.temp_allocator))
 	fmt.sbprintf(b, "%s/%s and %s%s (.tga, .jpg, .png)", filepath.dir(m.source), shader, root, shader)
 }

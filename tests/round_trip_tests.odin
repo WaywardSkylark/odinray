@@ -400,3 +400,64 @@ rt_corners :: proc(s: levels.Solid) -> []scene.Vec3 {
 	}
 	return out[:]
 }
+
+// A seam in the picture layout splits a point in the file; opened again it is one point, and two points that only lie at
+// one place are still two.
+@(test)
+a_glb_keeps_a_models_points :: proc(t: ^testing.T) {
+	m := scene.mesh_box({1, 1, 1})
+	defer scene.mesh_destroy(&m)
+	for &c, i in m.corners do c.uv = {f32(i), 0}   // no two corners agree: every point is on a seam
+	frame := make([dynamic]scene.Vec3)
+	for p in m.positions do append(&frame, p * 2)
+	append(&m.frames, frame)
+	top := m.faces[1]
+	for k in 0 ..< top.count {   // one face on points of its own
+		c := &m.corners[top.first + k]
+		append(&m.positions, m.positions[c.vertex])
+		append(&m.frames[0], m.frames[0][c.vertex])
+		c.vertex = u32(len(m.positions) - 1)
+	}
+	reopened :: proc(t: ^testing.T, m: scene.Mesh, name: string) -> (back: scene.Mesh) {
+		path := test_temp_path(t, name)
+		testing.expect(t, meshio.save_mesh(path, m), "it saves")
+		ok: bool
+		message: string
+		back, ok, message = meshio.load_mesh(path)
+		testing.expect(t, ok, message)
+		return
+	}
+	back := reopened(t, m, "split.glb")
+	defer scene.mesh_destroy(&back)
+	testing.expectf(t, len(back.positions) == 12 && len(back.frames) == 1 && len(back.frames[0]) == 12, "12 points in both frames, got %d", len(back.positions))
+	testing.expect(t, len(scene.mesh_check(&back)[.Doubled]) == 4, "the four doubles are still found")
+	for c in back.corners do testing.expect(t, back.frames[0][c.vertex] == back.positions[c.vertex] * 2, "each frame's points stay together")
+
+	testing.expect(t, scene.mesh_fix(&back, .Doubled), "it is mended")
+	mended := reopened(t, back, "mended.glb")
+	defer scene.mesh_destroy(&mended)
+	testing.expectf(t, len(mended.positions) == 8 && len(scene.mesh_check(&mended)[.Doubled]) == 0, "it stays mended, got %d points", len(mended.positions))
+	uvs := make(map[[2]f32]bool, context.temp_allocator)
+	for c in mended.corners do uvs[c.uv] = true
+	testing.expectf(t, len(uvs) == 24, "and each corner keeps its place in the picture, got %d", len(uvs))
+}
+
+// Another program's file, or an older one of ours, has no _POINT: each vertex is a point, as it always was.
+@(test)
+a_glb_without_the_points_opens_as_before :: proc(t: ^testing.T) {
+	m := scene.mesh_box({1, 1, 1})
+	defer scene.mesh_destroy(&m)
+	for &c, i in m.corners do c.uv = {f32(i), 0}
+	bytes, made, why := meshio.write_glb(m)
+	if !testing.expect(t, made, why) do return
+	defer delete(bytes)
+	at := strings.index(string(bytes), "\"_POINT\"")
+	if !testing.expect(t, at > 0, "the file names each vertex's point") do return
+	copy(bytes[at:], "\"_OTHER\"")
+	path := test_temp_path(t, "other.glb")
+	testing.expect(t, os.write_entire_file(path, bytes) == nil, "it is written")
+	back, ok, message := meshio.load_mesh(path)
+	defer scene.mesh_destroy(&back)
+	testing.expect(t, ok, message)
+	testing.expectf(t, len(back.positions) == 24, "a point for each corner, got %d", len(back.positions))
+}

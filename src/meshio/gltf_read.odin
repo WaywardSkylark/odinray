@@ -242,6 +242,7 @@ Gltf_Pending :: struct {
 	has_uv:       bool,
 	luvs:         [dynamic][2]f32,   // TEXCOORD_1: where the mesh's lightmap is read (odinray's own files)
 	colors:       [dynamic][4]u8,    // COLOR_0: corner colours (Prelight), alpha dropped
+	points:       []f32,             // _POINT: the point each vertex was before a seam split it (odinray's own files)
 	smooth:       bool,   // the file gave normals: the model is meant to look curved
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
 	group:        string,
@@ -564,6 +565,11 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 			if luvs, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, luv_idx, 2); vok && len(luvs) / 2 == count {
 				for i in 0 ..< count do append(&pending.luvs, [2]f32{luvs[i * 2], luvs[i * 2 + 1]})
 			}
+		}
+	}
+	if tpoint, has_point := attrs["_POINT"]; has_point {
+		if point_idx, pok := gltf_int(tpoint); pok {
+			if points, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, point_idx, 1); vok && len(points) == count do pending.points = points
 		}
 	}
 	// COLOR_0 is RGB or RGBA; a file whose colours can't be read opens without them.
@@ -1090,6 +1096,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		}
 		append(&m.frames, frame)
 	}
+	gltf_join_points(&m, ctx.pending[:])
 	if ctx.has_skin && len(m.bones) > 0 {
 		bok, bmsg := gltf_bake_animations(&ctx, &m)
 		if !bok {
@@ -1110,6 +1117,37 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 	}
 	m.version += 1
 	return m, true, ""
+}
+
+// Make the vertices a seam split one point again, if they are still at one place in every frame and move with the same
+// bones: another program may have changed the file.
+@(private)
+gltf_join_points :: proc(m: ^scene.Mesh, parts: []Gltf_Pending) {
+	frames := scene.mesh_all_frames(m)
+	at := make([]u32, len(m.positions), context.temp_allocator)   // each vertex's new number
+	point := make(map[f32]int, context.temp_allocator)
+	i, kept := 0, 0
+	for p in parts do for k in 0 ..< len(p.positions) {
+		defer i += 1
+		if k < len(p.points) {
+			j, known := point[p.points[k]]
+			same := known && (len(m.skin) == 0 || m.skin[i] == m.skin[j])
+			if same do for pos in frames do if pos[i] != pos[j] do same = false
+			if same {
+				at[i] = u32(j)
+				continue
+			}
+			if !known do point[p.points[k]] = kept
+		}
+		at[i] = u32(kept)
+		for pos in frames do pos[kept] = pos[i]
+		if len(m.skin) > 0 do m.skin[kept] = m.skin[i]
+		kept += 1
+	}
+	if kept == i do return
+	for pos in frames do resize(pos, kept)
+	if len(m.skin) > 0 do resize(&m.skin, kept)
+	for &c in m.corners do c.vertex = at[c.vertex]
 }
 
 load_gltf :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
