@@ -29,8 +29,15 @@ Mesh_Geometry :: struct {
 	tex_generation: u64,               // texture cache generation this geometry belongs to
 }
 
+// The faces of a mesh that wear one look of several: each look is a shape of its own here.
+Mesh_Part :: struct {
+	on:        bool,                // false: the whole mesh
+	own, look: scene.Material_ID,   // the thing's own look, and the one these faces wear
+}
+
 Mesh_Cache :: struct {
 	mesh:    rawptr,
+	part:    Mesh_Part,
 	version: u64,
 	geom:    ^Mesh_Geometry,
 	refs:    int,
@@ -52,8 +59,9 @@ mesh_tri_bounds :: proc(t: Mesh_Tri) -> AABB {
 }
 
 @(private)
-build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
+build_mesh_geometry :: proc(m: ^scene.Mesh, part := Mesh_Part{}) -> ^Mesh_Geometry {
 	g := new(Mesh_Geometry)
+	thing := scene.Node{material = part.own}
 	pts := scene.mesh_points(m^)   // the animation frame on show
 	smooth := make([]Vec3, len(m.positions))
 	for f in m.faces {
@@ -77,7 +85,7 @@ build_mesh_geometry :: proc(m: ^scene.Mesh) -> ^Mesh_Geometry {
 	defer delete(tri_buf)
 	at := 0
 	for f in m.faces {
-		if f.count < 3 do continue
+		if f.count < 3 || part.on && scene.face_material(&thing, m, int(f.group)) != part.look do continue
 		tn := scene.mesh_face_triangles(m^, pts, f, tri_buf)
 		for ti in 0 ..< tn {
 			c0 := m.corners[tri_buf[ti * 3]]
@@ -172,16 +180,16 @@ mesh_attach :: proc(sh: ^Flat_Shape, sc: ^scene.Scene, cache: ^[dynamic]Mesh_Cac
 	if m == nil do return
 	gen := texture.texture_cache_generation()
 	for &c in cache^ {
-		if c.mesh == rawptr(m) && c.version == m.version && c.geom.tex_generation == gen {
+		if c.mesh == rawptr(m) && c.part == sh.part && c.version == m.version && c.geom.tex_generation == gen {
 			c.refs += 1
 			sh.mesh = c.geom
 			return
 		}
 	}
-	g := build_mesh_geometry(m)
+	g := build_mesh_geometry(m, sh.part)
 	g.tex_generation = gen
 	prune_mesh_cache(cache)
-	append(cache, Mesh_Cache{mesh = rawptr(m), version = m.version, geom = g, refs = 1})
+	append(cache, Mesh_Cache{mesh = rawptr(m), part = sh.part, version = m.version, geom = g, refs = 1})
 	sh.mesh = g
 }
 

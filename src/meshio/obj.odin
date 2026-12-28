@@ -257,7 +257,8 @@ obj_path_stem :: proc(path: string) -> string {
 	return base
 }
 
-save_obj :: proc(path: string, m: scene.Mesh) -> bool {
+// colors: each group's own, for a mesh with several looks.
+save_obj :: proc(path: string, m: scene.Mesh, colors: []scene.Vec3 = nil) -> bool {
 	m := m
 	native := meshio_native_path(path)
 	stem := obj_path_stem(native)
@@ -266,7 +267,7 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 	mtl_path := strings.concatenate({obj_dir, mtl_basename}, context.temp_allocator)
 	used_group := make([]bool, len(m.groups), context.temp_allocator)
 	for f in m.faces do if int(f.group) < len(used_group) do used_group[f.group] = true
-	Mtl_Entry :: struct { material: string, image: string }
+	Mtl_Entry :: struct { material, image: string, group: int }
 	entries: [dynamic]Mtl_Entry
 	entries.allocator = context.temp_allocator
 	for g in 0 ..< len(m.groups) {
@@ -277,11 +278,14 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 			candidate := meshio_native_path(strings.concatenate({obj_dir, img}, context.temp_allocator))
 			if os.exists(candidate) do resolved = candidate
 		}
-		if resolved == "" || strings.has_prefix(resolved, "data:") || strings.has_prefix(resolved, "DATA:") do continue
+		if resolved == "" || strings.has_prefix(resolved, "data:") || strings.has_prefix(resolved, "DATA:") {
+			if g < len(colors) do append(&entries, Mtl_Entry{material = obj_material_name(m, g), group = g})
+			continue
+		}
 		out_path := resolved
 		base := obj_dir if obj_dir != "" else "."
 		if rel, rerr := filepath.rel(base, resolved, context.temp_allocator); rerr == .None && rel != "" do out_path = rel
-		append(&entries, Mtl_Entry{obj_material_name(m, g), savefile.written_path(out_path, allocator = context.temp_allocator)})
+		append(&entries, Mtl_Entry{obj_material_name(m, g), savefile.written_path(out_path, allocator = context.temp_allocator), g})
 	}
 	if len(entries) > 0 {
 		// Only replace a material file that carries our marker.
@@ -294,7 +298,10 @@ save_obj :: proc(path: string, m: scene.Mesh) -> bool {
 		defer strings.builder_destroy(&mtl)
 		strings.write_string(&mtl, "# odinray material\n")
 		for e in entries {
-			fmt.sbprintf(&mtl, "newmtl %s\nmap_Kd %s\n\n", e.material, e.image)
+			fmt.sbprintf(&mtl, "newmtl %s\n", e.material)
+			if e.group < len(colors) do fmt.sbprintf(&mtl, "Kd %v %v %v\n", colors[e.group].r, colors[e.group].g, colors[e.group].b)
+			if e.image != "" do fmt.sbprintf(&mtl, "map_Kd %s\n", e.image)
+			strings.write_byte(&mtl, '\n')
 		}
 		if savefile.write(mtl_path, transmute([]u8)strings.to_string(mtl)) != nil do return false
 	}

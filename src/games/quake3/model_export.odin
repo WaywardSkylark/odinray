@@ -12,9 +12,9 @@ import "src:scene"
 import "src:texture"
 
 // The model as the file holds it: as big as `scale` makes it in the scene, in the game's units, with the material's
-// pattern laid on the parts that have no picture of their own. It shares what doesn't change with m; the rest is in temp
+// pattern laid on the parts that have no picture of their own; looks is each group's material. It shares what doesn't change with m; the rest is in temp
 // memory. A model with keys has to be baked first.
-model_to_export :: proc(m: scene.Mesh, look: levels.Material, scale: scene.Vec3) -> scene.Mesh {
+model_to_export :: proc(m: scene.Mesh, looks: []levels.Material, scale: scene.Vec3) -> scene.Mesh {
 	context.allocator = context.temp_allocator
 	out := m
 	sized :: proc(points: []scene.Vec3, by: scene.Vec3) -> [dynamic]scene.Vec3 {
@@ -23,13 +23,16 @@ model_to_export :: proc(m: scene.Mesh, look: levels.Material, scale: scene.Vec3)
 		return list
 	}
 	first := m.positions[:] if len(m.frames) > 0 else scene.mesh_points(m)
-	if levels.patterned(look) {
-		prop := levels.Prop{mesh = m}
-		prop.mesh.positions = sized(first, scale)
+	out.corners = slice.clone_to_dynamic(m.corners[:])
+	prop := levels.Prop{mesh = m}
+	prop.mesh.positions = sized(first, scale)
+	for look, i in looks {
+		if _, done := slice.linear_search(looks[:i], look); done || !levels.patterned(look) do continue
+		prop.mesh.corners = out.corners
 		prop.mesh.faces = slice.clone_to_dynamic(m.faces[:])
-		for &f in prop.mesh.faces do f.group = 1 if own_picture(m, int(f.group)) else 0
+		for &f in prop.mesh.faces do f.group = 0 if !own_picture(m, int(f.group)) && looks[min(int(f.group), len(looks) - 1)] == look else 1
 		out.corners = levels.prop_corners(&prop, look, true)
-	} else do out.corners = slice.clone_to_dynamic(m.corners[:])
+	}
 	if scale.x * scale.y * scale.z < 0 do for f in m.faces do slice.reverse(out.corners[f.first:][:f.count])
 	by := scale * quake.Q1_SCALE
 	out.positions = sized(first, by)
@@ -57,14 +60,15 @@ model_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
 
 // The files of a model from model_to_export: STEM.md3, which is the last one, and before it a picture for each different
 // one it wears, STEM.tga or STEM_1.tga and on. Free them with player_entries_free. optimize is as in build_player.
-// look.color tints the model's own pictures, as it does in the scene.
-build_model :: proc(m: scene.Mesh, look: levels.Material, stem: string, optimize: bool) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+// looks is each group's material, whose colour tints the model's own pictures, as it does in the scene.
+build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optimize: bool) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(stem) + len("_99.tga") > 63 do return nil, false, fmt.tprintf("%s.md3 is too long a name for the game", stem)
 	m := m
 	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
 	for f in m.faces do if int(f.group) < len(used) do used[f.group] = true
 	files := make([]int, len(used), context.temp_allocator)   // each group's picture, by its place in pictures
-	pictures := make([dynamic]^texture.Texture, context.temp_allocator)   // nil is the material's
+	Skin :: struct { tex: ^texture.Texture, look: levels.Material }   // no tex: the material's
+	pictures := make([dynamic]Skin, context.temp_allocator)
 	for u, g in used {
 		if !u do continue
 		tex: ^texture.Texture
@@ -72,10 +76,12 @@ build_model :: proc(m: scene.Mesh, look: levels.Material, stem: string, optimize
 			why: string
 			if tex, ok, why = texture.load_mesh_group(&m, g); !ok do return nil, false, fmt.tprintf("the picture of %s can't be read: %s", m.groups[g], why)
 		}
-		at, had := slice.linear_search(pictures[:], tex)
+		skin := Skin{tex, looks[min(g, len(looks) - 1)]}
+		if tex != nil do skin.look = {color = skin.look.color}
+		at, had := slice.linear_search(pictures[:], skin)
 		if !had {
 			at = len(pictures)
-			append(&pictures, tex)
+			append(&pictures, skin)
 		}
 		files[g] = at
 	}
@@ -87,8 +93,9 @@ build_model :: proc(m: scene.Mesh, look: levels.Material, stem: string, optimize
 	bytes: []u8
 	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format)
 	if !ok do return nil, false, message
-	for tex, at in pictures {
+	for skin, at in pictures {
 		data: []u8
+		tex, look := skin.tex, skin.look
 		if tex == nil do data = build_material_tga(look)
 		else {
 			rgba := slice.clone(tex.pixels, context.temp_allocator)

@@ -16,6 +16,9 @@ How the outside of the selected thing looks, in three parts: **Material**, **Pic
 - The pattern list has Plain, Checker, Stripes, Noise, Terrain and Zigzag; **Size** sets how big it is.
 - **Own copy** shows when several things share the material. Press it to change this thing alone.
 
+One model can have several looks: pick faces in [Edit shape](models.md#editing-a-shape) and give them another there.
+The Things tree lists every look of a thing; click one to change it here.
+
 A metal shows only what it mirrors. In a dark room a full metal is dark, and its own picture barely
 shows; lower **Metal** to bring the picture back.
 

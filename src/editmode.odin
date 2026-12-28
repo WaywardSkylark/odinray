@@ -61,7 +61,8 @@ export_armed_buf: [200]u8
 
 // Write the mesh as "<name>.obj" in the current folder. Replacing an existing file takes a second
 // press, like saving a scene.
-export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
+export_mesh :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh) -> string {
+	name := n.name
 	clean, _ := strings.replace_all(name if name != "" else "mesh", "/", "_", context.temp_allocator)
 	clean, _ = strings.replace_all(clean, "\\", "_", context.temp_allocator)
 	path, path_ok, why := export_path(.Model, fmt.tprintf("%s.obj", clean))
@@ -71,16 +72,18 @@ export_mesh :: proc(m: ^scene.Mesh, name: string) -> string {
 		return fmt.bprintf(edit_message_buf[:], "%s exists: press Save OBJ again to replace it", path)
 	}
 	export_armed = ""
-	ok, images_ok := write_mesh_obj(path, m^)
+	ok, images_ok := write_mesh_obj(path, m^, mesh_looks(s, n, m))
 	if ok && !images_ok do return fmt.bprintf(edit_message_buf[:], "wrote %s, but not all its pictures (a file in the way?)", path)
 	return fmt.bprintf(edit_message_buf[:], "%s %s", "wrote" if ok else "COULD NOT WRITE", path)
 }
 
 // Pictures painted since the last save go beside the OBJ, so it does not lose them.
-write_mesh_obj :: proc(path: string, m: scene.Mesh) -> (ok, images_ok: bool) {
+write_mesh_obj :: proc(path: string, m: scene.Mesh, looks: []scene.Material = nil) -> (ok, images_ok: bool) {
 	out := m
 	out.group_images, images_ok = paint.paint_export_images(out, path[:len(path) - len(".obj")])
-	return meshio.save_obj(path, out), images_ok
+	colors := make([]scene.Vec3, len(looks), context.temp_allocator)
+	for look, g in looks do colors[g] = look.color
+	return meshio.save_obj(path, out, colors), images_ok
 }
 
 // A copy of the edited node carrying its place in the world (its parents' moves included), so
@@ -597,6 +600,43 @@ edit_delete_picks :: proc(s: ^scene.Scene, history: ^scene.History) {
 	}
 }
 
+// Which look the picked faces wear, in its colour and by name, and the list to give them another.
+edit_look_row :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, m: ^scene.Mesh, x, y, w: int) {
+	SWATCH :: 18
+	thing := scene.find_node(s, edit.node)
+	worn := scene.face_material(thing, m, int(m.faces[edit.selected[0]].group))
+	mixed := false
+	for f in edit.selected do if scene.face_material(thing, m, int(m.faces[f].group)) != worn do mixed = true
+	ids := make([dynamic]scene.Material_ID, context.temp_allocator)
+	names := make([dynamic]string, context.temp_allocator)
+	append(&names, "New look...")
+	for id in scene.node_looks(s, thing) do append(&ids, id)   // its own first: the list has room for so many
+	next: for other, i in s.materials {
+		if other.gone || len(ids) >= ui.MAX_DROPDOWN_ROWS - 1 do continue
+		for id in ids do if int(id) == i do continue next
+		append(&ids, scene.Material_ID(i))
+	}
+	now := -1
+	for id, i in ids {
+		append(&names, material_label(s.materials[id], id) if int(id) < len(s.materials) else "Its own")
+		if id == worn && !mixed do now = i + 1
+	}
+	frame := ui.viewport(c)
+	color := s.materials[worn].color if int(worn) < len(s.materials) else {}
+	ui.draw_bevel(c, frame, {x, y, SWATCH, SWATCH}, ui.COLORS.button if mixed else ui.linear_rgb_u32(color), false)
+	if mixed do ui.text_at(c, frame, x + 6, y + 5, "?", ui.COLORS.text)
+	pick := ui.dropdown(c, 150, x + SWATCH + 2, y, w - SWATCH - 2, 18, names[:], now)
+	if mixed do ui.text_at(c, frame, x + SWATCH + 6, y + 5, "Several looks", ui.COLORS.text)
+	ui.tooltip(c, x, y, w, 18, "The look of the picked faces: choose another, or make a new one")
+	if pick == now || pick < 0 do return
+	from := history.at
+	id := scene.add_material_step(s, history, s.materials[worn]) if pick == 0 else ids[pick - 1]
+	scene.look_faces_step(s, history, edit.node, edit.selected[:], id)
+	scene.one_action(history, from)
+	edit.changed = true
+	if pick == 0 do look_open({what = .Material, node = edit.node, material = id, group = -1})   // to colour it
+}
+
 edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, W: int) -> bool {
 	CY :: panellayout.CONTENT_Y
 	px, py := c.pointer.x, c.pointer.y
@@ -718,16 +758,18 @@ edit_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, X, 
 	}
 	if edit.kind == .Point && len(edit.selected) > 1 && ui.button(c, 127, X, editlayout.ROW_Y[0], W if len(edit.selected) != 2 else (W - 2) / 2, 18, "Join") do edit_tool(s, history, .Join)
 	half_w := (W - 2) / 2
-	if ui.button(c, 136, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Mirror X") do edit_tool(s, history, .Mirror)
-	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Build the other half across the middle")
+	faces := edit.kind == .Face && len(edit.selected) > 0
+	if faces do edit_look_row(c, s, history, m, X, editlayout.ROW_Y[4], W)   // in place of the two whole-shape tools
+	if !faces && ui.button(c, 136, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Mirror X") do edit_tool(s, history, .Mirror)
+	if !faces do ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[4], W - half_w - 2, 18, "Build the other half across the middle")
 	if ui.button(c, 130, X, editlayout.ROW_Y[5], half_w, 18, "Pick all") {
 		clear(&edit.selected)
 		mesh_pick_all(m, edit.kind, &edit.selected)
 		edit.changed = true
 	}
-	if ui.button(c, 137, X, editlayout.ROW_Y[4], half_w, 18, "Round") do edit_tool(s, history, .Round)
-	ui.tooltip(c, X, editlayout.ROW_Y[4], half_w, 18, "Round the whole shape off (four times the faces)")
-	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") && !export_held(s, .Model_OBJ, edit.node) do edit_message = export_mesh(m, n.name)
+	if !faces && ui.button(c, 137, X, editlayout.ROW_Y[4], half_w, 18, "Round") do edit_tool(s, history, .Round)
+	if !faces do ui.tooltip(c, X, editlayout.ROW_Y[4], half_w, 18, "Round the whole shape off (four times the faces)")
+	if ui.button(c, 125, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Save OBJ") && !export_held(s, .Model_OBJ, edit.node) do edit_message = export_mesh(s, scene.find_node(s, edit.node), m)
 	ui.tooltip(c, X + half_w + 2, editlayout.ROW_Y[5], W - half_w - 2, 18, "Write this shape to a file other programs open")
 	export_folder_line(c, .Model, X, panellayout.EXPORT_FOLDER_Y, W)
 	xray_x := X + editlayout.LOOK_W + editlayout.BUTTON_GAP

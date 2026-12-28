@@ -31,7 +31,7 @@ Moves, turns and sizes the selected thing.
 - **Edit shape** (Tab) opens its points, edges and faces. A plain shape becomes a mesh first.
 - **Combine** makes one thing of two. Choose the other in the list, then **Join**, **Cut** (the second out of the
   first) or **Overlap** (only where both are). Click the result twice to select a part inside it.
-  **Take apart** frees the parts. Two models are joined with **Join into this one**.
+  **Take apart** frees the parts. Two models are joined with **Join into this one**, and each part keeps its look.
 - **Look at it** (F) turns the camera onto it.
 - **Sides** sets how many sides a round shape is drawn and exported with, or give a number of
   **Triangles** to stay under. The raytraced picture is truly round whatever this says.
@@ -69,6 +69,9 @@ The X, Y and Z boxes show the middle of the picks; type to move them exactly.
 - **Subdivide** splits each into smaller faces. **Delete** removes them. **Flip** turns them round.
 - **Duplicate** copies them and keeps the copies picked. **Separate** makes them a thing of their own.
 - **Smooth** shades them as one rounded surface, and **Flat** undoes that.
+- The **look** list shows the look the picked faces wear. Choose another, or **New look...** for one of their own,
+  which opens in Surface. Exports keep them: each look is a surface of an MD3, a material of a glTF or OBJ. A level, a
+  Quake III player and a boolean still take only the look of the thing as a whole.
 - **Again**, or the `.` key, repeats Extrude, Inset, Flip or Subdivide on other faces.
 
 **With edges picked**

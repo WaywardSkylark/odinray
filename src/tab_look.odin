@@ -51,12 +51,19 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	}
 	scene.set_material(s, history, n.material, m, dragging = c.pointer.down && !c.pointer.pressed || ui.color_picking(c))   // one drag or picker, one undo step
 	shared := 0
-	for other in s.nodes do if other.material == n.material && !other.hidden do shared += 1
+	for &other in s.nodes do if !other.hidden && scene.node_wears(s, &other, n.material) do shared += 1
 	if shared > 1 && ui.button(c, 86, X, y + 122, W, 18, "Own copy") {
 		from := history.at
-		v := scene.node_values(n)
-		v.material = scene.add_material_step(s, history, m)
-		scene.set_node(s, history, n.id, v, false)
+		thing := scene.find_node(s, n.id)
+		v := scene.node_values(thing)
+		own := scene.add_material_step(s, history, m)
+		if thing.material == n.material {
+			v.material = own
+			scene.set_node(s, history, n.id, v, false)
+		} else {   // only some of its faces wear it
+			scene.look_swap_step(s, history, thing, n.material, own)
+			shelf_look.material = own
+		}
 		scene.one_action(history, from)
 	}
 	return selected
@@ -87,7 +94,7 @@ look_set_picture :: proc(s: ^scene.Scene, history: ^scene.History, n: ^scene.Nod
 look_drop_picture :: proc(s: ^scene.Scene, history: ^scene.History, id: scene.Node_ID, path: string) -> (ok: bool, message: string) {
 	n := scene.find_node(s, id)
 	shared := false
-	for &other in s.nodes do if other.id != id && other.material == n.material && takes_look(&other) do shared = true
+	for &other in s.nodes do if other.id != id && takes_look(&other) && scene.node_wears(s, &other, n.material) do shared = true
 	if !shared do return look_set_picture(s, history, n, path)
 	picture: u32
 	picture, ok, message = look_picture_id(path)

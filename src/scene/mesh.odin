@@ -84,6 +84,7 @@ Mesh :: struct {
 	group_fullbright: [dynamic]string,   // per group: a picture of the texels the game draws unlit (Quake's fullbright colours), black elsewhere, or ""; may be shorter than groups
 	group_emission: [dynamic]Vec3,
 	group_opacity: [dynamic]f32,   // per group: how opaque the game draws it see-through (Quake II trans33/66, Quake III blended shaders), 0 for solid; may be shorter than groups  // per group: light it gives off in the raytracer (a Quake III surface light); may be shorter than groups
+	group_look:   [dynamic]u32,   // per group: the look its faces wear, see looks.odin; may be shorter than groups
 	import_color:   Vec3,   // material colour from the model file (glTF baseColorFactor)
 	has_import_color: bool,
 	import_scale:   f32,    // uniform scale applied when imported; 0 means 1
@@ -137,6 +138,7 @@ mesh_destroy :: proc(m: ^Mesh) {
 	delete(m.group_alpha_invert)
 	delete(m.group_emission)
 	delete(m.group_opacity)
+	delete(m.group_look)
 	for g in m.group_fullbright do delete(g)
 	delete(m.group_fullbright)
 	delete(m.lightmap)
@@ -184,6 +186,7 @@ mesh_clone :: proc(m: Mesh) -> Mesh {
 	append(&out.group_alpha_invert, ..m.group_alpha_invert[:])
 	append(&out.group_emission, ..m.group_emission[:])
 	append(&out.group_opacity, ..m.group_opacity[:])
+	append(&out.group_look, ..m.group_look[:])
 	for g in m.group_fullbright do append(&out.group_fullbright, strings.clone(g))
 	out.lightmap = strings.clone(m.lightmap)
 	for t in m.tags {

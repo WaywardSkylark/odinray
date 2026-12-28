@@ -540,13 +540,13 @@ library_put :: proc(s: ^scene.Scene, h: ^scene.History, from: ^scene.Scene, name
 // Give a clip's things their materials in scene `s`: one just like it that is there, or a new one.
 @(private = "file")
 library_materials :: proc(s: ^scene.Scene, h: ^scene.History, from, clip: ^scene.Scene) {
-	for &n in clip.nodes {
-		if int(n.material) >= len(from.materials) do continue
-		m := from.materials[n.material]
-		found := scene.Material_ID(0)
-		seen := false
-		for other, i in s.materials do if other == m && !seen do found, seen = scene.Material_ID(i), true
-		n.material = found if seen else scene.add_material_step(s, h, m)
+	here :: proc(s: ^scene.Scene, h: ^scene.History, m: scene.Material) -> scene.Material_ID {
+		for other, i in s.materials do if other == m do return scene.Material_ID(i)
+		return scene.add_material_step(s, h, m)
+	}
+	for &n in clip.nodes do if int(n.material) < len(from.materials) do n.material = here(s, h, from.materials[n.material])
+	for &m in clip.meshes do for &look in m.group_look do if look != 0 {
+		look = u32(here(s, h, from.materials[look - 1])) + 1 if int(look - 1) < len(from.materials) else 0
 	}
 }
 

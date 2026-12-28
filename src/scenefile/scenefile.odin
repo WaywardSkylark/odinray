@@ -371,6 +371,12 @@ write :: proc(s: ^scene.Scene, allocator := context.allocator, base_dir := "", s
 					wstr(w, "\"")
 					wline(w)
 				}
+				for look, g in m.group_look do if look != 0 && g < len(m.groups) {
+					wstr(w, "  look \"")
+					write_escaped(w, m.groups[g])
+					wstr(w, fmt.tprintf("\" %d", look - 1))
+					wline(w)
+				}
 				if m.shown > 0 {
 					wstr(w, "  frame ")
 					wfloat(w, f32(m.shown))
@@ -1288,6 +1294,15 @@ validate_references :: proc(r: ^Reader, s: ^scene.Scene) {
 			if !go_on(r) do return
 			s.nodes[i].material = 0
 		}
+		shape, _ := s.nodes[i].kind.(scene.Shape)
+		ref, is_mesh := shape.(scene.Mesh_Ref)
+		mesh := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+		if mesh != nil do for &look in mesh.group_look do if int(look) > len(s.materials) {
+			r.line = r.material_line[i]
+			fail(r, fmt.tprintf("material %d does not exist", look - 1))
+			if !go_on(r) do return
+			look = 0
+		}
 	}
 }
 
@@ -1832,6 +1847,27 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 	case "material":
 		if !need(r, 2) { return false }
 		s.nodes[current].material = scene.Material_ID(integer(r, 1))
+		if current < len(r.material_line) do r.material_line[current] = r.line
+	case "look":   // look "GROUP" MATERIAL: the faces of a model's group wear another material
+		group, next, name_ok := read_name(r.rest, len("look"))
+		defer delete(group)
+		shape, _ := s.nodes[current].kind.(scene.Shape)
+		ref, is_mesh := shape.(scene.Mesh_Ref)
+		m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+		number, number_ok := strconv.parse_uint(strings.trim_space(r.rest[next:]) if name_ok else "", 10)
+		if m == nil || !number_ok || number >= 1 << 31 {
+			fail(r, "look needs a model, a quoted group name and a material's number")
+			return false
+		}
+		at := -1
+		for g, i in m.groups do if g == group && at < 0 do at = i
+		if m.stand_in do return true   // the model's file can't be read just now
+		if at < 0 {
+			fail(r, fmt.tprintf("the model has no group \"%s\"", group))
+			return false
+		}
+		for len(m.group_look) <= at do append(&m.group_look, 0)
+		m.group_look[at] = u32(number) + 1
 		if current < len(r.material_line) do r.material_line[current] = r.line
 	case "hidden":
 		if !need(r, 1) { return false }

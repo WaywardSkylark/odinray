@@ -9,6 +9,8 @@ move them together. The layers of a texture are in a `.texlab` file beside its
 picture. The files you imported are never written over.
 
 Scenes from older versions open in newer ones. A scene from a newer version may be refused, with a message.
+A version from before models had several looks opens such a scene, says it skipped lines, and shows the whole model in
+its first look; saving it there loses the others.
 
 **If something goes wrong**
 
@@ -158,9 +160,10 @@ a lathe's axis and height 0 are.
 | `scale THING S`, `scale THING X Y Z` | |
 | `sides THING N` | of a round shape that is no mesh yet |
 | `rename THING NAME`, `copy THING NAME`, `remove THING` | |
-| `join THING OTHER...` | makes them one mesh in the first one's look |
+| `join THING OTHER...` | makes them one mesh; each part keeps its look |
 | `look THING R G B [rough N] [metal N] [glow R G B] [picture FILE SIZE]` | a look of its own |
 | `wear THING OTHER` | the look of another thing |
+| `look faces R G B ...`, `wear faces OTHER` | the same for the picked faces only |
 
 The mesh tools make a mesh of a plain shape first, as Edit shape does.
 

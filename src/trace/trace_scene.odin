@@ -92,6 +92,7 @@ flat_shape_x :: proc(n: scene.Node, xform: scene.Transform, s: ^scene.Scene) -> 
 
 @(private)
 apply_patterns :: proc(fs: ^Flat_Scene) {
+	clear(&fs.graphs)   // a snapshot used again keeps none of the scene before
 	use :: proc(fs: ^Flat_Scene, sh: ^Flat_Shape) {
 		if sh.mat < 0 || sh.mat >= len(fs.graph_materials) || fs.graph_materials[sh.mat].graph.count == 0 do return
 		over := max(sh.hf.size.x, sh.hf.size.z) if sh.kind == .Heightfield else 0
@@ -149,6 +150,7 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 		for id in scene.node_looks(s, &n) {
 			look.material = id
 			sh, ok := flat_shape_x(look, x, s)
+			if ref, is_mesh := scene.mesh_of(&n); is_mesh && len(scene.find_mesh(s, ref).group_look) > 0 do sh.part = {true, n.material, id}
 			if ok do append(&out, sh)
 		}
 	}

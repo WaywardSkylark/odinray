@@ -76,7 +76,11 @@ collect_point_lights :: proc(s: ^scene.Scene) -> Point_Lights {
 			e := s.materials[id].emission
 			if maths.length(e) < 1e-6 do continue
 			xf := scene.node_world_xform(s, &n)
-			out.items[out.count] = {pos = xf.position, color = e}
+			at := xf.position
+			if ref, is_mesh := scene.mesh_of(&n); is_mesh && id != n.material {   // from the faces that glow
+				at += linalg.quaternion_mul_vector3(xf.rotation, scene.mesh_look_middle(&n, scene.find_mesh(s, ref), id) * xf.scale)
+			}
+			out.items[out.count] = {pos = at, color = e}
 			out.count += 1
 			out.glows += 1
 		}

@@ -36,6 +36,7 @@ Flat_Shape :: struct {
 	hf:     Heightfield_Flat,
 	mesh_id: scene.Mesh_ID,
 	mesh_version: u64,
+	part:   Mesh_Part,
 	mesh:   ^Mesh_Geometry,
 	scale:  Vec3,
 	rot:     quaternion128,

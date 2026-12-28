@@ -184,9 +184,9 @@ bake_nodes :: proc(m: scene.Mesh, material: scene.Material, xf: scene.Transform)
 }
 
 // The model with a material that has nodes. The message says what became of them.
-save_glb_nodes :: proc(path: string, m: scene.Mesh, material: scene.Material, xf: scene.Transform) -> (ok: bool, message: string) {
+save_glb_nodes :: proc(path: string, m: scene.Mesh, material: scene.Material, xf: scene.Transform, looks: []scene.Material = nil) -> (ok: bool, message: string) {
 	made, owned, bake, note := bake_nodes(m, material, xf)
 	defer if owned do scene.mesh_destroy(&made)
-	ok, message = save_glb(path, made, bake.color, &bake)
+	ok, message = save_glb(path, made, bake.color, &bake, looks = looks)
 	return ok, note if ok else message
 }
