@@ -71,9 +71,9 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save 
   --tab9           with --panel: show the Render tab
   --keys           with --panel: show the F1 keys help
   --palette NAME   panel look for this run: pop (default), plotter, comet or picnic
-  --level q1|q2|q3|oa OUT.bsp  write a Quake 1, Quake II, Quake III Arena or OpenArena level and compiled .bsp to OUT.bsp and exit
+  --level q1|q2|q3|oa|boxer OUT.bsp  write a Quake 1, Quake II, Quake III Arena, OpenArena or Boxer level and compiled .bsp to OUT.bsp and exit
   --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), and OUT.unr or OUT.ut2 (ready to play), and exit
-  --bake           with --level q3|oa: light the lightmaps with odinray's raytracer instead of q3map2
+  --bake           with --level q3|oa|boxer: light the lightmaps with odinray's raytracer instead of q3map2
   --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
 `
@@ -278,12 +278,13 @@ write_level :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progre
 	switch game {
 	case "q1": return quake.export_level(lvl, out_path, game_dir, progress)
 	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
+	case quake3.BOXER.code: return quake3.export_level(lvl, out_path, game_dir, .Boxer, progress, lm)
 	case "q3": return quake3.export_level(lvl, out_path, game_dir, .Quake3, progress, lm)
 	case "oa": return quake3.export_level(lvl, out_path, game_dir, .OpenArena, progress, lm)
 	case "ut99": return unreal.export_level(lvl, out_path, .UT99)
 	case "ut2004": return unreal.export_level(lvl, out_path, .UT2004, lm)
 	}
-	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa, ut99, ut2004)", game)
+	return false, fmt.aprintf("unknown level format %s (supported: q1, q2, q3, oa, boxer, ut99, ut2004)", game)
 }
 
 // Marker warnings --------------------------------------------------------------------------
@@ -336,7 +337,7 @@ marker_blocks_free :: proc(blocks: []scene.Marker_Block) {
 // Whether odinray's raytracer lights a level of this game: when asked for one with a light stage
 // of its own, and always for UT2004, whose map has no other.
 bakes_light :: proc(game: string, asked: bool) -> bool {
-	return game == "ut2004" || (asked && (game == "q3" || game == "oa"))
+	return game == "ut2004" || (asked && (game == "q3" || game == "oa" || game == quake3.BOXER.code))
 }
 
 // Export the scene as a level of the named game. The caller owns message when not "".
@@ -705,7 +706,7 @@ perform_open_level :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	// The next export is for the game it came from. A .pak can be of Quake or Quake II: that stays with the user.
 	archive, _, _ := split_archive_path(level_to_open.path)
 	loaded.level.game = s.level.game
-	if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pk3") && s.level.game != GAME_OA do loaded.level.game = GAME_Q3
+	if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pk3") && s.level.game != GAME_OA && s.level.game != GAME_BOXER do loaded.level.game = GAME_Q3
 	perform_new_scene(s, history, mark, selected)
 	scene.destroy(s)
 	s^ = loaded
@@ -1527,7 +1528,7 @@ main :: proc() {
 			panel_tab, tab_asked = panellayout.TAB_SHAPE, true
 		case "--level":
 			if i + 1 >= len(args) {
-				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3, oa, ut99 or ut2004)\n%s", args[i], USAGE)
+				fmt.eprintf("odinray: %s needs a game name (q1, q2, q3, oa, boxer, ut99 or ut2004)\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			level_game = args[i + 1]
@@ -1651,7 +1652,7 @@ main :: proc() {
 	if level_game != "" {
 		keys := scene.LEVEL_GAME_KEYS
 		if !slice.contains(keys[:], level_game) {
-			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2, q3, oa, ut99, ut2004)\n", level_game)
+			fmt.eprintf("odinray: unknown level format %s (supported: q1, q2, q3, oa, boxer, ut99, ut2004)\n", level_game)
 			os.exit(2)
 		}
 		if level_out == "" {

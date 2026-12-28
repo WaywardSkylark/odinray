@@ -30,6 +30,7 @@ engine_flatpak_id :: proc(e: ^Engine_Found) -> string {
 
 ENGINE_NAMES_Q1 := [5]string{"quake", "glquake", "quakespasm", "quakespasm-sdl2", "quakespasm-spiked"}
 ENGINE_NAMES_Q2 := [4]string{"quake2", "yamagi-quake2", "yamagiquake2", "quake2-static"}
+ENGINE_NAMES_BOXER := [1]string{"boxer"}
 ENGINE_NAMES_Q3 := [4]string{"quake3", "ioquake3", "ioq3", "quake3e"}
 ENGINE_NAMES_OA := [4]string{"openarena", "openarena-i386", "openarena.x86_64", "ioquake3"}
 ENGINE_FLATPAK_Q1 := [1]string{"net.sourceforge.quakespasm.Quakespasm"}
@@ -40,6 +41,7 @@ ENGINE_FLATPAK_OA := [2]string{"ws.openarena.OpenArena", "io.github.ec_.Quake3e.
 engine_program_names :: proc(game: string) -> []string {
 	switch game {
 	case "q2": return ENGINE_NAMES_Q2[:]
+	case quake3.BOXER.code: return ENGINE_NAMES_BOXER[:]
 	case "q3": return ENGINE_NAMES_Q3[:]
 	case "oa": return ENGINE_NAMES_OA[:]
 	}
@@ -143,11 +145,11 @@ engine_count: int
 // Before Play copies a Quake III or OpenArena level into the game's folder: makes the Pakdin window let go of the copy
 // there. ask: that copy isn't as odinray left it, so it stays until the user says so (replace). why: Play can't go on now.
 play_ready :: proc(place: quake.Play_Place, game, bsp_path: string, replace: bool) -> (ask: bool, why: string) {
-	home := quake.q3_home(game, place) if game == "q3" || game == "oa" else ""
+	home := quake.q3_home(game, place) if game == "q3" || game == "oa" || game == quake3.BOXER.code else ""
 	if home == "" do return
 	from := level_package(bsp_path)
 	name := filepath.base(from)
-	dir, _ := filepath.join({home, "baseoa" if game == "oa" else "baseq3"}, context.temp_allocator)
+	dir, _ := filepath.join({home, quake.play_base(game)}, context.temp_allocator)
 	if !quake.play_may_replace(dir, name) do return   // play_setup refuses it
 	to, _ := filepath.join({dir, name}, context.temp_allocator)
 	if why = pakdin_let_go(to); why != "" || replace || !quake3.pk3_changed(to) do return

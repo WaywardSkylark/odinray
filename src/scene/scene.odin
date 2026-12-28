@@ -311,7 +311,7 @@ Level_Settings :: struct {
 	shape_patterns: bool,   // in the exported level a pattern starts at each shape's middle, not the scene's
 }
 
-LEVEL_GAME_KEYS :: [6]string{"q1", "q2", "q3", "oa", "ut99", "ut2004"}   // as in the scene file and --level
+LEVEL_GAME_KEYS :: [7]string{"q1", "q2", "q3", "oa", "ut99", "ut2004", "boxer"}   // as in the scene file and --level
 
 Scene :: struct {
 	nodes:      [dynamic]Node,

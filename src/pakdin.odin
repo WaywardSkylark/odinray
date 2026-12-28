@@ -130,7 +130,7 @@ pakdin_take_back :: proc() {
 // Before a level's export: makes the Pakdin window let go of the package it writes. ask: that package isn't as the last
 // export left it, so nothing may be written until the user says so (replace). why: it can't be exported now.
 export_ready :: proc(bsp_path, game: string, replace: bool) -> (ask: bool, why: string) {
-	if game != "q3" && game != "oa" do return   // no package
+	if game != quake3.BOXER.code && game != "q3" && game != "oa" do return   // no package
 	path := level_package(bsp_path)
 	if why = pakdin_let_go(path); why != "" do return
 	if ask = !replace && quake3.pk3_changed(path); ask do pakdin_take_back()
@@ -143,7 +143,7 @@ pakdin_show_level :: proc(bsp_path, game: string) {
 	if !pakdin_show() do return
 	s := &pakdin.state
 	if at := games.index_of(game); len(s.packs) == 0 && at >= 0 && games.folder_of(at) != "" {
-		for sub in ([2]string{"baseoa" if game == "oa" else "baseq3", ""}) {
+		for sub in ([2]string{quake3.target(model_game(at)).folder, ""}) {
 			dir, _ := filepath.join({games.folder_of(at), sub}, context.temp_allocator)
 			files, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
 			for f in files do if pakview.game_name(f.name) do pakview.open(s, f.fullpath)

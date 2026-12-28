@@ -17,7 +17,7 @@ import "src:meshio"
 import "src:scene"
 import "src:texture"
 
-CORES := [?]gamecore.Core{quake.CORE, quake2.CORE, quake3.CORE_Q3, quake3.CORE_OA, unreal.CORE_UT99, unreal.CORE_UT2004}
+CORES := [?]gamecore.Core{quake.CORE, quake2.CORE, quake3.CORE_Q3, quake3.CORE_OA, unreal.CORE_UT99, unreal.CORE_UT2004, quake3.CORE_BOXER}
 
 // A game's folder and its files, opened when first asked for.
 @(private)

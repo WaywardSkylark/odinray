@@ -260,6 +260,15 @@ script_line :: proc(sc: ^Script) -> bool {
 	command := script_word(sc, "a command") or_return
 	switch command {
 	// Look
+	case "game":
+		code := script_word(sc, "a game code") or_return
+		for key, i in scene.LEVEL_GAME_KEYS do if key == code {
+			level := s.level
+			level.game = i
+			scene.set_level_settings(s, h, level)
+			return true
+		}
+		return script_fail(sc, "unknown game %s", code)
 	case "list":  return script_list(sc)
 	case "check": return script_check(sc)
 	case "view":
@@ -728,7 +737,7 @@ script_faults :: proc(sc: ^Script, n: ^scene.Node, m: ^scene.Mesh, row: Export_R
 	}
 	ref, is_mesh := mesh_ref_of(n)
 	if over := check_over(sc.s, n, m, ref.mesh, row); over.count > 0 && (is_mesh || !over.splits) {   // a plain shape is split by itself
-		what, about := check_over_text(over, false)
+		what, about := check_over_text(over, false, model_game(sc.s.level.game))
 		append(&faults, Script_Fault{over.count, strings.trim_left(what, "0123456789 "), about, false})
 	}
 	return faults[:]

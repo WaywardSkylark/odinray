@@ -9,7 +9,7 @@ import "core:strings"
 import "src:games/quake"
 import "src:levels"
 
-Game :: enum { Quake3, OpenArena }
+Game :: enum { Quake3, OpenArena, Boxer }
 
 Target :: struct {
 	code, name, folder: string,
@@ -20,7 +20,9 @@ Target :: struct {
 TARGETS :: [Game]Target{
 	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES},
 	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES},
+	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}},
 }
+BOXER :: TARGETS[Game.Boxer]
 
 target :: proc(game: Game) -> Target {
 	all := TARGETS

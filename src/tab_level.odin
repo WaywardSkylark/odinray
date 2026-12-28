@@ -7,6 +7,7 @@ package main
 import "core:fmt"
 import "core:path/filepath"
 import "src:maths"
+import "src:games/quake3"
 import "src:scene"
 import "src:sound"
 import "src:ui"
@@ -42,7 +43,12 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	// The game, Light with odinray and Pattern per shape are saved with the scene; changing them is one undo step.
 	level := s.level
 	GAME_X :: panellayout.LEVEL_GAME_LABEL_W
-	GAME_TIP :: "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and UT2004 a .ut2, each with a .t3d for UnrealEd"
+	GAME_TIP := "Which game this level is for: it picks the game items below and what Export writes. UT99 is Unreal Tournament; UT99 gives a .unr map to play and UT2004 a .ut2, each with a .t3d for UnrealEd"
+
+	if level.game == GAME_BOXER {
+		t := quake3.BOXER
+		GAME_TIP = fmt.tprintf("%s: %d points and %d triangles per model part, pictures up to %d pixels a side", t.name, t.limits.points, t.limits.triangles, t.tiles.max)
+	}
 
 	// Things or Export, two halves of one row under the game.
 	half_part := (W - 2) / 2
@@ -97,7 +103,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.label(c, path_x, panellayout.LEVEL_FOLDER_PATH_Y, ui.path_end(folder_path, path_w), game_len == 0, &path_clip)
 
 	// Quake III Arena and OpenArena can have their lightmaps lit by odinray's own raytracer.
-	q3_family := level.game == GAME_Q3 || level.game == GAME_OA
+	q3_family := level.game == GAME_BOXER || level.game == GAME_Q3 || level.game == GAME_OA
 	if q3_family {
 		level.bake = ui.toggle(c, 216, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light with odinray", level.bake)
 		ui.tooltip(c, X, panellayout.LEVEL_BAKE_Y, W, panellayout.LEVEL_BAKE_H, "Light the level with odinray's raytracer (sun, sky, glow, bounce) instead of q3map2; slower")
@@ -150,7 +156,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	if ui.button(c, 209, pakdin_x, panellayout.LEVEL_PLAY_Y, pakdin_w, panellayout.LEVEL_PLAY_H, "Pakdin", nil, job_state == .Done && q3_family) {
 		pakdin_show_level(export_job_out_path_copy(&export_job, detail_buf[:]), game_code_for_index(level.game))
 	}
-	pakdin_tip := "Look into the exported package, and see what is missing in it" if q3_family else "Only Quake III and OpenArena levels are exported as a package"
+	pakdin_tip := "Look into the exported package, and see what is missing in it" if q3_family else "Only Boxer, Quake III and OpenArena levels are exported as a package"
 	ui.tooltip(c, pakdin_x, panellayout.LEVEL_PLAY_Y, pakdin_w, panellayout.LEVEL_PLAY_H, pakdin_tip)
 	engine_x := pakdin_x + pakdin_w + 2
 	engine_w := X + W - engine_x

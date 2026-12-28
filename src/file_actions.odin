@@ -230,7 +230,15 @@ GAME_Q3 :: 2
 GAME_OA :: 3
 GAME_UT99 :: 4     // Unreal Tournament and UT2004: a .t3d map to import in UnrealEd, and a .unr or .ut2 to play
 GAME_UT2004 :: 5
-GAME_NAMES := [6]string{"Quake", "Quake II", "Quake III Arena", "OpenArena", "UT99", "UT2004"}   // UT99: Unreal Tournament
+GAME_BOXER :: 6
+
+model_game :: proc(index: int) -> quake3.Game {
+	if index == GAME_BOXER do return .Boxer
+	if index == GAME_OA do return .OpenArena
+	return .Quake3
+}
+
+GAME_NAMES := [7]string{"Quake", "Quake II", "Quake III Arena", "OpenArena", "UT99", "UT2004", quake3.BOXER.name}   // UT99: Unreal Tournament
 
 game_is_unreal :: proc(index: int) -> bool { return index == GAME_UT99 || index == GAME_UT2004 }
 
@@ -238,7 +246,7 @@ game_is_unreal :: proc(index: int) -> bool { return index == GAME_UT99 || index 
 game_glass_opacity :: proc(index: int) -> proc(transmission: f32) -> f32 {
 	switch index {
 	case GAME_Q2:          return quake2.q2_glass_opacity
-	case GAME_Q3, GAME_OA, GAME_UT99, GAME_UT2004: return quake3.q3_glass_opacity
+	case GAME_BOXER, GAME_Q3, GAME_OA, GAME_UT99, GAME_UT2004: return quake3.q3_glass_opacity
 	}
 	return quake.q1_glass_opacity
 }
@@ -248,6 +256,7 @@ game_code_for_index :: proc(index: int) -> string {
 	case GAME_Q2: return "q2"
 	case GAME_Q3: return "q3"
 	case GAME_OA: return "oa"
+	case GAME_BOXER: return quake3.BOXER.code
 	case GAME_UT99: return "ut99"
 	case GAME_UT2004: return "ut2004"
 	}
@@ -259,6 +268,7 @@ game_display_name :: proc(game: string) -> string {
 	case "q2": return "Quake II"
 	case "q3": return "Quake III Arena"
 	case "oa": return "OpenArena"
+	case quake3.BOXER.code: return quake3.BOXER.name
 	case "ut99": return "Unreal Tournament"
 	case "ut2004": return "UT2004"
 	}

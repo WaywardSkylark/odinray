@@ -126,6 +126,7 @@ Game_Textures :: struct { name, about: string, tiles: levels.Tile_Rule }
 GAME_TEXTURES := [len(GAME_NAMES)]Game_Textures{
 	GAME_Q1     = {"Quake", "Quake draws in 256 fixed colours; a texture's sides are multiples of 16", quake.Q1_TILES},
 	GAME_Q2     = {"Quake II", "Quake II draws in 256 fixed colours, with sides up to 256; multiples of 16", quake2.Q2_TILES},
+	GAME_BOXER  = {quake3.BOXER.name, "Full colour, sides are powers of two", quake3.BOXER.tiles},
 	GAME_Q3     = {"Quake III", "Quake III has full colour; sides are powers of two (64, 128, 256...), as big as the card takes", quake3.Q3_TILES},
 	GAME_OA     = {"OpenArena", "OpenArena has full colour; sides are powers of two (64, 128, 256...), as big as the card takes", quake3.Q3_TILES},
 	GAME_UT99   = {"UT99", "UT99's own are 256 colours each, powers of two, mostly 64 to 256 a side", unreal.UT99_TILES},

@@ -301,7 +301,7 @@ rig_player_panel :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.Histor
 		rig_player_status = rig_export_player(s, n, m^)
 	}
 	ui.tooltip(c, X, panellayout.RIG_EXPORT_Y, W, panellayout.RIG_BTN_H,
-		"Write NAME.pk3 for Quake III or OpenArena (beside the scene file unless an odinray folder is set)")
+		"Write NAME.pk3 for Boxer, Quake III or OpenArena (beside the scene file unless an odinray folder is set)")
 	export_folder_line(c, .Player, X, panellayout.EXPORT_FOLDER_Y, W, player_game(s.level.game))
 }
 
@@ -329,7 +329,7 @@ rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> str
 	optimize := check_optimized(ref.mesh)
 	if why := pakdin_let_go(path); why != "" do return fmt.bprintf(rig_player_status_buf[:], "Not written: %s", why)
 	defer pakdin_take_back()
-	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front, optimize)
+	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front, optimize, quake3.target(model_game(s.level.game)).limits)
 	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
 	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
 }

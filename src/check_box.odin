@@ -4,7 +4,6 @@
 package main
 
 import "core:fmt"
-import "src:games/quake"
 import "src:games/quake3"
 import "src:panellayout"
 import "src:scene"
@@ -112,22 +111,25 @@ check_optimized :: proc(mesh: scene.Mesh_ID) -> bool {
 
 // The parts of a player or model Quake III would refuse, and that Optimize hasn't answered for.
 check_over :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, mesh: scene.Mesh_ID, row: Export_Row) -> (over: quake3.Player_Over) {
+	limits := quake3.target(model_game(s.level.game)).limits
 	#partial switch row {
-	case .Player:  over = quake3.player_over(m^)
-	case .Package: over = quake3.model_over(quake3.model_to_export(m^, export_looks(s, n, m), scene.node_world_xform(s, n).scale))
+	case .Player:  over = quake3.player_over(m^, limits)
+	case .Package: over = quake3.model_over(quake3.model_to_export(m^, export_looks(s, n, m), scene.node_world_xform(s, n).scale), limits)
 	}
 	if check_optimized(mesh) && over.splits do return {}
 	return over
 }
 
 // The warning's two lines.
-check_over_text :: proc(over: quake3.Player_Over, player := true) -> (what, why: string) {
-	what = "1 part too big for Quake III" if over.count == 1 else fmt.tprintf("%d parts too big for Quake III", over.count)
+check_over_text :: proc(over: quake3.Player_Over, player := true, game := quake3.Game.Quake3) -> (what, why: string) {
+	limits := quake3.target(game).limits
+	name := quake3.BOXER.name if game == .Boxer else "Quake III"
+	what = fmt.tprintf("1 part too big for %s", name) if over.count == 1 else fmt.tprintf("%d parts too big for %s", over.count, name)
 	if !over.splits do return what, "Too big even when split: simplify the model."
 	where_ := [quake3.Player_Part]string{.Legs = "Legs", .Upper = "Body", .Head = "Head"}
 	part := where_[over.model] if player else "The biggest"
-	if over.triangles > quake.MD3_GAME_TRIANGLES do return what, fmt.tprintf("%s: %d triangles, and the game takes %d.", part, over.triangles, quake.MD3_GAME_TRIANGLES)
-	return what, fmt.tprintf("%s: %d points, and the game takes %d.", part, over.points, quake.MD3_GAME_VERTS)
+	if over.triangles > limits.triangles do return what, fmt.tprintf("%s: %d triangles, and the game takes %d.", part, over.triangles, limits.triangles)
+	return what, fmt.tprintf("%s: %d points, and the game takes %d.", part, over.points, limits.points)
 }
 
 check_box_rect :: proc(w, h: int) -> ui.Rect {
@@ -231,7 +233,7 @@ draw_check_box :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History,
 	if over := check_box.over; over.count > 0 {
 		shown += 1
 		stopping += 1
-		what, about := check_over_text(over, check_box.row == .Player)
+		what, about := check_over_text(over, check_box.row == .Player, model_game(s.level.game))
 		x := r.x + r.w - 76
 		ui.label(c, r.x + 6, y + 2, what)
 		ui.label(c, r.x + 6, y + 15, about, true)

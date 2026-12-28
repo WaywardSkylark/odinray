@@ -36,7 +36,7 @@ item_group :: proc(kind: scene.Item_Kind) -> Item_Group {
 item_game_for_index :: proc(index: int) -> quake.Item_Game {
 	switch index {
 	case GAME_Q2:          return .Quake2
-	case GAME_Q3, GAME_OA: return .Quake3
+	case GAME_Q3, GAME_OA, GAME_BOXER: return .Quake3
 	case GAME_UT99:        return .UT99
 	case GAME_UT2004:      return .UT2004
 	}

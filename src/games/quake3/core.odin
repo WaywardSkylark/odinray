@@ -22,6 +22,17 @@ CORE_OA :: gamecore.Core{
 	open = oa_open, close = core_close, list = core_list, sources = oa_sources, picture = core_picture, model = core_model, level_name = core_level_name,
 }
 
+CORE_BOXER :: gamecore.Core{
+	code = BOXER.code, name = BOXER.name, model_units = quake.Q1_SCALE,
+	mark = "base/boxer-base.pk3",
+	open = boxer_open, close = core_close, list = core_list, sources = boxer_sources, picture = core_picture, model = core_model, level_name = core_level_name,
+}
+
+@(private = "file")
+boxer_open :: proc(folder: string) -> (rawptr, string) { return core_open(folder, BOXER.code, BOXER.folder) }
+@(private = "file")
+boxer_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, BOXER.folder) }
+
 @(private = "file")
 Core_Files :: struct {
 	using files: gamecore.Files,

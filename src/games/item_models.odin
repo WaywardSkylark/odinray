@@ -105,7 +105,7 @@ item_model :: proc(code, class: string) -> (name: string, size: scene.Vec3, why:
 	switch code {
 	case "q1":       table = Q1[:]
 	case "q2":       table = Q2[:]
-	case "q3", "oa": table = Q3[:]
+	case "q3", "oa", "boxer": table = Q3[:]
 	}
 	for m in table do if strings.equal_fold(m.class, class) do return ref(code, m.path), 1, ""
 	at := index_of(code)

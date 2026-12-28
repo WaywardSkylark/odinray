@@ -38,6 +38,7 @@ set_export_folder :: proc(f: Export_Folder, path: string) -> (remembered: bool) 
 
 // The game a player model is for: OpenArena when that is the Level drawer's game, else Quake III Arena.
 player_game :: proc(level_game: int) -> string {
+	if level_game == GAME_BOXER do return GAME_NAMES[level_game]
 	return "OpenArena" if level_game == GAME_OA else "Quake III Arena"
 }
 
