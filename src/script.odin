@@ -44,6 +44,7 @@ Script_Export :: struct {
 	look:   scene.Material,
 	looks:  []scene.Material,            // each group's, when it has several
 	placed: scene.Transform,
+	note:   string,                      // what the export says of itself
 }
 
 script_destroy :: proc(sc: ^Script) {
@@ -54,6 +55,7 @@ script_destroy :: proc(sc: ^Script) {
 		quake3.player_entries_free(&e.files)
 		scene.mesh_destroy(&e.mesh)
 		delete(e.looks)
+		delete(e.note)
 	}
 	delete(sc.exports)
 	strings.builder_destroy(&sc.out)
@@ -79,7 +81,7 @@ script_run :: proc(sc: ^Script, name, text: string) -> (message: string, ok: boo
 // Write what the script exported.
 script_write :: proc(sc: ^Script) -> (message: string, ok: bool) {
 	for &e in sc.exports {
-		note := ""
+		note := e.note
 		switch strings.to_lower(filepath.ext(e.path), context.temp_allocator) {
 		case ".md3":
 			dir := filepath.dir(e.path)
@@ -357,6 +359,19 @@ script_line :: proc(sc: ^Script) -> bool {
 		id, _ := script_mesh(sc) or_return
 		ref, _ := mesh_ref_of(scene.find_node(s, id))
 		check_left_for(ref.mesh, add = true).optimize = true
+	case "far":
+		id, _ := script_mesh(sc) or_return
+		ref, _ := mesh_ref_of(scene.find_node(s, id))
+		check_left_for(ref.mesh, add = true).far = true
+	case "simplify":
+		id, m := script_mesh(sc) or_return
+		share := script_number(sc, "share", 0.01, 1) or_return
+		ref, _ := mesh_ref_of(scene.find_node(s, id))
+		old := scene.mesh_edit_begin(s, ref.mesh)
+		before, after := scene.mesh_simplify(m, share)
+		scene.mesh_edit_commit(s, h, ref.mesh, old)
+		script_unpick(sc)
+		script_say(sc, "%s has %d of its %d triangles", sc.words[1], after, before)
 	case "export": return script_export(sc)
 
 	// Mesh
@@ -794,6 +809,7 @@ script_export :: proc(sc: ^Script) -> bool {
 		ok: bool
 		why: string
 		if e.files, ok, why = model_files(sc.s, n, m, stem); !ok do return script_fail(sc, "export: %s", why)
+		e.note = strings.clone(why)
 	} else {
 		e.mesh, e.look, e.placed = scene.mesh_clone(m^), mesh_look(sc.s, n, m^), scene.node_world_xform(sc.s, n)
 		e.looks = slice.clone(mesh_looks(sc.s, n, m))

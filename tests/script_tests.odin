@@ -190,6 +190,8 @@ round B
 unwrap B
 triangles B
 optimize B
+far B
+simplify B 0.5
 copy B C
 mirror C
 turn C 90 10 5

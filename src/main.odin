@@ -1832,6 +1832,7 @@ main :: proc() {
 	rig_pose_stroke: scene.Pose_Stroke
 	rig_drag_moved := false
 	rig_overlay_drawn := false
+	far_drawn: u64   // the far version the view shows, by its number
 	rig_bone_drawn := -1
 	rig_weights_drawn := false
 	rig_xray_drawn := false
@@ -3154,13 +3155,17 @@ main :: proc() {
 			game_glass := game_glass_opacity(s.level.game) if s.render_mode == .Game else nil
 			view.metal_hold = input.held || grabbing
 			if game_glass != view.game_glass do view.game_glass, changed_glass = game_glass, true
-			if changed_glass || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
+			far_of, far := far_preview_shown(&s)
+			if changed_glass || far_drawn != (far.version if far != nil else 0) || drawn_edit != s.edit_count || drawn_selected != selected || drawn_hover != hover || input.toggle_render ||
 			   edit.changed || rig_now != rig_overlay_drawn ||
 			   weights_now != rig_weights_drawn || (rig_now && rig_xray != rig_xray_drawn) ||
 			   (rig_now && rig_selected_bone != rig_bone_drawn) || lathe.version != lathe_drawn || (view.metal_late && !view.metal_hold) {
 				changed_glass = false
 				start := time.now()
+				if far != nil do far_of^, far^ = far^, far_of^   // only while it is drawn
 				raster.draw(&view, &s, 0 if edit.on else selected, hover)   // in edit mode the wire shows the shape
+				if far != nil do far_of^, far^ = far^, far_of^
+				far_drawn = far.version if far != nil else 0
 				raster.draw_ground_grid(&view, &s)
 				if edit.on do edit_overlay(&view, &s)
 				if lathe.on do lathe_overlay(&view, &s)

@@ -286,8 +286,9 @@ parts_over :: proc(m: scene.Mesh, model: Player_Part, over: ^Player_Over) {
 
 // The bytes of every file of the player, named as they go in the pk3. Each entry's name and data
 // are the caller's: free them with player_entries_free. On failure message says why. optimize splits
-// parts that are too big for the game, which player_over finds.
-build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+// parts that are too big for the game, which player_over finds; far adds the far versions of each part (see add_far),
+// and what message says of them may come with ok.
+build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false, far := false) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(m.bones) == 0 do return nil, false, "Add bones on the Rig tab first"
 	pb, why := player_bones(m)
 	if why != "" do return nil, false, why
@@ -407,6 +408,10 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32
 		bytes, wok, wmsg := quake.write_md3(pm, fmt.tprintf("%s%s.md3", dir, file_name), fit)
 		if !wok do return fail(&entries, fmt.tprintf("%s.md3: %s", file_name, wmsg))
 		add(&entries, fmt.tprintf("%s%s.md3", dir, file_name), bytes)
+		// The parts go on meeting where they were cut, so their open edges stay.
+		if far do if note := add_far(&entries, pm, fmt.tprintf("%s%s", dir, file_name), fit, keep_rims = true); note != "" {
+			message = fmt.tprintf("%s%s%s", message, "; " if message != "" else "", note)
+		}
 
 		// Its skin: the tags, then every surface of this part.
 		sb := strings.builder_make(context.temp_allocator)
@@ -434,7 +439,7 @@ build_player :: proc(m: scene.Mesh, color: scene.Vec3, name: string, height: f32
 	}
 	add(&entries, fmt.tprintf("%sicon_default.tga", dir), player_icon(m, e, face_part, pictures, color))
 	add(&entries, fmt.tprintf("%sanimation.cfg", dir), transmute([]u8)player_animation_cfg(src))
-	return entries, true, ""
+	return entries, true, message
 }
 
 player_entries_free :: proc(entries: ^[dynamic]Zip_Entry) {
@@ -551,8 +556,8 @@ player_icon :: proc(m: scene.Mesh, e: Export_Space, face_part: []Player_Part, pi
 }
 
 // Write NAME.pk3 into out_dir. Returns the path written, or ok false and why.
-export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false) -> (path: string, ok: bool, message: string) {
-	entries, bok, why := build_player(m, color, name, height, front, optimize)
+export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, height: f32 = PLAYER_HEIGHT, front := Player_Front.Plus_Z, optimize := false, far := false) -> (path: string, ok: bool, message: string) {
+	entries, bok, why := build_player(m, color, name, height, front, optimize, far)
 	if !bok do return "", false, why
 	defer player_entries_free(&entries)
 	path, _ = filepath.join({out_dir, fmt.tprintf("%s.pk3", name)}, context.temp_allocator)
@@ -561,5 +566,5 @@ export_player :: proc(m: scene.Mesh, color: scene.Vec3, name, out_dir: string, h
 		defer delete(wmsg)
 		return "", false, strings.clone(wmsg, context.temp_allocator)
 	}
-	return path, true, ""
+	return path, true, why
 }

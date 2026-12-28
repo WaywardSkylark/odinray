@@ -60,8 +60,9 @@ model_over :: proc(m: scene.Mesh) -> (over: Player_Over) {
 
 // The files of a model from model_to_export: STEM.md3, which is the last one, and before it a picture for each different
 // one it wears, STEM.tga or STEM_1.tga and on. Free them with player_entries_free. optimize is as in build_player.
+// far adds its far versions, STEM_1.md3 and STEM_2.md3; what message says of them may come with ok.
 // looks is each group's material, whose colour tints the model's own pictures, as it does in the scene.
-build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optimize: bool) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
+build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optimize: bool, far := false) -> (entries: [dynamic]Zip_Entry, ok: bool, message: string) {
 	if len(stem) + len("_99.tga") > 63 do return nil, false, fmt.tprintf("%s.md3 is too long a name for the game", stem)
 	m := m
 	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
@@ -91,8 +92,10 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	m.group_images = make([dynamic]string, len(used), context.temp_allocator)
 	for at, g in files do m.group_images[g] = name(stem, at, len(pictures))
 	bytes: []u8
-	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format)
+	fit := quake.MD3_Fit.Game if optimize else .Format
+	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), fit)
 	if !ok do return nil, false, message
+	if far do message = add_far(&entries, m, stem, fit)
 	for skin, at in pictures {
 		data: []u8
 		tex, look := skin.tex, skin.look
@@ -109,5 +112,29 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		append(&entries, Zip_Entry{strings.clone(name(stem, at, len(pictures))), data})
 	}
 	append(&entries, Zip_Entry{fmt.aprintf("%s.md3", stem), bytes})
-	return entries, true, ""
+	return entries, true, message
+}
+
+// The far versions of a model, STEM_1.md3 and STEM_2.md3, which the game shows when it is small on the screen. note
+// says which has more triangles than it should, because fewer would show. The game wants no _2 without a _1.
+@(private)
+add_far :: proc(entries: ^[dynamic]Zip_Entry, m: scene.Mesh, stem: string, fit: quake.MD3_Fit, keep_rims := false) -> (note: string) {
+	full := 0
+	for f in m.faces do full += max(int(f.count) - 2, 0)
+	if full == 0 do return ""
+	shares, limits := scene.FAR_SHARES, scene.FAR_OUTLINE
+	last := full
+	for share, i in shares {
+		name := fmt.tprintf("%s_%d.md3", stem, i + 1)
+		file := name[strings.last_index_byte(name, '/') + 1:]
+		far, _ := scene.mesh_far(m, share, limits[i], keep_rims)
+		defer scene.mesh_destroy(&far)
+		if len(far.faces) >= last do return fmt.tprintf("%s%sno %s, fewer triangles would show", note, "; " if note != "" else "", file)
+		last = len(far.faces)
+		bytes, ok, why := quake.write_md3(far, name, fit)
+		if !ok do return fmt.tprintf("%s%sno %s: %s", note, "; " if note != "" else "", file, why)
+		append(entries, Zip_Entry{strings.clone(name), bytes})
+		if f32(last) > f32(full) * share * 1.02 + 1 do note = fmt.tprintf("%s%s%s keeps %d of %d triangles, fewer would show", note, "; " if note != "" else "", file, last, full)
+	}
+	return
 }

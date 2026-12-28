@@ -14,6 +14,7 @@ import "src:ui"
 CHECK_BUTTON_ID :: 740
 CHECK_BOX_ID :: 741   // 741 Close, 742 Fix all, 743 Export; from 744 three for each problem
 CHECK_OPTIMIZE_ID :: 765
+CHECK_FAR_ID :: 766   // and 767, which one the view shows
 CHECK_BOX_W :: 330
 CHECK_ROW_H :: 26
 
@@ -56,13 +57,14 @@ Check_Box :: struct {
 	counted:   bool,
 	counts:    [scene.Mesh_Problem]int,
 	over:      quake3.Player_Over,   // what Quake III would refuse, before a player export
+	far_see:   int,          // the far version the view shows instead of the model: 1 or 2
 	rows:      int,          // problems listed: the box is only as tall as they need, to leave the model in sight
 }
 check_box: Check_Box
 
 // What the user chose for the last few models: problems to leave, which the box and the exports pass
-// over, and whether a player's big parts are split to fit the game.
-Check_Left :: struct { scene_number: u64, mesh: scene.Mesh_ID, problems: scene.Mesh_Problems, optimize: bool }
+// over, whether a player's big parts are split to fit the game, and whether far versions go with the model.
+Check_Left :: struct { scene_number: u64, mesh: scene.Mesh_ID, problems: scene.Mesh_Problems, optimize, far: bool }
 check_left: [32]Check_Left
 check_left_next: int
 check_passed: struct { scene_number: u64, mesh: scene.Mesh_ID, version: u64, row: Export_Row }   // exported anyway as it was: a second pick (to replace a file) does not ask again
@@ -108,6 +110,46 @@ export_held :: proc(s: ^scene.Scene, row: Export_Row, node: scene.Node_ID) -> bo
 check_optimized :: proc(mesh: scene.Mesh_ID) -> bool {
 	l := check_left_for(mesh)
 	return l != nil && l.optimize
+}
+
+check_far :: proc(mesh: scene.Mesh_ID) -> bool {
+	l := check_left_for(mesh)
+	return l != nil && l.far
+}
+
+// The far versions of the box's model, for the view to show; made again when the model has changed.
+Far_Preview :: struct { scene_number: u64, mesh: scene.Mesh_ID, version: u64, off: [2]f32, far: [2]scene.Mesh }
+far_preview: Far_Preview
+
+far_preview_make :: proc(mesh: scene.Mesh_ID, m: ^scene.Mesh) {
+	p := &far_preview
+	if p.mesh == mesh && p.scene_number == game_scene_number && p.version == m.version do return
+	shares, limits := scene.FAR_SHARES, scene.FAR_OUTLINE
+	for &far, i in p.far {
+		scene.mesh_destroy(&far)
+		far, p.off[i] = scene.mesh_far(m^, shares[i], limits[i])
+		far.version = m.version | u64(i + 1) << 62   // the view remembers what it drew by its number
+	}
+	p.scene_number, p.mesh, p.version = game_scene_number, mesh, m.version
+}
+
+// The model the view should draw another one for, and that one; nil when it draws everything as it is.
+far_preview_shown :: proc(s: ^scene.Scene) -> (m, far: ^scene.Mesh) {
+	p := &far_preview
+	if !check_box.open || check_box.far_see == 0 || p.scene_number != game_scene_number do return
+	n := scene.find_node(s, check_box.node)
+	if n == nil do return
+	ref, is_mesh := mesh_ref_of(n)
+	m = scene.find_mesh(s, ref.mesh) if is_mesh else nil
+	if m == nil || p.mesh != ref.mesh || p.version != m.version do return nil, nil
+	return m, &p.far[check_box.far_see - 1]
+}
+
+far_preview_say :: proc(m: ^scene.Mesh) {
+	full := 0
+	for f in m.faces do full += max(int(f.count) - 2, 0)
+	p := &far_preview
+	edit_message = fmt.bprintf(edit_message_buf[:], "%d triangles; far %d (outline %.1f%% off), farther %d (%.1f%%)", full, len(p.far[0].faces), 100 * p.off[0], len(p.far[1].faces), 100 * p.off[1])
 }
 
 // The parts of a player or model Quake III would refuse, and that Optimize hasn't answered for.
@@ -245,6 +287,26 @@ draw_check_box :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History,
 		optimize = check_box.over.splits
 	}
 	ui.tooltip(c, r.x + 6, foot, 60, 16, "Make every repair above, as one undo step")
+	far := check_far(ref.mesh)
+	if now := ui.toggle(c, CHECK_FAR_ID, r.x + 72, foot, 90, 16, "Far versions", far); now != far {
+		far = now
+		check_left_for(ref.mesh, add = true).far = now
+		check_box.far_see = 0
+		if now {
+			far_preview_make(ref.mesh, m)
+			far_preview_say(m)
+		}
+	}
+	ui.tooltip(c, r.x + 72, foot, 90, 16, "Quake III models and players: write two simpler ones beside it, _1 and _2, for when it is small on the screen")
+	if far {
+		sees := [3]string{"Full", "Half", "Quarter"}
+		if ui.button(c, CHECK_FAR_ID + 1, r.x + 165, foot, 56, 16, sees[check_box.far_see]) {
+			far_preview_make(ref.mesh, m)
+			check_box.far_see = (check_box.far_see + 1) % 3
+			far_preview_say(m)
+		}
+		ui.tooltip(c, r.x + 165, foot, 56, 16, "Which one the view shows: the model, or a far version of it")
+	}
 	if optimize {
 		check_left_for(ref.mesh, add = true).optimize = true
 		check_box.counted = false
