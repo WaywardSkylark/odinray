@@ -123,7 +123,9 @@ read_md3 :: proc(data: []u8) -> (m: scene.Mesh, ok: bool, message: string) {
 		}
 		if !in_range(&b, at, ofs_end) do return fail(&m, fmt.tprintf("surface %d runs past the end of the file", s + 1))
 		append(&m.groups, get_name(&b, at + 4, 64))
-		append(&m.group_images, get_name(&b, ofs_shaders, 64) if num_shaders > 0 else strings.clone(""))
+		shader := get_name(&b, ofs_shaders, 64) if num_shaders > 0 else ""
+		append(&m.group_images, shader)
+		append(&m.group_shaders, strings.clone(shader))
 		base := u32(len(m.positions))
 		for f in 0 ..< num_frames {
 			pos := &m.positions if f == 0 else &m.frames[f - 1]
@@ -392,6 +394,7 @@ load_md3 :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
 		m.saved = m.version
 		mesh_shader_cutouts(&m)
 		resolve_model_images(&m)
+		resolve_shader_images(&m)
 		m.import_scale = 1.0 / 32.0
 	}
 	return

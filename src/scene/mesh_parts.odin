@@ -59,6 +59,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for g in m.groups do append(&part.groups, strings.clone(g))
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
 	append(&part.frame_loops, ..m.frame_loops[:])
+	for g in m.group_shaders do append(&part.group_shaders, strings.clone(g))
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
 	for g in m.group_texture_paths do append(&part.group_texture_paths, strings.clone(g))
 	append(&part.group_alpha_cutoff, ..m.group_alpha_cutoff[:])
@@ -108,7 +109,9 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int, looks: []u32
 	for len(dst.group_alpha_invert) < len(dst.groups) do append(&dst.group_alpha_invert, false)
 	for g, gi in src.groups {
 		idx := -1
+		shader := src.group_shaders[gi] if gi < len(src.group_shaders) else ""
 		for d, di in dst.groups {
+			if shader != (dst.group_shaders[di] if di < len(dst.group_shaders) else "") do continue
 			if d == g && group_look(dst^, di) == (looks[gi] if gi < len(looks) else 0) {
 				idx = di
 				break
@@ -128,6 +131,10 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int, looks: []u32
 			if gi < len(src.group_images) do img = src.group_images[gi]
 			texture_path := ""
 			if gi < len(src.group_texture_paths) do texture_path = src.group_texture_paths[gi]
+			if shader != "" {
+				for len(dst.group_shaders) < idx do append(&dst.group_shaders, "")
+				append(&dst.group_shaders, strings.clone(shader))
+			}
 			append(&dst.group_images, strings.clone(img))
 			append(&dst.group_texture_paths, strings.clone(texture_path))
 			append(&dst.group_alpha_cutoff, src_cutoff)

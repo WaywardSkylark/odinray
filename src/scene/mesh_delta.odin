@@ -100,6 +100,7 @@ Mesh_Shape_Delta :: struct {
 	faces:              Mesh_Array_Delta(Mesh_Face),
 	groups:             Mesh_String_Delta,
 	frame_names:        Mesh_String_Delta,
+	group_shaders:       Mesh_String_Delta,
 	group_images:       Mesh_String_Delta,
 	group_texture_paths: Mesh_String_Delta,
 	group_alpha_cutoff: Mesh_Array_Delta(f32),
@@ -149,6 +150,7 @@ mesh_shape_delta_make :: proc(before, after: ^Mesh) -> Mesh_Shape_Delta {
 		faces = mesh_array_delta_make(before.faces[:], after.faces[:]),
 		groups = mesh_string_delta_make(before.groups[:], after.groups[:]),
 		frame_names = mesh_string_delta_make(before.frame_names[:], after.frame_names[:]),
+		group_shaders = mesh_string_delta_make(before.group_shaders[:], after.group_shaders[:]),
 		group_images = mesh_string_delta_make(before.group_images[:], after.group_images[:]),
 		group_texture_paths = mesh_string_delta_make(before.group_texture_paths[:], after.group_texture_paths[:]),
 		group_alpha_cutoff = mesh_array_delta_make(before.group_alpha_cutoff[:], after.group_alpha_cutoff[:]),
@@ -176,6 +178,7 @@ mesh_shape_delta_destroy :: proc(d: ^Mesh_Shape_Delta) {
 	mesh_array_delta_destroy(&d.faces)
 	mesh_string_delta_destroy(&d.groups)
 	mesh_string_delta_destroy(&d.frame_names)
+	mesh_string_delta_destroy(&d.group_shaders)
 	mesh_string_delta_destroy(&d.group_images)
 	mesh_string_delta_destroy(&d.group_texture_paths)
 	mesh_array_delta_destroy(&d.group_alpha_cutoff)
@@ -205,6 +208,7 @@ mesh_shape_edit_bytes :: proc(e: Edit) -> int {
 	n += mesh_array_delta_bytes(&d.faces)
 	n += mesh_string_delta_bytes(&d.groups)
 	n += mesh_string_delta_bytes(&d.frame_names)
+	n += mesh_string_delta_bytes(&d.group_shaders)
 	n += mesh_string_delta_bytes(&d.group_images)
 	n += mesh_string_delta_bytes(&d.group_texture_paths)
 	n += mesh_array_delta_bytes(&d.group_alpha_cutoff)
@@ -230,6 +234,7 @@ mesh_shape_apply_fields :: proc(m: ^Mesh, d: ^Mesh_Shape_Delta, after: bool) {
 	mesh_array_delta_apply(&m.faces, &d.faces, after)
 	mesh_string_delta_apply(&m.groups, &d.groups, after)
 	mesh_string_delta_apply(&m.frame_names, &d.frame_names, after)
+	mesh_string_delta_apply(&m.group_shaders, &d.group_shaders, after)
 	mesh_string_delta_apply(&m.group_images, &d.group_images, after)
 	mesh_string_delta_apply(&m.group_texture_paths, &d.group_texture_paths, after)
 	mesh_array_delta_apply(&m.group_alpha_cutoff, &d.group_alpha_cutoff, after)
@@ -313,6 +318,7 @@ mesh_shape_delta_layout_matches :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: b
 	if len(m.faces) != mesh_array_delta_side_len(&d.faces, after) do return false
 	if len(m.groups) != mesh_string_delta_side_len(&d.groups, after) do return false
 	if len(m.frame_names) != mesh_string_delta_side_len(&d.frame_names, after) do return false
+	if len(m.group_shaders) != mesh_string_delta_side_len(&d.group_shaders, after) do return false
 	if len(m.group_images) != mesh_string_delta_side_len(&d.group_images, after) do return false
 	if len(m.group_texture_paths) != mesh_string_delta_side_len(&d.group_texture_paths, after) do return false
 	if len(m.group_alpha_cutoff) != mesh_array_delta_side_len(&d.group_alpha_cutoff, after) do return false
@@ -412,6 +418,7 @@ mesh_shape_delta_matches_side :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: boo
 	if !mesh_array_delta_matches_side(&d.faces, m.faces[:], after) do return false
 	if !mesh_string_delta_matches_side(&d.groups, m.groups[:], after) do return false
 	if !mesh_string_delta_matches_side(&d.frame_names, m.frame_names[:], after) do return false
+	if !mesh_string_delta_matches_side(&d.group_shaders, m.group_shaders[:], after) do return false
 	if !mesh_string_delta_matches_side(&d.group_images, m.group_images[:], after) do return false
 	if !mesh_string_delta_matches_side(&d.group_texture_paths, m.group_texture_paths[:], after) do return false
 	if !mesh_array_delta_matches_side(&d.group_alpha_cutoff, m.group_alpha_cutoff[:], after) do return false
@@ -434,6 +441,7 @@ mesh_shape_delta_matches_side :: proc(d: ^Mesh_Shape_Delta, m: ^Mesh, after: boo
 mesh_snapshot_is_empty :: proc(m: Mesh) -> bool {
 	return m.source == "" && m.version == 0 && m.saved == 0 && m.shown == 0 &&
 		len(m.positions) == 0 && len(m.corners) == 0 && len(m.faces) == 0 && len(m.groups) == 0 &&
+		len(m.group_shaders) == 0 &&
 		len(m.frames) == 0 && len(m.frame_names) == 0 && len(m.group_images) == 0 &&
 		len(m.group_texture_paths) == 0 && len(m.group_alpha_cutoff) == 0 &&
 		len(m.group_alpha_invert) == 0 && len(m.group_emission) == 0 && len(m.group_opacity) == 0 && len(m.group_look) == 0 && len(m.group_fullbright) == 0 && m.lightmap == "" && m.import_color == {} && !m.has_import_color &&

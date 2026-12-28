@@ -151,32 +151,7 @@ read_scripts :: proc(f: ^Core_Files) {
 	shader_pictures(f.scripts, &f.shaders)
 }
 
-// Each shader's name (lower case) and the first picture its stages draw. Both are the map's own.
-shader_pictures :: proc(text: string, out: ^map[string]string) {
-	depth := 0
-	name := ""
-	rest := text
-	for line in strings.split_lines_iterator(&rest) {
-		line := line
-		if at := strings.index(line, "//"); at >= 0 do line = line[:at]
-		words := strings.fields(line, context.temp_allocator)
-		for i := 0; i < len(words); i += 1 {
-			word := words[i]
-			switch {
-			case word == "{": depth += 1
-			case word == "}": depth = max(depth - 1, 0)
-			case depth == 0: name = strings.to_lower(word, context.temp_allocator)
-			case depth >= 2 && name != "" && name not_in out^:
-				at := 0
-				if strings.equal_fold(word, "map") || strings.equal_fold(word, "clampmap") do at = i + 1
-				if strings.equal_fold(word, "animmap") do at = i + 2   // how fast, then the pictures
-				if at == 0 || at >= len(words) || strings.has_prefix(words[at], "$") || strings.has_prefix(words[at], "*") do continue
-				out[strings.clone(name)] = strings.clone(words[at])
-				i = at
-			}
-		}
-	}
-}
+shader_pictures :: quake.shader_pictures
 
 // The shader a model's .skin file gives a part of it, or what the model itself names.
 @(private = "file")

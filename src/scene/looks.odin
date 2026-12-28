@@ -58,7 +58,8 @@ node_wears :: proc(s: ^Scene, n: ^Node, id: Material_ID) -> bool {
 @(private = "file")
 groups_alike :: proc(m: Mesh, a, b: int) -> bool {
 	at :: proc(list: [dynamic]$T, i: int) -> T { return list[i] if i < len(list) else {} }
-	return (m.groups[a] == TILES_GROUP) == (m.groups[b] == TILES_GROUP) && at(m.group_images, a) == at(m.group_images, b) &&
+	return (m.groups[a] == TILES_GROUP) == (m.groups[b] == TILES_GROUP) && at(m.group_shaders, a) == at(m.group_shaders, b) &&
+		at(m.group_images, a) == at(m.group_images, b) &&
 		at(m.group_texture_paths, a) == at(m.group_texture_paths, b) && at(m.group_alpha_cutoff, a) == at(m.group_alpha_cutoff, b) &&
 		at(m.group_alpha_invert, a) == at(m.group_alpha_invert, b) && at(m.group_emission, a) == at(m.group_emission, b) &&
 		at(m.group_opacity, a) == at(m.group_opacity, b) && at(m.group_fullbright, a) == at(m.group_fullbright, b)
@@ -98,6 +99,7 @@ group_with_look :: proc(m: ^Mesh, from: int, look: u32) -> int {
 	}
 	g := len(m.groups)
 	append(&m.groups, strings.clone(group_free_name(m^, "look")))
+	same_text(&m.group_shaders, from, g)
 	same_text(&m.group_images, from, g)
 	same_text(&m.group_texture_paths, from, g)
 	same_text(&m.group_fullbright, from, g)

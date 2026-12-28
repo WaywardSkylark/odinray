@@ -103,3 +103,19 @@ resolve_model_images :: proc(m: ^scene.Mesh) {
 		append(&m.group_texture_paths, strings.clone(resolved))
 	}
 }
+
+// A directly named picture or skin still takes precedence.
+@(private)
+resolve_shader_images :: proc(m: ^scene.Mesh) {
+	root, pictures := model_scripts(m.source)
+	for shader, g in m.group_shaders {
+		if m.group_texture_paths[g] != "" do continue
+		image := pictures[strings.to_lower(shader, context.temp_allocator)] or_else ""
+		path := stage_picture(root, image)
+		if path == "" do continue
+		if file := model_resolve_image(m.source, m.groups[g], path); file != "" {
+			delete(m.group_texture_paths[g])
+			m.group_texture_paths[g] = strings.clone(file)
+		}
+	}
+}

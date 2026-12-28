@@ -803,6 +803,7 @@ script_export :: proc(sc: ^Script) -> bool {
 		ok: bool
 		why: string
 		if e.files, ok, why = model_files(sc.s, n, m, stem); !ok do return script_fail(sc, "export: %s", why)
+		if why != "" do fmt.eprintf("%s\n", why)
 	} else {
 		e.mesh, e.look, e.placed = scene.mesh_clone(m^), mesh_look(sc.s, n, m^), scene.node_world_xform(sc.s, n)
 		e.looks = slice.clone(mesh_looks(sc.s, n, m))

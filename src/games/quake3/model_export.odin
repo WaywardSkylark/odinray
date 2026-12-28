@@ -3,6 +3,7 @@
 package quake3
 
 import "core:fmt"
+import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "src:games/quake"
@@ -69,8 +70,17 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	files := make([]int, len(used), context.temp_allocator)   // each group's picture, by its place in pictures
 	Skin :: struct { tex: ^texture.Texture, look: levels.Material }   // no tex: the material's
 	pictures := make([dynamic]Skin, context.temp_allocator)
+	warnings := strings.builder_make(context.temp_allocator)
+	original := make([]string, len(used), context.temp_allocator)
 	for u, g in used {
 		if !u do continue
+		if game == .Boxer && g < len(m.group_shaders) && m.group_shaders[g] != "" {
+			original[g] = m.group_shaders[g]
+			if _, loaded, _ := texture.load_mesh_group(&m, g); !loaded {
+				missing_preview(&warnings, &m, g)
+			}
+			continue
+		}
 		tex: ^texture.Texture
 		if own_picture(m, g) {
 			why: string
@@ -89,7 +99,9 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		return fmt.tprintf("%s.tga", stem) if count == 1 else fmt.tprintf("%s_%d.tga", stem, at + 1)
 	}
 	m.group_images = make([dynamic]string, len(used), context.temp_allocator)
-	for at, g in files do m.group_images[g] = name(stem, at, len(pictures))
+	for at, g in files {
+		m.group_images[g] = original[g] if original[g] != "" else name(stem, at, len(pictures))
+	}
 	bytes: []u8
 	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format, target(game).limits)
 	if !ok do return nil, false, message
@@ -109,5 +121,22 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		append(&entries, Zip_Entry{strings.clone(name(stem, at, len(pictures))), data})
 	}
 	append(&entries, Zip_Entry{fmt.aprintf("%s.md3", stem), bytes})
-	return entries, true, ""
+	return entries, true, strings.to_string(warnings)
+}
+
+// A missing preview does not make a referenced shader invalid in the game.
+@(private = "file")
+missing_preview :: proc(b: ^strings.Builder, m: ^scene.Mesh, g: int) {
+	shader := m.group_shaders[g]
+	if len(strings.to_string(b^)) > 0 do strings.write_byte(b, '\n')
+	fmt.sbprintf(b, "Surface %s keeps shader %s. No preview. ", m.groups[g], shader)
+	if strings.has_prefix(m.source, texture.GAME_FILE) {
+		fmt.sbprintf(b, "Tried scripts/*.shader and %s in the game packages", m.group_texture_paths[g] if g < len(m.group_texture_paths) && m.group_texture_paths[g] != "" else shader)
+		return
+	}
+	root, pictures := quake.model_scripts(m.source)
+	image, found := pictures[strings.to_lower(shader, context.temp_allocator)]
+	fmt.sbprintf(b, "Shader %s in %sscripts/*.shader. Tried ", "found" if found else "not found", root)
+	if found do fmt.sbprintf(b, "%s, ", quake.stage_picture(root, image))
+	fmt.sbprintf(b, "%s/%s and %s%s (.tga, .jpg, .png)", filepath.dir(m.source), shader, root, shader)
 }
