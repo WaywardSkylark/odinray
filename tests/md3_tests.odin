@@ -2,6 +2,7 @@
 package tests
 
 import "core:hash"
+import "core:math"
 import "core:math/linalg"
 import "core:strings"
 import "core:testing"
@@ -123,6 +124,30 @@ md3_bounds_cover_only_points_in_use :: proc(t: ^testing.T) {
 	// The first frame follows the 108-byte header: mins then maxs. odinray's y is Quake's z.
 	testing.expect_value(t, (cast(^f32le)&bytes[108 + 8])^, f32le(0))
 	testing.expect_value(t, (cast(^f32le)&bytes[108 + 20])^, f32le(1))
+}
+
+// Three square corners meet at every corner of a box, so its rounded normal is the diagonal: however long
+// the sides are, and though the cut through a face gives one corner two triangles and another one.
+@(test)
+md3_normals_do_not_lean_to_the_bigger_faces :: proc(t: ^testing.T) {
+	m := scene.mesh_box({20, 40, 10})
+	defer scene.mesh_destroy(&m)
+	for &c in m.corners do c.uv = {}   // one point per corner of the box
+	bytes, ok, _ := quake.write_md3(m, "t")
+	defer delete(bytes)
+	if !testing.expect(t, ok, "writes") do return
+	surface := int((cast(^i32le)&bytes[100])^)
+	count := int((cast(^i32le)&bytes[surface + 80])^)
+	at := surface + int((cast(^i32le)&bytes[surface + 100])^)
+	testing.expect_value(t, count, 8)
+	for i in 0 ..< count {
+		p := (cast(^[3]i16le)&bytes[at + 8 * i])^
+		// The high byte is the way round, the low one the angle down from the top, in steps of 1.4 degrees.
+		s, c := math.sincos(f32(bytes[at + 8 * i + 7]) * math.TAU / 255)
+		s_down, c_down := math.sincos(f32(bytes[at + 8 * i + 6]) * math.TAU / 255)
+		n := [3]f32{c * s_down, s * s_down, c_down}
+		for v, k in p do testing.expectf(t, abs(n[k] - math.sign(f32(v)) / math.sqrt(f32(3))) < 0.04, "corner %v has the normal %v", p, n)
+	}
 }
 
 @(test)
