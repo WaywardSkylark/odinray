@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-2.0-or-later
+package tests
+
+import app "src:."
+import "core:fmt"
+import "src:meshio"
+import "core:strings"
+import "core:testing"
+import "src:games"
+import "src:games/quake"
+import "src:games/quake3"
+import "src:levels"
+import "src:scene"
+
+@(test)
+boxer_target :: proc(t: ^testing.T) {
+	for code, i in scene.LEVEL_GAME_KEYS {
+		testing.expect(t, games.index_of(code) == i)
+		testing.expect(t, app.game_code_for_index(i) == code)
+	}
+	target := quake3.BOXER
+	testing.expect(t, app.GAME_NAMES[app.GAME_BOXER] == target.name)
+	testing.expect(t, app.GAME_TEXTURES[app.GAME_BOXER].tiles == target.tiles)
+	testing.expect(t, levels.picture_tile_size(9000, 4096, target.tiles, 1) == [2]int{8192,4096})
+	testing.expect(t, levels.picture_tile_size(9000, 4096, quake3.Q3_TILES, 1) == [2]int{1024,1024})
+}
+
+@(test)
+boxer_md3_limits :: proc(t: ^testing.T) {
+	// Many UVs at a shared position count as separate MD3 points.
+	m: scene.Mesh
+	defer scene.mesh_destroy(&m)
+	append(&m.positions, scene.Vec3{0,0,0}, scene.Vec3{1,0,0}, scene.Vec3{0,1,0})
+	for i in 0 ..< 8193 {
+		v := [3]u32{0,1,2}
+		_ = scene.mesh_add_face(&m, v[:])
+		m.corners[i*3].uv.x = f32(i % 4094) / 4096
+	}
+	l := quake3.BOXER.limits
+	testing.expect(t, len(quake.md3_parts(m, .Game, l)) == 2)
+	testing.expect(t, quake3.model_over(m, l).triangles == 8193)
+	resize(&m.faces, 8192)
+	m.corners[8191*3].uv.x = 1
+	testing.expect(t, quake3.model_over(m, l).points == 4097)
+	testing.expect(t, len(quake.md3_parts(m, .Game, l)) == 2)
+	m.corners[8191*3].uv.x = 0
+	testing.expect(t, quake3.model_over(m, l).count == 0)
+	testing.expect(t, quake3.model_over(m).count == 1)
+	data, ok, why := quake.write_md3(m, "full", .Game, l)
+	defer delete(data)
+	testing.expectf(t, ok, "%s", why)
+	back, read, _ := quake.read_md3(data)
+	defer scene.mesh_destroy(&back)
+	testing.expect(t, read && len(back.groups) == 1 && len(back.positions) == 4096 && len(back.faces) == 8192)
+}
+
+@(test)
+boxer_shader_without_preview :: proc(t: ^testing.T) {
+	m := boxer_triangle()
+	defer scene.mesh_destroy(&m)
+	append(&m.groups, strings.clone("visor"))
+	append(&m.group_images, strings.clone("models/helmet/glass"))
+	bytes, made, _ := quake.write_md3(m, "original")
+	defer delete(bytes)
+	a, loaded, _ := quake.read_md3(bytes)
+	defer scene.mesh_destroy(&a)
+	testing.expect(t, made && loaded)
+	clone := scene.mesh_clone(a)
+	defer scene.mesh_destroy(&clone)
+	files, ok, warning := quake3.build_model(clone, []levels.Material{{}}, "other", false, .Boxer)
+	defer quake3.player_entries_free(&files)
+	testing.expect(t, ok && len(files) == 1)
+	for token in ([]string{"visor","models/helmet/glass","scripts/","tried"}) {
+		testing.expectf(t, strings.contains(strings.to_lower(warning, context.temp_allocator), token), "%s", warning)
+	}
+	if !ok do return
+	back, read, _ := quake.read_md3(files[0].data)
+	defer scene.mesh_destroy(&back)
+	testing.expect(t, read && back.group_images[0] == "models/helmet/glass")
+}
+
+@(test)
+boxer_new_materials :: proc(t: ^testing.T) {
+	lvl: levels.Level
+	defer delete(lvl.materials)
+	append(&lvl.materials, levels.Material{roughness=0.32}, levels.Material{metal=1}, levels.Material{glows=true}, levels.Material{transmission=1})
+	plain := quake3.build_shader(&lvl)
+	defer delete(plain)
+	testing.expect(t, !strings.contains(plain, "q3map_material"))
+	lit := quake3.build_shader(&lvl, .Boxer)
+	defer delete(lit)
+	for tag in ([]string{"paint 0.32","metal", "glow", "glass"}) do testing.expect(t, strings.contains(lit, strings.concatenate({"q3map_material ", tag}, context.temp_allocator)))
+	testing.expect(t, !strings.contains(lit, "lightingDiffuse") && strings.contains(lit, "rgbGen exactVertex"))
+	testing.expect(t, strings.index(lit, "q3map_material") < strings.index(lit, "map $lightmap"))
+	m := boxer_triangle()
+	defer scene.mesh_destroy(&m)
+	files, ok, _ := quake3.build_model(m, lvl.materials[3:], "window", false, .Boxer)
+	defer quake3.player_entries_free(&files)
+	testing.expect(t, ok && len(files) == 3 && files[0].data[16] == 32 && files[0].data[21] == 77)
+	testing.expect(t, ok && strings.contains(string(files[1].data), "q3map_material glass"))
+	testing.expect(t, ok && strings.contains(string(files[1].data), "rgbGen lightingDiffuse"))
+}
+
+@(private = "file")
+boxer_triangle :: proc() -> (m: scene.Mesh) {
+	append(&m.positions, scene.Vec3{0,0,0}, scene.Vec3{1,0,0}, scene.Vec3{0,1,0})
+	v := [3]u32{0,1,2}
+	_ = scene.mesh_add_face(&m, v[:])
+	return
+}
+
+// A scene's side file can put the groups in a different order.
+@(test)
+md3_only_edited_look_is_replaced :: proc(t: ^testing.T) {
+	m := scene.mesh_box({1,1,1})
+	defer scene.mesh_destroy(&m)
+	for name in m.groups do delete(name)
+	clear(&m.groups)
+	for name in ([]string{"paint", "brass", "glass"}) {
+		append(&m.groups, strings.clone(name))
+		append(&m.group_shaders, strings.concatenate({"models/test/",name}))
+	}
+	for &f, i in m.faces do f.group = u16(i % 3)
+	path := fmt.tprintf("%s/changed.glb", test_temp_path(t))
+	ok, why := meshio.save_glb(path, m)
+	if !testing.expect(t, ok, why) do return
+	model, read, message := meshio.load_mesh(path)
+	defer scene.mesh_destroy(&model)
+	if !testing.expect(t, read && len(model.group_shaders) == 3, message) do return
+	looks: [3]levels.Material
+	for name, g in model.group_shaders do looks[g].changed_look = name == "models/test/paint"
+	for game in ([]quake3.Game{.Quake3,.OpenArena,.Boxer}) {
+		files, wrote, note := quake3.build_model(model, looks[:], "out", true, game)
+		defer quake3.player_entries_free(&files)
+		if !testing.expect(t, wrote && strings.contains(note, "Replaced shader models/test/paint with out.tga"), note) do continue
+		back, loaded, _ := quake.read_md3(files[len(files)-1].data)
+		defer scene.mesh_destroy(&back)
+		if !testing.expect(t, loaded && len(back.group_images)==3) do continue
+		for name, g in model.group_shaders {
+			want := name
+			if looks[g].changed_look do want = "out" if game == .Boxer else "out.tga"
+			testing.expectf(t, back.group_images[g] == want, "%s, got %s", want, back.group_images[g])
+		}
+	}
+}

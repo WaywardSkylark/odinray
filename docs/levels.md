@@ -2,7 +2,7 @@
 
 [Back to the manual](manual.md)
 
-odinray turns a scene into a level for Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament (UT99)
+odinray turns a scene into a level for Quake, Quake II, Quake III Arena, OpenArena, Boxer, Unreal Tournament (UT99)
 or UT2004. What is special about the last two is on the [Unreal page](unreal.md).
 
 ## A first level
@@ -11,11 +11,22 @@ or UT2004. What is special about the last two is on the [Unreal page](unreal.md)
 2. Under **Things**, press **Level room**: a closed room with a light and a player start.
 3. Add shapes, pickups or a jump pad.
 4. Under **Export**, press **Folder...** and choose the game's folder: `id1` for Quake, `baseq2` for Quake II. They need
-   it for their colours. Quake III Arena and OpenArena don't need one.
+   it for their colours. Quake III Arena, OpenArena and Boxer don't need one.
 5. Press **Export level**, then **Play**.
 
 The Quake games need the level compilers. They come with the Windows download. From source, run
 `tools/get-tools.sh` once, or `tools\get-tools.ps1` on Windows.
+
+## Boxer
+
+Choose **Level → Game → Boxer** before checking a model. A part can hold 4,096 points and
+8,192 triangles. A point used with two different picture coordinates counts twice.
+**Optimize** splits larger parts when writing the file. Level pictures can have up to
+8,192 pixels on each side, in powers of two.
+
+**Export level** uses the Quake III tools and writes a `.pk3` for the game's `base` folder.
+New walls and models carry the look's roughness and a paint, metal, glass or glow shader.
+Glass opacity is in the colour picture. **Play** starts Boxer with the map you exported.
 
 ## Things
 
@@ -40,10 +51,10 @@ The Quake games need the level compilers. They come with the Windows download. F
 - **Export level** writes the level beside the scene, or in your [odinray folder](files.md#export-folders), while
   you go on working. **Cancel** stops it. It only replaces files odinray made.
 - **Play** copies the level to where the game reads it and starts the game: Quakespasm, Yamagi Quake II, ioquake3
-  or OpenArena. **Engine...** picks another program. Play and Game! are for the Quake games only.
-- **Pakdin** opens the exported package of a Quake III or OpenArena level and shows what is missing in it: see
+  or OpenArena. **Engine...** picks another program. Play and Game! also work with Boxer.
+- **Pakdin** opens the exported package of a Quake III, OpenArena or Boxer level and shows what is missing in it: see
   [Pakdin](pakdin.md).
-- **Light with odinray** (Quake III Arena and OpenArena) lights the level with odinray's own raytracer: soft
+- **Light with odinray** (Quake III Arena, OpenArena and Boxer) lights the level with odinray's own raytracer: soft
   shadows, sky, glowing materials and one bounce. It takes longer, and looks like odinray's own picture.
 - **Pattern per shape** starts each pattern at the middle of its shape. Without it, patterns run on from wall to
   wall.

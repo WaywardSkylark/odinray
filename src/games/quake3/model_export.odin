@@ -129,7 +129,7 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		if game == .Boxer {
 			strings.write_string(&script, image[:len(image) - 4])
 			strings.write_string(&script, "\n{")
-			material_stage(&script, image, skin.look)
+			material_stage(&script, image, skin.look, model = true)
 			strings.write_string(&script, "}\n\n")
 		}
 		data: []u8

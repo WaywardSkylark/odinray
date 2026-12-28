@@ -105,9 +105,9 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 | `--save SCENE` | writes the scene and exits |
 | `--shot FILE.png` | draws a picture and exits; `--trace` raytraces it, `--size WxH` sets the size, `--panel` adds the window |
 | `--draft`, `--fine` | faster and blockier, or slower and cleaner |
-| `--level GAME OUT.bsp` | writes a level; the game is `q1`, `q2`, `q3`, `oa`, `ut99` or `ut2004` |
+| `--level GAME OUT.bsp` | writes a level; the game is `q1`, `q2`, `q3`, `oa`, `boxer`, `ut99` or `ut2004` |
 | `--game-dir DIR` | the game's folder, which Quake and Quake II need for their colours |
-| `--bake` | lights a Quake III or OpenArena level with odinray's raytracer |
+| `--bake` | lights a Quake III, OpenArena or Boxer level with odinray's raytracer |
 | `--palette NAME` | the look for this run |
 
 `--help` lists them all, with the ones for measuring speed.
@@ -141,7 +141,8 @@ The exit code is 0 when all went well, 1 when `check` found something an export 
 | Look | |
 |---|---|
 | `list [THING]` | things with their kind, place, size, triangles and look |
-| `check [THING...]` | what the Check box says, and what Quake III would refuse |
+| `game CODE` | choose the Level drawer game for checks and exports, for example `game boxer`. The codes are the same as for `--level` |
+| `check [THING...]` | what the Check box says, including parts too big for the chosen MD3 target |
 | `view YAW PITCH [THING]` | turns the camera for `--shot` and fits everything, or one thing, into the picture |
 
 | Make | |
@@ -184,3 +185,10 @@ The mesh tools make a mesh of a plain shape first, as Edit shape does.
 
 The names in an `.md3` begin at the folder `models`, when its path has one: `mypack/models/props/crate.md3` looks for
 `models/props/crate.tga`.
+
+For Boxer, run `game boxer` before `export`. New looks also write a shader file in
+`mypack/scripts`. Keep that folder beside `models` when packing the game.
+
+An imported MD3 surface keeps its original shader name even when its picture is missing.
+Keep the original shader script and its pictures, including any mask, installed in the game.
+Changing the look on a surface writes a replacement and names the surface in the export message.

@@ -276,7 +276,7 @@ write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: leve
 // A colour stage comes first so the renderer can apply the room reflection
 // before a wall's lightmap. Imported shader references bypass this writer.
 @(private)
-material_stage :: proc(b: ^strings.Builder, image: string, m: levels.Material) {
+material_stage :: proc(b: ^strings.Builder, image: string, m: levels.Material, model := false) {
 	kind := "paint"
 	if m.transmission > 0 do kind = "glass"
 	else if m.glows do kind = "glow"
@@ -286,7 +286,9 @@ material_stage :: proc(b: ^strings.Builder, image: string, m: levels.Material) {
 	strings.write_string(b, "\n\t{\n\t\tmap ")
 	strings.write_string(b, image)
 	if m.transmission > 0 do strings.write_string(b, "\n\t\tblendFunc blend")
-	strings.write_string(b, "\n\t\trgbGen identity\n\t}\n")
+	rgb := "lightingDiffuse" if model else ("exactVertex" if m.transmission > 0 else "identity")
+	fmt.sbprintf(b, "\n\t\trgbGen %s\n", rgb)
+	strings.write_string(b, "\t}\n")
 }
 
 @(private)
