@@ -3,7 +3,7 @@
 package ui
 
 // The release, shown on the splash and by --version.
-VERSION :: "1.7.0"
+VERSION :: "1.8.0"
 
 import "core:math"
 

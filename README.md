@@ -21,6 +21,8 @@ for the Quake games, OpenArena or Unreal Tournament. No dedicated graphics card 
 - **Make levels:** play your scene in Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament or
   UT2004, with pickups, jump pads, teleporters and your own models in it. The Quake III, OpenArena and
   Unreal levels have paths for bots.
+- **Mend game packages:** open the pk3 and pak files of the Quake games in **Pakdin**, see what is missing and why, and
+  move levels, pictures and models between a package and your scene.
 - **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
   shows the models and textures of the games you own.
 

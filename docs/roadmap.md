@@ -2,15 +2,13 @@
 
 What odinray can do, what is new and what may come next.
 
-## New in 1.7.0
+## New in 1.8.0
 
-- The [Texture suite](textures.md): textures made of layers in a window of its own, live on the model, up to 1024 x 1024
-  pixels. It also packs atlases and edits Quake III shaders.
-- [Shape nodes](nodes.md): shapes made from connected nodes, with sliders, formulas and random values. A model
-  remembers its nodes.
-- Nodes and Textures have their own buttons in the top row.
-- Before a player is exported, odinray says which parts are too big for Quake III. **Optimize** splits them without
-  losing detail.
+- [Pakdin](pakdin.md): a window of its own for the packages of Quake, Quake II, Quake III and OpenArena. It shows what
+  is in them, which files are missing and who asks for them.
+- Levels, pictures and models go from the scene into a package and back.
+- Before an export or **Play** replaces a package you changed, odinray asks.
+- When several packages hold the same file, the Library and imported levels take the one the game itself would use.
 
 ## What is there
 
@@ -20,6 +18,7 @@ What odinray can do, what is new and what may come next.
 | Looks | materials, patterns, pictures, tiles, painting on models |
 | Textures | layers, atlases and Quake III shaders, in the Texture suite |
 | Nodes | shapes from connected nodes, formulas and random values |
+| Game packages | pk3 and pak files: looking inside, finding what is missing, adding and mending, in Pakdin |
 | Animation | bones, weights, keys, Quake III players |
 | Rendering | a raytracer on the processor with soft shadows, glass, metal, skies and a cartoon look |
 | Files | OBJ, glTF, MDL, MD2 and MD3, both ways |
@@ -34,6 +33,8 @@ What odinray can do, what is new and what may come next.
 - Quake takes only a tiled sky picture, and Unreal maps show the sky's colour in its place.
 - Rings and booleans are left out of levels.
 - Meshes can't be cut out of each other.
+- A model put into a package is drawn solid by the game: see-through and shining parts would need a shader.
+- Pakdin can't play sounds yet.
 - A sun in a UT99 map lights it evenly, without shadows.
 
 ## Next
