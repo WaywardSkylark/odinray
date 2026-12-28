@@ -4,6 +4,7 @@
 package quake
 
 import "core:os"
+import "core:path/filepath"
 import "core:strings"
 import "src:scene"
 
@@ -58,7 +59,7 @@ model_has_ext :: proc(path: string) -> bool {
 
 // One group's resolved plain image path (temp memory), or "".
 @(private)
-model_resolve_image :: proc(model_path, group_name, image_name: string) -> string {
+model_resolve_image :: proc(model_path, group_name, image_name: string, shaders: map[string]string) -> string {
 	mp := native_path(model_path)
 	name := skin_override(mp, group_name, image_name)
 	if name == "" do return ""
@@ -89,6 +90,22 @@ model_resolve_image :: proc(model_path, group_name, image_name: string) -> strin
 			}
 		}
 	}
+	// No file has the name: a shader may, and then its picture is meant. One that draws none is white.
+	key, _ := strings.replace_all(low, "\\", "/", context.temp_allocator)
+	picture, defined := shaders[key]
+	if !defined do picture, defined = shaders[key[:len(key) - len(filepath.ext(key))]]
+	if !defined do return ""
+	if picture == "" {
+		white := rgba_to_data_uri(1, 1, {255, 255, 255, 255})
+		defer delete(white)
+		return strings.clone(white, context.temp_allocator)
+	}
+	file := native_path(strings.concatenate({root, picture}, context.temp_allocator))
+	if os.exists(file) do return file
+	for ext in ([4]string{".tga", ".jpg", ".jpeg", ".png"}) {   // the game takes any of them, whatever the script says
+		p := strings.concatenate({file[:len(file) - len(filepath.ext(file))], ext}, context.temp_allocator)
+		if os.exists(p) do return p
+	}
 	return ""
 }
 
@@ -97,9 +114,10 @@ model_resolve_image :: proc(model_path, group_name, image_name: string) -> strin
 resolve_model_images :: proc(m: ^scene.Mesh) {
 	for p in m.group_texture_paths do delete(p)
 	clear(&m.group_texture_paths)
+	shaders := model_shaders(m.source)
 	for g in 0 ..< len(m.groups) {
 		img := m.group_images[g] if g < len(m.group_images) else ""
-		resolved := model_resolve_image(m.source, m.groups[g], img)
+		resolved := model_resolve_image(m.source, m.groups[g], img, shaders)
 		append(&m.group_texture_paths, strings.clone(resolved))
 	}
 }

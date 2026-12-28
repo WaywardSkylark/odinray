@@ -94,7 +94,7 @@ doubled_points_are_found_and_joined :: proc(t: ^testing.T) {
 		append(&m.positions, m.positions[c.vertex])
 		c.vertex = u32(len(m.positions) - 1)
 	}
-	expect_problems(t, &m, "a split seam", #partial {.Doubled = 8})
+	expect_problems(t, &m, "a split seam", #partial {.Doubled = 4})
 	expect_fixed(t, &m, .Doubled, 6, 8)
 }
 
@@ -166,7 +166,7 @@ holes_are_found_and_filled :: proc(t: ^testing.T) {
 		for c in m.corners[f.first:][:f.count] do append(&split.positions, m.positions[c.vertex])
 		_ = scene.mesh_add_face(&split, {at, at + 1, at + 2, at + 3})
 	}
-	expect_problems(t, &split, "a split tube", #partial {.Doubled = 16, .Hole = 8})
+	expect_problems(t, &split, "a split tube", #partial {.Doubled = 8, .Hole = 8})
 	expect_fixed(t, &split, .Hole, 6, 8)
 }
 

@@ -42,15 +42,18 @@ files_add_dir :: proc(f: ^Files, dir, ending: string, open_archive: proc(path: s
 	slice.sort_by(paths[:], proc(a, b: string) -> bool {
 		return strings.to_lower(a, context.temp_allocator) < strings.to_lower(b, context.temp_allocator)
 	})
-	for p in paths {
-		a := open_archive(p) or_continue
-		append(&f.archives, a)
-		a.names(a.data, f, proc(user: rawptr, name: string, index: int) {
-			f := (^Files)(user)
-			files_put(f, name, "", len(f.archives) - 1, index)
-		})
-	}
+	for p in paths do files_add_archive(f, p, open_archive)
 	files_add_loose(f, dir, "", 0)
+}
+
+files_add_archive :: proc(f: ^Files, path: string, open_archive: proc(path: string) -> (Archive, bool)) -> bool {
+	a := open_archive(path) or_return
+	append(&f.archives, a)
+	a.names(a.data, f, proc(user: rawptr, name: string, index: int) {
+		f := (^Files)(user)
+		files_put(f, name, "", len(f.archives) - 1, index)
+	})
+	return true
 }
 
 @(private)

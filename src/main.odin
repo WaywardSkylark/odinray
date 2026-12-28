@@ -47,8 +47,8 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save 
   --version        print the version and exit
   --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
   --do SCRIPT      change, check and export the scene without a window: one command a line, - reads them from standard input (docs/files.md lists them)
-  --json           with --do: list and check answer in JSON, one document a line
-  --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.t3d, .unr, .ut2), or archive.pak/pk3:maps/x.bsp to the scene
+  --json           with --do: list, check and fix answer in JSON, one document a line
+  --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.t3d, .unr, .ut2), or archive.pak/pk3:maps/x.bsp or archive.pk3:models/x.md3 to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -986,7 +986,13 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		}
 		return node, message
 	}
-	m, ok, message := meshio.load_mesh(path)
+	m: scene.Mesh
+	ok: bool
+	message: string
+	if archive, entry, inside := split_archive_path(path); inside && !games.is_ref(path) {
+		if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pak") do return 0, "from a .pak come only levels (.bsp)"
+		m, ok, message = quake3.read_pk3_model(archive, entry)
+	} else do m, ok, message = meshio.load_mesh(path)
 	if !ok do return 0, message
 	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), ""
 }

@@ -11,7 +11,7 @@ import "core:math/linalg"
 Mesh_Problem :: enum {
 	Bad_Index,      // faces that name points or corners that do not exist
 	Not_A_Number,   // points whose place is not a number, or is infinite (and corners' picture places)
-	Doubled,        // points at one place in every frame
+	Doubled,        // points at one place in every frame as one before them, which a repair takes out
 	Flat,           // faces with no area in any frame
 	Wrong_Way,      // faces turned against the rest of their surface
 	Crowded_Edge,   // edges with more than two faces
@@ -90,9 +90,7 @@ mesh_look :: proc(m: ^Mesh) -> (look: Mesh_Look) {
 		}
 	}
 	root := mesh_weld_groups(m, mesh_same_place(m^))
-	held := make([]int, len(m.positions), context.temp_allocator)
-	for r in root do held[r] += 1
-	for r, i in root do if held[r] > 1 do append(&look.found[.Doubled], i)
+	for r, i in root do if r != i do append(&look.found[.Doubled], i)
 
 	look.edges = make(map[Mesh_Edge_Key]Edge_Use, len(m.corners), context.temp_allocator)
 	in_edges := make([]bool, len(m.faces), context.temp_allocator)

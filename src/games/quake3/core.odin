@@ -3,6 +3,7 @@
 // model's pictures are found as the game finds them: a .skin file, then the shader scripts.
 package quake3
 
+import "core:fmt"
 import "core:strings"
 import "src:games/gamecore"
 import "src:games/quake"
@@ -137,34 +138,7 @@ read_scripts :: proc(f: ^Core_Files) {
 		strings.write_byte(&all, '\n')
 	}
 	f.scripts = strings.to_string(all)
-	shader_pictures(f.scripts, &f.shaders)
-}
-
-// Each shader's name (lower case) and the first picture its stages draw. Both are the map's own.
-shader_pictures :: proc(text: string, out: ^map[string]string) {
-	depth := 0
-	name := ""
-	rest := text
-	for line in strings.split_lines_iterator(&rest) {
-		line := line
-		if at := strings.index(line, "//"); at >= 0 do line = line[:at]
-		words := strings.fields(line, context.temp_allocator)
-		for i := 0; i < len(words); i += 1 {
-			word := words[i]
-			switch {
-			case word == "{": depth += 1
-			case word == "}": depth = max(depth - 1, 0)
-			case depth == 0: name = strings.to_lower(word, context.temp_allocator)
-			case depth >= 2 && name != "" && name not_in out^:
-				at := 0
-				if strings.equal_fold(word, "map") || strings.equal_fold(word, "clampmap") do at = i + 1
-				if strings.equal_fold(word, "animmap") do at = i + 2   // how fast, then the pictures
-				if at == 0 || at >= len(words) || strings.has_prefix(words[at], "$") || strings.has_prefix(words[at], "*") do continue
-				out[strings.clone(name)] = strings.clone(words[at])
-				i = at
-			}
-		}
-	}
+	quake.shader_pictures(f.scripts, &f.shaders)
 }
 
 // The shader a model's .skin file gives a part of it, or what the model itself names.
@@ -184,6 +158,34 @@ skin_shader :: proc(f: ^Core_Files, path, group, own: string) -> string {
 		return own
 	}
 	return own
+}
+
+// An .md3 in a package, dressed from the package's own skins, shaders and pictures. why lists what can be read, when it
+// isn't there.
+read_pk3_model :: proc(package_path, entry: string) -> (m: scene.Mesh, ok: bool, why: string) {
+	f := new(Core_Files)
+	defer core_close(f)
+	if !gamecore.files_add_archive(&f.files, package_path, pk3_archive_open) do return {}, false, fmt.tprintf("could not read the package %s", package_path)
+	name, _ := strings.replace_all(entry, "\\", "/", context.temp_allocator)
+	_, ending := gamecore.split_ending(strings.to_lower(name, context.temp_allocator))
+	if ending != ".md3" || !gamecore.files_has(&f.files, name) {
+		SHOWN :: 8
+		list := make([dynamic]string, context.temp_allocator)
+		for e in f.entries do if strings.has_suffix(e.name, ".md3") || strings.has_suffix(e.name, ".bsp") do append(&list, e.name)
+		more := fmt.tprintf(" and %d more", len(list) - SHOWN) if len(list) > SHOWN else ""
+		return {}, false, fmt.tprintf("from a .pk3 come models (.md3) and levels (.bsp), and %s is none in it; it has %s%s", entry,
+			strings.join(list[:min(len(list), SHOWN)], ", ", context.temp_allocator) if len(list) > 0 else "neither", more)
+	}
+	m, ok, why = core_model(f, name, proc(code, path: string) -> string { return strings.clone(path) })
+	if !ok do return
+	for file, g in m.group_images do if file != "" {
+		data, read := gamecore.files_read(&f.files, file)
+		defer delete(data)
+		_, kind := gamecore.split_ending(file)
+		quake.model_picture(&m, g, q3_data_uri(data, q3_mime_for_ext(kind)) if read else strings.clone(""))
+	}
+	m.version += 1
+	return
 }
 
 @(private = "file")

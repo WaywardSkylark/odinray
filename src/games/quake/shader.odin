@@ -5,6 +5,7 @@ package quake
 
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strings"
 import "src:lib/material/q3shader"
 import "src:scene"
@@ -121,4 +122,48 @@ shader_alpha_test :: proc(model_path, group_name, image_name: string) -> Alpha_T
 		if func != .None do return func
 	}
 	return .None
+}
+
+// Each shader's name (lower case) and the first picture its stages draw, "" for one that draws none. Both are the map's own.
+shader_pictures :: proc(text: string, out: ^map[string]string) {
+	depth := 0
+	name := ""
+	rest := text
+	for line in strings.split_lines_iterator(&rest) {
+		line := line
+		if at := strings.index(line, "//"); at >= 0 do line = line[:at]
+		words := strings.fields(line, context.temp_allocator)
+		for i := 0; i < len(words); i += 1 {
+			word := words[i]
+			switch {
+			case word == "{":
+				depth += 1
+				if depth == 1 && name != "" && name not_in out^ do out[strings.clone(name)] = ""
+			case word == "}": depth = max(depth - 1, 0)
+			case depth == 0: name = strings.to_lower(word, context.temp_allocator)
+			case depth >= 2 && name != "" && out[name] == "":
+				at := 0
+				if strings.equal_fold(word, "map") || strings.equal_fold(word, "clampmap") do at = i + 1
+				if strings.equal_fold(word, "animmap") do at = i + 2   // how fast, then the pictures
+				if at == 0 || at >= len(words) || strings.has_prefix(words[at], "$") || strings.has_prefix(words[at], "*") do continue
+				out[name] = strings.clone(words[at])
+				i = at
+			}
+		}
+	}
+}
+
+// The shaders of the scripts beside a model, as shader_pictures lists them. In temporary memory.
+@(private)
+model_shaders :: proc(model_path: string) -> (shaders: map[string]string) {
+	context.allocator = context.temp_allocator
+	shaders = make(map[string]string)
+	files, err := os.read_all_directory_by_path(native_path(strings.concatenate({game_root(native_path(model_path)), "scripts"})), context.temp_allocator)
+	if err != nil do return
+	slice.sort_by(files, proc(a, b: os.File_Info) -> bool { return a.name < b.name })
+	for f in files {
+		if f.type == .Directory || !strings.has_suffix(strings.to_lower(f.name), ".shader") do continue
+		if data, bad := os.read_entire_file(f.fullpath, context.temp_allocator); bad == nil do shader_pictures(string(data), &shaders)
+	}
+	return
 }

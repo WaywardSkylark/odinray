@@ -6,12 +6,15 @@ import "core:encoding/json"
 import "core:fmt"
 import "core:os"
 import "core:strings"
+import "core:sync"
 import "core:testing"
 import app "src:."
 import "src:games/quake"
+import "src:games/quake3"
 import "src:meshio"
 import "src:scene"
 import "src:scenefile"
+import "src:texture"
 
 @(private = "file")
 Run :: struct { s: scene.Scene, h: scene.History, sc: app.Script, message: string, ok: bool }
@@ -227,4 +230,74 @@ a_check_from_a_script_finds_what_the_box_finds :: proc(t: ^testing.T) {
 	r.sc.faults = 0
 	_, ok = app.script_run(&r.sc, "script", "check \"Too \\big\"")
 	testing.expect(t, ok && r.sc.faults == 0, "it is split when it is written")
+}
+
+// A model whose parts name shaders, loose and in a package: the pictures are the ones the shaders draw.
+@(test)
+a_name_a_shader_defines_is_no_missing_picture :: proc(t: ^testing.T) {
+	sync.mutex_lock(&TEXTURE_TEST_LOCK)
+	defer sync.mutex_unlock(&TEXTURE_TEST_LOCK)
+	texture.texture_cache_clear()
+	defer texture.texture_cache_clear()
+	SHADER :: "models/hat/Felt\n{\n\t{\n\t\tmap textures/hat/red.tga\n\t}\n}\nmodels/hat/plain\n{\n\t{\n\t\tmap $whiteimage\n\t}\n}\n"
+	m := scene.mesh_box({32, 32, 32})
+	defer scene.mesh_destroy(&m)
+	for g in m.groups do delete(g)
+	for g in m.group_images do delete(g)
+	clear(&m.groups)
+	clear(&m.group_images)
+	for name in ([3]string{"felt", "plain", "lost"}) {
+		append(&m.groups, strings.clone(name))
+		append(&m.group_images, fmt.aprintf("models/hat/%s", name))
+	}
+	for &f, i in m.faces do f.group = u16(i % 3)
+	model, made, why := quake.write_md3(m, "hat")
+	defer delete(model)
+	red := quake3.build_solid_tga({1, 0, 0}, 8, 4)
+	defer delete(red)
+	if !testing.expect(t, made, why) do return
+	pk3 := quake3.build_pk3({{name = "models/hat/hat.md3", data = model}, {name = "scripts/hat.shader", data = transmute([]u8)string(SHADER)}, {name = "textures/hat/red.tga", data = red}})
+	defer delete(pk3)
+
+	dir := test_temp_path(t)
+	for sub in ([5]string{"/models", "/models/hat", "/scripts", "/textures", "/textures/hat"}) do os.make_directory(fmt.tprintf("%s%s", dir, sub))
+	loose, pack := fmt.tprintf("%s/models/hat/hat.md3", dir), fmt.tprintf("%s/hat.pk3", dir)
+	testing.expect(t, os.write_entire_file(loose, model) == nil && os.write_entire_file(pack, pk3) == nil, "the files are written")
+	testing.expect(t, os.write_entire_file(fmt.tprintf("%s/scripts/hat.shader", dir), transmute([]u8)string(SHADER)) == nil, "the script too")
+	testing.expect(t, os.write_entire_file(fmt.tprintf("%s/textures/hat/red.tga", dir), red) == nil, "and the picture")
+
+	for path in ([2]string{loose, fmt.tprintf("%s:models/hat/hat.md3", pack)}) {
+		s: scene.Scene
+		defer scene.destroy(&s)
+		id, message := app.import_model(&s, nil, path)
+		if !testing.expect(t, id != 0, message) do continue
+		ref, _ := app.mesh_ref_of(scene.find_node(&s, id))
+		hat := scene.find_mesh(&s, ref.mesh)
+		for want, g in ([2][3]u8{{255, 0, 0}, {255, 255, 255}}) {
+			tex, ok, said := texture.load_mesh_group(hat, g)
+			if path != loose && g == 1 {   // a package's part without a picture wears the look alone
+				testing.expect(t, hat.group_images[g] == "", "it names none")
+				continue
+			}
+			testing.expectf(t, ok && tex.pixels[0] == want.r && tex.pixels[1] == want.g, "%s: the picture of %s: %s", path, hat.groups[g], said)
+		}
+		missing := 0
+		for p in texture.scene_pictures(&s) do if p.tex == nil do missing += 1
+		testing.expectf(t, missing == (1 if path == loose else 0), "%s: only the name nothing defines is missing, got %d", path, missing)
+	}
+	s: scene.Scene
+	defer scene.destroy(&s)
+	id, message := app.import_model(&s, nil, fmt.tprintf("%s:scripts/hat.shader", pack))
+	testing.expectf(t, id == 0 && strings.contains(message, "it has models/hat/hat.md3"), "it says what can be read, got %q", message)
+}
+
+@(test)
+fix_says_how_many_it_took_out :: proc(t: ^testing.T) {
+	r: Run
+	defer run_end(&r)
+	run(&r, "new\nadd box A 1 1 1\npick A faces facing 0 1 0\ndelete\nfix A\nfix A\nlist A\n")
+	if !testing.expect(t, r.ok, r.message) do return
+	out := strings.to_string(r.sc.out)
+	testing.expectf(t, strings.contains(out, "A: 4 fixed, 0 left\nA: 0 fixed, 0 left\n"), "the hole's four edges, then nothing: %s", out)
+	testing.expectf(t, strings.contains(out, "1.000 x 1.000 x 1.000 scene units"), "the size names its unit: %s", out)
 }

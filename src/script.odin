@@ -341,11 +341,18 @@ script_line :: proc(sc: ^Script) -> bool {
 		ref, _ := mesh_ref_of(scene.find_node(s, id))
 		fix := CHECK_FIX
 		fixable: scene.Mesh_Problems
-		for list, p in scene.mesh_check(m) do if len(list) > 0 && fix[p] != "" do fixable += {p}
-		if fixable == {} do return true
-		_, left := mesh_fix_step(s, h, ref.mesh, fixable)
-		script_unpick(sc)
-		script_say(sc, "fixed %s, %d left", sc.words[1], left)
+		had, left := 0, 0
+		for list, p in scene.mesh_check(m) do if len(list) > 0 && fix[p] != "" {
+			fixable += {p}
+			had += len(list)
+		}
+		if fixable != {} {
+			_, left = mesh_fix_step(s, h, ref.mesh, fixable)
+			script_unpick(sc)
+		}
+		fixed := max(had - left, 0)   // a repair can bring out a fault that was hidden
+		if sc.json do return script_json(sc, struct { fix: string, fixed, left: int }{sc.words[1], fixed, left})
+		script_say(sc, "%s: %d fixed, %d left", sc.words[1], fixed, left)
 	case "unwrap":
 		id, _ := script_mesh(sc) or_return
 		ref, _ := mesh_ref_of(scene.find_node(s, id))
@@ -642,6 +649,10 @@ script_facing :: proc(n: ^scene.Node, m: ^scene.Mesh, face: int) -> maths.Vec3 {
 	return linalg.normalize0(way)
 }
 
+// What a scene's lengths are in; an .md3 holds 32 for each.
+@(private = "file")
+SCRIPT_UNIT :: "scene units"
+
 @(private = "file")
 Script_Thing :: struct {
 	name, kind:       string,
@@ -684,11 +695,11 @@ script_list :: proc(sc: ^Script) -> bool {
 		}
 		append(&things, t)
 	}
-	if sc.json do return script_json(sc, struct { things: []Script_Thing }{things[:]})
+	if sc.json do return script_json(sc, struct { unit: string, things: []Script_Thing }{SCRIPT_UNIT, things[:]})
 	for t in things {
 		size := t.high - t.low
-		script_say(sc, "%s: %s at %v %v %v, %.3f x %.3f x %.3f, %d triangles, look %.2f %.2f %.2f rough %.2f metal %.2f%s%s", t.name, t.kind, t.place.x, t.place.y, t.place.z,
-			size.x, size.y, size.z, t.triangles, t.color.r, t.color.g, t.color.b, t.rough, t.metal, " picture " if t.picture != "" else "", t.picture)
+		script_say(sc, "%s: %s at %v %v %v, %.3f x %.3f x %.3f %s, %d triangles, look %.2f %.2f %.2f rough %.2f metal %.2f%s%s", t.name, t.kind, t.place.x, t.place.y, t.place.z,
+			size.x, size.y, size.z, SCRIPT_UNIT, t.triangles, t.color.r, t.color.g, t.color.b, t.rough, t.metal, " picture " if t.picture != "" else "", t.picture)
 	}
 	return true
 }
