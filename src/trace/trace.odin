@@ -36,6 +36,7 @@ Flat_Shape :: struct {
 	hf:     Heightfield_Flat,
 	mesh_id: scene.Mesh_ID,
 	mesh_version: u64,
+	part:   Mesh_Part,
 	mesh:   ^Mesh_Geometry,
 	scale:  Vec3,
 	rot:     quaternion128,
@@ -116,7 +117,7 @@ Flat_Scene :: struct {
 	lamp_exhaustive: bool,   // sample every lamp (tests and reference); false = importance sampled
 	lamps:    []Flat_Lamp,   // Lamp nodes, sampled at every diffuse hit
 	patterns: []Material_Pattern,
-	graphs:   map[u32]Graph_Use,   // by scene node, only those whose material has a graph
+	graphs:   map[[2]u32]Graph_Use,   // by scene node and material, only for materials with a graph
 	graph_materials: []scene.Material,   // the scene's, copied when one of them has a graph
 	sun_dir:   Vec3,
 	sun_color: Vec3,
@@ -156,7 +157,7 @@ Hit :: struct {
 	color:   Vec3,
 	emission: Vec3,
 	local:   Vec3,
-	mat:     int,
+	mat:     int,   // the material hit; set with node
 	node:    u32,   // the scene node hit, for the outline's id picture; set where the nearest hit is chosen
 	pattern: Material_Pattern,
 	roughness, metal, ior, transmission: f32,

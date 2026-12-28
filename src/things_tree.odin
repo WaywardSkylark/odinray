@@ -64,7 +64,7 @@ group_picture :: proc(m: ^scene.Mesh, g: int) -> string {
 // The rows of one thing's looks.
 look_rows :: proc(s: ^scene.Scene, rows: ^[dynamic]Shelf_Row, n: ^scene.Node, depth: int) {
 	if !takes_look(n) do return
-	if int(n.material) < len(s.materials) do material_rows(s, rows, n, n.material, depth)
+	for id in scene.node_looks(s, n) do if int(id) < len(s.materials) do material_rows(s, rows, n, id, depth)
 	ref, is_mesh := mesh_ref_of(n)
 	m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
 	if m == nil do return
@@ -111,14 +111,17 @@ material_label :: proc(m: scene.Material, id: scene.Material_ID) -> string {
 
 // Whether no thing on show has the material.
 material_unused :: proc(s: ^scene.Scene, id: scene.Material_ID) -> bool {
-	for &n in s.nodes do if n.material == id && takes_look(&n) do return false
+	for &n in s.nodes do if takes_look(&n) && scene.node_wears(s, &n, id) do return false
 	return true
 }
 
 // The materials nothing shows, under a heading at the end.
 unused_rows :: proc(s: ^scene.Scene, rows: ^[dynamic]Shelf_Row) {
 	used := make([]bool, len(s.materials), context.temp_allocator)
-	for &n in s.nodes do if takes_look(&n) && int(n.material) < len(used) do used[n.material] = true
+	for &n in s.nodes do if takes_look(&n) {
+		if int(n.material) < len(used) do used[n.material] = true
+		for id in scene.node_looks(s, &n) do if int(id) < len(used) do used[id] = true
+	}
 	headed := false
 	for m, i in s.materials {
 		if used[i] || m.gone do continue
@@ -142,9 +145,9 @@ mark_shared :: proc(s: ^scene.Scene, rows: []Shelf_Row) {
 		if u.last != id do pictures[key] = {u.things + 1, id}
 	}
 	for &n in s.nodes do if takes_look(&n) {
-		if int(n.material) < len(materials) {
-			materials[n.material] += 1
-			for p in scene.material_pictures(&s.materials[n.material]) do count(&pictures, scene.picture_name(p.picture), n.id)
+		for id in scene.node_looks(s, &n) do if int(id) < len(materials) {
+			materials[id] += 1
+			for p in scene.material_pictures(&s.materials[id]) do count(&pictures, scene.picture_name(p.picture), n.id)
 		}
 		ref, is_mesh := mesh_ref_of(&n)
 		m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
@@ -172,11 +175,18 @@ look_chosen :: proc(r: Shelf_Row) -> bool {
 	return r.key != "" && r.key == scene.picture_name(shelf_look.key)
 }
 
-// The thing Surface works on: the selection, or, for a material picked under Not used, a stand-in.
+// The thing Surface works on: the selection, or a stand-in for a material picked under Not used, or
+// for one that only some faces of the selection wear.
 look_node :: proc(s: ^scene.Scene, selected: scene.Node_ID) -> ^scene.Node {
-	if n := scene.find_node(s, selected); n != nil do return n if !n.hidden else nil
-	if shelf_look.what == .Thing || shelf_look.node != 0 || int(shelf_look.material) >= len(s.materials) || s.materials[shelf_look.material].gone do return nil
 	@(static) stand_in: scene.Node
+	if n := scene.find_node(s, selected); n != nil {
+		if n.hidden do return nil
+		if shelf_look.what != .Material || shelf_look.node != n.id || shelf_look.material == n.material || !scene.node_wears(s, n, shelf_look.material) do return n
+		stand_in = n^
+		stand_in.material = shelf_look.material
+		return &stand_in
+	}
+	if shelf_look.what == .Thing || shelf_look.node != 0 || int(shelf_look.material) >= len(s.materials) || s.materials[shelf_look.material].gone do return nil
 	stand_in = {name = material_label(s.materials[shelf_look.material], shelf_look.material), kind = scene.Shape(scene.Plane{}), xform = scene.IDENTITY, material = shelf_look.material}
 	return &stand_in
 }
@@ -323,7 +333,7 @@ look_drag :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: 
 look_menu :: proc(c: ^ui.Context, s: ^scene.Scene, h: ^scene.History, selected: scene.Node_ID) -> scene.Node_ID {
 	id := look_menu_on.material
 	spare := look_menu_on.what == .Material && int(id) < len(s.materials)
-	for n in s.nodes do if n.material == id && !n.hidden do spare = false
+	for &n in s.nodes do if !n.hidden && scene.node_wears(s, &n, id) do spare = false
 	switch ui.menu(c, ID_LOOK_MENU, thing_menu_x, thing_menu_y, {"Edit", "Edit texture", "Delete"}, {"", "", ""}, {false, look_menu_on.what == .Material, !spare}) {
 	case 0: return look_edit(s, h, look_menu_on)
 	case 1:

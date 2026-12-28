@@ -114,7 +114,7 @@ check_optimized :: proc(mesh: scene.Mesh_ID) -> bool {
 check_over :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, mesh: scene.Mesh_ID, row: Export_Row) -> (over: quake3.Player_Over) {
 	#partial switch row {
 	case .Player:  over = quake3.player_over(m^)
-	case .Package: over = quake3.model_over(quake3.model_to_export(m^, export_look(s, n), scene.node_world_xform(s, n).scale))
+	case .Package: over = quake3.model_over(quake3.model_to_export(m^, export_looks(s, n, m), scene.node_world_xform(s, n).scale))
 	}
 	if check_optimized(mesh) && over.splits do return {}
 	return over

@@ -58,8 +58,8 @@ scene_pictures :: proc(s: ^scene.Scene) -> []Scene_Picture {
 	}
 	for &n in s.nodes {
 		if n.hidden do continue   // deleted
-		if int(n.material) >= 0 && int(n.material) < len(s.materials) {
-			for p in scene.material_pictures(&s.materials[n.material]) {
+		for id in scene.node_looks(s, &n) do if int(id) < len(s.materials) {
+			for p in scene.material_pictures(&s.materials[id]) {
 				name := scene.picture_name(p.picture)
 				add(&list, &by_name, &by_tex, name, name, n.id, p.scale if p.scale > 0 else 1)
 			}

@@ -41,8 +41,9 @@ material_is_metal :: proc(m: ^scene.Material) -> bool { return m.metal > 0 || m.
 @(private)
 node_is_metal :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
 	_, is_shape := n.kind.(scene.Shape)
-	i := int(n.material)
-	return is_shape && !n.hidden && i >= 0 && i < len(s.materials) && material_is_metal(&s.materials[i])
+	if !is_shape || n.hidden do return false
+	for id in scene.node_looks(s, n) do if int(id) < len(s.materials) && material_is_metal(&s.materials[id]) do return true
+	return false
 }
 
 @(private = "file")
@@ -109,7 +110,7 @@ metal_look :: proc(j: ^Metal_Job, l: ^Metal_Light, d: maths.Vec3) -> maths.Vec3 
 	point := l.at + d * near
 	normal := tri.normal if maths.dot(tri.normal, d) < 0 else -tri.normal
 	base := maths.Vec3{0.8, 0.8, 0.8}
-	if i := int(n.material); i >= 0 && i < len(j.s.materials) {
+	if i := int(tri.material); i < len(j.s.materials) {
 		m := &j.s.materials[i]
 		if maths.length(m.emission) > 1e-6 do return m.emission
 		placed := n^

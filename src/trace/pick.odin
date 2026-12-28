@@ -69,7 +69,7 @@ pick_part :: proc(s: ^scene.Scene, r: Ray, reuse: ^Renderer = nil, planes := fal
 		sh, ok := flat_shape(placed, s)
 		if !ok || sh.kind == .Plane && !planes do continue
 		if sh.kind == .Mesh {
-			if snap != nil do for ms in snap.scene.shapes do if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id && ms.mesh != nil {
+			if snap != nil do for ms in snap.scene.shapes do if ms.kind == .Mesh && ms.mesh_id == sh.mesh_id && ms.mesh != nil && !ms.part.on {
 				sh.mesh = ms.mesh
 				break
 			}

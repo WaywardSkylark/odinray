@@ -105,7 +105,11 @@ paste_nodes :: proc(s: ^Scene, h: ^History, clip: ^Scene, parent: Node_ID) -> []
 			kind = Shape(hf)
 		} else if shape, is_shape := c.kind.(Shape); is_shape {
 			if ref, is_mesh := shape.(Mesh_Ref); is_mesh {
-				if m := find_mesh(clip, ref.mesh); m != nil do kind = Shape(Mesh_Ref{add_mesh(s, mesh_clone(m^))})
+				if m := find_mesh(clip, ref.mesh); m != nil {
+					copy := mesh_clone(m^)
+					for &look in copy.group_look do if int(look) > len(s.materials) do look = 0   // a clip from another scene
+					kind = Shape(Mesh_Ref{add_mesh(s, copy)})
+				}
 			}
 		}
 		material := c.material if int(c.material) < len(s.materials) else 0   // a clip from another scene

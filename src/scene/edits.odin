@@ -190,6 +190,7 @@ mesh_edit_commit :: proc(s: ^Scene, h: ^History, id: Mesh_ID, before: Mesh, drag
 		mesh_destroy(&b)
 		return
 	}
+	mesh_looks_trim(m)
 	// While dragging, the first move pushes the step and later moves fold into its after side,
 	// so the whole drag undoes as one sparse step.
 	snapshot := before
@@ -911,7 +912,14 @@ without_removed :: proc(s: ^Scene) -> Scene {
 	}
 	new_materials := make([]Material_ID, len(s.materials), context.temp_allocator)
 	used := make([]bool, len(s.materials), context.temp_allocator)
-	for n in out.nodes do if int(n.material) < len(used) do used[n.material] = true
+	for &m in out.meshes do mesh_looks_trim(&m)
+	for &n in out.nodes {
+		if int(n.material) < len(used) do used[n.material] = true
+		for id in node_looks(&out, &n) do if int(id) < len(used) do used[id] = true
+		if ref, is_mesh := mesh_of(&n); is_mesh {
+			if m := find_mesh(&out, ref); m != nil && mesh_waits(m) do for look in m.group_look do if look != 0 && int(look - 1) < len(used) do used[look - 1] = true
+		}
+	}
 	for m, i in s.materials {
 		if m.gone && !used[i] do continue
 		new_materials[i] = Material_ID(len(out.materials))
@@ -919,6 +927,7 @@ without_removed :: proc(s: ^Scene) -> Scene {
 		out.materials[len(out.materials) - 1].gone = false
 	}
 	for &n in out.nodes do if int(n.material) < len(new_materials) do n.material = new_materials[n.material]
+	for &m in out.meshes do mesh_looks_renumber(&m, new_materials)
 	// A jump pad's or teleporter's arrival is renumbered too; one that was removed becomes none.
 	for &n in out.nodes {
 		old := link_target(n)

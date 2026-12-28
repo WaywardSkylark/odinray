@@ -10,6 +10,7 @@ import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:path/filepath"
+import "core:slice"
 import "core:strconv"
 import "core:strings"
 import "src:focus"
@@ -41,6 +42,7 @@ Script_Export :: struct {
 	files:  [dynamic]quake3.Zip_Entry,   // .md3: every file, by its name in a package
 	mesh:   scene.Mesh,                  // the others
 	look:   scene.Material,
+	looks:  []scene.Material,            // each group's, when it has several
 	placed: scene.Transform,
 }
 
@@ -51,6 +53,7 @@ script_destroy :: proc(sc: ^Script) {
 		delete(e.path)
 		quake3.player_entries_free(&e.files)
 		scene.mesh_destroy(&e.mesh)
+		delete(e.looks)
 	}
 	delete(sc.exports)
 	strings.builder_destroy(&sc.out)
@@ -85,9 +88,9 @@ script_write :: proc(sc: ^Script) -> (message: string, ok: bool) {
 				if savefile.write(path, f.data) != nil do return fmt.tprintf("could not write %s", path), false
 			}
 		case ".glb":
-			if ok, note = write_mesh_gltf(e.path, e.mesh, e.look, e.placed); !ok do return fmt.tprintf("could not write %s: %s", e.path, note), false
+			if ok, note = write_mesh_gltf(e.path, e.mesh, e.look, e.placed, e.looks); !ok do return fmt.tprintf("could not write %s: %s", e.path, note), false
 		case:
-			written, pictures := write_mesh_obj(e.path, e.mesh)
+			written, pictures := write_mesh_obj(e.path, e.mesh, e.looks)
 			if !written || !pictures do return fmt.tprintf("could not write %s", e.path), false
 		}
 		if !sc.json do fmt.sbprintf(&sc.out, "wrote %s%s%s\n", e.path, ": " if note != "" else "", note)
@@ -329,10 +332,10 @@ script_line :: proc(sc: ^Script) -> bool {
 
 	// Looks
 	case "look":
-		id := script_thing(sc) or_return
+		id := script_faces(sc) or_return
 		return script_look(sc, id)
 	case "wear":
-		id := script_thing(sc) or_return
+		id := script_faces(sc) or_return
 		return script_wear(sc, id)
 
 	// Finish
@@ -471,15 +474,27 @@ script_sides :: proc(sc: ^Script, id: scene.Node_ID) -> bool {
 	return scene.set_shape_segments(sc.s, sc.h, id, script_whole(sc, "sides", scene.SHAPE_DETAIL_MIN_SEGMENTS, scene.SHAPE_DETAIL_MAX_SEGMENTS) or_return)
 }
 
+// A thing, or 0 for the word faces: the picked ones.
+@(private = "file")
+script_faces :: proc(sc: ^Script) -> (id: scene.Node_ID, ok: bool) {
+	if !script_is(sc, "faces") do return script_thing(sc)
+	_ = script_picked(sc, .Face) or_return
+	return 0, true
+}
+
 @(private = "file")
 script_wear :: proc(sc: ^Script, id: scene.Node_ID) -> bool {
 	other := script_thing(sc) or_return
+	if id == 0 {
+		scene.look_faces_step(sc.s, sc.h, sc.picked, sc.picks[:], scene.find_node(sc.s, other).material)
+		return true
+	}
 	v := scene.node_values(scene.find_node(sc.s, id))
 	v.material = scene.find_node(sc.s, other).material
 	return script_set(sc, id, v)
 }
 
-// A look of the thing's own.
+// A look of the thing's own, or of the picked faces' when id is 0.
 @(private = "file")
 script_look :: proc(sc: ^Script, id: scene.Node_ID) -> bool {
 	look := scene.Material{color = script_colour(sc) or_return, roughness = 0.6}
@@ -499,9 +514,12 @@ script_look :: proc(sc: ^Script, id: scene.Node_ID) -> bool {
 	}
 	from := sc.h.at
 	material := scene.add_material_step(sc.s, sc.h, look)
-	v := scene.node_values(scene.find_node(sc.s, id))
-	v.material = material
-	script_set(sc, id, v)
+	if id == 0 do scene.look_faces_step(sc.s, sc.h, sc.picked, sc.picks[:], material)
+	else {
+		v := scene.node_values(scene.find_node(sc.s, id))
+		v.material = material
+		script_set(sc, id, v)
+	}
 	scene.one_action(sc.h, from)
 	return true
 }
@@ -650,6 +668,7 @@ Script_Thing :: struct {
 	color:            maths.Vec3,
 	rough, metal:     f32,
 	picture:          string `json:"picture,omitempty"`,
+	looks:            int,   // the above is the first
 }
 
 @(private = "file")
@@ -682,13 +701,14 @@ script_list :: proc(sc: ^Script) -> bool {
 			t.color, t.rough, t.metal = m.color, m.roughness, m.metal
 			if m.pattern.kind == .Picture do t.picture = scene.picture_name(m.pattern.picture)
 		}
+		t.looks = len(scene.node_looks(sc.s, &n))
 		append(&things, t)
 	}
 	if sc.json do return script_json(sc, struct { things: []Script_Thing }{things[:]})
 	for t in things {
 		size := t.high - t.low
-		script_say(sc, "%s: %s at %v %v %v, %.3f x %.3f x %.3f, %d triangles, look %.2f %.2f %.2f rough %.2f metal %.2f%s%s", t.name, t.kind, t.place.x, t.place.y, t.place.z,
-			size.x, size.y, size.z, t.triangles, t.color.r, t.color.g, t.color.b, t.rough, t.metal, " picture " if t.picture != "" else "", t.picture)
+		script_say(sc, "%s: %s at %v %v %v, %.3f x %.3f x %.3f, %d triangles, look %.2f %.2f %.2f rough %.2f metal %.2f%s%s%s", t.name, t.kind, t.place.x, t.place.y, t.place.z,
+			size.x, size.y, size.z, t.triangles, t.color.r, t.color.g, t.color.b, t.rough, t.metal, " picture " if t.picture != "" else "", t.picture, fmt.tprintf(" and %d more", t.looks - 1) if t.looks > 1 else "")
 	}
 	return true
 }
@@ -776,6 +796,7 @@ script_export :: proc(sc: ^Script) -> bool {
 		if e.files, ok, why = model_files(sc.s, n, m, stem); !ok do return script_fail(sc, "export: %s", why)
 	} else {
 		e.mesh, e.look, e.placed = scene.mesh_clone(m^), mesh_look(sc.s, n, m^), scene.node_world_xform(sc.s, n)
+		e.looks = slice.clone(mesh_looks(sc.s, n, m))
 	}
 	e.path = strings.clone(path)
 	append(&sc.exports, e)

@@ -157,6 +157,7 @@ World_Tri :: struct {
 	c0, c1, c2: maths.Vec3,
 	two_sided: bool,
 	node: u32,
+	material: scene.Material_ID,   // the look it wears
 	ghost: bool,
 	transmissive: bool,
 	pattern: scene.Pattern,

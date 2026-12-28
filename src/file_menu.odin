@@ -95,7 +95,7 @@ export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 		if n == nil do return
 		m, owned := export_mesh_of(s, n)
 		if m == nil do return
-		edit_message = export_mesh(m, n.name) if row == .Model_OBJ else export_mesh_gltf(s, m, n)
+		edit_message = export_mesh(s, n, m) if row == .Model_OBJ else export_mesh_gltf(s, m, n)
 		if row == .Model_OBJ do edit_message = nodes_left_out(s, n, edit_message)
 		if owned do scene.mesh_destroy(m)
 	case .Player:
@@ -114,17 +114,38 @@ export_do :: proc(s: ^scene.Scene, row: Export_Row, selected: scene.Node_ID) {
 
 // A thing's material as a game export takes it.
 export_look :: proc(s: ^scene.Scene, n: ^scene.Node) -> levels.Material {
-	i := int(n.material)
-	if i < 0 || i >= len(s.materials) do return {color = {1, 1, 1}}
-	m := s.materials[i]
+	return material_export(s, n.material)
+}
+
+@(private = "file")
+material_export :: proc(s: ^scene.Scene, id: scene.Material_ID) -> levels.Material {
+	if int(id) >= len(s.materials) do return {color = {1, 1, 1}}
+	m := s.materials[id]
 	return {color = m.color, pattern = m.pattern, graph = m.graph}
+}
+
+// The same for each group of its mesh. Temp memory.
+export_looks :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh) -> []levels.Material {
+	looks := make([]levels.Material, max(len(m.groups), 1), context.temp_allocator)
+	for &look, g in looks do look = material_export(s, scene.face_material(n, m, g))
+	return looks
+}
+
+// The material of each group of a mesh with several looks, nil when it has one. Temp memory.
+mesh_looks :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh) -> []scene.Material {
+	if len(m.group_look) == 0 do return nil
+	looks := make([]scene.Material, len(m.groups), context.temp_allocator)
+	for &look, g in looks {
+		if id := int(scene.face_material(n, m, g)); id < len(s.materials) do look = s.materials[id]
+	}
+	return looks
 }
 
 // Whether a thing's material is made of nodes.
 @(private = "file")
 node_material :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
-	i := int(n.material)
-	return i >= 0 && i < len(s.materials) && s.materials[i].graph.count > 0
+	for id in scene.node_looks(s, n) do if int(id) < len(s.materials) && s.materials[id].graph.count > 0 do return true
+	return false
 }
 
 // An export's message, saying so when its format has no place for the material's nodes.
@@ -161,7 +182,7 @@ export_mesh_gltf :: proc(s: ^scene.Scene, m: ^scene.Mesh, n: ^scene.Node) -> str
 		return fmt.bprintf(edit_message_buf[:], "%s exists: pick Export > Model as glTF again to replace it", path)
 	}
 	export_armed = ""
-	ok, message := write_mesh_gltf(path, m^, mesh_look(s, n, m^), scene.node_world_xform(s, n))
+	ok, message := write_mesh_gltf(path, m^, mesh_look(s, n, m^), scene.node_world_xform(s, n), mesh_looks(s, n, m))
 	if !ok do return fmt.bprintf(edit_message_buf[:], "COULD NOT WRITE %s: %s", path, message)
 	if message != "" do return fmt.bprintf(edit_message_buf[:], "wrote %s: %s", path, message)
 	return fmt.bprintf(edit_message_buf[:], "wrote %s", path)
@@ -173,9 +194,16 @@ mesh_look :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> scene.Mater
 	return {color = m.import_color if m.has_import_color else {1, 1, 1}, roughness = 1}
 }
 
-write_mesh_gltf :: proc(path: string, m: scene.Mesh, look: scene.Material, placed: scene.Transform) -> (ok: bool, message: string) {
-	if look.graph.count > 0 do return meshio.save_glb_nodes(path, m, look, placed)
-	return meshio.save_glb(path, m, look.color, &meshio.Nodes_Bake{metal = look.metal, roughness = look.roughness})
+write_mesh_gltf :: proc(path: string, m: scene.Mesh, look: scene.Material, placed: scene.Transform, looks: []scene.Material = nil) -> (ok: bool, message: string) {
+	if look.graph.count > 0 do ok, message = meshio.save_glb_nodes(path, m, look, placed, looks)
+	else {
+		bake := meshio.Nodes_Bake{metal = look.metal, roughness = look.roughness}
+		if len(looks) > 0 do bake.glow = look.emission   // as its other looks have theirs
+		ok, message = meshio.save_glb(path, m, look.color, &bake, looks = looks)
+	}
+	// shortcut: a picked faces' look made of nodes is written as its colour, until bake_nodes can take a part of a mesh
+	for l, g in looks do if ok && message == "" && l.graph.count > 0 && scene.group_look(m, g) != 0 do message = "a look made of nodes on some of its faces became a plain colour"
+	return
 }
 
 // The MD3 of a thing and its pictures, as Quake III takes them, under the name `stem` in a package (see quake3.build_model).
@@ -187,7 +215,7 @@ model_files :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, stem: strin
 		baked = scene.mesh_bake_keys(m^)
 		mesh = baked
 	}
-	look := export_look(s, n)
+	looks := export_looks(s, n, m)
 	ref, is_mesh := mesh_ref_of(n)
-	return quake3.build_model(quake3.model_to_export(mesh, look, scene.node_world_xform(s, n).scale), look, stem, !is_mesh || check_optimized(ref.mesh))
+	return quake3.build_model(quake3.model_to_export(mesh, looks, scene.node_world_xform(s, n).scale), looks, stem, !is_mesh || check_optimized(ref.mesh))
 }

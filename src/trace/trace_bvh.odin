@@ -192,7 +192,7 @@ hit_bvh :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 			h, ok := hit_flat(fs.shapes[fs.order[k]], r, t_min)
 			if ok && h.t < best_t {
 				best = h
-				best.node = fs.shapes[fs.order[k]].node
+				best.node, best.mat = fs.shapes[fs.order[k]].node, fs.shapes[fs.order[k]].mat
 				best_t = h.t
 				found = true
 			}
@@ -253,7 +253,7 @@ hit_direct :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		}
 		if ok && (!found || h.t < best.t) {
 			best = h
-			best.node = sh.node
+			best.node, best.mat = sh.node, sh.mat
 			found = true
 		}
 	}
@@ -277,7 +277,7 @@ hit_plain :: proc(fs: ^Flat_Scene, r: Ray, t_min: f32) -> (Hit, bool) {
 		h, ok := hit_flat(sh, r, t_min)
 		if ok && (!found || h.t < best.t) {
 			best = h
-			best.node = sh.node
+			best.node, best.mat = sh.node, sh.mat
 			found = true
 		}
 	}

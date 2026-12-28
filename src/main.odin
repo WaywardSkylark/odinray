@@ -1176,7 +1176,11 @@ attach_nodes :: proc(s: ^scene.Scene, history: ^scene.History, a, b: scene.Node_
 	xf := linalg.matrix_mul(linalg.inverse(to_matrix(na.xform)), to_matrix(nb.xform))   // b's space into a's
 	from := history.at
 	before := scene.mesh_edit_begin(s, ra.mesh)
-	if !scene.mesh_attach(ma, mb^, xf) {
+	// b's faces keep the look they wear.
+	looks := make([]u32, max(len(mb.groups), 1), context.temp_allocator)
+	several := false
+	for &look, g in looks do if id := scene.face_material(nb, mb, g); id != na.material do look, several = u32(id) + 1, true
+	if !scene.mesh_attach(ma, mb^, xf, looks if several else nil) {
 		scene.mesh_destroy(&before)
 		return false
 	}

@@ -50,6 +50,12 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 			}
 		}
 	}
+	look: scene.Node
+	if (tri.pattern.kind != .None || tri.pattern_pixel) && node.material != tri.material {   // the thing as this triangle wears it
+		look = node^
+		look.material = tri.material
+		node = &look
+	}
 	poly: [MAX_POLY]Tri_Vertex
 	n := 0
 	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}

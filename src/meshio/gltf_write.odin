@@ -57,7 +57,8 @@ gltf_pad4 :: proc(out: ^[dynamic]u8, pad_byte: u8 = 0) {
 }
 
 // Write a .glb from a mesh. Each group becomes a mesh/primitive; frames become morph targets.
-write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false) -> (bytes: []u8, ok: bool, message: string) {
+// looks: each group's material, for a mesh with several (Mesh.group_look); the others are as material_color and nodes say.
+write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false, looks: []scene.Material = nil) -> (bytes: []u8, ok: bool, message: string) {
 	if len(m.faces) == 0 do return nil, false, "no faces to write"
 	for f, fi in m.frames do if len(f) != len(m.positions) do return nil, false, fmt.tprintf("animation frame %d does not match the model's points", fi + 1)
 	// Gather vertices/indices per group.
@@ -280,6 +281,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		view_count += 1
 	}
 	strong_glow := nodes != nil && max(nodes.glow.x, nodes.glow.y, nodes.glow.z) > 1
+	for l in looks do if max(l.emission.x, l.emission.y, l.emission.z) > 1 do strong_glow = true
 	has_colors := scene.mesh_has_colors(m)
 	for p, pi in parts {
 		// POSITION
@@ -412,6 +414,14 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		// Every part has a material, and says how metal it is: a reader takes what isn't said as all metal.
 		{
 			mb := strings.builder_make(context.temp_allocator)
+			nodes, node_tex, has_factor, factor := nodes, node_tex, has_factor, factor
+			own: Nodes_Bake
+			if p.group < len(looks) && scene.group_look(m, p.group) != 0 {   // a look of its own, not the thing's
+				l := looks[p.group]
+				own = {glow = l.emission, metal = l.metal, roughness = l.roughness}
+				nodes, has_factor, factor = &own, true, l.color
+				for &tex in node_tex do tex = -1
+			}
 			metal, roughness: f32 = 0, 1
 			if nodes != nil do metal, roughness = nodes.metal, nodes.roughness
 			fmt.sbprintf(&mb, "{{\"pbrMetallicRoughness\":{{\"metallicFactor\":%v,\"roughnessFactor\":%v", metal, roughness)
@@ -733,8 +743,8 @@ write_gltf_json :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil) 
 	return strings.to_string(b), true, ""
 }
 
-save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false) -> (ok: bool, message: string) {
-	bytes, wok, wmsg := write_glb(m, material_color, nodes, name_game_files)
+save_glb :: proc(path: string, m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes: ^Nodes_Bake = nil, name_game_files := false, looks: []scene.Material = nil) -> (ok: bool, message: string) {
+	bytes, wok, wmsg := write_glb(m, material_color, nodes, name_game_files, looks)
 	if !wok do return false, wmsg
 	defer delete(bytes)
 	native := meshio_native_path(path)

@@ -65,6 +65,7 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	append(&part.group_alpha_invert, ..m.group_alpha_invert[:])
 	append(&part.group_emission, ..m.group_emission[:])
 	append(&part.group_opacity, ..m.group_opacity[:])
+	append(&part.group_look, ..m.group_look[:])
 	for g in m.group_fullbright do append(&part.group_fullbright, strings.clone(g))
 	part.import_color = m.import_color
 	part.has_import_color = m.has_import_color
@@ -89,13 +90,17 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	m.corners, m.faces = corners, faces_out
 	_ = mesh_drop_unused(m)
 	m.version += 1
+	mesh_looks_trim(&part)
 	mesh_pose_refresh(m)
 	mesh_pose_refresh(&part)
 	return part, true
 }
 
 @(private)
-mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
+mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int, looks: []u32) {
+	looked := false
+	for look in looks do looked |= look != 0
+	if looked && len(dst.groups) == 0 do append(&dst.groups, strings.clone("plain"))   // its faces keep a group of their own
 	// Keep the per-group image data and the cut-out settings parallel to groups on dst first.
 	for len(dst.group_images) < len(dst.groups) do append(&dst.group_images, strings.clone(""))
 	for len(dst.group_texture_paths) < len(dst.groups) do append(&dst.group_texture_paths, strings.clone(""))
@@ -104,7 +109,7 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 	for g, gi in src.groups {
 		idx := -1
 		for d, di in dst.groups {
-			if d == g {
+			if d == g && group_look(dst^, di) == (looks[gi] if gi < len(looks) else 0) {
 				idx = di
 				break
 			}
@@ -114,7 +119,11 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 		src_glow := src.group_emission[gi] if gi < len(src.group_emission) else {}
 		if idx < 0 {
 			idx = len(dst.groups)
-			append(&dst.groups, strings.clone(g))
+			append(&dst.groups, strings.clone(group_free_name(dst^, g if g != "" || gi >= len(looks) || looks[gi] == 0 else "part")))
+			if gi < len(looks) && looks[gi] != 0 {
+				for len(dst.group_look) < idx do append(&dst.group_look, 0)
+				append(&dst.group_look, looks[gi])
+			}
 			img := ""
 			if gi < len(src.group_images) do img = src.group_images[gi]
 			texture_path := ""
@@ -161,7 +170,12 @@ mesh_attach_group :: proc(dst: ^Mesh, src: Mesh, src_groups: []int) {
 // faces, corners/UVs and groups into dst. Equal frame counts append frame by frame; a source
 // with no animation frames copies its base points into every dst frame; any other mismatch is
 // refused before anything changes. A negative determinant mirrors faces and reverses winding.
-mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
+mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4, looks: []u32 = nil) -> bool {
+	src := src
+	if len(src.groups) == 0 && len(looks) > 0 {
+		src.groups = make([dynamic]string, 1, context.temp_allocator)
+		src.groups[0] = "part"
+	}
 	if len(src.frames) > 0 && len(src.frames) != len(dst.frames) do return false
 	// Atomic: all validation is here before the first write to dst.
 	m00, m01, m02 := xf[0][0], xf[0][1], xf[0][2]
@@ -177,7 +191,7 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4) -> bool {
 	// Groups first (no failure below this point, so dst is changed only as a whole).
 	src_group_map := make([]int, len(src.groups), context.temp_allocator)
 	for &m in src_group_map do m = 0
-	mesh_attach_group(dst, src, src_group_map)
+	mesh_attach_group(dst, src, src_group_map, looks)
 	// Two meshes' baked light can't share one picture: the joined mesh goes without.
 	if dst.lightmap != src.lightmap {
 		delete(dst.lightmap)
