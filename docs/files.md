@@ -175,12 +175,13 @@ The mesh tools make a mesh of a plain shape first, as Edit shape does.
 | Faces | `extrude [LENGTH]`, `inset`, `flip`, `delete`, `smooth`, `flat`, `subdivide`, `duplicate`, `separate NAME` |
 | Edges | `bevel [WIDTH]`, `split`, `loopcut`, `dissolve`, `fill`, `bridge`, `extend [LENGTH]` |
 | Points | `merge`, `connect` |
-| The whole thing | `weld THING`, `quads THING`, `triangles THING`, `mirror THING` (across its own X), `round THING`, `unwrap THING` |
+| The whole thing | `weld THING`, `quads THING`, `triangles THING`, `mirror THING` (across its own X), `round THING`, `unwrap THING`, `simplify THING SHARE` (0.5 leaves half the triangles) |
 
 | Finish | |
 |---|---|
 | `fix THING` | every safe repair, as Fix all; says how many faults it took out and how many are left |
 | `optimize THING` | splits parts that are too big for the game when they are written |
+| `far THING` | its `.md3` gets two far versions beside it, as [the Far versions switch](models.md#far-versions) does |
 | `export THING FILE [anyway]` | `.md3` with its pictures beside it, `.glb` or `.obj`, as File > Export writes them. A faulty model isn't written unless you say `anyway` |
 
 The names in an `.md3` begin at the folder `models`, when its path has one: `mypack/models/props/crate.md3` looks for

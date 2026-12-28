@@ -341,17 +341,12 @@ pakdin_put_model :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
 		over := make([dynamic]string, context.temp_allocator)
 		#reverse for f in files do if package_has(own, f.name) do append(&over, f.name)
 		for f in files do append(&inputs, archive.Input{name = f.name, data = f.data})
-		warning := why
+		note := fmt.tprintf(" %s.", why) if why != "" else ""
 		if why = pakview.add_files(st, own, inputs[:]); why == "" {
-			if warning != "" {
-				pakview.report(v, warning)
-				v.again = true
-				return fmt.tprintf("Added %s.md3. %s", stem, warning)
-			}
 			v.again = true
-			if len(over) == 0 do return fmt.tprintf("In %s as %s.md3. Save it in the Pakdin window.", own.label, stem)
-			said := fmt.tprintf("Replaced in %s: %s. Undo there brings it back.", own.label, strings.join(over[:], ", ", context.temp_allocator))
-			pakview.report(v, said)
+			said := fmt.tprintf("In %s as %s.md3. Save it in the Pakdin window.%s", own.label, stem, note)
+			if len(over) > 0 do said = fmt.tprintf("Replaced in %s: %s. Undo there brings it back.%s", own.label, strings.join(over[:], ", ", context.temp_allocator), note)
+			if len(over) > 0 || note != "" do pakview.report(v, said)
 			return said
 		}
 	}

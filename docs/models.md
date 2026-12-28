@@ -156,6 +156,18 @@ Select a model and choose **Rig**.
 
 Quake III refuses a model with 1,000 points or 2,000 triangles in one part. OdinRay warns you before the export: press **Optimize** and the file gets those parts split into pieces the game takes. It looks the same, and your model in the scene does not change.
 
+### Far versions
+
+A model that is small on the screen needs fewer triangles. Turn on **Far versions** in the **Check** box and an exported
+Quake III model or player gets two more files: `NAME_1.md3` with half the triangles and `NAME_2.md3` with a quarter
+(`lower_1.md3` and so on for a player). The game picks one by size. The button beside the switch shows each of them in the
+view; your model in the scene does not change.
+
+The outline may differ by 1 % for the first and 3 % for the second. A model that would lose more keeps more triangles,
+and the export says so. Picture seams, sharp edges between flat faces and the borders between looks keep their lines.
+A player's moves are kept, but its outline is measured only in the first one. Leave the switch off for a later export and the
+old `_1` and `_2` stay where they are: delete them, or the game shows the old model from afar.
+
 ## Checking a model
 
 **Check**, in Shape, lists what is wrong with a model. **Fix** repairs one fault, **Fix all** all of them,

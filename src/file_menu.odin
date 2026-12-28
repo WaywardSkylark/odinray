@@ -232,5 +232,5 @@ model_files :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh, stem: strin
 	}
 	looks := export_looks(s, n, m)
 	ref, is_mesh := mesh_ref_of(n)
-	return quake3.build_model(quake3.model_to_export(mesh, looks, scene.node_world_xform(s, n).scale), looks, stem, !is_mesh || check_optimized(ref.mesh), model_game(s.level.game))
+	return quake3.build_model(quake3.model_to_export(mesh, looks, scene.node_world_xform(s, n).scale), looks, stem, !is_mesh || check_optimized(ref.mesh), model_game(s.level.game), is_mesh && check_far(ref.mesh))
 }

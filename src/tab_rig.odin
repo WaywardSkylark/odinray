@@ -329,8 +329,9 @@ rig_export_player :: proc(s: ^scene.Scene, n: ^scene.Node, m: scene.Mesh) -> str
 	optimize := check_optimized(ref.mesh)
 	if why := pakdin_let_go(path); why != "" do return fmt.bprintf(rig_player_status_buf[:], "Not written: %s", why)
 	defer pakdin_take_back()
-	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front, optimize, quake3.target(model_game(s.level.game)).limits)
+	_, ok, why := quake3.export_player(m, color, name, filepath.dir(path), rig_player_height, rig_player_front, optimize, quake3.target(model_game(s.level.game)).limits, check_far(ref.mesh))
 	if !ok do return fmt.bprintf(rig_player_status_buf[:], "%s", why)
+	if why != "" do return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3: %s", name, why)
 	return fmt.bprintf(rig_player_status_buf[:], "Wrote %s.pk3", name)
 }
 

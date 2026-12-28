@@ -12,6 +12,7 @@
 package quake
 
 import "core:fmt"
+import "core:math"
 import "core:math/linalg"
 import "core:os"
 import "core:strings"
@@ -360,7 +361,18 @@ write_md3 :: proc(m: scene.Mesh, name: string, fit := MD3_Fit.Format, limits := 
 				b := md3_to_quake(frame_pos[f][part.keys[t[1]].vertex])
 				c := md3_to_quake(frame_pos[f][part.keys[t[2]].vertex])
 				n := linalg.cross(c - a, b - a)   // the triangle is clockwise, so this looks out
-				for i in t do normals[i] += n
+				l := linalg.length(n)
+				if l == 0 do continue
+				n /= l
+				// Weighed by its angle at the point: how a surface is cut into triangles, and how big
+				// its neighbours are, says nothing about which way it faces.
+				angle :: proc(at, b, c: [3]f32) -> f32 {
+					u, v := b - at, c - at
+					return math.atan2(linalg.length(linalg.cross(u, v)), linalg.dot(u, v))
+				}
+				normals[t[0]] += n * angle(a, b, c)
+				normals[t[1]] += n * angle(b, c, a)
+				normals[t[2]] += n * angle(c, a, b)
 			}
 			for i, j in part.points {
 				q := md3_to_quake(frame_pos[f][part.keys[i].vertex])
