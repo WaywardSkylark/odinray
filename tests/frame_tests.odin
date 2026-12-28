@@ -70,6 +70,17 @@ frame_tool_column_shelf_and_tray_act :: proc(t: ^testing.T) {
 	testing.expectf(t, s.materials[mat].metal == 1, "the Chrome stamp makes it metal, got %v", s.materials[mat].metal)
 	testing.expectf(t, h.at == at + 1, "a stamp is one undo step, at %d", h.at)
 
+	// With the look of some faces open, a stamp changes that look, not the model's own.
+	box := scene.add_node(&s, "Box of two looks", scene.Node_Kind(scene.Shape(scene.Mesh_Ref{scene.add_mesh(&s, scene.mesh_box({1, 1, 1}))})), {4, 1, 0}, mat)
+	spot := scene.add_material(&s, scene.Material{color = {0, 1, 0}, roughness = 0.5})
+	scene.look_faces_step(&s, &h, box, {0}, spot)
+	was := s.materials[mat]
+	app.shelf_look = {what = .Material, node = box, material = spot, group = -1}
+	frame_click(&c, &s, &h, box, ball.x+ball.w/2, ball.y+ball.h/2)
+	testing.expect(t, s.materials[spot].metal == 1 && s.materials[mat] == was, "a stamp colours the look that is open")
+	app.shelf_look = {}
+	scene.find_node(&s, box).hidden = true   // the rest counts rows
+
 	// In Add, a shape stamp adds a new thing and selects it.
 	app.panel_tab = panellayout.TAB_ADD
 	count := len(s.nodes)

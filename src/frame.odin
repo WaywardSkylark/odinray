@@ -649,7 +649,7 @@ draw_tray :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 					chosen := abs(paint_color.x - col.x) < 0.002 && abs(paint_color.y - col.y) < 0.002 && abs(paint_color.z - col.z) < 0.002
 					if ui.colour_block(c, ID_SWATCH + i, sr, ui.PRESET_SRGB[i], chosen) do paint_color = col
 				}
-			} else if n != nil && int(n.material) < len(s.materials) {
+			} else if n := look_node(s, selected); n != nil && int(n.material) < len(s.materials) {   // the look the page shows
 				for p, i in TRAY_PRESETS {
 					m := MATERIAL_PRESETS[p.preset]
 					sr := panellayout.material_rect(c.w, c.h, i)
