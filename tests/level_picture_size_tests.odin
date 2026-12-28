@@ -19,13 +19,13 @@ import "src:texture"
 
 @(test)
 pictures_get_the_sides_each_game_takes :: proc(t: ^testing.T) {
-	Case :: struct { from: [2]int, want: [6][2]int }   // Quake, Quake II, Quake III, OpenArena, UT99, UT2004
+	Case :: struct { from: [2]int, want: [7][2]int }   // Quake, Quake II, Quake III, OpenArena, UT99, UT2004, Boxer
 	for c in ([]Case{
-		{{256, 256}, {{256, 256}, {256, 256}, {256, 256}, {256, 256}, {256, 256}, {256, 256}}},
-		{{2048, 512}, {{256, 256}, {256, 256}, {1024, 512}, {1024, 512}, {256, 256}, {1024, 512}}},
-		{{100, 200}, {{96, 192}, {96, 192}, {64, 128}, {64, 128}, {64, 128}, {64, 128}}},
-		{{255, 65}, {{240, 64}, {240, 64}, {128, 64}, {128, 64}, {128, 64}, {128, 64}}},
-		{{16, 0}, {{64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}}},
+		{{256, 256}, {{256, 256}, {256, 256}, {256, 256}, {256, 256}, {256, 256}, {256, 256}, {256, 256}}},
+		{{2048, 512}, {{256, 256}, {256, 256}, {1024, 512}, {1024, 512}, {256, 256}, {1024, 512}, {2048, 512}}},
+		{{100, 200}, {{96, 192}, {96, 192}, {64, 128}, {64, 128}, {64, 128}, {64, 128}, {64, 128}}},
+		{{255, 65}, {{240, 64}, {240, 64}, {128, 64}, {128, 64}, {128, 64}, {128, 64}, {128, 64}}},
+		{{16, 0}, {{64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}, {64, 64}}},
 	}) {
 		for g, i in app.GAME_TEXTURES do testing.expectf(t, levels.picture_tile_size(c.from.x, c.from.y, g.tiles, 2) == c.want[i], "%v in %s: %v", c.from, g.name, levels.picture_tile_size(c.from.x, c.from.y, g.tiles, 2))
 	}
@@ -45,7 +45,7 @@ quarters :: proc(name: string, w, h: int) -> u32 {
 quake_pictures_are_as_fine_as_their_scale_allows :: proc(t: ^testing.T) {
 	for want in ([][2]f32{{0.25, 64}, {0.5, 64}, {0.8, 96}, {1, 128}, {1.5, 192}, {2, 256}, {4, 256}}) {
 		for g, i in app.GAME_TEXTURES {
-			side := int(want[1]) if i == app.GAME_Q1 || i == app.GAME_Q2 else g.tiles.max
+			side := int(want[1]) if i == app.GAME_Q1 || i == app.GAME_Q2 else min(1024, g.tiles.max)
 			testing.expectf(t, levels.picture_tile_size(1024, 1024, g.tiles, want[0]) == {side, side}, "%s at scale %v: %v", g.name, want[0], levels.picture_tile_size(1024, 1024, g.tiles, want[0]))
 		}
 	}
