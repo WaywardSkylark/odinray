@@ -231,7 +231,16 @@ gltf_smooth_flags_survive_import_export_import :: proc(t: ^testing.T) {
 	smooth_count := 0
 	for f in back.faces do if f.smooth do smooth_count += 1
 	testing.expectf(t, smooth_count == 10 && len(back.faces) == 12, "mixed smooth flags kept: %d of %d smooth", smooth_count, len(back.faces))
-	testing.expectf(t, len(back.positions) > 8, "smooth and flat faces use split vertices: %d points", len(back.positions))
+	testing.expectf(t, len(back.positions) == 8, "the box keeps its points, got %d", len(back.positions))
+	// In the file smooth and flat faces have vertices of their own: a reader that doesn't know _POINT sees them.
+	plain := strings.clone(string(first), context.temp_allocator)
+	at := strings.index(plain, "\"_POINT\"")
+	if testing.expect(t, at > 0, "the file names each vertex's point") {
+		copy((transmute([]u8)plain)[at:], "\"_OTHER\"")
+		split, sok2, _ := meshio.read_gltf_bytes(transmute([]u8)plain, "")
+		defer scene.mesh_destroy(&split)
+		testing.expectf(t, sok2 && len(split.positions) > 8, "smooth and flat faces use split vertices: %d", len(split.positions))
+	}
 
 	second, sok, smessage := meshio.write_glb(back)
 	defer delete(second)
