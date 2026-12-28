@@ -36,8 +36,8 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string, game := Game.Qua
 		data: []u8
 		if i < len(lvl.materials) {
 			m := lvl.materials[i]
-			if levels.patterned(m) {
-				data = build_material_tga(m, target(game).tiles)
+			if game == .Boxer && m.transmission > 0 || levels.patterned(m) {
+				data = build_material_tga(m, target(game).tiles, game == .Boxer)
 			} else {
 				data = build_solid_tga(m.color)
 			}
@@ -48,7 +48,7 @@ write_level_assets :: proc(lvl: ^levels.Level, out_dir: string, game := Game.Qua
 		delete(data)
 		if !written do return false, fmt.aprintf("could not write %s", path)
 	}
-	shader := build_shader(lvl)
+	shader := build_shader(lvl, game)
 	shader_path, spe := filepath.join({out_dir, shader_file_name(dir)}, context.temp_allocator)
 	if spe != .None {
 		delete(shader)

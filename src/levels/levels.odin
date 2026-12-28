@@ -18,6 +18,7 @@ TERRAIN_BASE :: f32(-1)          // scene units below the terrain's zero height
 Material :: struct {
 	color:        scene.Vec3,
 	pattern:      scene.Pattern,
+	roughness:    f32,
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials
 	graph:        scene.Graph,   // its nodes, when it has any; colour and metal are then their averages
@@ -107,6 +108,7 @@ Skipped_Counts :: struct {
 }
 
 Describe_Options :: struct {
+	keep_roughness: bool,   // affects whether surfaces can share a game material
 	max_terrain_cells: int,   // 0 uses DEFAULT_MAX_TERRAIN_CELLS
 }
 
@@ -540,7 +542,7 @@ describe_scene :: proc(s: ^scene.Scene, options := Describe_Options{}) -> Level 
 	l.sky.image = strings.clone(s.sky.image)
 	glows := make([]scene.Vec3, len(s.materials), context.temp_allocator)
 	for &m, i in s.materials {
-		append(&l.materials, Material{color = m.color, pattern = m.pattern, transmission = m.transmission, metal = m.metal, graph = m.graph})
+		append(&l.materials, Material{color = m.color, pattern = m.pattern, roughness = m.roughness if options.keep_roughness else 0, transmission = m.transmission, metal = m.metal, graph = m.graph})
 		glows[i] = m.emission
 		if m.graph.count > 0 do glows[i] = graph_average(&l.materials[i], m)
 		l.materials[i].glows = max(glows[i].x, glows[i].y, glows[i].z) > 1e-5

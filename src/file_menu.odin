@@ -121,7 +121,12 @@ export_look :: proc(s: ^scene.Scene, n: ^scene.Node) -> levels.Material {
 material_export :: proc(s: ^scene.Scene, id: scene.Material_ID) -> levels.Material {
 	if int(id) >= len(s.materials) do return {color = {1, 1, 1}}
 	m := s.materials[id]
-	return {color = m.color, pattern = m.pattern, graph = m.graph}
+	look := levels.Material{color = m.color, pattern = m.pattern, graph = m.graph}
+	if s.level.game == GAME_BOXER {
+		look.metal, look.roughness, look.transmission = m.metal, m.roughness, m.transmission
+		look.glows = m.emission != {}
+	}
+	return look
 }
 
 // The same for each group of its mesh. Temp memory.

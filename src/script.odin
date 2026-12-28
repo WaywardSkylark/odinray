@@ -84,7 +84,15 @@ script_write :: proc(sc: ^Script) -> (message: string, ok: bool) {
 		case ".md3":
 			dir := filepath.dir(e.path)
 			for f in e.files {
-				path, _ := filepath.join({dir, filepath.base(f.name)}, context.temp_allocator)
+				folder := dir
+				if strings.has_prefix(f.name, "scripts/") {
+					// The script belongs under the same game root as models/.
+					plain, _ := strings.replace_all(e.path, "\\", "/", context.temp_allocator)
+					if at := strings.last_index(fmt.tprintf("/%s", plain), "/models/"); at >= 0 do folder = plain[:at]
+					folder, _ = filepath.join({folder, "scripts"}, context.temp_allocator)
+					if os.make_directory_all(folder) != nil && !os.is_dir(folder) do return fmt.tprintf("could not make %s", folder), false
+				}
+				path, _ := filepath.join({folder, filepath.base(f.name)}, context.temp_allocator)
 				if savefile.write(path, f.data) != nil do return fmt.tprintf("could not write %s", path), false
 			}
 		case ".glb":

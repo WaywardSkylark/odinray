@@ -87,7 +87,13 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 			if tex, ok, why = texture.load_mesh_group(&m, g); !ok do return nil, false, fmt.tprintf("the picture of %s can't be read: %s", m.groups[g], why)
 		}
 		skin := Skin{tex, looks[min(g, len(looks) - 1)]}
-		if tex != nil do skin.look = {color = skin.look.color}
+		if tex != nil {
+			if game == .Boxer {
+				skin.look.pattern, skin.look.graph = {}, {}
+			} else {
+				skin.look = {color = skin.look.color}
+			}
+		}
 		at, had := slice.linear_search(pictures[:], skin)
 		if !had {
 			at = len(pictures)
@@ -100,15 +106,25 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	}
 	m.group_images = make([dynamic]string, len(used), context.temp_allocator)
 	for at, g in files {
-		m.group_images[g] = original[g] if original[g] != "" else name(stem, at, len(pictures))
+		image := name(stem, at, len(pictures))
+		m.group_images[g] = original[g] if original[g] != "" else image
+		if game == .Boxer && original[g] == "" do m.group_images[g] = image[:len(image) - 4]
 	}
 	bytes: []u8
 	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format, target(game).limits)
 	if !ok do return nil, false, message
+	script := strings.builder_make(context.temp_allocator)
 	for skin, at in pictures {
+		image := name(stem, at, len(pictures))
+		if game == .Boxer {
+			strings.write_string(&script, image[:len(image) - 4])
+			strings.write_string(&script, "\n{")
+			material_stage(&script, image, skin.look)
+			strings.write_string(&script, "}\n\n")
+		}
 		data: []u8
 		tex, look := skin.tex, skin.look
-		if tex == nil do data = build_material_tga(look, target(game).tiles)
+		if tex == nil do data = build_material_tga(look, target(game).tiles, game == .Boxer)
 		else {
 			rgba := slice.clone(tex.pixels, context.temp_allocator)
 			if look.color != {1, 1, 1} {
@@ -116,9 +132,14 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 				for &row, k in tint do for &v, i in row do v = u8(maths.to_srgb8(texture.srgb_to_linear(f32(i) / 255) * look.color[k]))
 				for i := 0; i < len(rgba); i += 4 do for k in 0 ..< 3 do rgba[i + k] = tint[k][rgba[i + k]]
 			}
+			if game == .Boxer && look.transmission > 0 do glass_alpha(rgba, look.transmission)
 			data = picture_tga(rgba, tex.width, tex.height)
 		}
-		append(&entries, Zip_Entry{strings.clone(name(stem, at, len(pictures))), data})
+		append(&entries, Zip_Entry{strings.clone(image), data})
+	}
+	if text := strings.to_string(script); text != "" {
+		key, _ := strings.replace_all(stem, "/", "_", context.temp_allocator)
+		append(&entries, Zip_Entry{fmt.aprintf("scripts/%s.shader", key), slice.clone(transmute([]u8)text)})
 	}
 	append(&entries, Zip_Entry{fmt.aprintf("%s.md3", stem), bytes})
 	return entries, true, strings.to_string(warnings)

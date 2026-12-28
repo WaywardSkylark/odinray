@@ -343,7 +343,7 @@ bakes_light :: proc(game: string, asked: bool) -> bool {
 // Export the scene as a level of the named game. The caller owns message when not "".
 // bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer; a UT2004 map's always are.
 export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false) -> (ok: bool, message: string) {
-	lvl := levels.describe_scene(s)
+	lvl := levels.describe_scene(s, {keep_roughness = game == game_code_for_index(GAME_BOXER)})
 	defer levels.destroy_level(&lvl)
 	baker: ^trace.Baker
 	if bakes_light(game, bake) do baker = trace.bake_prepare(s)

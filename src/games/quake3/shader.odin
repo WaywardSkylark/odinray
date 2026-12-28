@@ -78,18 +78,18 @@ METAL_ENV_TINT :: f32(0.30)
 
 // Build the level's shader script (scripts/<asset folder>.shader). Each material gets a small shader over its solid TGA, and the
 // seal's sky shader carries the sky surfaceparm, skyParms and q3map_sun sun. Caller deletes it.
-build_shader :: proc(lvl: ^levels.Level) -> string {
+build_shader :: proc(lvl: ^levels.Level, game := Game.Quake3) -> string {
 	b := strings.builder_make(context.allocator)
 	dir := levels.asset_dir(lvl)
 	material_count := max(len(lvl.materials), 1)
 	for i in 0 ..< material_count {
 		if i < len(lvl.materials) && lvl.materials[i].transmission > 0 {
-			write_glass_shader(&b, dir, i, lvl.materials[i])
+			write_glass_shader(&b, dir, i, lvl.materials[i], game)
 			continue
 		}
 		m: levels.Material
 		if i < len(lvl.materials) do m = lvl.materials[i]
-		write_base_material_shader(&b, dir, i, m)
+		write_base_material_shader(&b, dir, i, m, game)
 	}
 	seen_variants := make(map[[2]int]bool)
 	defer delete(seen_variants)
@@ -101,7 +101,7 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		seen_variants[key] = true
 		m: levels.Material
 		if material >= 0 && material < len(lvl.materials) do m = lvl.materials[material]
-		write_surface_variant_shader(&b, dir, material, solid.surface, m)
+		write_surface_variant_shader(&b, dir, material, solid.surface, m, game)
 	}
 	for curve in lvl.curves {
 		key, ok := q3_surface_variant_key(curve.material, curve.surface)
@@ -109,13 +109,13 @@ build_shader :: proc(lvl: ^levels.Level) -> string {
 		seen_variants[key] = true
 		m: levels.Material
 		if curve.material >= 0 && curve.material < len(lvl.materials) do m = lvl.materials[curve.material]
-		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m)
+		write_surface_variant_shader(&b, dir, curve.material, curve.surface, m, game)
 	}
 	for &p in lvl.props do for material in levels.prop_materials(lvl, &p) {
 		key, ok := q3_surface_variant_key(material, p.surface)
 		if !ok || key in seen_variants do continue
 		seen_variants[key] = true
-		if material < len(lvl.materials) do write_surface_variant_shader(&b, dir, material, p.surface, lvl.materials[material])
+		if material < len(lvl.materials) do write_surface_variant_shader(&b, dir, material, p.surface, lvl.materials[material], game)
 	}
 	strings.write_string(&b, sky_shader_name(dir))
 	strings.write_string(&b, "\n{\n")
@@ -180,16 +180,21 @@ drawn_image_name :: proc(dir: string, index: int, m: levels.Material) -> string 
 }
 
 @(private)
-write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
+write_base_material_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material, game: Game) {
 	strings.write_string(b, material_shader_name(dir, index))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
-	write_base_material_stages(b, dir, index, m)
+	write_base_material_stages(b, dir, index, m, game)
 	strings.write_string(b, "}\n\n")
 }
 
 @(private)
-write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
+write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material, game: Game) {
+	if game == .Boxer {
+		material_stage(b, drawn_image_name(dir, index, m), m)
+		strings.write_string(b, "\t{\n\t\tmap $lightmap\n\t\tblendFunc filter\n\t\trgbGen identity\n\t}\n")
+		return
+	}
 	strings.write_string(b, "\n\t{\n\t\tmap $lightmap\n\t\trgbGen identity\n\t}\n\t{\n\t\tmap ")
 	strings.write_string(b, drawn_image_name(dir, index, m))
 	strings.write_string(b, "\n\t\tblendFunc GL_DST_COLOR GL_ZERO\n\t\trgbGen identity\n\t}\n")
@@ -212,17 +217,17 @@ write_base_material_stages :: proc(b: ^strings.Builder, dir: string, index: int,
 }
 
 @(private)
-write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: int, surface: scene.Game_Surface, m: levels.Material) {
+write_surface_variant_shader :: proc(b: ^strings.Builder, dir: string, index: int, surface: scene.Game_Surface, m: levels.Material, game: Game) {
 	strings.write_string(b, q3_material_surface_shader_name(dir, index, surface))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
 	switch surface {
 	case .No_Collision:
 		strings.write_string(b, "\n\tsurfaceparm nonsolid")
-		write_base_material_stages(b, dir, index, m)
+		write_base_material_stages(b, dir, index, m, game)
 	case .Slick:
 		strings.write_string(b, "\n\tsurfaceparm slick")
-		write_base_material_stages(b, dir, index, m)
+		write_base_material_stages(b, dir, index, m, game)
 	case .Water:
 		strings.write_string(b, "\n\tqer_trans 0.5")
 		strings.write_string(b, "\n\tsurfaceparm water")
@@ -248,16 +253,44 @@ q3_glass_opacity :: proc(transmission: f32) -> f32 {
 // Glass: the material's colour blended over what is behind, both sides drawn, lit by nothing
 // (so it has no lightmap) and marked translucent so q3map2 lets light through it.
 @(private)
-write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material) {
+write_glass_shader :: proc(b: ^strings.Builder, dir: string, index: int, m: levels.Material, game: Game) {
 	alpha := q3_glass_opacity(m.transmission)
 	strings.write_string(b, material_shader_name(dir, index))
 	strings.write_string(b, "\n{\n\tqer_editorimage ")
 	strings.write_string(b, material_image_name(dir, index))
 	strings.write_string(b, "\n\tqer_trans ")
 	quake.wfloat(b, alpha)
+	if game == .Boxer {
+		strings.write_string(b, "\n\tsurfaceparm trans\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tcull none")
+		material_stage(b, material_image_name(dir, index), m)
+		strings.write_string(b, "}\n\n")
+		return
+	}
 	strings.write_string(b, "\n\tsurfaceparm trans\n\tsurfaceparm nolightmap\n\tsurfaceparm nomarks\n\tcull none\n\t{\n\t\tmap ")
 	strings.write_string(b, drawn_image_name(dir, index, m))
 	strings.write_string(b, "\n\t\tblendFunc blend\n\t\trgbGen identity\n\t\talphaGen const ")
 	quake.wfloat(b, alpha)
 	strings.write_string(b, "\n\t}\n}\n\n")
+}
+
+// A colour stage comes first so the renderer can apply the room reflection
+// before a wall's lightmap. Imported shader references bypass this writer.
+@(private)
+material_stage :: proc(b: ^strings.Builder, image: string, m: levels.Material) {
+	kind := "paint"
+	if m.transmission > 0 do kind = "glass"
+	else if m.glows do kind = "glow"
+	else if m.metal > 0 do kind = "metal"
+	fmt.sbprintf(b, "\n\tq3map_material %s ", kind)
+	quake.wfloat(b, clamp(m.roughness, 0, 1))
+	strings.write_string(b, "\n\t{\n\t\tmap ")
+	strings.write_string(b, image)
+	if m.transmission > 0 do strings.write_string(b, "\n\t\tblendFunc blend")
+	strings.write_string(b, "\n\t\trgbGen identity\n\t}\n")
+}
+
+@(private)
+glass_alpha :: proc(pixels: []u8, transmission: f32) {
+	opacity := q3_glass_opacity(transmission)
+	for i := 3; i < len(pixels); i += 4 do pixels[i] = u8(math.round(f32(pixels[i]) * opacity))
 }

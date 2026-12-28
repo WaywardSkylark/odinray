@@ -340,7 +340,7 @@ export_job_start :: proc(job: ^Export_Job, s: ^scene.Scene, game, out_path, game
 	delete(job.game_dir)
 	delete(job.marker_note)
 	job.game, job.out_path, job.game_dir, job.marker_note = "", "", "", ""
-	job.lvl = levels.describe_scene(s)
+	job.lvl = levels.describe_scene(s, {keep_roughness = game == game_code_for_index(GAME_BOXER)})
 	job.has_lvl = true
 	job.game = strings.clone(game)
 	job.out_path = strings.clone(out_path)
