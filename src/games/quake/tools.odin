@@ -302,6 +302,9 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 		args := make([dynamic]string, context.temp_allocator)
 		append(&args, ..common[:])
 		append(&args, step.flag)
+		// The BSP stage records each surface's sample spacing. The light stage
+		// uses that record in preference to its own default.
+		if page_side > 0 && k != 1 do append(&args, "-samplesize", "4")
 		if k == 0 do append(&args, "-keeplights")
 		if k == 0 && model_lightmaps do append(&args, "-meta")   // else misc_models get light only at their corners
 		if k == 2 {
@@ -312,7 +315,7 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 			append(&args, "-pointscale", "1.05")
 			// Else evenly lit surfaces share one texel, whichever way they face, and it can hold the light of one only.
 			if bake do append(&args, "-nocollapse")
-			if page_side > 0 do append(&args, "-external", "-lightmapsize", fmt.tprintf("%d", page_side), "-samplesize", "4")
+			if page_side > 0 do append(&args, "-external", "-lightmapsize", fmt.tprintf("%d", page_side))
 		}
 		append(&args, step.target)
 		if tool_ok, tool_msg := run_tool(q3map2, "q3map2", args[:], root); !tool_ok do return nil, false, tool_msg

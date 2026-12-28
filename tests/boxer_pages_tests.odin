@@ -97,18 +97,29 @@ boxer_bake_and_missing_page :: proc(t: ^testing.T) {
 	if !testing.expect(t, len(tga)==18+3*1024*1024) do return
 	// The first vertex of a lightmapped face must land on the red page, with bottom-up BGR rows.
 	checked := 0
+	dense := false
 	for i in 0..<lumps[13].length/104 {
 		at := lumps[13].offset+i*104
 		shader := lumps[1].offset+int(quake.read_le32(data, at))*72
 		if !strings.contains(string(data[shader:][:64]), "_p0") do continue
 		v := lumps[10].offset+int(quake.read_le32(data, at+12))*44
+		// A large empty page can still carry the old 16-unit spacing.
+		// On these axis-aligned walls the longest edge should have one
+		// light sample every four map units.
+		for j in 1..<int(quake.read_le32(data, at+16)) {
+			w := v + j*44
+			span, pixels := f32(0), f32(0)
+			for k in 0..<3 do span = max(span, abs(quake.read_f32(data, v+4*k)-quake.read_f32(data, w+4*k)))
+			for k in 0..<2 do pixels = max(pixels, 1024*abs(quake.read_f32(data, v+20+4*k)-quake.read_f32(data, w+20+4*k)))
+			if span >= 32 && abs(span - pixels*4) < 0.5 do dense = true
+		}
 		x := clamp(int(quake.read_f32(data, v+20)*1024), 0, 1023)
 		y := clamp(int(quake.read_f32(data, v+24)*1024), 0, 1023)
 		k := 18+((1023-y)*1024+x)*3
 		testing.expect(t, tga[k]==0 && tga[k+1]==0 && tga[k+2]==255)
 		checked += 1
 	}
-	testing.expect(t, checked > 0)
+	testing.expect(t, checked > 0 && dense)
 	// Game! uses loose files. A page variant must still show the wall picture.
 	preview :: proc(t: ^testing.T, data: []u8, dir: string, packages: []string) {
 		imported, loaded, reason := quake3.read_bsp_level(data, dir, packages)
