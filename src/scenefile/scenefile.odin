@@ -1861,7 +1861,10 @@ read_property :: proc(r: ^Reader, s: ^scene.Scene, current: int) -> bool {
 		}
 		at := -1
 		for g, i in m.groups do if g == group && at < 0 do at = i
-		if m.stand_in do return true   // the model's file can't be read just now
+		if at < 0 && m.stand_in {   // the model can't be read just now: keep the line's words for the next save
+			at = len(m.groups)
+			append(&m.groups, strings.clone(group))
+		}
 		if at < 0 {
 			fail(r, fmt.tprintf("the model has no group \"%s\"", group))
 			return false

@@ -150,8 +150,9 @@ flatten_plain :: proc(s: ^scene.Scene) -> [dynamic]Flat_Shape {
 		for id in scene.node_looks(s, &n) {
 			look.material = id
 			sh, ok := flat_shape_x(look, x, s)
+			if !ok do continue   // its mesh may be missing
 			if ref, is_mesh := scene.mesh_of(&n); is_mesh && len(scene.find_mesh(s, ref).group_look) > 0 do sh.part = {true, n.material, id}
-			if ok do append(&out, sh)
+			append(&out, sh)
 		}
 	}
 	return out

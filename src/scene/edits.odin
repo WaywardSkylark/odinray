@@ -916,6 +916,9 @@ without_removed :: proc(s: ^Scene) -> Scene {
 	for &n in out.nodes {
 		if int(n.material) < len(used) do used[n.material] = true
 		for id in node_looks(&out, &n) do if int(id) < len(used) do used[id] = true
+		if ref, is_mesh := mesh_of(&n); is_mesh {
+			if m := find_mesh(&out, ref); m != nil && mesh_waits(m) do for look in m.group_look do if look != 0 && int(look - 1) < len(used) do used[look - 1] = true
+		}
 	}
 	for m, i in s.materials {
 		if m.gone && !used[i] do continue

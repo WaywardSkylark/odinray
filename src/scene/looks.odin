@@ -44,9 +44,12 @@ node_looks :: proc(s: ^Scene, n: ^Node) -> []Material_ID {
 	return out[:]
 }
 
-// Whether a look is the thing's own, or on some of its faces.
+// Whether a look is the thing's own, or on some of its faces, those of a model that can't be read too.
 node_wears :: proc(s: ^Scene, n: ^Node, id: Material_ID) -> bool {
 	if n.material == id do return true
+	if ref, is_mesh := mesh_of(n); is_mesh {
+		if m := find_mesh(s, ref); m != nil && mesh_waits(m) do for look in m.group_look do if look == u32(id) + 1 do return true
+	}
 	for look in node_looks(s, n) do if look == id do return true
 	return false
 }
@@ -159,9 +162,15 @@ look_swap_step :: proc(s: ^Scene, h: ^History, n: ^Node, old, new: Material_ID) 
 	mesh_edit_commit(s, h, ref, before)
 }
 
+// Whether a mesh is still the box in place of a model that can't be read. The looks it holds are the
+// model's: no face wears them, and they are written again.
+mesh_waits :: proc(m: ^Mesh) -> bool {
+	return m.stand_in && m.version == m.saved
+}
+
 // Forget the looks of groups no face is in any more.
 mesh_looks_trim :: proc(m: ^Mesh) {
-	if len(m.group_look) == 0 do return
+	if len(m.group_look) == 0 || mesh_waits(m) do return
 	used := make([]bool, len(m.group_look), context.temp_allocator)
 	for f in m.faces do if int(f.group) < len(used) do used[f.group] = true
 	for &look, g in m.group_look do if !used[g] do look = 0

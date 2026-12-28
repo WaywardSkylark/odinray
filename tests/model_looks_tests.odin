@@ -4,6 +4,7 @@ package tests
 
 import "core:fmt"
 import "core:os"
+import "core:slice"
 import "core:strings"
 import "core:sync"
 import "core:testing"
@@ -15,6 +16,7 @@ import "src:panellayout"
 import "src:raster"
 import "src:scene"
 import "src:scenefile"
+import "src:texture"
 import "src:trace"
 import "src:ui"
 
@@ -260,4 +262,73 @@ the_edit_panel_gives_picked_faces_a_look :: proc(t: ^testing.T) {
 	n, _ = thing(&r.s, "A")
 	shown := app.look_node(&r.s, n.id)
 	testing.expect(t, int(shown.material) == materials && n.material != shown.material, "which works on that look, not on the thing's own")
+}
+
+@(test)
+a_thing_whose_mesh_is_missing_is_not_traced :: proc(t: ^testing.T) {
+	s := scene.default_scene()
+	defer scene.destroy(&s)
+	for &n in s.nodes do n.hidden = true
+	scene.add_node(&s, "Lost", scene.Shape(scene.Mesh_Ref{mesh = 99}), {}, 0)
+	_, hit := trace.hit_scene(&s, {origin = {0, 5, 0}, dir = {0, -1, 0}})
+	testing.expect(t, !hit, "there is nothing to hit")
+}
+
+// Opened while the model can't be read, a scene keeps the model's looks: saved again, it says the same.
+@(test)
+looks_outlast_a_model_that_cannot_be_read :: proc(t: ^testing.T) {
+	r: Run
+	defer run_end(&r)
+	if !run(t, &r, BOX) do return
+	path := test_temp_path(t, "looks.odinray")
+	if !testing.expect(t, meshio.save_scene_meshes(&r.s, path), "the mesh is saved") do return
+	whole := scenefile.write(&r.s)
+	defer delete(whole)
+	_, m := thing(&r.s, "A")
+	MODEL :: texture.GAME_FILE + "nogame,models/a.md3"
+	text, replaced := strings.replace_all(whole, m.source, MODEL, context.temp_allocator)
+	testing.expect(t, replaced, "the scene names the model")
+
+	s: scene.Scene
+	defer scene.destroy(&s)
+	ok, said := scenefile.read(text, &s)
+	defer delete(said)
+	n, box := thing(&s, "A")
+	if !testing.expect(t, ok && box != nil && box.stand_in, said) do return
+	testing.expect(t, len(scene.node_looks(&s, n)) == 1, "the box shows the thing's own look")
+
+	lines :: proc(text: string) -> []string {
+		out := make([dynamic]string, context.temp_allocator)
+		rest := text
+		for line in strings.split_lines_iterator(&rest) do if strings.has_prefix(line, "  look ") do append(&out, line)
+		return out[:]
+	}
+	again := scenefile.write(&s)
+	defer delete(again)
+	testing.expect(t, len(lines(text)) == 2 && slice.equal(lines(again), lines(text)), again)
+
+	// As the window saves it: without what was removed, the first material among it, so the numbers move.
+	green := scene.group_look(box^, len(box.groups) - 2) - 1
+	testing.expect(t, scene.node_wears(&s, n, scene.Material_ID(green)), "its materials are in use")
+	for &material, i in s.materials do if !scene.node_wears(&s, n, scene.Material_ID(i)) || u32(i) == green do material.gone = true
+	kept := scene.without_removed(&s)
+	defer scene.destroy(&kept)
+	_, kept_box := thing(&kept, "A")
+	seen: [2]bool
+	for look in kept_box.group_look do if look != 0 {
+		color := kept.materials[look - 1].color
+		seen[0] |= color == GREEN
+		seen[1] |= color == BLUE
+	}
+	testing.expect(t, seen == {true, true} && len(kept.materials) < len(s.materials), "both looks are saved under their new numbers")
+
+	// Changed by hand, the box is the scene's own: the model's looks go.
+	h: scene.History
+	defer scene.history_destroy(&h)
+	id, _ := scene.mesh_of(n)
+	before := scene.mesh_edit_begin(&s, id)
+	box.positions[0] *= 2
+	box.version += 1
+	scene.mesh_edit_commit(&s, &h, id, before)
+	testing.expect(t, len(box.group_look) == 0, "no look is left that no face wears")
 }
