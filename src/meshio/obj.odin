@@ -333,7 +333,7 @@ pin_pictures :: proc(m: ^scene.Mesh) {
 // Whether a mesh has something from a game's model file that OBJ has no place for.
 @(private)
 obj_loses :: proc(m: scene.Mesh) -> bool {
-	if len(m.frames) + len(m.tags) + len(m.frame_loops) > 0 do return true
+	if len(m.group_shaders) + len(m.frames) + len(m.tags) + len(m.frame_loops) > 0 do return true
 	for v in m.group_alpha_cutoff do if v > 0 do return true
 	for v in m.group_opacity do if v > 0 do return true
 	for v in m.group_emission do if v != {} do return true

@@ -74,7 +74,9 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	original := make([]string, len(used), context.temp_allocator)
 	for u, g in used {
 		if !u do continue
-		if game == .Boxer && g < len(m.group_shaders) && m.group_shaders[g] != "" {
+		look := looks[min(g, len(looks) - 1)]
+		shader := m.group_shaders[g] if g < len(m.group_shaders) else ""
+		if shader != "" && !look.changed_look {
 			original[g] = m.group_shaders[g]
 			if _, loaded, _ := texture.load_mesh_group(&m, g); !loaded {
 				missing_preview(&warnings, &m, g)
@@ -84,9 +86,13 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		tex: ^texture.Texture
 		if own_picture(m, g) {
 			why: string
-			if tex, ok, why = texture.load_mesh_group(&m, g); !ok do return nil, false, fmt.tprintf("the picture of %s can't be read: %s", m.groups[g], why)
+			if tex, ok, why = texture.load_mesh_group(&m, g); !ok {
+				if shader == "" do return nil, false, fmt.tprintf("the picture of %s can't be read: %s", m.groups[g], why)
+				missing_preview(&warnings, &m, g, false)
+			}
 		}
-		skin := Skin{tex, looks[min(g, len(looks) - 1)]}
+		look.changed_look = false
+		skin := Skin{tex, look}
 		if tex != nil {
 			if game == .Boxer {
 				skin.look.pattern, skin.look.graph = {}, {}
@@ -109,6 +115,10 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		image := name(stem, at, len(pictures))
 		m.group_images[g] = original[g] if original[g] != "" else image
 		if game == .Boxer && original[g] == "" do m.group_images[g] = image[:len(image) - 4]
+		if used[g] && original[g] == "" && g < len(m.group_shaders) && m.group_shaders[g] != "" {
+			if len(strings.to_string(warnings)) > 0 do strings.write_byte(&warnings, '\n')
+			fmt.sbprintf(&warnings, "Surface %s changed. Replaced shader %s with %s", m.groups[g], m.group_shaders[g], image)
+		}
 	}
 	bytes: []u8
 	bytes, ok, message = quake.write_md3(m, fmt.tprintf("%s.md3", stem), .Game if optimize else .Format, target(game).limits)
@@ -147,10 +157,10 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 
 // A missing preview does not make a referenced shader invalid in the game.
 @(private = "file")
-missing_preview :: proc(b: ^strings.Builder, m: ^scene.Mesh, g: int) {
+missing_preview :: proc(b: ^strings.Builder, m: ^scene.Mesh, g: int, keep := true) {
 	shader := m.group_shaders[g]
 	if len(strings.to_string(b^)) > 0 do strings.write_byte(b, '\n')
-	fmt.sbprintf(b, "Surface %s keeps shader %s. No preview. ", m.groups[g], shader)
+	fmt.sbprintf(b, "Surface %s %s shader %s. No preview. ", m.groups[g], "keeps" if keep else "used", shader)
 	if strings.has_prefix(m.source, texture.GAME_FILE) {
 		fmt.sbprintf(b, "Tried scripts/*.shader and %s in the game packages", m.group_texture_paths[g] if g < len(m.group_texture_paths) && m.group_texture_paths[g] != "" else shader)
 		return

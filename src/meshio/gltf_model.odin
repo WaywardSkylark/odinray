@@ -39,6 +39,15 @@ gltf_write_odinray_model :: proc(b: ^strings.Builder, m: scene.Mesh, groups: []i
 		numbers(b, glow.x, glow.y, glow.z, 1 if g < len(m.group_alpha_invert) && m.group_alpha_invert[g] else 0)
 	}
 	strings.write_string(b, "]")
+	if len(m.group_shaders) > 0 {
+		strings.write_string(b, ",\"shaders\":[")
+		for g, i in groups {
+			if i > 0 do strings.write_byte(b, ',')
+			name := m.group_shaders[g] if g >= 0 && g < len(m.group_shaders) else ""
+			fmt.sbprintf(b, "\"%s\"", gltf_json_string(name))
+		}
+		strings.write_byte(b, ']')
+	}
 	if recipe := recipe_json(m); recipe != "" do fmt.sbprintf(b, ",\"recipe\":%s", recipe)
 	strings.write_byte(b, '}')
 }
@@ -90,6 +99,12 @@ gltf_read_odinray_model :: proc(m: ^scene.Mesh, own: json.Object) {
 			append(&tag.frames, scene.Mesh_Tag_Frame{{n[0], n[1], n[2]}, {{n[3], n[4], n[5]}, {n[6], n[7], n[8]}, {n[9], n[10], n[11]}}})
 		}
 		append(&m.tags, tag)
+	}
+	if shaders, ok := gltf_field_arr(own, "shaders"); ok && len(shaders) == len(m.groups) {
+		for value in shaders {
+			name, valid := gltf_string(value)
+			append(&m.group_shaders, strings.clone(name if valid && len(name) <= 63 && !strings.contains(name, "\x00") else ""))
+		}
 	}
 	if groups, ok := gltf_field_arr(own, "groups"); ok && len(groups) == len(m.groups) {
 		for v, g in groups {

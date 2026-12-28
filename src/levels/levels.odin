@@ -18,6 +18,7 @@ TERRAIN_BASE :: f32(-1)          // scene units below the terrain's zero height
 Material :: struct {
 	color:        scene.Vec3,
 	pattern:      scene.Pattern,
+	changed_look: bool,   // an edited look supersedes an imported shader
 	roughness:    f32,
 	transmission: f32,   // how see-through: 0 solid, 1 clear glass; each game shows what it can
 	metal:        f32,   // 1 for chrome/gold and other mirror-like materials

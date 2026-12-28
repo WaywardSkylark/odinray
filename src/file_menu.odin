@@ -132,7 +132,17 @@ material_export :: proc(s: ^scene.Scene, id: scene.Material_ID) -> levels.Materi
 // The same for each group of its mesh. Temp memory.
 export_looks :: proc(s: ^scene.Scene, n: ^scene.Node, m: ^scene.Mesh) -> []levels.Material {
 	looks := make([]levels.Material, max(len(m.groups), 1), context.temp_allocator)
-	for &look, g in looks do look = material_export(s, scene.face_material(n, m, g))
+	for &look, g in looks {
+		id := scene.face_material(n, m, g)
+		look = material_export(s, id)
+		if g < len(m.group_shaders) && m.group_shaders[g] != "" && int(id) < len(s.materials) {
+			// Imported models start with a neutral tint and roughness 0.7.
+			a := s.materials[id]
+			neutral := a.color == scene.Vec3{1,1,1} || a.color == scene.Vec3{0.7,0.7,0.7}
+			look.changed_look = scene.group_look(m^, g) != 0 || !neutral || a.roughness != 0.7 || a.metal != 0 ||
+				a.transmission != 0 || a.emission != {} || a.pattern.kind != .None || a.graph.count != 0
+		}
+	}
 	return looks
 }
 
