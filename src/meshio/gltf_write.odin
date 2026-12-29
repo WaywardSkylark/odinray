@@ -70,6 +70,8 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		luvs:      [dynamic][2]f32,
 		colors:    [dynamic][4]u8,
 		normals:   [dynamic]scene.Vec3,
+		kept:      [dynamic]i32,   // the normal the model came with, or -1
+		has_kept:  bool,
 		indices:   [dynamic]u32,
 		old_vertex: [dynamic]u32,
 		image_bytes: []u8,
@@ -96,6 +98,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 			p.luvs.allocator = context.temp_allocator
 			p.colors.allocator = context.temp_allocator
 			p.normals.allocator = context.temp_allocator
+			p.kept.allocator = context.temp_allocator
 			p.indices.allocator = context.temp_allocator
 			p.old_vertex.allocator = context.temp_allocator
 			name := "mesh"
@@ -145,7 +148,10 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		color:  [4]u8,
 		nx, ny, nz: f32,
 		smooth: bool,
+		kept:   i32,
 	}
+	whole := m
+	corner_normals := scene.mesh_corner_normals(&whole)
 	vmap := make(map[V_Key]u32, context.temp_allocator)
 	seen := make([]bool, len(m.positions), context.temp_allocator)
 	split := false   // a point became several vertices
@@ -166,7 +172,9 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 						if gltf_len(nrm) < 1e-9 do nrm = fn
 					}
 				}
-				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, c.light_uv.x, c.light_uv.y, c.color, nrm.x, nrm.y, nrm.z, f.smooth}
+				kept := corner_normals[ci] if corner_normals != nil else -1
+				if kept >= 0 do nrm = scene.mesh_kept_normal(m, kept, 0)
+				vk := V_Key{gi, c.vertex, c.uv.x, c.uv.y, c.light_uv.x, c.light_uv.y, c.color, nrm.x, nrm.y, nrm.z, f.smooth, kept}
 				li, has := vmap[vk]
 				if !has {
 					li = u32(len(p.positions))
@@ -178,6 +186,8 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 					append(&p.luvs, c.light_uv)
 					append(&p.colors, c.color if c.color.a != 0 else 255)
 					append(&p.normals, nrm)
+					append(&p.kept, kept)
+					p.has_kept |= kept >= 0
 					append(&p.old_vertex, c.vertex)
 				}
 				append(&p.indices, li)
@@ -332,6 +342,15 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		}
 		bv_norm := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 		anorm := add_acc(&acc_s, &acc_count, bv_norm, len(p.normals), "VEC3", 5126, "")
+		// _KEPT: 1 where the normal is the one the model came with, not worked out from its faces.
+		akept := -1
+		if p.has_kept {
+			gltf_pad4(&bin)
+			off = len(bin)
+			for kept in p.kept do gltf_put_f32_le(&bin, 1 if kept >= 0 else 0)
+			bv_kept := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+			akept = add_acc(&acc_s, &acc_count, bv_kept, len(p.kept), "SCALAR", 5126, "")
+		}
 		// _POINT: the point each vertex was, for the reader to join a seam's again. (glTF has no whole
 		// numbers of this size for a vertex; a float counts exactly to 2^24.)
 		apoint := -1
@@ -373,7 +392,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		// Morph targets.
 		target_json: [dynamic]string
 		target_json.allocator = context.temp_allocator
-		for frame in m.frames {
+		for frame, fi in m.frames {
 			gltf_pad4(&bin)
 			off = len(bin)
 			dlo, dhi := scene.Vec3{1e30, 1e30, 1e30}, scene.Vec3{-1e30, -1e30, -1e30}
@@ -386,7 +405,19 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 			bv_t := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
 			dmm := fmt.tprintf(",\"min\":[%v,%v,%v],\"max\":[%v,%v,%v]", dlo.x, dlo.y, dlo.z, dhi.x, dhi.y, dhi.z)
 			at := add_acc(&acc_s, &acc_count, bv_t, len(p.positions), "VEC3", 5126, dmm)
-			append(&target_json, fmt.aprintf("{{\"POSITION\":%d}}", at, allocator = context.temp_allocator))
+			turned := ""
+			if p.has_kept {
+				gltf_pad4(&bin)
+				off = len(bin)
+				for kept in p.kept {
+					d: scene.Vec3
+					if kept >= 0 do d = scene.mesh_kept_normal(m, kept, fi + 1) - scene.mesh_kept_normal(m, kept, 0)
+					gltf_put_f32_le(&bin, d.x); gltf_put_f32_le(&bin, d.y); gltf_put_f32_le(&bin, d.z)
+				}
+				bv_n := add_view(&view_s, &view_count, off, len(bin) - off, 34962)
+				turned = fmt.tprintf(",\"NORMAL\":%d", add_acc(&acc_s, &acc_count, bv_n, len(p.kept), "VEC3", 5126, ""))
+			}
+			append(&target_json, fmt.aprintf("{{\"POSITION\":%d%s}}", at, turned, allocator = context.temp_allocator))
 		}
 		// Material, embedded image and alpha cutout for this group.
 		mat_idx := -1
@@ -468,6 +499,7 @@ write_glb :: proc(m: scene.Mesh, material_color: Maybe(scene.Vec3) = nil, nodes:
 		if len(m.bones) > 0 do fmt.sbprintf(&mj, ",\"JOINTS_0\":%d,\"WEIGHTS_0\":%d", ajoints, aweights)
 		if aluv >= 0 do fmt.sbprintf(&mj, ",\"TEXCOORD_1\":%d", aluv)
 		if acol >= 0 do fmt.sbprintf(&mj, ",\"COLOR_0\":%d", acol)
+		if akept >= 0 do fmt.sbprintf(&mj, ",\"_KEPT\":%d", akept)
 		if apoint >= 0 do fmt.sbprintf(&mj, ",\"_POINT\":%d", apoint)
 		fmt.sbprintf(&mj, "}},\"indices\":%d", aidx)
 		if mat_idx >= 0 do fmt.sbprintf(&mj, ",\"material\":%d", mat_idx)

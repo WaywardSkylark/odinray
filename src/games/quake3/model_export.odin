@@ -3,6 +3,7 @@
 package quake3
 
 import "core:fmt"
+import "core:math/linalg"
 import "core:path/filepath"
 import "core:slice"
 import "core:strings"
@@ -39,6 +40,11 @@ model_to_export :: proc(m: scene.Mesh, looks: []levels.Material, scale: scene.Ve
 	out.positions = sized(first, by)
 	out.frames = make([dynamic][dynamic]scene.Vec3, len(m.frames))
 	for f, i in m.frames do out.frames[i] = sized(f[:], by)
+	out.kept_normals, out.kept_triangles = {}, {}
+	if raw_data(first) == raw_data(m.positions) {   // not in a pose
+		whole := m
+		scene.mesh_take_normals(&out, &whole, linalg.matrix4_scale(by))
+	}
 	out.tags = make([dynamic]scene.Mesh_Tag, len(m.tags))
 	for tag, i in m.tags {
 		out.tags[i] = {name = tag.name, frames = slice.clone_to_dynamic(tag.frames[:])}

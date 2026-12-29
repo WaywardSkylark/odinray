@@ -59,6 +59,8 @@ mesh_separate :: proc(m: ^Mesh, faces: []int) -> (part: Mesh, ok: bool) {
 	for g in m.groups do append(&part.groups, strings.clone(g))
 	for n in m.frame_names do append(&part.frame_names, strings.clone(n))
 	append(&part.frame_loops, ..m.frame_loops[:])
+	append(&part.kept_normals, ..m.kept_normals[:])
+	append(&part.kept_triangles, ..m.kept_triangles[:])
 	for g in m.group_shaders do append(&part.group_shaders, strings.clone(g))
 	for g in m.group_images do append(&part.group_images, strings.clone(g))
 	for g in m.group_texture_paths do append(&part.group_texture_paths, strings.clone(g))
@@ -288,6 +290,7 @@ mesh_attach :: proc(dst: ^Mesh, src: Mesh, xf: Mat4, looks: []u32 = nil) -> bool
 		}
 		append(&dst.faces, Mesh_Face{first, f.count, group, f.smooth})
 	}
+	mesh_take_normals(dst, &src, xf, len(dst.faces) - len(src.faces))
 	dst.version += 1
 	mesh_pose_refresh(dst)
 	return true

@@ -242,6 +242,8 @@ Gltf_Pending :: struct {
 	has_uv:       bool,
 	luvs:         [dynamic][2]f32,   // TEXCOORD_1: where the mesh's lightmap is read (odinray's own files)
 	colors:       [dynamic][4]u8,    // COLOR_0: corner colours (Prelight), alpha dropped
+	kept:         []f32,             // _KEPT: 1 where a vertex has the normal its model came with (odinray's own files)
+	normals:      [dynamic][]f32,    // NORMAL, then what each morph target adds, when kept
 	points:       []f32,             // _POINT: the point each vertex was before a seam split it (odinray's own files)
 	smooth:       bool,   // the file gave normals: the model is meant to look curved
 	face_smooth:  [dynamic]bool,   // per triangle, from the vertex normals when present
@@ -485,6 +487,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	pending: Gltf_Pending
 	pending.positions.allocator = context.temp_allocator
 	pending.targets.allocator = context.temp_allocator
+	pending.normals.allocator = context.temp_allocator
 	pending.indices.allocator = context.temp_allocator
 	pending.uvs.allocator = context.temp_allocator
 	pending.luvs.allocator = context.temp_allocator
@@ -520,6 +523,15 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 		normals, nrok, nmsg := gltf_read_floats(ctx.root, ctx.buffers, nidx, 3)
 		if !nrok do return false, nmsg
 		if len(normals) / 3 != count do return false, "NORMAL count does not match POSITION"
+		// A model another program moved in its file has lost them: they would need turning too.
+		if tkept, has_kept := attrs["_KEPT"]; has_kept && world == 1 {
+			if kept_idx, kok := gltf_int(tkept); kok {
+				if kept, vok, _ := gltf_read_floats(ctx.root, ctx.buffers, kept_idx, 1); vok && len(kept) == count {
+					pending.kept = kept
+					append(&pending.normals, normals)
+				}
+			}
+		}
 		for t := 0; t + 2 < len(pending.indices); t += 3 {
 			i0, i1, i2 := pending.indices[t], pending.indices[t + 1], pending.indices[t + 2]
 			p0 := scene.Vec3{pos[int(i0) * 3], pos[int(i0) * 3 + 1], pos[int(i0) * 3 + 2]}
@@ -540,7 +552,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 						break
 					}
 				}
-				smooth = !flat
+				smooth = !flat || pending.kept != nil && pending.kept[i0] + pending.kept[i1] + pending.kept[i2] == 3
 			}
 			append(&pending.face_smooth, smooth)
 		}
@@ -619,6 +631,13 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 			if !dok do return false, dmsg
 			if len(d) / 3 != count do return false, "morph target POSITION count does not match POSITION"
 			delta = d
+		}
+		if pending.kept != nil {
+			if tn, has_tn := tobj["NORMAL"]; has_tn {
+				if tni, tnok := gltf_int(tn); tnok {
+					if d, dok, _ := gltf_read_floats(ctx.root, ctx.buffers, tni, 3); dok && len(d) / 3 == count do append(&pending.normals, d)
+				}
+			}
 		}
 		frame: [dynamic]scene.Vec3
 		frame.allocator = context.temp_allocator
@@ -1097,6 +1116,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		append(&m.frames, frame)
 	}
 	gltf_join_points(&m, ctx.pending[:])
+	gltf_keep_normals(&m, ctx.pending[:])
 	if ctx.has_skin && len(m.bones) > 0 {
 		bok, bmsg := gltf_bake_animations(&ctx, &m)
 		if !bok {
@@ -1148,6 +1168,29 @@ gltf_join_points :: proc(m: ^scene.Mesh, parts: []Gltf_Pending) {
 	for pos in frames do resize(pos, kept)
 	if len(m.skin) > 0 do resize(&m.skin, kept)
 	for &c in m.corners do c.vertex = at[c.vertex]
+}
+
+// The normals the model came with, for each triangle that has its three.
+@(private)
+gltf_keep_normals :: proc(m: ^scene.Mesh, parts: []Gltf_Pending) {
+	frames := scene.mesh_all_frames(m)
+	face := 0
+	for p in parts {
+		defer face += len(p.indices) / 3
+		if p.kept == nil || len(p.normals) != len(frames) do continue
+		base := u32(len(m.kept_normals) / len(frames))
+		for v in 0 ..< len(p.kept) do for n, f in p.normals {
+			normal := scene.Vec3{n[3 * v], n[3 * v + 1], n[3 * v + 2]}
+			if f > 0 do normal += {p.normals[0][3 * v], p.normals[0][3 * v + 1], p.normals[0][3 * v + 2]}
+			append(&m.kept_normals, normal)
+		}
+		for t in 0 ..< len(p.indices) / 3 {
+			i := [3]u32{p.indices[3 * t], p.indices[3 * t + 1], p.indices[3 * t + 2]}
+			if p.kept[i[0]] + p.kept[i[1]] + p.kept[i[2]] != 3 do continue
+			c := m.corners[m.faces[face + t].first:][:3]
+			scene.mesh_keep_normals(m, frames, {c[0].vertex, c[1].vertex, c[2].vertex}, base + i)
+		}
+	}
 }
 
 load_gltf :: proc(path: string) -> (m: scene.Mesh, ok: bool, message: string) {
