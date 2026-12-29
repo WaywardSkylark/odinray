@@ -279,7 +279,7 @@ export_level_description :: proc(lvl: ^levels.Level, game, out_path, game_dir: s
 @(private = "file")
 write_level :: proc(lvl: ^levels.Level, game, out_path, game_dir: string, progress: quake.Progress_Proc, baker: ^trace.Baker) -> (ok: bool, message: string) {
 	glue := Bake_Glue{baker = baker, progress = progress}
-	lm := levels.Lightmap_Baker{bake = bake_glue, user = &glue} if baker != nil else {}
+	lm := levels.Lightmap_Baker{bake = bake_glue, user = &glue, look = look_glue} if baker != nil else {}
 	switch game {
 	case "q1": return quake.export_level(lvl, out_path, game_dir, progress)
 	case "q2": return quake2.export_level(lvl, out_path, game_dir, progress)
@@ -393,10 +393,21 @@ bake_progress_hook: quake.Progress_Proc  // one export bakes at a time
 bake_glue :: proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool {
 	g := (^Bake_Glue)(user)
 	bake_progress_hook = g.progress
-	return trace.bake_points(g.baker, points, normals, out, proc(done, total: int) -> bool {
-		bake_percent = done * 100 / max(total, 1)
-		return bake_progress_hook == nil || bake_progress_hook(4, 4, "bake")
-	})
+	return trace.bake_points(g.baker, points, normals, out, bake_progress)
+}
+
+@(private = "file")
+bake_progress :: proc(done, total: int) -> bool {
+	bake_percent = done * 100 / max(total, 1)
+	return bake_progress_hook == nil || bake_progress_hook(4, 4, "bake")
+}
+
+@(private = "file")
+look_glue :: proc(user: rawptr, dirs: []scene.Vec3, light: []scene.Vec3, far: []f32) -> (eye: scene.Vec3, ok: bool) {
+	g := (^Bake_Glue)(user)
+	bake_progress_hook = g.progress
+	eye = trace.bake_metal_eye(g.baker) or_return
+	return eye, trace.bake_look(g.baker, eye, dirs, light, far, bake_progress)
 }
 
 // Save to the file in path_buf. A file that exists and isn't the one this scene came from is only

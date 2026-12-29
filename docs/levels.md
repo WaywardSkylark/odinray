@@ -35,6 +35,12 @@ these pictures and their shader script. Keep them together when copying a level.
 odinray** paints the same pages, and the map itself still lights moving models from its grid.
 Quake III and OpenArena keep their 128 × 128 pages inside the map.
 
+When something in a Boxer level is metal, **Light with odinray** also makes `maps/hall.shine`: a
+blurred picture of the room, seen from a metal thing near the middle of them all, for metal, glass
+and shiny paint to mirror. There is one for the whole level, so in a level of several rooms the
+others mirror that room too. Metal things up to 4 units long are left out of it. The map's name may
+only have letters, digits, `_` and `-` for this.
+
 ## Things
 
 - **Player start**: where the player begins, facing the way it is turned. Without one, the level starts where the

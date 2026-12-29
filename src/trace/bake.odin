@@ -196,21 +196,33 @@ bake_ray :: proc(b: ^Baker, p, n: Vec3, r: Ray, rng: ^maths.Rng, sample: u64) ->
 // returning false stops the bake (ok is then false). out has one colour per point.
 bake_points :: proc(b: ^Baker, points, normals: []Vec3, out: []Vec3, progress: proc(done, total: int) -> bool = nil) -> (ok: bool) {
 	assert(len(points) == len(normals) && len(points) == len(out))
+	Points :: struct { b: ^Baker, points, normals, out: []Vec3 }
+	all := Points{b, points, normals, out}
+	return bake_each(len(points), &all, proc(data: rawptr, i: int) {
+		a := (^Points)(data)
+		a.out[i] = bake_point(a.b, a.points[i], a.normals[i], u64(i))
+	}, progress)
+}
+
+// Call each(data, i) for every i below total on all cores; see bake_points for progress.
+@(private)
+bake_each :: proc(total: int, data: rawptr, each: proc(data: rawptr, i: int), progress: proc(done, total: int) -> bool) -> (ok: bool) {
 	Shared :: struct {
-		b:              ^Baker,
-		points, normals, out: []Vec3,
-		next, done:     int,   // atomic
-		stop:           bool,  // atomic
+		total:      int,
+		data:       rawptr,
+		each:       proc(data: rawptr, i: int),
+		next, done: int,   // atomic
+		stop:       bool,  // atomic
 	}
-	shared := Shared{b = b, points = points, normals = normals, out = out}
+	shared := Shared{total = total, data = data, each = each}
 	work :: proc(data: rawptr) {
 		sh := (^Shared)(data)
 		CHUNK :: 64
 		for !sync.atomic_load(&sh.stop) {
 			start := sync.atomic_add(&sh.next, CHUNK)
-			if start >= len(sh.points) do break
-			end := min(start + CHUNK, len(sh.points))
-			for i in start ..< end do sh.out[i] = bake_point(sh.b, sh.points[i], sh.normals[i], u64(i))
+			if start >= sh.total do break
+			end := min(start + CHUNK, sh.total)
+			for i in start ..< end do sh.each(sh.data, i)
 			sync.atomic_add(&sh.done, end - start)
 		}
 	}
@@ -221,7 +233,7 @@ bake_points :: proc(b: ^Baker, points, normals: []Vec3, out: []Vec3, progress: p
 		finished := true
 		for t in workers do if !thread.is_done(t) do finished = false
 		if finished do break
-		if progress != nil && !progress(sync.atomic_load(&shared.done), len(points)) do sync.atomic_store(&shared.stop, true)
+		if progress != nil && !progress(sync.atomic_load(&shared.done), total) do sync.atomic_store(&shared.stop, true)
 		time.sleep(50 * time.Millisecond)
 	}
 	for t in workers {
