@@ -91,7 +91,8 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	lvl.asset_dir = levels.asset_dir_for_stem(stem)
 	defer lvl.asset_dir = ""
 
-	res := build_map(lvl, game)
+	shine := room_picture(lvl, baker) if game == .Boxer && shine_name_ok(stem) else nil
+	res := build_map(lvl, game, stem if shine != nil else "")
 	defer delete(res.text)
 	props, entities, left_out := q3_props(lvl)
 	map_text := strings.concatenate({res.text, entities}, context.temp_allocator)
@@ -142,6 +143,13 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if baker.bake != nil && progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
 	if game == .Boxer {
 		if why := external_pages(&bsp_data, stage, out_dir, stem, dir, baker, &entries); why != "" do return false, why
+		if shine != nil {
+			name := fmt.tprintf("maps/%s.shine", stem)
+			path, _ := filepath.join({out_dir, name}, context.temp_allocator)
+			_ = os.make_directory_all(filepath.dir(path))
+			if !write_asset_file(path, shine) do return false, fmt.aprintf("could not write %s", path)
+			append(&entries, Zip_Entry{name, shine})
+		}
 	} else if baker.bake != nil {
 		if baked, why := bake_lightmaps(bsp_data, baker, share=target(game).light); !baked do return false, why
 	}

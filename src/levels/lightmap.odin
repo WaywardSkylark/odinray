@@ -105,9 +105,14 @@ lightmap_atlas_uri :: proc(a: ^Lightmap_Atlas) -> string {
 // would show. False stops the bake.
 Lightmap_Bake_Proc :: #type proc(user: rawptr, points, normals: []scene.Vec3, out: []scene.Vec3) -> bool
 
+// What metal has around it: the light that comes from each direction (unit vectors) to the middle of
+// a metal thing, and how far it comes, -1 from the sky. False when nothing is metal or the bake stops.
+Metal_Look_Proc :: #type proc(user: rawptr, dirs: []scene.Vec3, light: []scene.Vec3, far: []f32) -> (eye: scene.Vec3, ok: bool)
+
 Lightmap_Baker :: struct {
 	bake: Lightmap_Bake_Proc,
 	user: rawptr,
+	look: Metal_Look_Proc,   // may be nil
 }
 
 // How a baked colour is stored. The engine doubles lightmap values (its overbright shift), and a
