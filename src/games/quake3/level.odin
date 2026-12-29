@@ -21,7 +21,7 @@ Target :: struct {
 TARGETS :: [Game]Target{
 	.Quake3 = {"q3", "Quake III Arena", "baseq3", quake.GAME_LIMITS, Q3_TILES, 0.5},
 	.OpenArena = {"oa", "OpenArena", "baseoa", quake.GAME_LIMITS, Q3_TILES, 0.5},
-	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}, 0.25},   // shows the light stored in a level four times as strong
+	.Boxer = {"boxer", "Boxer", "base", {quake.MD3_MAX_VERTS, quake.MD3_MAX_TRIANGLES}, {max = 8192, powers = true}, 1},   // external pages are sampled directly
 }
 BOXER :: TARGETS[Game.Boxer]
 
@@ -82,6 +82,9 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	_ = game_dir   // Quake III/OpenArena textures are palette-free; no game folder is needed.
 	out_dir, stem, out_ok, out_msg := quake.level_output(bsp_path)
 	if !out_ok do return false, out_msg
+	if game == .Boxer && (len(page_name(stem, 0)) > 63 || strings.contains_any(stem, " \t\n\r{}\"") || stem == "." || stem == ".." || stem == "") {
+		return false, fmt.aprintf("use a short map name without spaces for Boxer's light pages")
+	}
 	if mine, why := quake.level_files_ours(out_dir, stem, {".bsp", ".aas", ".pk3"}); !mine do return false, why
 	// The level's textures, shaders and sky go under a folder of its own name, so another
 	// odinray level in the same game folder cannot replace them.
@@ -127,16 +130,22 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	map_rel := strings.concatenate({"maps/", map_file}, context.temp_allocator)
 	bsp_file := strings.concatenate({stem, ".bsp"}, context.temp_allocator)
 	bsp_rel := strings.concatenate({"maps/", bsp_file}, context.temp_allocator)
-	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress, len(props) > 0, baker.bake != nil)
+	bsp_data, built, build_msg := quake.compile_q3map2_level(stage, map_rel, bsp_rel, q3map2_basegame(game), progress, len(props) > 0, baker.bake != nil, BOXER_PAGE if game == .Boxer else 0)
 	if !built do return false, build_msg
 	defer delete(bsp_data)
 	version, _, header_ok := read_bsp_header(bsp_data)
 	if !header_ok || version != BSP_VERSION {
 		return false, fmt.aprintf("%s is not a Quake III BSP (IBSP version 46)", bsp_file)
 	}
-	if baker.bake != nil {
-		if progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
-		if baked, why := bake_lightmaps(bsp_data, baker, target(game).light); !baked do return false, why
+	entries := make([dynamic]Zip_Entry, context.temp_allocator)
+	dir := levels.asset_dir(lvl)
+	if baker.bake != nil && progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
+	if game == .Boxer {
+		if why := external_pages(&bsp_data, stage, out_dir, stem, dir, baker, &entries); why != "" do return false, why
+	} else if baker.bake != nil {
+		if baked, why := bake_lightmaps(bsp_data, baker, share=target(game).light); !baked do return false, why
+	}
+	if game == .Boxer || baker.bake != nil {
 		// bspc puts the checksum of the level it reads into the .aas; the game wants the finished level's
 		stage_bsp, _ := filepath.join({stage, bsp_rel}, context.temp_allocator)
 		if os.write_entire_file(stage_bsp, bsp_data) != nil do return false, fmt.aprintf("could not write %s", stage_bsp)
@@ -170,9 +179,6 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	}
 
 	// Pack the compiled map and all assets it references as a drop-in .pk3.
-	entries: [dynamic]Zip_Entry
-	entries.allocator = context.temp_allocator
-	dir := levels.asset_dir(lvl)
 	for suffix in SKYBOX_SUFFIXES {
 		path, _ := filepath.join({out_dir, skybox_name(dir, suffix)}, context.temp_allocator)
 		data, rerr := read_file_temp(path)

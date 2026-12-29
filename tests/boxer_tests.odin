@@ -127,10 +127,10 @@ boxer_triangle :: proc() -> (m: scene.Mesh) {
 	return
 }
 
-// Boxer shows a level's stored light four times as strong, and a glow 1.7 times as bright as its picture.
+// Boxer uses external pages directly and shows a glow 1.7 times as bright as its picture.
 @(test)
 boxer_light_strength :: proc(t: ^testing.T) {
-	testing.expect(t, quake3.target(.Boxer).light == 0.25 && quake3.target(.Quake3).light == 0.5 && quake3.target(.OpenArena).light == 0.5)
+	testing.expect(t, quake3.target(.Boxer).light == 1 && quake3.target(.Quake3).light == 0.5 && quake3.target(.OpenArena).light == 0.5)
 	testing.expect(t, levels.lightmap_rgb(1) == {127, 127, 127} && levels.lightmap_rgb(1, 0.25) == {64, 64, 64} && levels.lightmap_rgb(1, 1) == {255, 255, 255})
 	testing.expect(t, levels.lightmap_rgb({100, 1, 0}, 1).r == 255 && levels.lightmap_rgb({100, 1, 0}, 1).g < 60, "too bright keeps its colour")
 

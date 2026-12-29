@@ -55,6 +55,7 @@ q3_valid_drawvert_pos :: proc(p: scene.Vec3) -> bool {
 Q3_Light :: struct {
 	x, y:       int,   // where the page (or a vertex-lit surface's one sample) sits in the atlas
 	flat:       bool,
+	large:      bool,
 }
 
 Q3_LIGHTMAP_SIZE :: 128
@@ -126,8 +127,9 @@ q3_surface_light :: proc(atlas: ^levels.Lightmap_Atlas, pages: ^map[int][2]int, 
 q3_light_px :: proc(l: Q3_Light, drawverts: []u8, index: int) -> [2]f32 {
 	if l.flat do return {f32(l.x) + 0.5, f32(l.y) + 0.5}
 	base := index * 44
-	u := quake.read_f32(drawverts, base + 20) * Q3_LIGHTMAP_SIZE
-	v := quake.read_f32(drawverts, base + 24) * Q3_LIGHTMAP_SIZE
+	side := f32(BOXER_PAGE if l.large else Q3_LIGHTMAP_SIZE)
+	u := quake.read_f32(drawverts, base + 20) * side
+	v := quake.read_f32(drawverts, base + 24) * side
 	return {f32(l.x) + u, f32(l.y) + v}
 }
 
@@ -242,6 +244,21 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "", packages: []string = n
 	}
 
 	local_of := make([]u32, drawvert_count, context.temp_allocator)
+	resolve := strings.trim_space(game_dir) != "" || len(packages) > 0
+	resolver: Q3_Texture_Resolver
+	lights: map[string]Q3_Surface_Light
+	defer { if resolve do q3_resolver_destroy(&resolver) }
+	if resolve {
+		q3_resolver_init(&resolver, game_dir, packages)
+		lights = q3_resolver_surface_lights(&resolver)
+	}
+	external := make(map[int]string, context.temp_allocator)
+	if len(lightmap_data) == 0 && len(lights) > 0 {
+		for si in 0..<shader_count {
+			sl := lights[strings.to_lower(q3_shader_name(shader_data, si), context.temp_allocator)]
+			if sl.page != "" do external[si] = sl.page
+		}
+	}
 	for mi in 0 ..< model_count {
 		owner := quake.bsp_model_owner(ents[:], mi)
 		if mi > 0 && (owner < 0 || quake.bsp_model_is_trigger(ents[:], owner)) do continue
@@ -253,6 +270,8 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "", packages: []string = n
 			model_index = mi,
 			entity_index = owner,
 		}
+		loaded := make(map[string]Maybe(Q3_Light), context.temp_allocator)
+		if len(external) > 0 do model.lightmap.width = BOXER_PAGE + 2
 		for &v in local_of do v = 0xFFFFFFFF
 		pages := make(map[int][2]int, context.temp_allocator)   // this model's lightmap pages in its atlas
 		if first_surface >= 0 && first_surface < surface_count && num_surfaces > 0 {
@@ -271,7 +290,10 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "", packages: []string = n
 				if (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_SKY) != 0 do continue
 				// (a level compiled without light has no lightmap lump: its meshes then have no lightmap)
 				light: Maybe(Q3_Light)
-				if len(lightmap_data) > 0 && (surface_type == 1 || surface_type == 2 || surface_type == 3) {
+				if name, found := external[shader_num]; found {
+					if name not_in loaded do loaded[name] = preview_page(&resolver, &model.lightmap, name)
+					light = loaded[name]
+				} else if (len(lightmap_data) > 0 || len(external) > 0) && (surface_type == 1 || surface_type == 2 || surface_type == 3) {
 					full := (q3_shader_surface_flags(shader_data, shader_num) & Q3_SURF_NOLIGHTMAP) != 0
 					if l, lok := q3_surface_light(&model.lightmap, &pages, lightmap_data, surface_data, drawvert_data, sbase, first_vert, num_verts, full); lok {
 						light = l
@@ -353,18 +375,19 @@ read_bsp_level :: proc(data: []u8, game_dir: string = "", packages: []string = n
 			break
 		}
 	}
-	if strings.trim_space(game_dir) != "" || len(packages) > 0 {
-		resolver: Q3_Texture_Resolver
-		q3_resolver_init(&resolver, game_dir, packages)
-		defer q3_resolver_destroy(&resolver)
+	if resolve {
 		for &tex in out.textures {
-			resolved := q3_resolver_resolve(&resolver, tex.name)
+			name := tex.name
+			if len(external) > 0 && lights[strings.to_lower(name, context.temp_allocator)].page != "" {
+				if suffix := strings.last_index(name, "_p"); suffix > 0 do name = name[:suffix]
+			}
+			resolved := q3_resolver_resolve(&resolver, name)
 			if resolved != "" {
 				delete(tex.image_path)
 				tex.image_path = resolved
 			}
 		}
-		q3_apply_surface_lights(&resolver, out.textures[:])
+		q3_apply_surface_lights(&resolver, out.textures[:], lights)
 		// A glowing shader's surface without a lightmap shows at full light, not its vertex colours
 		for v in vertex_lit {
 			name := q3_shader_name(shader_data, v.shader)

@@ -29,6 +29,12 @@ New walls and models carry the look's roughness and a paint, metal, glass or glo
 A glowing look shows its own light only, not the room's. Glass opacity is in the colour
 picture. **Play** starts Boxer with the map you exported.
 
+Boxer puts baked wall lighting in 1,024 × 1,024 pictures. For a map called `hall`, the first
+one is `maps/hall/lm_0000.tga`. Choose a short map name without spaces. The package includes
+these pictures and their shader script. Keep them together when copying a level. **Light with
+odinray** paints the same pages, and the map itself still lights moving models from its grid.
+Quake III and OpenArena keep their 128 × 128 pages inside the map.
+
 ## Things
 
 - **Player start**: where the player begins, facing the way it is turned. Without one, the level starts where the

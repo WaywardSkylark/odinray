@@ -279,7 +279,7 @@ find_bspc_bin :: proc() -> string {
 // Run q3map2's -bsp, -vis and -light stages on a map below root. Assets the map needs live
 // under root/<baseq3 or baseoa>/; map_rel and bsp_rel are relative to root. The returned BSP
 // data is owned by the caller. On failure message is a short plain error, also owned by the caller.
-compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil, model_lightmaps := false, bake := false) -> (bsp: []u8, ok: bool, message: string) {
+compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = "", progress: Progress_Proc = nil, model_lightmaps := false, bake := false, page_side := 0) -> (bsp: []u8, ok: bool, message: string) {
 	q3map2 := find_q3map2_bin()
 	if q3map2 == "" do return nil, false, fmt.aprintf("q3map2 not found in tools/bin (run %s first)", TOOLS_SCRIPT)
 	home, home_err := filepath.join({root, "home"}, context.temp_allocator)
@@ -302,6 +302,9 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 		args := make([dynamic]string, context.temp_allocator)
 		append(&args, ..common[:])
 		append(&args, step.flag)
+		// The BSP stage records each surface's sample spacing. The light stage
+		// uses that record in preference to its own default.
+		if page_side > 0 && k != 1 do append(&args, "-samplesize", "4")
 		if k == 0 do append(&args, "-keeplights")
 		if k == 0 && model_lightmaps do append(&args, "-meta")   // else misc_models get light only at their corners
 		if k == 2 {
@@ -312,6 +315,7 @@ compile_q3map2_level :: proc(root, map_rel, bsp_rel: string, basegame: string = 
 			append(&args, "-pointscale", "1.05")
 			// Else evenly lit surfaces share one texel, whichever way they face, and it can hold the light of one only.
 			if bake do append(&args, "-nocollapse")
+			if page_side > 0 do append(&args, "-external", "-lightmapsize", fmt.tprintf("%d", page_side))
 		}
 		append(&args, step.target)
 		if tool_ok, tool_msg := run_tool(q3map2, "q3map2", args[:], root); !tool_ok do return nil, false, tool_msg
