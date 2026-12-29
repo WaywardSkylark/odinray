@@ -39,7 +39,7 @@ A folder under `src` is a package, and packages can't import in a circle, so the
 | `levels` | turning a scene into a level's solids, lights and pictures |
 | `games` | one package for each game engine, with its formats, names and units |
 | `texsuite`, `shapenodes` | the Texture suite and Shape nodes |
-| `pakview`, `store` | Pakdin: game packages and how they are saved. Copied from a project of their own |
+| `pakview`, `pakcli`, `store` | Pakdin window, command line and safe extraction of game packages |
 | `lib` | small packages shared with other projects, such as archives, models and formulas; `src/lib/VERSION` lists them |
 | `ui`, `platform`, `sound` | the panels, the window and the sounds; only `platform` and `sound` use SDL |
 
