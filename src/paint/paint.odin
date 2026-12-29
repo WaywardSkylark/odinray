@@ -38,6 +38,7 @@ Stroke :: struct {
 	scr:     ^scene.Scene,
 	mesh_id: scene.Mesh_ID,
 	group:   int,
+	mask:    bool,   // on the group's finish, not its colours
 	name:    string,
 	tiles:   map[Tile_Key]Stroke_Tile,
 	active:  bool,
@@ -79,6 +80,26 @@ mesh_has_uvs :: proc(m: scene.Mesh) -> bool {
 	return false
 }
 
+// See that every face of a group has a place of its own on the picture.
+@(private)
+paint_layout :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> (ok: bool, message: string) {
+	m := scene.find_mesh(s, mesh_id)
+	if group < len(m.group_images) && texture.texture_is_painted(m.group_images[group]) do return true, ""
+	// The tile sheet is painted where it is: its faces share tiles on purpose. A picture odinray
+	// painted (its file carries the mark) keeps its places too: odinray or the user laid them out.
+	if m.groups[group] != scene.TILES_GROUP && !paint_file_is_ours(m, group) {
+		if fine, why := paint_relayout_if_overlapping(s, h, mesh_id, group); !fine do return false, why
+		m = scene.find_mesh(s, mesh_id)
+	}
+	for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
+	if m.group_images[group] != "" || mesh_has_uvs(m^) do return true, ""
+	if h == nil do _ = scene.mesh_unwrap(m, 0.02)
+	else if !scene.mesh_unwrap_step(s, h, mesh_id, 0.02) do return false, "could not unwrap the mesh for painting"
+	m = scene.find_mesh(s, mesh_id)
+	for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
+	return true, ""
+}
+
 @(private)
 paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> (tex: ^texture.Texture, ok: bool, message: string) {
 	m := scene.find_mesh(s, mesh_id)
@@ -90,13 +111,8 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
 	}
-	// The tile sheet is painted where it is: its faces share tiles on purpose. A picture odinray
-	// painted (its file carries the mark) keeps its places too: odinray or the user laid them out.
-	if m.groups[group] != scene.TILES_GROUP && !paint_file_is_ours(m, group) {
-		if rok, rmsg := paint_relayout_if_overlapping(s, h, mesh_id, group); !rok do return nil, false, rmsg
-	}
+	if lok, lmsg := paint_layout(s, h, mesh_id, group); !lok do return nil, false, lmsg
 	m = scene.find_mesh(s, mesh_id)
-	if m == nil do return nil, false, "mesh does not exist"
 	img = m.group_images[group]
 	if img != "" && texture.texture_is_painted(img) {
 		if existing := texture.texture_lookup(img); existing != nil do return existing, true, ""
@@ -106,17 +122,6 @@ paint_prepare_unlocked :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scen
 		t, tok, tmsg := texture.load_mesh_group(m, group)
 		if !tok do return nil, false, tmsg
 		existing_tex = t
-	} else {
-		if !mesh_has_uvs(m^) {
-			if h != nil {
-				if !scene.mesh_unwrap_step(s, h, mesh_id, 0.02) do return nil, false, "could not unwrap the mesh for painting"
-			} else {
-				_ = scene.mesh_unwrap(m, 0.02)
-			}
-			m = scene.find_mesh(s, mesh_id)
-			if m == nil do return nil, false, "mesh does not exist"
-			for len(m.group_images) < len(m.groups) do append(&m.group_images, strings.clone(""))
-		}
 	}
 	w, hgt := PAINT_SIZE, PAINT_SIZE
 	pixels: []u8
@@ -166,6 +171,7 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 		if !tok do return false, tmsg
 		old_tex[g] = t
 	}
+	for name, g in m.group_mask do if name != "" && g != tiles && texture.load_mesh_mask(m, g) == nil do return false, "the picture of its painted finish can't be read"
 	old_uv := make([][2]f32, len(m.corners), context.temp_allocator)
 	for c, i in m.corners do old_uv[i] = c.uv
 	before: scene.Mesh
@@ -195,6 +201,12 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 			m.group_texture_paths[g] = strings.clone("")
 		}
 	}
+	for g in 0 ..< len(m.group_mask) {
+		if g == tiles || g != group && g < len(m.group_shaders) && m.group_shaders[g] != "" do continue
+		old := texture.load_mesh_mask(m, g)
+		if old == nil do continue
+		mask_register(s, m, mesh_id, g, max(old.width, MASK_SIZE), max(old.height, MASK_SIZE), paint_transfer(m^, g, old_uv, old, MASK_SIZE, {255, 128, 0, 0}))
+	}
 	m.version += 1
 	if h != nil do scene.mesh_edit_commit(s, h, mesh_id, before)
 	scene.touch(s)
@@ -205,11 +217,12 @@ paint_relayout_if_overlapping :: proc(s: ^scene.Scene, h: ^scene.History, mesh_i
 // that face was in the old picture (old_uv, one per corner), then grown a few texels past the
 // face edges so filtering at the seams picks up the face's own colour.
 @(private)
-paint_transfer :: proc(m: scene.Mesh, g: int, old_uv: [][2]f32, old: ^texture.Texture) -> []u8 {
+paint_transfer :: proc(m: scene.Mesh, g: int, old_uv: [][2]f32, old: ^texture.Texture, least := PAINT_SIZE, empty := [4]u8{255, 255, 255, 255}) -> []u8 {
+	empty := empty
 	// Faces get less room each in the new layout, so never go below the usual paint size.
-	w, hgt := max(old.width, PAINT_SIZE), max(old.height, PAINT_SIZE)
+	w, hgt := max(old.width, least), max(old.height, least)
 	pixels := make([]u8, w * hgt * 4)
-	if len(pixels) > 0 do mem.set(&pixels[0], 255, len(pixels))
+	for i := 0; i < len(pixels); i += 4 do copy(pixels[i:][:4], empty[:])
 	filled := make([]bool, w * hgt, context.temp_allocator)
 	for f in m.faces {
 		if int(f.group) != g || f.count < 3 do continue
@@ -272,13 +285,73 @@ paint_prepare :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID
 	return paint_prepare_unlocked(s, h, mesh_id, group)
 }
 
-// Start one undoable paint stroke on a prepared mesh group.
-paint_stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> bool {
+MASK_SIZE :: PAINT_SIZE / 2   // of a new finish: it needs fewer details than the colours
+
+@(private)
+mask_register :: proc(s: ^scene.Scene, m: ^scene.Mesh, mesh_id: scene.Mesh_ID, group, w, h: int, pixels: []u8) -> ^texture.Texture {
+	paint_serial += 1
+	name := fmt.tprintf("paint-mesh%d-group%d-mask-%d.png", mesh_id, group, paint_serial)
+	tex := texture.texture_register_painted(name, w, h, pixels)
+	tex.owner_scene, tex.owner_mesh = s, mesh_id
+	scene.group_mask_put(m, group, name)
+	return tex
+}
+
+// Make sure a mesh group has a finish that can be painted. A new one says all over what `start` says,
+// which is the look's own finish. One from a file is copied, so the file is not touched. An undo step.
+mask_prepare :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int, start: [scene.Finish]f32) -> (tex: ^texture.Texture, ok: bool, message: string) {
 	sync.mutex_lock(&paint_lock)
 	defer sync.mutex_unlock(&paint_lock)
 	paint_ensure_hook()
-	tex, ok, _ := paint_prepare_unlocked(s, h, mesh_id, group)
-	if !ok do return false
+	m := scene.find_mesh(s, mesh_id)
+	if m == nil do return nil, false, "mesh does not exist"
+	if group < 0 || group >= len(m.groups) do return nil, false, "group index is out of range"
+	old := texture.load_mesh_mask(m, group)
+	if old != nil && old.painted do return old, true, ""
+	if old == nil && scene.group_mask(m^, group) != "" do return nil, false, "the picture of its painted finish can't be read"
+	if old == nil {
+		if fine, why := paint_layout(s, h, mesh_id, group); !fine do return nil, false, why
+		m = scene.find_mesh(s, mesh_id)
+	}
+	w, hgt := MASK_SIZE, MASK_SIZE
+	pixels: []u8
+	if old != nil {
+		w, hgt = old.width, old.height
+		pixels = slice.clone(old.pixels)
+	} else {
+		if m.group_images[group] != "" do if picture, found, _ := texture.load_mesh_group(m, group); found {
+			w, hgt = picture.width, picture.height
+			if min(w, hgt) >= PAINT_SIZE do w, hgt = w / 2, hgt / 2
+		}
+		fill: [4]u8
+		for v, k in start do fill[int(k)] = u8(math.round(clamp(v, 0, 1) * 255))
+		pixels = make([]u8, w * hgt * 4)
+		for i := 0; i < len(pixels); i += 4 do copy(pixels[i:][:4], fill[:])
+	}
+	before: scene.Mesh
+	if h != nil do before = scene.mesh_edit_begin(s, mesh_id)
+	tex = mask_register(s, m, mesh_id, group, w, hgt, pixels)
+	m.version += 1
+	scene.touch(s)
+	if h != nil do scene.mesh_edit_commit(s, h, mesh_id, before)
+	return tex, true, ""
+}
+
+// Start one undoable paint stroke on a prepared mesh group: on its colours, or with mask on its finish
+// (after mask_prepare). A stroke on each may be open at once.
+paint_stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int, mask := false) -> bool {
+	sync.mutex_lock(&paint_lock)
+	defer sync.mutex_unlock(&paint_lock)
+	paint_ensure_hook()
+	tex: ^texture.Texture
+	if mask {
+		if m := scene.find_mesh(s, mesh_id); m != nil do tex = texture.load_mesh_mask(m, group)
+		if tex == nil || !tex.painted do return false
+	} else {
+		ok: bool
+		tex, ok, _ = paint_prepare_unlocked(s, h, mesh_id, group)
+		if !ok do return false
+	}
 	if active_strokes == nil do active_strokes = make(map[^texture.Texture]^Stroke)
 	if _, has := active_strokes[tex]; has do return false
 	m := scene.find_mesh(s, mesh_id)
@@ -287,8 +360,8 @@ paint_stroke_begin :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Me
 	st.tex = tex
 	st.scr = s
 	st.mesh_id = mesh_id
-	st.group = group
-	st.name = strings.clone(m.group_images[group] if group < len(m.group_images) else "")
+	st.group, st.mask = group, mask
+	st.name = strings.clone(scene.group_mask(m^, group) if mask else (m.group_images[group] if group < len(m.group_images) else ""))
 	st.tiles = make(map[Tile_Key]Stroke_Tile)
 	st.active = true
 	active_strokes[tex] = st
@@ -341,6 +414,23 @@ stroke_snapshot_tile :: proc(st: ^Stroke, tex: ^texture.Texture, tx, ty: int) {
 // and writes back sRGB bytes; painting wraps with texture repeat. While a stroke is active,
 // only the 64x64 tiles actually touched are recorded for undo.
 paint_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, colour: scene.Vec3, hardness: f32, opacity: f32) {
+	stamp(tex, uv, radius_uv, {colour.x, colour.y, colour.z, 0}, {0, 1, 2}, true, hardness, opacity)
+}
+
+// The same brush on a finish: the parts in `on` go to their value, the others stay.
+mask_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, values: [scene.Finish]f32, on: bit_set[scene.Finish], hardness: f32, opacity: f32) {
+	to: [4]f32
+	channels: bit_set[0 ..< 4]
+	for v, k in values do if k in on {
+		to[int(k)] = v
+		channels += {int(k)}
+	}
+	stamp(tex, uv, radius_uv, to, channels, false, hardness, opacity)
+}
+
+// curve: the bytes are sRGB colours, mixed in linear light; without it they are plain numbers.
+@(private)
+stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, to: [4]f32, channels: bit_set[0 ..< 4], curve: bool, hardness: f32, opacity: f32) {
 	sync.mutex_lock(&paint_lock)
 	defer sync.mutex_unlock(&paint_lock)
 	paint_ensure_hook()
@@ -355,9 +445,6 @@ paint_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, colour: s
 	v := uv.y - math.floor(uv.y)
 	cx := u * f32(tex.width) - 0.5
 	cy := v * f32(tex.height) - 0.5
-	src_r := clamp(colour.x, 0, 1)
-	src_g := clamp(colour.y, 0, 1)
-	src_b := clamp(colour.z, 0, 1)
 	st: ^Stroke
 	if active_strokes != nil {
 		if found, has := active_strokes[tex]; has && found.active do st = found
@@ -384,15 +471,13 @@ paint_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, colour: s
 			wy := ((y % tex.height) + tex.height) % tex.height
 			if st != nil do stroke_snapshot_tile(st, tex, wx / TILE, wy / TILE)
 			idx := (wy * tex.width + wx) * 4
-			dr := texture.srgb_to_linear(f32(tex.pixels[idx]) / 255)
-			dg := texture.srgb_to_linear(f32(tex.pixels[idx + 1]) / 255)
-			db := texture.srgb_to_linear(f32(tex.pixels[idx + 2]) / 255)
-			or := dr + (src_r - dr) * a
-			og := dg + (src_g - dg) * a
-			ob := db + (src_b - db) * a
-			tex.pixels[idx] = u8(clamp(int(math.round(linear_to_srgb(or) * 255)), 0, 255))
-			tex.pixels[idx + 1] = u8(clamp(int(math.round(linear_to_srgb(og) * 255)), 0, 255))
-			tex.pixels[idx + 2] = u8(clamp(int(math.round(linear_to_srgb(ob) * 255)), 0, 255))
+			for k in channels {
+				was := f32(tex.pixels[idx + k]) / 255
+				if curve do was = texture.srgb_to_linear(was)
+				now := was + (clamp(to[k], 0, 1) - was) * a
+				if curve do now = linear_to_srgb(now)
+				tex.pixels[idx + k] = u8(clamp(int(math.round(now * 255)), 0, 255))
+			}
 			touched = true
 		}
 	}
@@ -413,7 +498,7 @@ paint_stamp :: proc(tex: ^texture.Texture, uv: [2]f32, radius_uv: f32, colour: s
 }
 
 // Finish the stroke, recording the touched 64x64 tiles as one undo step.
-paint_stroke_end :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int) -> bool {
+paint_stroke_end :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh_ID, group: int, mask := false) -> bool {
 	sync.mutex_lock(&paint_lock)
 	defer sync.mutex_unlock(&paint_lock)
 	paint_ensure_hook()
@@ -421,7 +506,7 @@ paint_stroke_end :: proc(s: ^scene.Scene, h: ^scene.History, mesh_id: scene.Mesh
 	st: ^Stroke
 	tex_key: ^texture.Texture
 	for k, v in active_strokes {
-		if v.scr == s && v.mesh_id == mesh_id && v.group == group && v.active {
+		if v.scr == s && v.mesh_id == mesh_id && v.group == group && v.mask == mask && v.active {
 			st = v
 			tex_key = k
 			break
@@ -519,28 +604,29 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false
 	all_ok := true
 	for &m, mi in s.meshes {
 		for len(m.group_texture_paths) < len(m.group_images) do append(&m.group_texture_paths, strings.clone(""))
-		for g in 0 ..< len(m.group_images) {
-			img := m.group_images[g]
+		for part in 0 ..< 2 do for &held, g in (m.group_images if part == 0 else m.group_mask) {   // its colours, then its finish
+			img := held
+			kind := "" if part == 0 else "-mask"
 			if img == "" || !texture.texture_is_painted(img) do continue
 			tex := texture.texture_lookup(img)
 			if tex == nil || (copy_only && !tex.paint_dirty && os.exists(img)) do continue
-			target := fmt.aprintf("%s-mesh%d-group%d.png", base, mi + 1, g, allocator = context.temp_allocator)
+			target := fmt.aprintf("%s-mesh%d-group%d%s.png", base, mi + 1, g, kind, allocator = context.temp_allocator)
 			candidate := target
 			suffix := 0
 			for os.exists(candidate) {
 				old, rerr := os.read_entire_file(candidate, context.temp_allocator)
 				if rerr != nil {
 					suffix += 1
-					candidate = fmt.aprintf("%s-mesh%d-group%d-%d.png", base, mi + 1, g, suffix, allocator = context.temp_allocator)
+					candidate = fmt.aprintf("%s-mesh%d-group%d%s-%d.png", base, mi + 1, g, kind, suffix, allocator = context.temp_allocator)
 					continue
 				}
 				if paint_png_is_ours(old) do break
 				suffix += 1
-				candidate = fmt.aprintf("%s-mesh%d-group%d-%d.png", base, mi + 1, g, suffix, allocator = context.temp_allocator)
+				candidate = fmt.aprintf("%s-mesh%d-group%d%s-%d.png", base, mi + 1, g, kind, suffix, allocator = context.temp_allocator)
 			}
 			abs, aerr := filepath.abs(candidate, context.temp_allocator)
 			saved_path := abs if aerr == nil else candidate
-			if !tex.paint_dirty && m.group_images[g] == saved_path && os.exists(saved_path) do continue
+			if !tex.paint_dirty && img == saved_path && os.exists(saved_path) do continue
 			png, pok := paint_png_encode(tex)
 			if !pok {
 				all_ok = false
@@ -552,9 +638,10 @@ paint_save_scene :: proc(s: ^scene.Scene, scene_path: string, copy_only := false
 			}
 			if !copy_only do texture.texture_mark_clean(tex)
 			texture.texture_alias(saved_path, tex)
+			delete(held)
+			held = strings.clone(saved_path)
+			if part == 1 do continue   // the scene file names it, not the model's
 			scene.mesh_drop_shader(&m, g)
-			delete(m.group_images[g])
-			m.group_images[g] = strings.clone(saved_path)
 			delete(m.group_texture_paths[g])
 			m.group_texture_paths[g] = strings.clone("")
 			m.version += 1

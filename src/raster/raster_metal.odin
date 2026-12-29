@@ -42,6 +42,7 @@ material_is_metal :: proc(m: ^scene.Material) -> bool { return m.metal > 0 || m.
 node_is_metal :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
 	_, is_shape := n.kind.(scene.Shape)
 	if !is_shape || n.hidden do return false
+	if ref, is_mesh := scene.mesh_of(n); is_mesh do if m := scene.find_mesh(s, ref); m != nil && scene.mesh_has_finish(m^) do return true   // painted metal, perhaps
 	for id in scene.node_looks(s, n) do if int(id) < len(s.materials) && material_is_metal(&s.materials[id]) do return true
 	return false
 }

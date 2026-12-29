@@ -90,6 +90,7 @@ Mesh_Group_Tex :: struct {
 	linear:  []simd.f32x4,   // RGB in linear light (fourth lane unused); alpha is not part of the face colour
 	stale:   bool,           // its size is settled but linear not filled yet
 	whole:   bool,           // never made smaller: painted on, a tile sheet or a lightmap
+	raw:     bool,           // a painted finish: four plain numbers a texel, not a colour
 	sharp:   bool,           // a tile sheet: each texel drawn as a hard square, not blended with its neighbours
 }
 
@@ -98,6 +99,7 @@ Mesh_Textures :: struct {
 	version: u64,
 	groups:  []^Mesh_Group_Tex,
 	light:   ^Mesh_Group_Tex,   // the mesh's lightmap, or nil
+	masks:   []^Mesh_Group_Tex,   // per group: its painted finish (Mesh.group_mask), nil entries for none
 	bright:  []^Mesh_Group_Tex,   // per group: its fullbright texels (Mesh.group_fullbright), nil entries for none
 }
 
@@ -138,7 +140,7 @@ target_destroy :: proc(t: ^Target) {
 	delete(t.metal)
 	for hf in t.hf_cache do delete(hf.cells)
 	delete(t.hf_cache)
-	for set in t.tex_cache { delete(set.groups); delete(set.bright) }
+	for set in t.tex_cache { delete(set.groups); delete(set.masks); delete(set.bright) }
 	delete(t.tex_cache)
 	for g in t.tex_groups {
 		delete(g.linear)
@@ -168,6 +170,8 @@ World_Tri :: struct {
 	b0, b1, b2: maths.Vec3,
 	tex: ^Mesh_Group_Tex,
 	uv0, uv1, uv2: [2]f32,
+	mask: ^Mesh_Group_Tex,    // its painted finish, read at uv0..2, or nil; shaded pixel by pixel then, with n0..n2
+	n0, n1, n2: maths.Vec3,   // the corners' normals, only with a mask
 	light: ^Mesh_Group_Tex,   // Game light: the mesh's baked lightmap, read at luv0..2; nil otherwise
 	bright: ^Mesh_Group_Tex,  // Game light: the texels drawn unlit (read at uv0..2), or nil
 	glass_opacity: f32,       // a mesh's see-through group, blended flat at this share; 0 for solid

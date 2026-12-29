@@ -60,6 +60,10 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	n := 0
 	pts := [3]maths.Vec3{tri.a, tri.b, tri.c}
 	cols := [3]maths.Vec3{tri.c0, tri.c1, tri.c2}
+	if tri.mask != nil {   // its corners carry their normals instead, toward the eye
+		cols = {tri.n0, tri.n1, tri.n2}
+		if maths.dot(tri.normal, eye - tri.a) < 0 do cols = {-tri.n0, -tri.n1, -tri.n2}
+	}
 	locals: [3]maths.Vec3
 	uvs: [3][2]f32 = {tri.uv0, tri.uv1, tri.uv2}
 	luvs: [3][2]f32 = {tri.luv0, tri.luv1, tri.luv2}
@@ -105,7 +109,7 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright)
+		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright, tri.mask)
 	}
 }
 
@@ -113,7 +117,7 @@ draw_projected :: proc(
 	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost: bool, glass: ^Glass, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
 	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights, frame: Camera_Frame, rows: [2]int,
-	light: ^Mesh_Group_Tex = nil, bright: ^Mesh_Group_Tex = nil,
+	light: ^Mesh_Group_Tex = nil, bright: ^Mesh_Group_Tex = nil, mask: ^Mesh_Group_Tex = nil,
 ) #no_bounds_check {
 	pa, wa, oka := project(vp, a.p, t.w, t.h)
 	pb, wb, okb := project(vp, b.p, t.w, t.h)
@@ -257,7 +261,15 @@ draw_projected :: proc(
 							}
 						}
 					}
-					if mi := int(node_ptr.material); mi >= 0 && mi < len(s.materials) && (s.materials[mi].graph.count > 0 || s.materials[mi].metal > 0) {
+					if mask != nil {
+						u := (uax * p0 + ubx * p1 + ucx * p2) * inv_sum
+						v := (uay * p0 + uby * p1 + ucy * p2) * inv_sum
+						finish := transmute([scene.Finish]f32)fast_texel_sample(mask, {u, v})
+						round := maths.normalize(ca * n0 + cb * n1 + cc * n2)
+						c := shade_node_local_lit(s, lights, node_ptr, round, point, local, tex_col, &finish)
+						if node_ptr.reference do c *= REFERENCE_DIM
+						t.color[i] = maths.pack_rgb(c)
+					} else if mi := int(node_ptr.material); mi >= 0 && mi < len(s.materials) && (s.materials[mi].graph.count > 0 || s.materials[mi].metal > 0) {
 						c := shade_node_local_lit(s, lights, node_ptr, normal, point, local, tex_col)
 						if node_ptr.reference do c *= REFERENCE_DIM
 						t.color[i] = maths.pack_rgb(c)

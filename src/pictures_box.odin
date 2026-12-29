@@ -194,6 +194,7 @@ pictures_find :: proc(s: ^scene.Scene, history: ^scene.History, old, path: strin
 	for &mesh, i in s.meshes {
 		any := false
 		for g in 0 ..< len(mesh.groups) do any |= mesh_picture_name(&mesh, g) in moved
+		for name in mesh.group_mask do any |= name in moved
 		if !any do continue
 		id := scene.Mesh_ID(i + 1)
 		before := scene.mesh_edit_begin(s, id)
@@ -207,6 +208,7 @@ pictures_find :: proc(s: ^scene.Scene, history: ^scene.History, old, path: strin
 			delete(m.group_texture_paths[g])
 			m.group_images[g], m.group_texture_paths[g] = strings.clone(to), strings.clone(to)
 		}
+		for g in 0 ..< len(m.group_mask) do if to, has := moved[m.group_mask[g]]; has do scene.group_mask_put(m, g, to)
 		m.version += 1
 		scene.mesh_edit_commit(s, history, id, before)
 	}

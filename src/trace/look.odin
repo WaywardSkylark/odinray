@@ -54,6 +54,24 @@ pattern_color :: proc(h: Hit) -> Vec3 {
 	return c
 }
 
+// The surface at a hit: its look, and what is painted over it. A painted finish takes the place of the
+// look's roughness and metal; its glow is seen but, not being a lamp, lights nothing near it.
+@(private)
+surface_hit :: proc(fs: ^Flat_Scene, h: ^Hit, rng: ^maths.Rng) {
+	graph_hit(fs, h, rng)
+	if h.mask == nil do return
+	finish := transmute([scene.Finish]f32)texture.sample_raw(h.mask, h.uv)
+	h.roughness = clamp(finish[.Rough], 0.04, 1)
+	if h.transmission > 0 do return   // glass takes no more, as in Boxer
+	h.metal = 1 if maths.rng_f32(rng) < finish[.Metal] else 0
+	base := pattern_color(h^)
+	if !(finish[.Glow] >= 1 && h.emission != {}) {
+		h.glow = scene.finish_glow(base, h.emission) * finish[.Glow]
+		h.emission = {}
+	}
+	h.color, h.picture, h.pattern = base * scene.finish_shade(finish[.Shade]), nil, {}
+}
+
 // Metal between 0 and 1 is a chance, so the picture settles on the mix of both. Works out the material
 // graph at a hit, if its material has one, in place of the material's own settings and pattern.
 @(private)

@@ -49,6 +49,16 @@ as PNG files beside the scene; the picture you started from is never changed.
 **Prelight** fills them with the scene's own light, the way early 3D games did. Only glTF files keep these
 colours.
 
+**Finish** paints how the surface takes the light, with the same brush. Tick what a stroke changes, **Colour**,
+**Rough**, **Metal**, **Glow** and **Shade** (a dark corner), and set how much. All that is ticked changes at once, so
+one stroke can turn paint into bare grey steel, and one undo takes it back.
+
+- Where a model has a painted finish, that decides, and the look's **Matte**, **Metal** and **Glow** do nothing there.
+  **Remove finish** gives the look back its say.
+- A painted glow shines, but lights nothing near it.
+- The view shows the finish in live light only, not over baked light or in a boolean.
+- It is saved as a PNG beside the scene. Of the exports only a model for Boxer takes it along.
+
 For textures made of layers, such as bricks, rust and scratches, use the [Texture suite](textures.md).
 
 ## Light

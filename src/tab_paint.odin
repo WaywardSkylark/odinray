@@ -5,6 +5,7 @@ package main
 
 import "core:fmt"
 import "core:math"
+import "src:paint"
 import "src:scene"
 import "src:trace"
 import "src:ui"
@@ -46,12 +47,13 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	ui.draw_bevel(c, clip, card, ui.COLORS.field, false)
 	target := paint_target_of(s, n)
 	// What a drag paints: a picture, the corner colours, or whole tiles. The chosen one is orange.
-	kinds := [Paint_Kind]string{.Picture = "Picture", .Colours = "Colours"}
+	kinds := [Paint_Kind]string{.Picture = "Picture", .Colours = "Colours", .Finish = "Finish"}
 	kind_tips := [Paint_Kind]string{
 		.Picture = "Paint a picture on the model with a soft brush",
 		.Colours = "Paint the model's colours at its corners: they blend across each face, like Prelight's light",
+		.Finish = "Paint how rough, metal, glowing and shaded the model is, with the same brush",
 	}
-	kind_w := [Paint_Kind]int{.Picture = 46, .Colours = card.w - 6 - ui.SHADOW - 46}
+	kind_w := [Paint_Kind]int{.Picture = 46, .Colours = 46, .Finish = card.w - 6 - ui.SHADOW - 92}
 	kx := card.x + 3
 	for kind in Paint_Kind {
 		r := ui.Rect{kx, card.y + 2, kind_w[kind], 13}
@@ -74,8 +76,14 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 				// Places and Edit flat are in the Picture part; this takes a painter there.
 				if ui.block_button(c, 323, fix, "Edit flat, Places...") do textures_show(.Picture)
 				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Edit flat and Places are in Surface's Picture part")
-			} else {
+			} else if paint_kind == .Colours {
 				prelight_row(c, s, history, n, fix)
+			} else {
+				if ui.button(c, ID_FINISH + 9, fix.x, fix.y, fix.w, fix.h, "Remove finish", nil, has_finish(s, n)) {
+					ref, _ := mesh_ref_of(n)
+					scene.finish_remove_step(s, history, ref.mesh)
+				}
+				ui.tooltip(c, fix.x, fix.y, fix.w, fix.h, "Remove painted finish: its look decides everywhere again (one undo step)")
 			}
 		case .Convertible:
 			make_paintable_button(c, s, history, n, fix)
@@ -98,7 +106,8 @@ paint_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 brush_rows :: proc(c: ^ui.Context) {
 	X := panellayout.content_x(c.w)
 	W :: panellayout.CONTENT_W
-	paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
+	if paint_kind == .Finish && surface_part == .Paint do finish_rows(c, X, panellayout.PAINT_COLOR_Y, W)
+	else do paint_color = ui.color_field(c, 100, X, panellayout.PAINT_COLOR_Y, W, "Colour", paint_color)
 
 	// Brush size: four dots, the chosen one pushed in.
 	ui.label(c, X, panellayout.PAINT_BRUSH_LABEL_Y, "Brush size", true)
@@ -116,6 +125,92 @@ brush_rows :: proc(c: ^ui.Context) {
 	paint_opacity = ui.slider(c, 122, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H,
 		"Opacity", paint_opacity, 0.05, 1)
 	ui.tooltip(c, X, panellayout.PAINT_OPACITY_Y, W, panellayout.PAINT_ROW_H, "How much each stroke covers what is under it")
+}
+
+// What a stroke of the Finish brush changes, all at once, and to what. The values are as the finish
+// holds them, but Shade shows how dark it is.
+finish_colour := true
+finish_on := bit_set[scene.Finish]{.Rough, .Metal}
+finish_values := [scene.Finish]f32{.Shade = 0.3, .Rough = 0.35, .Metal = 1, .Glow = 1}
+
+@(private = "file") ID_FINISH :: 341   // to 350
+
+// A tick and a value for each, in the room of the colour field.
+@(private = "file")
+finish_rows :: proc(c: ^ui.Context, x, y, w: int) {
+	H :: ui.COLOR_FIELD_H / 5
+	ROOM :: "         "   // the slider's name column, as wide as the tick over it
+	tick_w := ui.text_width(ROOM)
+	finish_colour = ui.toggle(c, ID_FINISH, x, y, tick_w, H - 1, "Colour", finish_colour)
+	shown := ui.Rect{x + tick_w + 4, y + 1, w - tick_w - 6, H - 3}
+	ui.draw_bevel(c, ui.viewport(c), shown, ui.linear_rgb_u32(paint_color), false)
+	ui.tooltip(c, x, y, w, H, "Change the colour too: pick it below the picture, or in Paint's Picture part")
+	names := [scene.Finish]string{.Shade = "Shade", .Rough = "Rough", .Metal = "Metal", .Glow = "Glow"}
+	tips := [scene.Finish]string{
+		.Shade = "How dark, as in a corner little light gets into: 0 is open, 1 is deep",
+		.Rough = "0 is polished and shiny, 1 is dull",
+		.Metal = "0 is paint, 1 is bare metal",
+		.Glow  = "1 shines by itself. It lights nothing near it",
+	}
+	for part, i in ([4]scene.Finish{.Rough, .Metal, .Glow, .Shade}) {
+		top := y + (i + 1) * H
+		value := finish_values[part]
+		if part == .Shade do value = 1 - value
+		value = ui.slider(c, ID_FINISH + 5 + i, x, top, w, H, ROOM, value, 0, 1)
+		finish_values[part] = 1 - value if part == .Shade else value
+		if ui.toggle(c, ID_FINISH + 1 + i, x, top, tick_w, H - 1, names[part], part in finish_on) do finish_on += {part}
+		else do finish_on -= {part}
+		ui.tooltip(c, x, top, w, H, tips[part])
+	}
+}
+
+has_finish :: proc(s: ^scene.Scene, n: ^scene.Node) -> bool {
+	if n == nil do return false
+	ref, is_mesh := mesh_ref_of(n)
+	m := scene.find_mesh(s, ref.mesh) if is_mesh else nil
+	return m != nil && scene.mesh_has_finish(m^)
+}
+
+// Get a model's group ready for a stroke of the chosen kind: its colours, its finish or both. With
+// Finish everything from here to paint_release is one undo step.
+paint_press :: proc(s: ^scene.Scene, h: ^scene.History, n: ^scene.Node, mesh: scene.Mesh_ID, group: int) -> (a: Paint_Active, message: string) {
+	finish := paint_kind == .Finish
+	colour := !finish || finish_colour
+	if finish && !colour && finish_on == {} do return {}, "tick what the brush changes first"
+	a = {mesh = mesh, group = group, from = h.at, finish = finish}
+	ok: bool
+	if colour {
+		if a.tex, ok, message = paint.paint_prepare(s, h, mesh, group); !ok || a.tex == nil do return a, message if message != "" else "painting is not available yet"
+	}
+	if finish && finish_on != {} {
+		look := scene.Material{roughness = 0.5}
+		if id := int(scene.face_material(n, scene.find_mesh(s, mesh), group)); id < len(s.materials) do look = s.materials[id]
+		if a.mask, ok, message = paint.mask_prepare(s, h, mesh, group, scene.finish_of(look)); !ok do return a, message
+	}
+	if a.tex != nil && !paint.paint_stroke_begin(s, h, mesh, group) do return a, "could not start painting stroke"
+	if a.mask != nil && !paint.paint_stroke_begin(s, h, mesh, group, mask = true) {
+		if a.tex != nil do paint.paint_stroke_end(s, h, mesh, group)
+		return a, "could not start painting stroke"
+	}
+	a.on = true
+	return a, ""
+}
+
+// The brush's size on the picture when it can't be measured on the model.
+paint_fallback :: proc(a: Paint_Active) -> f32 {
+	tex := a.tex if a.tex != nil else a.mask
+	return paint_size / 2 / f32(max(min(tex.width, tex.height), 1))   // Size is the brush width in screen pixels
+}
+
+paint_dab :: proc(a: Paint_Active, uv: [2]f32, radius: f32) {
+	if a.tex != nil do paint.paint_stamp(a.tex, uv, radius, paint_color, 1 - paint_softness, paint_opacity)
+	if a.mask != nil do paint.mask_stamp(a.mask, uv, radius, finish_values, finish_on, 1 - paint_softness, paint_opacity)
+}
+
+paint_release :: proc(s: ^scene.Scene, h: ^scene.History, a: Paint_Active) {
+	if a.tex != nil do paint.paint_stroke_end(s, h, a.mesh, a.group)
+	if a.mask != nil do paint.paint_stroke_end(s, h, a.mesh, a.group, mask = true)
+	if a.finish do scene.one_action(h, a.from)
 }
 
 // Prelight and Clear, on the card's bottom row: the scene's light baked into the model's corner

@@ -17,6 +17,7 @@ import "src:ui"
 Paint_Kind :: enum {
 	Picture,   // a picture on the model, with the soft brush
 	Colours,   // the corner colours (as Prelight fills them), with the same brush
+	Finish,    // how rough, metal, glowing and shaded it is, and its colour too if asked for
 }
 paint_kind: Paint_Kind
 tile_pick := 0                  // the tile clicked faces get

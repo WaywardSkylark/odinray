@@ -15,7 +15,7 @@ import "src:texture"
 // The model as the file holds it: as big as `scale` makes it in the scene, in the game's units, with the material's
 // pattern laid on the parts that have no picture of their own; looks is each group's material. It shares what doesn't change with m; the rest is in temp
 // memory. A model with keys has to be baked first.
-model_to_export :: proc(m: scene.Mesh, looks: []levels.Material, scale: scene.Vec3) -> scene.Mesh {
+model_to_export :: proc(m: scene.Mesh, looks: []levels.Material, scale: scene.Vec3, game := Game.Quake3) -> scene.Mesh {
 	context.allocator = context.temp_allocator
 	out := m
 	sized :: proc(points: []scene.Vec3, by: scene.Vec3) -> [dynamic]scene.Vec3 {
@@ -31,7 +31,7 @@ model_to_export :: proc(m: scene.Mesh, looks: []levels.Material, scale: scene.Ve
 		if _, done := slice.linear_search(looks[:i], look); done || !levels.patterned(look) do continue
 		prop.mesh.corners = out.corners
 		prop.mesh.faces = slice.clone_to_dynamic(m.faces[:])
-		for &f in prop.mesh.faces do f.group = 0 if !own_picture(m, int(f.group)) && looks[min(int(f.group), len(looks) - 1)] == look else 1
+		for &f in prop.mesh.faces do f.group = 0 if !own_picture(m, int(f.group)) && !(game == .Boxer && scene.group_mask(m, int(f.group)) != "") && looks[min(int(f.group), len(looks) - 1)] == look else 1
 		out.corners = levels.prop_corners(&prop, look, true)
 	}
 	if scale.x * scale.y * scale.z < 0 do for f in m.faces do slice.reverse(out.corners[f.first:][:f.count])
@@ -69,7 +69,8 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 	used := make([]bool, max(len(m.groups), 1), context.temp_allocator)
 	for f in m.faces do if int(f.group) < len(used) do used[f.group] = true
 	files := make([]int, len(used), context.temp_allocator)   // each group's picture, by its place in pictures
-	Skin :: struct { tex: ^texture.Texture, look: levels.Material }   // no tex: the material's
+	Skin :: struct { tex: ^texture.Texture, look: levels.Material, mask: ^texture.Texture }   // no tex: the material's; mask: the painted finish, for Boxer alone
+	masked := false
 	pictures := make([dynamic]Skin, context.temp_allocator)
 	warnings := strings.builder_make(context.temp_allocator)
 	original := make([]string, len(used), context.temp_allocator)
@@ -77,7 +78,14 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		if !u do continue
 		look := looks[min(g, len(looks) - 1)]
 		shader := m.group_shaders[g] if g < len(m.group_shaders) else ""
-		if shader != "" && !look.changed_look {
+		mask: ^texture.Texture
+		if game == .Boxer && scene.group_mask(m, g) != "" {
+			if mask = texture.load_mesh_mask(&m, g); mask == nil {
+				if len(strings.to_string(warnings)) > 0 do strings.write_byte(&warnings, '\n')
+				fmt.sbprintf(&warnings, "Surface %s: the picture of its painted finish can't be read", m.groups[g])
+			} else do masked = true
+		}
+		if shader != "" && !look.changed_look && mask == nil {
 			original[g] = m.group_shaders[g]
 			if _, loaded, _ := texture.load_mesh_group(&m, g); !loaded {
 				missing_preview(&warnings, &m, g)
@@ -93,7 +101,12 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 			}
 		}
 		look.changed_look = false
-		skin := Skin{tex, look}
+		skin := Skin{tex, look, mask}
+		if tex == nil && mask != nil && levels.patterned(look) {   // the mask lies on the model's own places, a pattern doesn't
+			skin.look.pattern, skin.look.graph = {}, {}
+			if len(strings.to_string(warnings)) > 0 do strings.write_byte(&warnings, '\n')
+			fmt.sbprintf(&warnings, "Surface %s: its look's pattern is left out under the painted finish", m.groups[g] if g < len(m.groups) else "")
+		}
 		if tex != nil {
 			if game == .Boxer {
 				skin.look.pattern, skin.look.graph = {}, {}
@@ -108,6 +121,7 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		}
 		files[g] = at
 	}
+	if masked && len(stem) + len("_99_mask.tga") > 63 do return nil, false, fmt.tprintf("%s_mask.tga is too long a name for the game", stem)
 	name :: proc(stem: string, at, count: int) -> string {
 		return fmt.tprintf("%s.tga", stem) if count == 1 else fmt.tprintf("%s_%d.tga", stem, at + 1)
 	}
@@ -139,7 +153,12 @@ build_model :: proc(m: scene.Mesh, looks: []levels.Material, stem: string, optim
 		if game == .Boxer {
 			strings.write_string(&script, image[:len(image) - 4])
 			strings.write_string(&script, "\n{")
-			material_stage(&script, image, skin.look, model = true)
+			mask := ""
+			if skin.mask != nil {   // plain numbers: 32 bits, as they are
+				mask = fmt.tprintf("%s_mask.tga", image[:len(image) - 4])
+				append(&entries, Zip_Entry{strings.clone(mask), texture.tga_bytes(skin.mask.pixels, skin.mask.width, skin.mask.height, 4)})
+			}
+			material_stage(&script, image, skin.look, model = true, mask = mask)
 			strings.write_string(&script, "}\n\n")
 		}
 		data: []u8

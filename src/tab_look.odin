@@ -29,9 +29,12 @@ look_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, selec
 	glow := max(m.emission.x, m.emission.y, m.emission.z) / max(m.color.x, m.color.y, m.color.z, 0.001)
 	m.color = ui.color_field(c, 60, X, CY, W, "", m.color)
 	y := CY + ui.COLOR_FIELD_H + 4
+	finished := has_finish(s, n)
+	FINISH_RULES :: "Does nothing where a finish is painted on: see Paint, Finish"
 	m.roughness = ui.slider(c, 64, X, y, W, 18, "Matte", m.roughness, 0, 1)
-	ui.tooltip(c, X, y, W, 18, "0 is polished and shiny, 1 is dull")
+	ui.tooltip(c, X, y, W, 18, "0 is polished and shiny, 1 is dull" if !finished else FINISH_RULES)
 	m.metal = ui.slider(c, 65, X, y + 20, W, 18, "Metal", m.metal, 0, 1)
+	if finished do ui.tooltip(c, X, y + 20, W, 18, FINISH_RULES)
 	m.transmission = ui.slider(c, 66, X, y + 40, W, 18, "Clear", m.transmission, 0, 1)
 	ui.tooltip(c, X, y + 40, W, 18, "How see-through it is, like glass")
 	glow = ui.slider(c, 67, X, y + 60, W, 18, "Glow", glow, 0, 10)

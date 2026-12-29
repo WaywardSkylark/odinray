@@ -28,7 +28,7 @@ draw :: proc(t: ^Target, s: ^scene.Scene, selected: scene.Node_ID = 0, hover: sc
 		t.cache_ready = false
 		t.cache_partial_ok = false
 		hf_cache_clear(t)
-		for set in t.tex_cache { delete(set.groups); delete(set.bright) }
+		for set in t.tex_cache { delete(set.groups); delete(set.masks); delete(set.bright) }
 		clear(&t.tex_cache)
 		for g in t.tex_groups {
 			delete(g.linear)

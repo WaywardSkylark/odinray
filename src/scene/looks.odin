@@ -62,7 +62,7 @@ groups_alike :: proc(m: Mesh, a, b: int) -> bool {
 		at(m.group_images, a) == at(m.group_images, b) &&
 		at(m.group_texture_paths, a) == at(m.group_texture_paths, b) && at(m.group_alpha_cutoff, a) == at(m.group_alpha_cutoff, b) &&
 		at(m.group_alpha_invert, a) == at(m.group_alpha_invert, b) && at(m.group_emission, a) == at(m.group_emission, b) &&
-		at(m.group_opacity, a) == at(m.group_opacity, b) && at(m.group_fullbright, a) == at(m.group_fullbright, b)
+		at(m.group_opacity, a) == at(m.group_opacity, b) && group_mask(m, a) == group_mask(m, b) && at(m.group_fullbright, a) == at(m.group_fullbright, b)
 }
 
 // A name no group of the mesh has: "look", "look 2" and on. Temp memory.
@@ -103,6 +103,7 @@ group_with_look :: proc(m: ^Mesh, from: int, look: u32) -> int {
 	same_text(&m.group_images, from, g)
 	same_text(&m.group_texture_paths, from, g)
 	same_text(&m.group_fullbright, from, g)
+	same_text(&m.group_mask, from, g)
 	same(&m.group_alpha_cutoff, from, g)
 	same(&m.group_alpha_invert, from, g)
 	same(&m.group_emission, from, g)
