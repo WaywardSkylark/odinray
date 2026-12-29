@@ -15,6 +15,7 @@ import "core:strings"
 import "core:time"
 import "src:games"
 import "src:platform"
+import "src:pakcli"
 import "src:raster"
 import "src:maths"
 import "src:meshio"
@@ -41,6 +42,7 @@ FB_H :: 360
 SPLASH_SECONDS :: f32(1.5)
 
 USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
+  pak [VERB ...]   work with PAK and PK3 files without a window. Run odinray pak for help.
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Ctrl+Q quits
   SCENE            open this scene file instead of the first scene
   --help, -h       print this help and exit
@@ -1456,6 +1458,9 @@ save_png :: proc(path: string, pixels: []u32, w, h: int) -> bool {
 }
 
 main :: proc() {
+	args := os.args[1:]
+	if len(args) > 0 && args[0] == "pak" do os.exit(pakcli.run(args[1:]))
+
 	shot, scene_path, save_path, import_path, script_path, level_game, level_out, game_dir: string
 	use_trace := false
 	with_json := false
@@ -1468,7 +1473,6 @@ main :: proc() {
 	palette_given := false   // --palette wins over the settings file
 	tab_asked := false       // a --tab choice opens the drawer even if it was folded
 	w, h := FB_W, FB_H
-	args := os.args[1:]
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "--version":

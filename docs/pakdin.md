@@ -8,6 +8,28 @@ mends them.
 
 ![The Pakdin window with a missing picture](pakdin.png)
 
+## Without a window
+
+Run `odinray pak` for help. Work on copies outside the game folder. These commands leave window settings alone.
+
+```sh
+odinray pak list room.pk3
+odinray pak check room.pk3 --json
+odinray pak extract room.pk3 tree
+odinray pak pack rebuilt.pk3 tree
+odinray pak compare room.pk3 rebuilt.pk3
+odinray pak needs base.pk3 room.pk3 --from maps/room.bsp
+odinray pak hidden base.pk3 room.pk3
+```
+
+To extract one file, put its name after the destination folder. Extraction skips unsafe or unsupported entries,
+reports them and returns 1. It refuses links below the destination. Use `--force` to replace existing files.
+Choose a new `.pak` or `.pk3` name for `pack`. The commands `add`, `replace`, `remove` and `rename` edit a package in place.
+Pakdin verifies the new package before publishing it.
+
+Give `needs` and `hidden` packages or game folders in order of increasing priority. Both accept `--json`, as do
+`list` and `check`. The exit code is 0 on success, 1 for a problem or a difference, and 2 for incorrect arguments.
+
 ## Mending a package
 
 1. Press **Pakdin**, then **Open...** and choose a package or a whole game folder. You can also drag it onto the window.

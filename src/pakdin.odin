@@ -1,6 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
-// The Pakdin window beside OdinRay's own: game packages, what is missing in them, and mending it. The views and
-// all they do are src/pakview, a copy from Pakdin itself (tools/take-pakview.sh); here is only their window.
+// The Pakdin window beside OdinRay's own. The views and editing operations live in src/pakview.
 package main
 
 import "core:encoding/base64"

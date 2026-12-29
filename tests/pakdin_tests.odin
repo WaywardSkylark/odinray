@@ -1,11 +1,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // The Pakdin window without a screen: mending a package up to Save, and closing with changes that are not saved.
-// What the views themselves do is tested in Pakdin.
 package tests
 
 import "base:runtime"
-import "core:crypto/hash"
-import "core:encoding/hex"
 import "core:fmt"
 import "core:math/linalg"
 import "core:os"
@@ -106,33 +103,6 @@ pakdin_window_mends_a_package :: proc(t: ^testing.T) {
 	rest(t)
 	testing.expect_value(t, app.pakdin.state.counts[.Missing], 0)
 	testing.expect_value(t, len(app.pakdin.state.packs[0].members), 2)
-}
-
-// src/pakview and src/store are changed in Pakdin and copied with tools/take-pakview.sh.
-@(test)
-pakview_is_an_unchanged_copy :: proc(t: ^testing.T) {
-	root, _ := filepath.join({#directory, ".."}, context.temp_allocator)
-	at, _ := filepath.join({root, "src", "pakview", "VERSION"}, context.temp_allocator)
-	list, err := os.read_entire_file(at, context.temp_allocator)
-	if !testing.expect(t, err == nil, "VERSION is there") do return
-	seen := 0
-	for line in strings.split_lines(string(list), context.temp_allocator)[1:] {
-		if len(line) < 67 do continue
-		file, _ := filepath.join({root, line[66:]}, context.temp_allocator)
-		data, bad := os.read_entire_file(file, context.temp_allocator)
-		testing.expectf(t, bad == nil, "%s is there", line[66:])
-		text, _ := strings.remove_all(string(data), "\r", context.temp_allocator)   // a checkout can change the line ends
-		sum := hex.encode(hash.hash_string(.SHA256, text, context.temp_allocator), context.temp_allocator)
-		testing.expectf(t, string(sum) == line[:64], "%s is as in Pakdin", line[66:])
-		seen += 1
-	}
-	files := 0
-	for folder in ([2]string{"src/pakview", "src/store"}) {
-		dir, _ := filepath.join({root, folder}, context.temp_allocator)
-		all, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
-		for f in all do if strings.has_suffix(f.name, ".odin") do files += 1
-	}
-	testing.expect_value(t, seen, files)
 }
 
 // A map of one brush, two triangles, their shader and a player start.
