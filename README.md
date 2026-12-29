@@ -2,7 +2,7 @@
 
 A 3D modeler and level editor written in Odin. Build shapes by hand or with nodes, paint textures
 and animate models. Render a scene with the built-in CPU raytracer or turn it into a playable level
-for the Quake games, OpenArena or Unreal Tournament. No dedicated graphics card is needed.
+for the Quake games, OpenArena, Unreal Tournament or Boxer. No dedicated graphics card is needed.
 
 ![The odinray window with the hall example open](docs/odinray.png)
 
@@ -12,7 +12,7 @@ for the Quake games, OpenArena or Unreal Tournament. No dedicated graphics card 
 
 - **Model:** start from simple shapes, cut and join them, edit points, edges and faces, sculpt hills,
   or let **Build** make rows, pipes, springs and stairs.
-- **Paint and pose:** draw straight onto a model, give it bones and animate it.
+- **Paint and pose:** draw colour, metal and glow straight onto a model, give it bones and animate it.
 - **Make textures:** stack bricks, rust, scratches and your own painting in layers, and see them on the model at
   once.
 - **Build with nodes:** connect shapes, sliders and formulas, then change one number to get another tower.
@@ -20,9 +20,10 @@ for the Quake games, OpenArena or Unreal Tournament. No dedicated graphics card 
   and gets cleaner the longer it runs.
 - **Make levels:** play your scene in Quake, Quake II, Quake III Arena, OpenArena, Unreal Tournament or
   UT2004, with pickups, jump pads, teleporters and your own models in it. The Quake III, OpenArena and
-  Unreal levels have paths for bots.
+  Unreal levels have paths for bots. For [Boxer](https://github.com/WaywardSkylark/boxer) it makes levels and models too.
 - **Mend game packages:** open the pk3 and pak files of the Quake games in **Pakdin**, see what is missing and why, and
   move levels, pictures and models between a package and your scene.
+- **Work without the window:** a [script](docs/files.md#scripts) makes, checks and exports scenes with the same tools.
 - **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
   shows the models and textures of the games you own.
 

@@ -2,20 +2,22 @@
 
 What odinray can do, what is new and what may come next.
 
-## New in 1.8.0
+## New in 1.9.0
 
-- [Pakdin](pakdin.md): a window of its own for the packages of Quake, Quake II, Quake III and OpenArena. It shows what
-  is in them, which files are missing and who asks for them.
-- Levels, pictures and models go from the scene into a package and back.
-- Before an export or **Play** replaces a package you changed, odinray asks.
-- When several packages hold the same file, the Library and imported levels take the one the game itself would use.
+- [Scripts](files.md#scripts): make, check and export a scene without a window.
+- One model can have [several looks](looks.md), and a brush paints its finish: roughness, metal, glow and shade.
+- [Far versions](models.md#far-versions): simpler copies of a model for when it is small on the screen, made by odinray.
+- A Quake III model you open and export unchanged keeps the light it came with.
+- [Boxer](https://github.com/WaywardSkylark/boxer) is a game to choose: levels with fine baked light and a picture of
+  the room for metal to mirror, and models with their finish.
+- Pakdin's tools for packages also work [without a window](pakdin.md), as `odinray pak`.
 
 ## What is there
 
 | Part | State |
 |---|---|
 | Modeling | shapes, booleans, editing points, edges and faces, Build, terrain, a check for faults |
-| Looks | materials, patterns, pictures, tiles, painting on models |
+| Looks | materials, several on one model, patterns, pictures, tiles, painting colour and finish on models |
 | Textures | layers, atlases and Quake III shaders, in the Texture suite |
 | Nodes | shapes from connected nodes, formulas and random values |
 | Game packages | pk3 and pak files: looking inside, finding what is missing, adding and mending, in Pakdin |
@@ -24,6 +26,8 @@ What odinray can do, what is new and what may come next.
 | Files | OBJ, glTF, MDL, MD2 and MD3, both ways |
 | Quake, Quake II, Quake III, OpenArena | opens and makes levels |
 | UT99, UT2004 | opens and makes maps, ready to play |
+| Boxer | makes levels and models |
+| Scripts | making, checking and exporting scenes without a window |
 | Safety | undo everywhere, autosave, recovery after a crash |
 
 ## Known limits
@@ -34,6 +38,8 @@ What odinray can do, what is new and what may come next.
 - Rings and booleans are left out of levels.
 - Meshes can't be cut out of each other.
 - A model put into a package is drawn solid by the game: see-through and shining parts would need a shader.
+- Only a model for Boxer takes a painted finish along.
+- A Boxer level has one room picture, so metal in its other rooms mirrors that room too.
 - Pakdin can't play sounds yet.
 - A sun in a UT99 map lights it evenly, without shadows.
 
