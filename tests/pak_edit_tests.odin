@@ -84,3 +84,31 @@ changed_target :: proc(t:^testing.T) {
 	defer delete(out)
 	testing.expect(t,io==nil && string(b[:])==string(out))
 }
+
+@(test)
+guard_zip_prefix :: proc(t:^testing.T) {
+	dir:=scratch(t)
+	defer cleanup(t,dir)
+	for absolute in ([2]bool{false,true}) {
+		path:=fmt.tprintf("%s/%v.pk3",dir,absolute)
+		zip:=fixture()
+		if absolute {
+			pak_put32(zip[74:],4)
+			pak_put32(zip[95:],36)
+		}
+		before:[105]byte
+		copy(before[:],"stub")
+		copy(before[4:],zip[:])
+		testing.expect(t,os.write_entire_file(path,before[:])==nil)
+		a,err:=pak.open(path)
+		defer pak.close(&a)
+		if !testing.expect(t,err==nil && a.prefix==4 && pak.check(&a)==nil) do return
+		edit:=pak.begin(&a)
+		defer pak.discard(&edit)
+		testing.expect(t,pak.remove(&edit,0)==nil)
+		testing.expect(t,pak.save(&edit)!=nil)
+		after,io:=os.read_entire_file(path,context.allocator)
+		defer delete(after)
+		testing.expect(t,io==nil && string(before[:])==string(after))
+	}
+}

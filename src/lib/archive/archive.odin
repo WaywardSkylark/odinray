@@ -56,6 +56,7 @@ Archive :: struct {
 	info:os.File_Info,
 	directory:[]byte,
 	start:int,
+	prefix:int, // bytes before the first ZIP member, or directory if empty
 	allocator:mem.Allocator,
 }
 
@@ -146,6 +147,7 @@ zip_end :: proc(a:^Archive,size:int) -> Error {
 		base:=a.start-int(long(end,16))
 		if long(end,4)!=0 || int(word(end,8))!=count do return fail("split PK3 directory")
 		if base<0 || n>MAX_DIRECTORY || count*46>n do return fail("invalid PK3 directory range")
+		a.prefix=a.start
 		return directory(a,n,count,base)
 	}
 	return fail("missing PACK header or ZIP end record")
@@ -181,6 +183,9 @@ directory :: proc(a:^Archive,n,count,base:int) -> Error {
 			return broken_tail(a, i, "truncated central directory entry")
 		}
 		e.offset = base + int(long(b, 42))
+		// Some self-extracting archives include the program in every
+		// offset. Others count from the beginning of the appended ZIP.
+		a.prefix = min(a.prefix, e.offset)
 		e.packed, e.size = int(long(b, 20)), int(long(b, 24))
 		e.crc, e.flags, e.method = long(b, 16), word(b, 8), word(b, 10)
 		// In Catalog the local name may be shorter. Check its actual

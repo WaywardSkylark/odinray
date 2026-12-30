@@ -70,6 +70,7 @@ save :: proc(edit:^Edit,allocator:=context.allocator) -> Error {
 	a:=edit.archive
 	if a==nil || a.file==nil do return fail("source is closed")
 	if a.mode != .Strict do return fail("cannot save a read-only inspection")
+	if a.prefix>0 do return fail("cannot save as a package: this would remove the program before the ZIP")
 	if !unchanged(a) do return fail("package changed on disk")
 	items:=make([]Item,len(edit.items))
 	defer delete(items)
