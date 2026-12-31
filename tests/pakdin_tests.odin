@@ -527,7 +527,7 @@ packed_game_window :: proc(t: ^testing.T) {
 	testing.expect(t, pakview.unsaved(&v))
 	pakview.answer(&v, .Save, nil)
 	pakview.answer(&v, .Save_As, {dest})
-	testing.expect(t, p.game && p.path == dest && !pakview.unsaved(&v))
+	testing.expect(t, p.game && same_path(p.path, dest) && !pakview.unsaved(&v))
 	pakview.answer(&v, .Open_Packages, {path})
 	if !testing.expect(t, len(s.packs) == 2) do return
 	for q, i in s.packs {
