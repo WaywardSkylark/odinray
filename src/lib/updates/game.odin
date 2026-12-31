@@ -8,6 +8,7 @@ import "core:encoding/endian"
 import "core:hash"
 import "core:os"
 import "core:strings"
+import "core:unicode"
 import "core:unicode/utf8"
 
 #assert(size_of(int)>=8)
@@ -27,6 +28,20 @@ Game :: struct {
 	notices:[dynamic]byte,
 	name,version:string,
 	windows:bool,
+}
+
+// Pakdin writes "name version" followed by LF. Names may have several
+// words, separated by single ASCII spaces, as in the first release.
+valid_identity :: proc(name,version:string)->bool {
+	if len(name)==0 || len(name)+1+len(version)>2048 || !utf8.valid_string(name) { return false }
+	space:=true
+	for c in name {
+		if unicode.is_control(c) || (c!=' ' && unicode.is_space(c)) { return false }
+		if c==' ' && space { return false }
+		space=c==' '
+	}
+	_,ok:=parse(version)
+	return !space && ok
 }
 
 close_game :: proc(g:^Game) {
@@ -170,8 +185,7 @@ open_game :: proc(g:^Game,path:string)->(ok:bool) {
 	sig:[2]byte
 	if !read(f,0,sig[:]) { return false }
 	g.windows=string(sig[:])=="MZ"
-	_,yes:=parse(g.version)
-	return yes && utf8.valid_string(g.name)
+	return valid_identity(g.name,g.version)
 }
 
 // Preserve ordinary access bits independently of umask. Never propagate
