@@ -29,6 +29,11 @@ New walls and models carry the look's roughness and a paint, metal, glass or glo
 A glowing look shows its own light only, not the room's. Glass opacity is in the colour
 picture. **Play** starts Boxer with the map you exported.
 
+For a [single-file game](pakdin.md#finished-boxer-games), choose **File...** beside **Folder...**.
+You can open an arena to look around or take parts. To change its shape you need the original level
+source. Exporting the imported scene can lose walls, collision and lighting. To change the finish
+and keep the layout, replace the pictures or material scripts in Pakdin and save a copy.
+
 Boxer puts baked wall lighting in 1,024 × 1,024 pictures. For a map called `hall`, the first
 one is `maps/hall/lm_0000.tga`. Choose a short map name without spaces. The package includes
 these pictures and their shader script. Keep them together when copying a level. **Light with

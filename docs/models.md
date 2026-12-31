@@ -156,6 +156,13 @@ Select a model and choose **Rig**.
 
 Quake III refuses a model with 1,000 points or 2,000 triangles in one part. OdinRay warns you before the export: press **Optimize** and the file gets those parts split into pieces the game takes. It looks the same, and your model in the scene does not change.
 
+### A model from a single-file game
+
+In [Pakdin](pakdin.md#finished-boxer-games), select an MD3 and press **Add to the scene**.
+Reshape it, select the same file in Pakdin and choose **File > Export > Model into package**.
+Keep the model's name. Parts of one model may share a picture. To recolour them, open their
+`base.tga` in the Texture suite, paint it and press **Into package**. Save the game in Pakdin.
+
 ### The light on an imported model
 
 An `.md3` says at each point which way the surface faces for the light. OdinRay keeps that, also in a saved scene and when

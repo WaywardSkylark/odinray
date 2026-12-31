@@ -47,7 +47,7 @@ else, press **Add a game...** and choose its folder.
 | `.obj` | the model, with its groups and pictures |
 | `.gltf`, `.glb` | the model with materials, pictures, bones and animations |
 | `.mdl`, `.md2`, `.md3` | Quake models with their frames |
-| `.bsp` | a compiled Quake, Quake II, Quake III or OpenArena level |
+| `.bsp` | a compiled Quake, Quake II, Quake III, OpenArena or Boxer level |
 | `.map` | a Quake level's source, without curved patches |
 | `.unr`, `.ut2` | a UT99 or UT2004 map |
 | `.t3d` | an Unreal map as text, from UnrealEd |
@@ -55,6 +55,8 @@ else, press **Add a game...** and choose its folder.
 Choose the game's folder first (Level > Export > **Folder...**), so a map finds its textures. Unreal maps
 opened from the game's own `Maps` folder find them without it.
 
+- For a [single-file Boxer game](pakdin.md#finished-boxer-games), use **File** on the Boxer row
+  in **Settings > Games and compilers** to find its pictures and models.
 - Maps bring their player starts, pickups and lights along. Unreal maps also bring jump pads and
   teleporters.
 - UT2004 terrain comes in as terrain you can sculpt, with its layers blended into one picture. Holes in it

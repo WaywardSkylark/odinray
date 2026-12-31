@@ -23,6 +23,8 @@ for the Quake games, OpenArena, Unreal Tournament or Boxer. No dedicated graphic
   Unreal levels have paths for bots. For [Boxer](https://github.com/WaywardSkylark/boxer) it makes levels and models too.
 - **Mend game packages:** open the pk3 and pak files of the Quake games in **Pakdin**, see what is missing and why, and
   move levels, pictures and models between a package and your scene.
+- **Edit a [single-file Boxer game](docs/pakdin.md#finished-boxer-games):** change a model,
+  picture or sound and save a playable copy. Keep the original arena layout.
 - **Work without the window:** a [script](docs/files.md#scripts) makes, checks and exports scenes with the same tools.
 - **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
   shows the models and textures of the games you own.

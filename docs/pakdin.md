@@ -14,7 +14,7 @@ Drop a single-file game on the window or choose **Open...** in Pakdin. To use it
 choose **File** on the Boxer row in **Settings > Games and compilers**. You can also import a part directly,
 for example `odinray --import game:models/lamp/body.md3`.
 
-**Save as...** keeps the original. Choose an unused name. To replace the original, close the game first.
+**Save as...** keeps the original. Choose an unused name. To overwrite the game, close it first and choose **Replace original**.
 Updates from the makers may refuse a changed game. The program and `licenses.txt` stay intact.
 Other programs with an attached ZIP open for inspection only.
 
@@ -58,7 +58,7 @@ Give `needs` and `hidden` packages or game folders in order of increasing priori
 4. Drag the right file onto the window. It gets the name that was asked for.
 5. **Save** writes the package. Until then nothing on the disk changes, and **Undo** takes back one change at a time.
 
-The game's own packages are read only. A change to one of their files goes into a package of yours.
+Packages opened automatically from a game's folder are read only. A change to one of their files goes into a package of yours.
 
 ## Levels, both ways
 
@@ -93,6 +93,7 @@ Save keeps the layers, not the package.
 **Into a package.** Select a thing and choose **File > Export > Model into package**. It goes into the package you chose
 in the Pakdin window as `models/PACKAGE/NAME.md3`, with a .tga for each picture it wears, all as one change:
 
+- In a finished game, select the original MD3 and keep its name to replace it in its own folder.
 - If you chose a **missing model** there, it gets exactly that name.
 - It is as big as in the scene, but not turned or moved: the map or the game places it.
 - Its animation frames go along. Moves made with bones become frames.

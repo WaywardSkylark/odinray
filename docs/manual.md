@@ -14,7 +14,10 @@ This page gets you started and describes the window and the keys. The rest is on
 | [Unreal maps](unreal.md) | levels for Unreal Tournament (UT99) and UT2004 |
 | [Files and settings](files.md) | saving, autosave, export folders, settings, file formats, the command line |
 
-What is new in this version is listed in the [roadmap](roadmap.md#new-in-180).
+To edit a [single-file Boxer game](pakdin.md#finished-boxer-games), open it in **Pakdin**.
+**Save as...** makes a playable copy. You can change how an arena looks and keep its layout.
+
+What is new in this version is listed in the [roadmap](roadmap.md#new-in-191).
 
 ## Your first picture
 

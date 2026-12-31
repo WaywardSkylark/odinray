@@ -2,6 +2,12 @@
 
 What odinray can do, what is new and what may come next.
 
+## New in 1.9.1
+
+- Open a [single-file Boxer game](pakdin.md#finished-boxer-games) in Pakdin and save a playable copy.
+- Reshape a model, paint its picture or replace a sound. Change an arena's pictures and materials while keeping its layout.
+- If a level export leaves out a model, the window warns you before you play.
+
 ## New in 1.9.0
 
 - [Scripts](files.md#scripts): make, check and export a scene without a window.
@@ -20,7 +26,7 @@ What odinray can do, what is new and what may come next.
 | Looks | materials, several on one model, patterns, pictures, tiles, painting colour and finish on models |
 | Textures | layers, atlases and Quake III shaders, in the Texture suite |
 | Nodes | shapes from connected nodes, formulas and random values |
-| Game packages | pk3 and pak files: looking inside, finding what is missing, adding and mending, in Pakdin |
+| Game packages | single-file Boxer games, pk3 and pak files: looking inside, finding what is missing, adding and mending, in Pakdin |
 | Animation | bones, weights, keys, Quake III players |
 | Rendering | a raytracer on the processor with soft shadows, glass, metal, skies and a cartoon look |
 | Files | OBJ, glTF, MDL, MD2 and MD3, both ways |

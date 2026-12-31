@@ -20,6 +20,12 @@ The same goes for a painted finish: the older version leaves it out.
 - **A damaged scene** opens with everything that can still be read, and a message says what could not. Use **Save
   as...** to keep both.
 
+## Single-file games
+
+Open a finished Boxer game in [Pakdin](pakdin.md#finished-boxer-games) or drop it on the window.
+**File > Open scene** is for `.odinray` files. After editing, press **Save** in Pakdin and choose
+**Save as...** with a new name. **Replace original** writes over the game you opened. Close it first.
+
 ## Exporting
 
 **File > Export**:
@@ -52,7 +58,7 @@ If a chosen folder is gone, the export stops and says so. An export only replace
 | View and controls | which panels show, the Things tree, sounds |
 | Files and export folders | see above |
 | Library folders | up to four folders for the [Library](library.md) |
-| Games and compilers | the folder of each game, the program that Play starts, and whether the compilers were found |
+| Games and compilers | the folder of each game or a single Boxer file, the program that Play starts, and whether the compilers were found |
 | Autosave | every 1, 5 or 10 minutes, or off |
 | Speed | a box that shows how long each part of the picture takes (F3) |
 
