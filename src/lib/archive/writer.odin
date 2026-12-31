@@ -230,7 +230,7 @@ verify :: proc(path:string,items:[]Item) -> Error {
 }
 
 @(private)
-stage :: proc(path:string,format:Format,items:[]Item,sort:bool) -> (tmp:string,err:Error) {
+stage :: proc(path:string,format:Format,items:[]Item,sort:bool,game:^Archive=nil) -> (tmp:string,err:Error) {
 	defer for it in items do delete(it.key)
 	n:=limits(format,items,sort) or_return
 	dir:=os.dir(path)
@@ -245,12 +245,14 @@ stage :: proc(path:string,format:Format,items:[]Item,sort:bool) -> (tmp:string,e
 			tmp=""
 		}
 	}
-	encode(f,items,format,n) or_return
+	if game!=nil do encode_game(f,game,items) or_return
+	else do encode(f,items,format,n) or_return
 	sync_err:=os.sync(f)
 	close_err:=os.close(f)
 	f=nil
 	if sync_err!=nil || close_err!=nil do return tmp,fail("cannot finish package")
 	verify(tmp,items) or_return
+	if game!=nil do verify_game(tmp,game) or_return
 	return
 }
 
