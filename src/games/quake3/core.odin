@@ -4,7 +4,10 @@
 package quake3
 
 import "core:fmt"
+import "core:os"
 import "core:strings"
+import "core:time"
+import "src:lib/archive"
 import "src:games/gamecore"
 import "src:games/quake"
 import "src:scene"
@@ -30,9 +33,26 @@ CORE_BOXER :: gamecore.Core{
 }
 
 @(private = "file")
-boxer_open :: proc(folder: string) -> (rawptr, string) { return core_open(folder, BOXER.code, BOXER.folder) }
+boxer_open :: proc(folder: string) -> (rawptr, string) {
+	if !os.is_file(folder) do return core_open(folder, BOXER.code, BOXER.folder)
+	if !archive.is_game(folder) do return nil, "Choose a finished Boxer game or its folder"
+	f := new(Core_Files)
+	f.code = BOXER.code
+	if !gamecore.files_add_archive(&f.files, folder, pk3_archive_open) {
+		core_close(f)
+		return nil, "Cannot read the game"
+	}
+	return f, ""
+}
 @(private = "file")
-boxer_sources :: proc(folder: string) -> []gamecore.Source { return core_sources(folder, BOXER.folder) }
+boxer_sources :: proc(folder: string) -> []gamecore.Source {
+	if info, err := os.stat(folder, context.temp_allocator); err == nil && info.type == .Regular {
+		out := make([]gamecore.Source, 1, context.temp_allocator)
+		out[0] = {folder, info.size, time.to_unix_nanoseconds(info.modification_time)}
+		return out
+	}
+	return core_sources(folder, BOXER.folder)
+}
 
 @(private = "file")
 Core_Files :: struct {
@@ -219,10 +239,21 @@ core_model :: proc(files: rawptr, path: string, ref: proc(code, path: string) ->
 	if !found do return {}, false, "it is not in the game's files"
 	m, ok, why = quake.read_md3(data)
 	if !ok do return
-	read_scripts(f)
+	// Boxer toy and weapon parts sample the same atlas, regardless of the
+	// surface shader (the surface name selects the material).
+	dir := path[:strings.last_index_byte(path, '/')+1]
+	base := fmt.tprintf("%sbase.tga", dir)
+	shared := gamecore.files_has(&f.files, base) &&
+	          (gamecore.files_has(&f.files, fmt.tprintf("%stoy.json5", dir)) ||
+	           gamecore.files_has(&f.files, fmt.tprintf("%sweapon.json5", dir)))
+	if !shared do read_scripts(f)
 	for len(m.group_alpha_cutoff) < len(m.groups) do append(&m.group_alpha_cutoff, 0)
 	for len(m.group_alpha_invert) < len(m.groups) do append(&m.group_alpha_invert, false)
 	for group, g in m.groups {
+		if shared {
+			quake.model_picture(&m, g, ref(f.code, base))
+			continue
+		}
 		shader := strings.to_lower(skin_shader(f, path, group, m.group_images[g]), context.temp_allocator)
 		stem, _ := gamecore.split_ending(shader)
 		image := f.shaders[shader] or_else (f.shaders[stem] or_else shader)

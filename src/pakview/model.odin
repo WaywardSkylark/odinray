@@ -35,6 +35,7 @@ Paints :: struct {
 	shaders:  map[string]string,   // the first picture of each shader, both without endings
 	skin:     Source,              // what a player's parts wear
 	has_skin: bool,
+	atlas:    Source,              // Boxer toy and weapon parts share base.tga
 }
 
 @(private)
@@ -49,11 +50,19 @@ find_paints :: proc(s: ^State, key: string, arena: mem.Allocator) -> (p: Paints)
 	// The smaller copies x_1.md3 and x_2.md3 wear the skin of x.md3.
 	whole := stem(key)
 	if strings.has_suffix(whole, "_1") || strings.has_suffix(whole, "_2") do whole = whole[:len(whole) - 2]
+	dir := key[:strings.last_index_byte(key, '/')+1]
+	toy := strings.concatenate({dir, "toy.json5"}, arena)
+	weapon := strings.concatenate({dir, "weapon.json5"}, arena)
+	base := strings.concatenate({dir, "base.tga"}, arena)
+	shared := false
 	skin := strings.concatenate({whole, "_default.skin"}, arena)
 	for q in s.packs do for m in q.members do if !m.gone && !m.hidden {
 		if kind_of(m.key) == .Picture do p.pictures[stem(m.key)] = {&q.archive, m.entry, m.from}
+		if m.key == toy || m.key == weapon do shared = true
+		if m.key == base do p.atlas = {&q.archive, m.entry, m.from}
 		if m.key == skin do p.skin, p.has_skin = {&q.archive, m.entry, m.from}, true
 	}
+	if !shared do p.atlas = {}
 	// The result can be replaced while the thread works, so the names are copied.
 	for l in s.result.links do if l.how == .Stage || l.how == .Frame {
 		from, to := s.result.files[l.from], s.result.files[l.to]
@@ -81,6 +90,7 @@ worn :: proc(paints: ^Paints, m: ^md3.Model) -> []Source {
 
 	out := make([]Source, len(m.surfaces), context.temp_allocator)
 	for &sf, i in m.surfaces {
+		if paints.atlas.archive != nil { out[i] = paints.atlas; continue }
 		shader := ""
 		if len(sf.shaders) > 0 do shader, _ = md3.name(sf.shaders[0].name[:])
 		part := pak.normalize(sf.name, context.temp_allocator)

@@ -9,6 +9,7 @@ import "core:path/filepath"
 import "core:slice"
 import "core:strings"
 import "src:games/quake"
+import "src:lib/archive"
 
 @(private)
 Q3_IMAGE_EXTS :: [4]string{".tga", ".jpg", ".jpeg", ".png"}
@@ -87,6 +88,10 @@ q3_resolver_init :: proc(r: ^Q3_Texture_Resolver, game_dir: string, packages: []
 	r.pk3s.allocator = context.allocator
 	r.indices = make(map[string]^Zip_Index, context.allocator)
 	for p in packages do append(&r.pk3s, strings.clone(p, context.allocator))
+	if os.is_file(game_dir) && archive.is_game(game_dir) {
+		if !slice.contains(packages, game_dir) do append(&r.pk3s, strings.clone(game_dir))
+		return
+	}
 	q3_resolver_add_root(r, game_dir)
 	for sub in ([2]string{"baseq3", "baseoa"}) {
 		joined, jerr := filepath.join({game_dir, sub}, context.temp_allocator)

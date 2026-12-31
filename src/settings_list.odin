@@ -36,6 +36,7 @@ Setting :: struct {
 	places:     int,                   // how many paths it holds; 0 is one
 	place_name: proc(at: int) -> string,   // what each is called; without it they are numbered
 	path:       proc(at: int) -> string,
+	game_file:  proc(at: int, click: bool) -> bool,
 	choose:     proc(at: int),         // opens the file dialog
 	clear:      proc(at: int),
 	empty:      string,                // shown when there is no path
@@ -82,6 +83,10 @@ SETTINGS := [?]Setting{
 	{name = "Game folder", help = "For the Level drawer: the game's colours and pictures.", group = .Games, empty = "none",
 		path = proc(at: int) -> string { return string(game_buf[:game_len]) },
 		choose = proc(at: int) { request_file_dialog(.Game_Folder, "") },
+		game_file = proc(at: int, click: bool) -> bool {
+			if click do request_file_dialog(.Game_File, "")
+			return true
+		},
 		clear = proc(at: int) {
 			game_len = 0
 			save_level_paths_to(folds_settings_path, "", string(engine_buf[:engine_len]))
@@ -94,6 +99,14 @@ SETTINGS := [?]Setting{
 		choose = proc(at: int) {
 			core_asking = at
 			request_file_dialog(.Core_Folder, "")
+		},
+		game_file = proc(at: int, click: bool) -> bool {
+			if games.CORES[at].code != "boxer" do return false
+			if click {
+				core_asking = at
+				request_file_dialog(.Core_File, "")
+			}
+			return true
 		},
 		clear = proc(at: int) { set_core_folder(at, "") },
 		offer = games.offer, take = proc(at: int) { take_found_game(at) }},

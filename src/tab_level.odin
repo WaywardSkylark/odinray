@@ -97,6 +97,10 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	} else {
 		folder_path = "(no folder)"
 	}
+	if level.game == GAME_BOXER {
+		if ui.button(c, 1208, X + folder_w + 2, panellayout.LEVEL_FOLDER_Y, 54, 18, "File...") do request_file_dialog(.Game_File, "")
+		folder_w += 56
+	}
 	path_x := X + folder_w + 4
 	path_w := W - folder_w - 4
 	path_clip := ui.Rect{path_x, panellayout.LEVEL_FOLDER_PATH_Y, path_w, ui.GLYPH_H}
@@ -139,7 +143,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 	} else if job_state == .Failed {
 		detail = "(see the line below)"
 	}
-	hint_full := ""
+	hint_full := detail if job_state == .Done && incomplete_level(detail) else ""
 	if detail == "" && job_state != .Running do detail, hint_full = level_folder_hint(level.game, string(game_buf[:game_len]))
 	detail_clip := ui.Rect{X, panellayout.LEVEL_DETAIL_Y, W, ui.GLYPH_H}
 	ui.label(c, X, panellayout.LEVEL_DETAIL_Y, detail, true, &detail_clip)

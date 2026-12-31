@@ -8,6 +8,25 @@ mends them.
 
 ![The Pakdin window with a missing picture](pakdin.png)
 
+## Finished Boxer games
+
+Drop a single-file game on the window or choose **Open...**. To use its models and pictures in the library,
+choose **File** on the Boxer row in **Settings > Games and compilers**. You can also import a part directly,
+for example `odinray --import game:models/lamp/body.md3`.
+
+**Save as...** keeps the original. Choose an unused name. To replace the original, close the game first.
+Updates from the makers may refuse a changed game. The program and `licenses.txt` stay intact.
+Other programs with an attached ZIP open for inspection only.
+
+Where parts share a `base.tga`, paint that picture in the Texture suite and put it back.
+Changing a single face's colour does not repaint this picture. To put a reshaped part back, keep its name
+and select its original MD3 in Pakdin. The smaller versions are separate files.
+Open a finished arena to look around or take parts. To keep the playable layout, change the pictures
+and material scripts in the game. Exporting the scene again can leave out the whole arena mesh.
+
+For a command-line edit, use `odinray pak replace game menu/move.wav new.wav --as my-game`.
+Omitting `--as` changes the game in place.
+
 ## Without a window
 
 Run `odinray pak` for help. Work on copies outside the game folder. These commands leave window settings alone.

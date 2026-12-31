@@ -163,7 +163,10 @@ settings_row :: proc(c: ^ui.Context, clip: ^ui.Rect, s: Setting, at, id, x, y, w
 			settings_tip(c, clip^, control_x, y + 1, TAKE_W, 18, fmt.tprintf("Use %s", found))
 			control_x, control_w = control_x + TAKE_W + 2, control_w - TAKE_W - 2
 		}
-		if ui.button(c, id, control_x, y + 1, control_w, 18, "Choose...", clip) do s.choose(at)
+		if s.game_file != nil && s.game_file(at, false) {
+			if ui.button(c, id, control_x, y + 1, control_w/2-1, 18, "Folder" if control_w >= 100 else "Dir", clip) do s.choose(at)
+			if ui.button(c, id+200, control_x+control_w/2, y + 1, control_w/2, 18, "File", clip) do s.game_file(at, true)
+		} else if ui.button(c, id, control_x, y + 1, control_w, 18, "Choose...", clip) do s.choose(at)
 	}
 }
 

@@ -13,6 +13,7 @@ import "core:fmt"
 import "core:os"
 import "core:strings"
 import "src:lib/needs"
+import pak "src:lib/archive"
 import "src:ui"
 
 Key :: enum { Up, Down, Left, Right, Page_Up, Page_Down, Enter, Delete, Escape, Find, Undo, Save, Open, Help }
@@ -32,6 +33,7 @@ Want :: enum {
 	Add_Files, Add_Folder,
 	One_File,                     // the contents for a file: v.ends has the endings that fit
 	Take_Out,                     // a folder to copy to
+	Save_As, Replace_Game,
 	New_Package,                  // a place and name for it
 	Open_Map,                     // the chosen map is to be shown by the program itself: only with View.takes_maps
 	Open_Picture,                 // the chosen picture is to be opened for painting: only with View.takes_pictures
@@ -67,7 +69,8 @@ View :: struct {
 	text_at, side_at, list_at: int,
 	seen:        Ref,         // what the scrolled places belong to
 	seen_name:   [256]u8,
-	box:         enum { None, Keys, Into, Quit },
+	box:         enum { None, Keys, Into, Quit, Game },
+	game:        ^Pack,
 	quit_after:  bool,
 	turning:     bool,        // the model is held by the mouse
 	hold:        [2]int,
@@ -152,13 +155,43 @@ answer :: proc(v: ^View, want: Want, paths: []string) {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	s := v.s
 	#partial switch want {
+	case .Save_As, .Replace_Game:
+		p := v.game
+		v.game, v.box = nil, .None
+		if p == nil || want == .Save_As && len(paths) == 0 {
+			v.quit_after = false
+			return
+		}
+		path := ""
+		if want == .Save_As {
+			path = paths[0]
+			if path == "" || find_pack(s, full_path(path, context.temp_allocator)) != nil {
+				tell(v, "Choose an unused name for the game.", true)
+				v.quit_after = false
+				return
+			}
+		}
+		if why := save(s, p, path); why != "" {
+			v.quit_after = false
+			tell(v, why, true)
+		} else if unsaved(v) do answer(v, .Save, nil)
+		else {
+			tell(v, fmt.tprintf("Saved %s.", p.label))
+			if v.quit_after do v.want = .Quit
+		}
+		return
 	case .Save:
 		if s.checking != nil || s.reading > 0 {
 			v.save_waits = true
 			return
 		}
 		v.save_waits = false
-		n := len(changes(s, context.temp_allocator))
+		list := changes(s, context.temp_allocator)
+		for change in list do if change.pack.game {
+			v.box, v.game, v.again = .Game, change.pack, true
+			return
+		}
+		n := len(list)
 		if why := save(s); why != "" {
 			v.quit_after = false
 			tell(v, why, true)
@@ -277,12 +310,20 @@ reveal_quietly :: proc(v: ^View) {
 	v.follow = true
 }
 
+// Dropping an installer opens its directory for inspection too.
+attached :: proc(path: string) -> bool {
+	a, err := pak.open(path, mode = .Inspect)
+	if err != nil do return false
+	defer pak.close(&a)
+	return a.prefix > 0
+}
+
 @(private)
 drop :: proc(v: ^View, paths: []string) {
 	s := v.s
 	if v.box != .None do return
 	packages := true
-	for p in paths do if !has_end(p, ".pk3") && !has_end(p, ".pak") do packages = false
+	for p in paths do if !has_end(p, ".pk3") && !has_end(p, ".pak") && !attached(p) do packages = false
 	if packages || len(s.packs) == 0 do answer(v, .Open_Packages, paths)
 	else if s.chosen.kind == .Missing && len(paths) == 1 do plan(v, .Fix, paths)
 	else do plan(v, .Add, paths)
@@ -313,6 +354,7 @@ keys :: proc(v: ^View, all: bit_set[Key]) {
 	c, s := &v.c, v.s
 	if all == {} do return
 	if v.box != .None {
+		if .Escape in all && v.box == .Game do v.game, v.quit_after = nil, false
 		if .Escape in all && v.box != .Into || .Help in all && v.box == .Keys do v.box = .None
 		else if .Escape in all {
 			v.box = .None
@@ -377,7 +419,7 @@ draw_top :: proc(v: ^View) {
 	fill(c, {0, 0, c.w, TOP}, ui.COLORS.title)
 	n := len(changes(s, context.temp_allocator))
 	if ui.button(c, int(ID.Open), 4, 3, 52, 16, "Open...") do ui.menu_open(c, int(ID.Open_Menu))
-	switch ui.menu(c, int(ID.Open_Menu), 4, 19, {"Packages", "Game folder"}, {"Ctrl+O"}, nil) {
+	switch ui.menu(c, int(ID.Open_Menu), 4, 19, {"Packages or games", "Game folder"}, {"Ctrl+O"}, nil) {
 	case 0: v.want = .Open_Packages
 	case 1: v.want = .Open_Folder
 	}
@@ -952,6 +994,14 @@ draw_box :: proc(v: ^View) {
 	}
 	switch v.box {
 	case .None:
+	case .Game:
+		r := place(c, 430, 96, "Save finished game")
+		text(c, r, r.x, r.y, ui.path_end(v.game.path, r.w))
+		text(c, r, r.x, r.y+16, "Updates from the makers may refuse a changed game.")
+		y := r.y + 39
+		if main_button(c, .Box, {r.x, y, 108, 16}, "Save as...") do v.box, v.want = .None, .Save_As
+		if ui.button(c, int(ID.Box)+1, r.x+112, y, 130, 16, "Replace original") do v.box, v.want = .None, .Replace_Game
+		if ui.button(c, int(ID.Box)+2, r.x+246, y, 70, 16, "Cancel") do v.box, v.game, v.quit_after = .None, nil, false
 	case .Keys:
 		r := place(c, 380, 262, "Keys")
 		for row, i in ([?][2]string{

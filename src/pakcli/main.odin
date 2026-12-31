@@ -18,6 +18,8 @@ odinray pak add|replace PACKAGE MEMBER FILE
 odinray pak remove PACKAGE MEMBER
 odinray pak rename PACKAGE MEMBER NEW_NAME
 
+For edits to a finished game, append --as NEW_FILE to keep the original.
+Updates from the makers may refuse a changed game.
 Use copies outside the game installation. Pack creates a new file.
 Extract and compare use the winning member for each normalized name.
 Needs and hidden take packages from low to high priority, or game folders.`
@@ -52,6 +54,7 @@ send :: proc(r:Report) -> int {
 
 inspect :: proc(a:^pak.Archive,check,machine:bool) -> int {
 	r:=Report{format=a.format==.PAK ? "PAK" : "PK3",ok=true}
+	if a.prefix>0 && pak.is_game(a.path) do r.format="Boxer"
 	r.members=make([]Row,len(a.entries))
 	defer delete(r.members)
 	for e,i in a.entries {
@@ -182,6 +185,16 @@ command :: proc(argv:[]string) -> int {
 	verb:=args[0]
 	if verb=="needs" || verb=="hidden" do return needs_command(args)
 	if verb=="help" || verb=="--help" { fmt.println(help); return 0 }
+	destination:=""
+	if len(args)>=3 && args[len(args)-2]=="--as" {
+		switch verb {
+		case "add","remove","rename","replace":
+		case: return 2
+		}
+		destination=args[len(args)-1]
+		if destination=="" do return 2
+		args=args[:len(args)-2]
+	}
 	machine,force:=prefix_json,false
 	pos:[3]string
 	n:=0
@@ -223,5 +236,10 @@ command :: proc(argv:[]string) -> int {
 	case "rename": err=pak.rename(&edit,i,value)
 	}
 	if err!=nil do return problem(err)
+	if a.prefix>0 {
+		fmt.eprintln("Updates from the makers may refuse a changed game.")
+		return problem(pak.save_game(&edit,destination))
+	}
+	if destination!="" { fmt.eprintln("--as needs a finished game"); return 2 }
 	return problem(pak.save(&edit))
 }

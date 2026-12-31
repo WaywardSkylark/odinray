@@ -501,3 +501,64 @@ pakdin_models_go_both_ways :: proc(t: ^testing.T) {
 	said = app.pakdin_put_model(&sc, n)
 	testing.expect(t, strings.contains(said, "Not put into the package") && strings.contains(said, "511 units") && len(s.packs[0].members) == 0, said)
 }
+
+@(test)
+packed_game_window :: proc(t: ^testing.T) {
+	dir := scratch(t)
+	defer cleanup(t, dir)
+	path := fmt.tprintf("%s/without-extension", dir)
+	dest := fmt.tprintf("%s/another", dir)
+	small_game(t, path, "MZ test")
+	s: pakview.State
+	pakview.init(&s)
+	defer pakview.destroy(&s)
+	v := pakview.View{s = &s}
+	defer pakview.view_destroy(&v)
+	pakview.answer(&v, .Open_Packages, {path})
+	if !testing.expect(t, len(s.packs) == 1 && s.packs[0].game && s.packs[0].locked == "") do return
+	p := s.packs[0]
+	testing.expect(t, pakview.add_bytes(&s, p, "LICENSES.TXT", nil) != "")
+	ref := pakview.Ref{pack = p, member = 1, name = "licenses.txt", kind = .File}
+	testing.expect(t, pakview.remove(&s, ref) != "" && pakview.rename(&s, ref, "lost.txt") != "")
+	testing.expect(t, pakview.add_bytes(&s, p, "A.TXT", transmute([]byte)string("edited")) == "")
+	pakview.answer(&v, .Save, nil)
+	testing.expect(t, v.game == p && v.box == .Game)
+	pakview.answer(&v, .Save_As, nil)
+	testing.expect(t, pakview.unsaved(&v))
+	pakview.answer(&v, .Save, nil)
+	pakview.answer(&v, .Save_As, {dest})
+	testing.expect(t, p.game && p.path == dest && !pakview.unsaved(&v))
+	pakview.answer(&v, .Open_Packages, {path})
+	if !testing.expect(t, len(s.packs) == 2) do return
+	for q, i in s.packs {
+		b, err := pakview.read(q, 0)
+		defer delete(b)
+		testing.expect(t, err == nil && string(b) == ("edited" if i == 0 else "one"))
+	}
+	files, why := quake3.CORE_BOXER.open(dest)
+	testing.expect(t, files != nil && why == "", why)
+	if files != nil do quake3.CORE_BOXER.close(files)
+	testing.expect(t, len(quake3.CORE_BOXER.sources(dest)) == 1)
+
+	installer := fmt.tprintf("%s/other.exe", dir)
+	zip := fixture()
+	b := make([]byte, len(zip)+2, context.temp_allocator)
+	copy(b, "MZ")
+	copy(b[2:], zip[:])
+	testing.expect(t, os.write_entire_file(installer, b) == nil)
+	pakview.answer(&v, .Open_Packages, {installer})
+	if !testing.expect(t, len(s.packs) == 3) do return
+	other := s.packs[2]
+	testing.expect(t, !other.game && other.locked != "" && pakview.add_bytes(&s, other, "blocked", nil) != "")
+	data, err := pakview.read(other, 0)
+	defer delete(data)
+	testing.expect(t, err == nil && string(data) == "a")
+}
+
+@(test)
+incomplete_export_is_visible :: proc(t: ^testing.T) {
+	job := app.Export_Job_State{state = .Done}
+	job.message_len = copy(job.message_buf[:], "models left out: worldspawn")
+	buf: [120]byte
+	testing.expect(t, strings.contains(app.export_job_state_text(&job, buf[:]), "Incomplete"))
+}

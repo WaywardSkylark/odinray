@@ -16,6 +16,8 @@ import "core:time"
 import "src:games"
 import "src:platform"
 import "src:pakcli"
+import pak "src:lib/archive"
+import "src:pakview"
 import "src:raster"
 import "src:maths"
 import "src:meshio"
@@ -50,7 +52,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save 
   --save SCENE     write the scene to this file and exit (after --shot or --level, if given)
   --do SCRIPT      change, check and export the scene without a window: one command a line, - reads them from standard input (docs/files.md lists them)
   --json           with --do: list, check and fix answer in JSON, one document a line
-  --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.t3d, .unr, .ut2), or archive.pak/pk3:maps/x.bsp or archive.pk3:models/x.md3 to the scene
+  --import FILE    add a model, compiled level (.bsp), .map file, Unreal map (.t3d, .unr, .ut2), or archive.pak/pk3:maps/x.bsp or GAME:models/x.md3 or GAME:maps/x.bsp to the scene
   --draft          raytrace at half size: about four times faster, blockier
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
@@ -587,7 +589,7 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 	case .None:
 		return false
 	case .Open_Scene:
-		started = platform.request_open_file("Open scene", []string{"odinray"})
+		started = platform.request_open_file("Open scene or finished game", nil)
 	case .Save_Scene, .Save_As_Scene:
 		default_buf: [256]u8
 		name := save_dialog_default(current_path, default_buf[:])
@@ -597,6 +599,8 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 	case .Import_Model:
 		pats := FILE_IMPORT_PATTERNS
 		started = platform.request_open_file("Import a model or level", pats[:])
+	case .Game_File, .Core_File:
+		started = platform.request_open_file("Choose a finished Boxer game", nil)
 	case .Game_Folder:
 		started = platform.request_folder("Choose game folder")
 	case .Core_Folder:
@@ -713,20 +717,22 @@ perform_open_level :: proc(s: ^scene.Scene, history: ^scene.History, mark: ^unsa
 	loaded := scene.default_scene()
 	clear_starter_scene(&loaded, nil)
 	name := filepath.base(level_to_open.path)
-	if _, why := import_level_file(&loaded, nil, level_to_open.path, level_to_open.dir, level_to_open.packages); why != "" {
+	packed := false
+	if _, why := import_level_file(&loaded, nil, level_to_open.path, level_to_open.dir, level_to_open.packages, &packed); why != "" {
 		defer delete(why)
 		scene.destroy(&loaded)
 		return false, fmt.bprintf(buf, "could not open %s: %s", name, why)
 	}
 	view_from_player_start(&loaded)
 	// The next export is for the game it came from. A .pak can be of Quake or Quake II: that stays with the user.
-	archive, _, _ := split_archive_path(level_to_open.path)
 	loaded.level.game = s.level.game
-	if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pk3") && s.level.game != GAME_OA && s.level.game != GAME_BOXER do loaded.level.game = GAME_Q3
+	if packed do loaded.level.game = GAME_BOXER
+	else if strings.contains(strings.to_lower(level_to_open.path, context.temp_allocator), ".pk3:") && s.level.game != GAME_OA && s.level.game != GAME_BOXER do loaded.level.game = GAME_Q3
 	perform_new_scene(s, history, mark, selected)
 	scene.destroy(s)
 	s^ = loaded
 	unsaved.mark_clean(s, history, mark)
+	if packed do return true, PACKED_MAP_NOTE
 	return true, fmt.bprintf(buf, "opened %s as plain shapes: what it was made from is only in its .odinray file", name)
 }
 
@@ -826,28 +832,19 @@ parent_mesh_tags :: proc(s: ^scene.Scene, n: ^scene.Node) -> (m: ^scene.Mesh, ok
 	return m, true
 }
 
-// Split "archive.pak:maps/x.bsp" or "archive.pk3:maps/x.bsp" into archive path and entry.
-@(private)
-split_archive_path :: proc(path: string) -> (archive, entry: string, ok: bool) {
-	lower := strings.to_lower(path, context.temp_allocator)
-	best_idx, best_len := -1, 0
-	for suffix in ([3]string{".pak:", ".pk3:", ".zip:"}) {
-		idx := strings.last_index(lower, suffix)
-		if idx > best_idx {
-			best_idx = idx
-			best_len = len(suffix)
-		}
-	}
-	if best_idx < 0 || best_idx + best_len >= len(path) do return "", "", false
-	return path[:best_idx + best_len - 1], path[best_idx + best_len:], true
-}
+PACKED_MAP_NOTE :: "For viewing and taking parts. Change arena pictures and materials in the package."
 
+// The last colon separates the file and its member, even on a drive.
+// A finished game has no required filename extension.
 @(private)
-read_archive_entry :: proc(archive, entry: string) -> ([]u8, bool) {
-	lower := strings.to_lower(archive, context.temp_allocator)
-	if strings.has_suffix(lower, ".pak") do return quake.pak_read_entry_file(archive, entry)
-	if strings.has_suffix(lower, ".pk3") || strings.has_suffix(lower, ".zip") do return quake3.read_pk3_entry(archive, entry)
-	return nil, false
+split_archive_path :: proc(path: string) -> (archive, entry: string, packed, ok: bool) {
+	i := strings.last_index_byte(path, ':')
+	if i <= 0 || i+1 >= len(path) || i == 1 && (path[2] == '/' || path[2] == '\\') do return
+	archive, entry = path[:i], path[i+1:]
+	packed = pak.is_game(archive)
+	ext := strings.to_lower(filepath.ext(archive), context.temp_allocator)
+	ok = packed || ext == ".pak" || ext == ".zip" || ext == ".pk3"
+	return
 }
 
 @(private)
@@ -913,11 +910,20 @@ import_unreal_map :: proc(s: ^scene.Scene, history: ^scene.History, path, game_d
 // start nodes. An archive path (archive.pak:maps/x.bsp or archive.pk3:maps/x.bsp) reads the
 // entry through the existing PAK/PK3 readers first. Returns the first added node, or 0 and an
 // owned message.
-import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string, packages: []string = nil) -> (scene.Node_ID, string) {
-	if archive, entry, is_archive := split_archive_path(path); is_archive {
-		data, aok := read_archive_entry(archive, entry)
+import_level_file :: proc(s: ^scene.Scene, history: ^scene.History, path, game_dir: string, packages: []string = nil, from_game: ^bool = nil) -> (scene.Node_ID, string) {
+	if archive, entry, packed, inside := split_archive_path(path); inside {
+		if from_game != nil do from_game^ = packed
+		data: []u8
+		aok: bool
+		if !packed && strings.equal_fold(filepath.ext(archive), ".pak") do data, aok = quake.pak_read_entry_file(archive, entry)
+		else do data, aok = quake3.read_pk3_entry(archive, entry)
 		if !aok do return 0, fmt.aprintf("could not read %s from archive %s", entry, archive)
 		defer delete(data)
+		if packed {
+			node, why := import_level_data(s, history, data, archive, packages)
+			if node != 0 do s.level.game = GAME_BOXER
+			return node, why
+		}
 		return import_level_data(s, history, data, game_dir, packages)
 	}
 	data, rerr := os.read_entire_file(path, context.temp_allocator)
@@ -991,7 +997,11 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		} else if unreal_map {
 			node, message = import_unreal_map(s, history, path, game_dir)
 		} else {
-			node, message = import_level_file(s, history, path, game_dir)
+			packed := false
+			node, message = import_level_file(s, history, path, game_dir, from_game = &packed)
+			if node != 0 && packed {
+				message = strings.clone(PACKED_MAP_NOTE)
+			}
 		}
 		if node != 0 do view_from_player_start(s)
 		if history != nil && cleared {
@@ -1006,9 +1016,10 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 	m: scene.Mesh
 	ok: bool
 	message: string
-	if archive, entry, inside := split_archive_path(path); inside && !games.is_ref(path) {
-		if strings.has_suffix(strings.to_lower(archive, context.temp_allocator), ".pak") do return 0, "from a .pak come only levels (.bsp)"
+	if archive, entry, packed, inside := split_archive_path(path); inside && !games.is_ref(path) {
+		if !packed && strings.equal_fold(filepath.ext(archive), ".pak") do return 0, "from a .pak come only levels (.bsp)"
 		m, ok, message = quake3.read_pk3_model(archive, entry)
+		if ok && packed do s.level.game = GAME_BOXER
 	} else do m, ok, message = meshio.load_mesh(path)
 	if !ok do return 0, message
 	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), message
@@ -2081,6 +2092,12 @@ main :: proc() {
 			if job_state_now != .Running do pakdin_take_back()
 			if sound_name, play := export_state_sound(job_state_now); play do sound.play(sound_name)
 			// The drawer is too narrow for the reason: the status line shows it whole.
+			if job_state_now == .Done {
+				if message := export_job_message_copy(&export_job, notice_buf[:]); incomplete_level(message) {
+					notice = message
+					notice_until = time.time_add(time.now(), 12 * time.Second)
+				}
+			}
 			if job_state_now == .Failed {
 				notice = export_job_status_text(&export_job, notice_buf[:])
 				notice_until = time.time_add(time.now(), 10 * time.Second)
@@ -2091,6 +2108,11 @@ main :: proc() {
 
 		if suite_frame(&s, &history, selected, free = confirm_kind == .None) do changed = true
 		if made, did := nodes_frame(&s, &history, selected, free = confirm_kind == .None); did do selected, changed = made, true
+		if raw.dropped && confirm_kind == .None {
+			for path in win.dropped do if pakview.attached(path) && pakdin_show() {
+				pakview.answer(&pakdin.view, .Open_Packages, {path})
+			}
+		}
 		if made := pakdin_frame(&s, &history, free = confirm_kind == .None); made != 0 do selected, changed = made, true
 
 		// Native dialog results are polled every frame; the borrowed path is copied out at once.
@@ -2103,6 +2125,12 @@ main :: proc() {
 			dialog_pending = .None
 			outcome_buf: [PATH_CAP]u8
 			outcome := apply_file_dialog(req, string(dialog_path_buf[:dn]), dialog_cancelled, outcome_buf[:])
+			if (outcome.kind == .Set_Game_Folder || outcome.kind == .Set_Core_Folder) && (req == .Game_File || req == .Core_File) && !pak.is_game(outcome.path) {
+				outcome = {}
+				changed, redraw_next = true, true
+				notice = "Choose a finished Boxer game."
+				notice_until = time.time_add(time.now(), 4 * time.Second)
+			}
 			switch outcome.kind {
 			case .None, .Toggle_Sounds, .Next_Palette, .Open_Level:
 			case .Path_Too_Long:
@@ -2130,6 +2158,10 @@ main :: proc() {
 				redraw_next = true
 				status_at = {}
 			case .Load_Scene:
+				if pakview.attached(outcome.path) {
+					if pakdin_show() do pakview.answer(&pakdin.view, .Open_Packages, {outcome.path})
+					break
+				}
 				ok, lmsg := perform_open_scene(&s, &history, &save_mark, &selected, outcome.path)
 				if ok {
 					notice = opened_notice(notice_buf[:], outcome.path, lmsg)
@@ -2518,7 +2550,7 @@ main :: proc() {
 			message_buf: [1024]u8
 			path_buf: [PATH_CAP]u8
 			message := export_job_message_copy(&game_job, message_buf[:])
-			ok := state == .Done
+			ok := state == .Done && !incomplete_level(message)
 			if ok {
 				if err := game_snapshot_load(&game_snap, &s, export_job_out_path_copy(&game_job, path_buf[:])); err != "" {
 					ok = false

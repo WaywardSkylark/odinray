@@ -18,6 +18,7 @@ Dialog_Request :: enum {
 	Save_Scene,
 	Save_As_Scene,
 	Import_Model,
+	Game_File, Core_File,
 	Game_Folder,
 	Core_Folder,     // for core_asking
 	Engine_Path,
@@ -183,9 +184,9 @@ apply_file_dialog :: proc(request: Dialog_Request, path: string, cancelled: bool
 		return File_Outcome{kind = .Save_To, path = out}
 	case .Import_Model:
 		return File_Outcome{kind = .Import_Model, path = path}
-	case .Game_Folder:
+	case .Game_Folder, .Game_File:
 		return File_Outcome{kind = .Set_Game_Folder, path = path}
-	case .Core_Folder:
+	case .Core_Folder, .Core_File:
 		return File_Outcome{kind = .Set_Core_Folder, path = path}
 	case .Engine_Path:
 		return File_Outcome{kind = .Set_Engine_Path, path = path}

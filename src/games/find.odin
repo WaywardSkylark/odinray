@@ -5,6 +5,8 @@
 package games
 
 import "base:runtime"
+import "src:lib/archive"
+import "src:games/quake3"
 import "core:os"
 import "core:strings"
 import "core:sync"
@@ -141,6 +143,7 @@ find_look :: proc(s: ^Search, folder: string) {
 // few names there can be: listing every program's folder takes many seconds on a slow disk.
 @(private = "file")
 is_game :: proc(folder, mark: string) -> bool {
+	if mark == quake3.CORE_BOXER.mark && os.is_file(folder) do return archive.is_game(folder)
 	spelled :: proc(name: string) -> [3]string {   // copies differ, and Linux minds the letters' case
 		return {name, strings.to_lower(name, context.temp_allocator), strings.to_upper(name, context.temp_allocator)}
 	}

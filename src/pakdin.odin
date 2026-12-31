@@ -142,6 +142,7 @@ pakdin_show_level :: proc(bsp_path, game: string) {
 	if !pakdin_show() do return
 	s := &pakdin.state
 	if at := games.index_of(game); len(s.packs) == 0 && at >= 0 && games.folder_of(at) != "" {
+		if game == quake3.BOXER.code && archive.is_game(games.folder_of(at)) do pakview.open(s, games.folder_of(at))
 		for sub in ([2]string{quake3.target(model_game(at)).folder, ""}) {
 			dir, _ := filepath.join({games.folder_of(at), sub}, context.temp_allocator)
 			files, _ := os.read_all_directory_by_path(dir, context.temp_allocator)
@@ -328,7 +329,10 @@ pakdin_put_model :: proc(s: ^scene.Scene, n: ^scene.Node) -> string {
 	if own == nil do return pakdin_no_package()
 	stem := ""
 	if name := st.chosen.name; st.chosen.kind == .Missing && strings.has_suffix(name, ".md3") do stem = strings.clone(name[:len(name) - 4], context.temp_allocator)
-	else {
+	else if own.game && st.chosen.kind == .File && st.chosen.pack == own &&
+	        strings.has_suffix(st.chosen.name, ".md3") && filepath.stem(st.chosen.name) == n.name {
+		stem = strings.trim_suffix(st.chosen.name, ".md3")
+	} else {
 		dir := quake3.player_clean_name(filepath.stem(own.label), "package")
 		stem = fmt.tprintf("models/%s/%s", dir[:min(len(dir), 24)], quake3.player_clean_name(n.name, "model")[:])
 		stem = stem[:min(len(stem), 56)]
@@ -378,12 +382,13 @@ pakdin_open_model :: proc(sc: ^scene.Scene, h: ^scene.History) -> scene.Node_ID 
 	for file, i in pictures do if names[i], ok = picture_inside(file); !ok do unread += 1
 	for _, g in m.groups {
 		at := wears[g] if g < len(wears) else -1
-		if at >= 0 && names[at] != "" do scene.mesh_drop_shader(&m, g)
+		if !s.chosen.pack.game && at >= 0 && names[at] != "" do scene.mesh_drop_shader(&m, g)
 		quake.model_picture(&m, g, strings.clone(names[at] if at >= 0 else ""))
 		if at < 0 do unread += 1
 	}
 	m.import_scale = 1 / quake.Q1_SCALE
 	name := filepath.stem(s.chosen.pack.members[s.chosen.member].name)
+	if s.chosen.pack.game do sc.level.game = GAME_BOXER
 	id := add_read_model(sc, h, m, name)
 	sound.play(.Add)
 	edit_message = fmt.bprintf(edit_message_buf[:], "added %s", name)
@@ -512,15 +517,17 @@ pakdin_wants :: proc(s: ^scene.Scene, h: ^scene.History) {
 	case .Open_Picture:
 		pakdin_open_picture(s, h)
 		return
-	case .Save:
-		pakview.answer(v, .Save, nil)
+	case .Save, .Replace_Game:
+		if want == .Replace_Game do games.close_all()
+		pakview.answer(v, want, nil)
 		return
 	}
 	if pakdin.sent != .None do return   // one dialog at a time
 	packages := []string{"pk3", "pak"}
 	started := false
 	#partial switch want {
-	case .Open_Packages: started = platform.request_open_files("Open packages", packages, win)
+	case .Open_Packages: started = platform.request_open_files("Open packages or finished games", nil, win)
+	case .Save_As: started = platform.request_save_file("Save game as", strings.clone_to_cstring(fmt.tprintf("copy-%s", v.game.label), context.temp_allocator), nil, win)
 	case .Open_Folder:   started = platform.request_folder("Open a game folder", win)
 	case .Add_Files:     started = platform.request_open_files("Add files", nil, win)
 	case .Add_Folder:    started = platform.request_folder("Add a folder", win)
@@ -546,7 +553,16 @@ pakdin_answer :: proc() -> bool {
 	if !ready do return false
 	want := pakdin.sent
 	pakdin.sent = .None
+	// An open texture follows the new copy of the game.
+	game := v.game if want == .Save_As else nil
+	old := strings.clone(game.path, context.temp_allocator) if game != nil else ""
 	pakview.answer(v, want, nil if cancelled else paths)
+	if game != nil && game.path != old {
+		for f in ([2]^Package_File{&suite.from, &suite.next_from}) do if f.pack == old {
+			delete(f.pack)
+			f.pack = strings.clone(game.path)
+		}
+	}
 	if why := platform.dialog_failure(&pakdin.win); why != "" do pakview.report(v, why)
 	else if left_out > 0 do pakview.report(v, "Too many files at once: some were left out. Choose their folder instead.")
 	return true

@@ -63,6 +63,7 @@ State :: struct {
 Pack :: struct {
 	path:    string,
 	label:   string,          // the file's name
+	game:    bool,
 	locked:  string,          // why it can't be changed, "" if it can
 	fresh:   bool,            // not on disk yet
 	group:   string,          // the game folder it was opened with, "" if by itself
@@ -206,7 +207,7 @@ open_file :: proc(s: ^State, full, group: string) -> string {
 	}
 	p.group = strings.clone(group)
 	folder := filepath.base(group)
-	if game_name(p.label) || strings.equal_fold(folder, "baseq3") || strings.equal_fold(folder, "missionpack") do p.locked = GAME
+	if p.locked == "" && !p.game && (game_name(p.label) || strings.equal_fold(folder, "baseq3") || strings.equal_fold(folder, "missionpack")) do p.locked = GAME
 	append(&s.packs, p)
 	return ""
 }
@@ -228,6 +229,8 @@ load :: proc(p: ^Pack) -> string {
 		if e.unsupported do p.damage[i] = "unsupported compression method"
 	}
 	for i, reason in a.issues do p.damage[i] = reason
+	p.game = a.prefix > 0 && pak.is_game(p.path)
+	if a.prefix > 0 && !p.game do p.locked = "only finished Pakdin games can be saved with a program attached"
 	// Such a package can't be written anew without losing what can't be read.
 	if a.directory_error != "" || len(a.issues) > 0 do p.locked = "its list of files is damaged"
 	return ""

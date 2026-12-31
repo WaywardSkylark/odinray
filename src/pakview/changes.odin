@@ -91,6 +91,7 @@ replace :: proc(s: ^State, ref: Ref, path: string, into: ^Pack = nil, data: []by
 	p := ref.pack if into == nil else into
 	if p.locked != "" do return refuse(s, p)
 	m := ref.pack.members[ref.member]
+	if p.game && m.key == "licenses.txt" do return say(s, "licenses.txt is read-only")
 	name, why := name_for(s, m.name, path, .Script)
 	if why != "" do return why
 	if strings.equal_fold(name, m.name) do name = m.name
@@ -127,6 +128,7 @@ rename :: proc(s: ^State, ref: Ref, name: string) -> string {
 	if ref.kind != .File && ref.kind != .Folder do return say(s, "Choose a file or a folder first")
 	p := ref.pack
 	if p.locked != "" do return refuse(s, p)
+	if p.game && ref.kind == .File && p.members[ref.member].key == "licenses.txt" do return say(s, "licenses.txt is read-only")
 	to, _ := strings.replace_all(name, "\\", "/", context.temp_allocator)
 	edits := make([dynamic]Edit, context.temp_allocator)
 	arena := names_of(p)
@@ -171,6 +173,7 @@ remove :: proc(s: ^State, ref: Ref) -> string {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	if ref.kind != .File && ref.kind != .Folder do return say(s, "Choose a file or a folder first")
 	if ref.pack.locked != "" do return refuse(s, ref.pack)
+	if ref.pack.game && ref.kind == .File && ref.pack.members[ref.member].key == "licenses.txt" do return say(s, "licenses.txt is read-only")
 	edits := make([dynamic]Edit, context.temp_allocator)
 	for m, i in ref.pack.members do if !m.gone && below(ref, m, i) {
 		m := m
@@ -194,17 +197,18 @@ undo :: proc(s: ^State) -> bool {
 
 // Writes every package that has changes: a new file beside the old one, which then takes its place. On a
 // failure that package stays as it is, on disk and here, and those before it are saved.
-save :: proc(s: ^State) -> string {
+save :: proc(s: ^State, only: ^Pack = nil, destination := "") -> string {
 	runtime.DEFAULT_TEMP_ALLOCATOR_TEMP_GUARD()
 	context.allocator = s.allocator
 	if s.checking != nil || s.reading > 0 do return say(s, "The packages are being read. Try again in a moment")
 	why := ""
 	list := changes(s, context.temp_allocator)
 	for p in s.packs {
+		if only != nil && p != only do continue
 		dirty := false
 		for c in list do if c.pack == p do dirty = true
 		if !dirty do continue
-		if reason := write(p); reason != "" {
+		if reason := write(p, destination); reason != "" {
 			why = say(s, "%s is not saved: %s", p.label, reason)
 			break
 		}
@@ -365,6 +369,7 @@ look :: proc(s: ^State, path: string) -> (size: int, why: string) {
 @(private)
 good_name :: proc(s: ^State, p: ^Pack, name: string) -> string {
 	key := pak.normalize(name, context.temp_allocator)
+	if p.game && key == "licenses.txt" do return say(s, "licenses.txt is read-only")
 	if bad := pak.unsafe_reason(key); bad != "" do return say(s, "%s is no good name: %s", name, bad)
 	most := 63 if p.format == .PK3 else 55
 	if len(key) > most do return say(s, "%s is too long: the game reads names of up to %d letters", name, most)
@@ -406,7 +411,9 @@ input_of :: proc(m: Member) -> pak.Input {
 
 // Writes p.path anew and reads it again. On failure p is as before.
 @(private)
-write :: proc(p: ^Pack) -> string {
+write :: proc(p: ^Pack, destination: string) -> string {
+	if p.locked != "" do return p.locked
+	if destination != "" && !p.game do return "only a finished game can be saved under a new name"
 	if p.fresh {
 		inputs := make([dynamic]pak.Input, context.temp_allocator)
 		for m in p.members do if !m.gone do append(&inputs, input_of(m))
@@ -430,7 +437,8 @@ write :: proc(p: ^Pack) -> string {
 		#reverse for m, i in p.members do if m.entry >= 0 && m.gone do pak.remove(&edits, i)
 		// Windows doesn't replace a file that is open.
 		pak.close(&p.archive)
-		if why := text_of(pak.save(&edits)); why != "" {
+		result := pak.save_game(&edits, destination) if p.game else pak.save(&edits)
+		if why := text_of(result); why != "" {
 			again, bad := pak.open(p.path, mode = .Inspect)
 			// If it is another file by now, no place in it means anything.
 			if bad == nil && !same_file(&again, &a) do pak.close(&again)
@@ -440,6 +448,11 @@ write :: proc(p: ^Pack) -> string {
 		}
 	}
 	unload(p)
+	if destination != "" {
+		full := full_path(destination, context.allocator)
+		delete(p.path)
+		p.path = full
+	}
 	if why := load(p); why != "" {
 		p.locked = "it can't be read any more"
 		return why

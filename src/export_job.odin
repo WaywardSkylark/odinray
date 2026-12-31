@@ -95,6 +95,10 @@ export_job_stage_from_label :: proc(label: string) -> Export_Stage {
 	return .None
 }
 
+incomplete_level :: proc(message: string) -> bool {
+	return strings.contains(message, "models left out:")
+}
+
 // A plain one-line status for the Level tab and tests.
 export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 	if len(buf) == 0 do return ""
@@ -111,7 +115,7 @@ export_job_state_text :: proc(j: ^Export_Job_State, buf: []u8) -> string {
 		}
 		return fmt.bprintf(buf, "Exporting...")
 	case .Done:
-		_ = msg   // the Level tab shows the message on its own line
+		if incomplete_level(msg) do return fmt.bprintf(buf, "Incomplete export: models left out")
 		// An Unreal level is a .t3d and a .unr or .ut2 beside the name asked for, not a .bsp.
 		if stem := strings.trim_suffix(out, ".bsp"); !os.exists(out) && os.exists(fmt.tprintf("%s.t3d", stem)) {
 			// a scene exported for both games has both maps: the newer is this one
