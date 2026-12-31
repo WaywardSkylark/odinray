@@ -589,7 +589,7 @@ request_file_dialog :: proc(request: Dialog_Request, current_path: string) -> bo
 	case .None:
 		return false
 	case .Open_Scene:
-		started = platform.request_open_file("Open scene or finished game", nil)
+		started = platform.request_open_file("Open scene", []string{"odinray"})
 	case .Save_Scene, .Save_As_Scene:
 		default_buf: [256]u8
 		name := save_dialog_default(current_path, default_buf[:])

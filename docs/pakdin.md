@@ -10,7 +10,7 @@ mends them.
 
 ## Finished Boxer games
 
-Drop a single-file game on the window or choose **Open...**. To use its models and pictures in the library,
+Drop a single-file game on the window or choose **Open...** in Pakdin. To use its models and pictures in the library,
 choose **File** on the Boxer row in **Settings > Games and compilers**. You can also import a part directly,
 for example `odinray --import game:models/lamp/body.md3`.
 

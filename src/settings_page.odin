@@ -8,6 +8,7 @@ import "core:strings"
 import "src:ui"
 
 ID_SETTINGS :: 860       // 860..862: search, group and Close
+ID_SETTINGS_FILE :: 863  // 863 for the level folder, 864 for Boxer
 ID_SETTINGS_ROW :: 870   // 870..: two for each row
 ID_SETTINGS_TAKE :: 970  // 970..: for each place where a path was found
 SETTINGS_MARGIN :: 4
@@ -165,7 +166,7 @@ settings_row :: proc(c: ^ui.Context, clip: ^ui.Rect, s: Setting, at, id, x, y, w
 		}
 		if s.game_file != nil && s.game_file(at, false) {
 			if ui.button(c, id, control_x, y + 1, control_w/2-1, 18, "Folder" if control_w >= 100 else "Dir", clip) do s.choose(at)
-			if ui.button(c, id+200, control_x+control_w/2, y + 1, control_w/2, 18, "File", clip) do s.game_file(at, true)
+			if ui.button(c, ID_SETTINGS_FILE + int(s.places > 0), control_x+control_w/2, y + 1, control_w/2, 18, "File", clip) do s.game_file(at, true)
 		} else if ui.button(c, id, control_x, y + 1, control_w, 18, "Choose...", clip) do s.choose(at)
 	}
 }

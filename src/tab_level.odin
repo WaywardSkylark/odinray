@@ -98,7 +98,7 @@ level_tab :: proc(c: ^ui.Context, s: ^scene.Scene, history: ^scene.History, sele
 		folder_path = "(no folder)"
 	}
 	if level.game == GAME_BOXER {
-		if ui.button(c, 1208, X + folder_w + 2, panellayout.LEVEL_FOLDER_Y, 54, 18, "File...") do request_file_dialog(.Game_File, "")
+		if ui.button(c, 868, X + folder_w + 2, panellayout.LEVEL_FOLDER_Y, 54, 18, "File...") do request_file_dialog(.Game_File, "")
 		folder_w += 56
 	}
 	path_x := X + folder_w + 4
