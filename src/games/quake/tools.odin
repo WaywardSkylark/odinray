@@ -52,6 +52,10 @@ find_error_line :: proc(text: string) -> string {
 					return next[:min(len(next), 180)]
 				}
 			}
+			if strings.has_prefix(line, "ERR: ") {   // sculta: then a list of all it knows may follow
+				line, _, _ = strings.partition(line[5:], "; accepted:")
+				return line[:min(len(line), 180)]
+			}
 			if len(line) > 0 && (strings.contains(line, "ERROR") || strings.contains(line, "Error") || strings.contains(line, "error")) {
 				// bspc prints its error after progress counters on the same line; start at the error word.
 				if e := strings.index(line, "ERROR"); e > 0 do line = line[e:]

@@ -163,6 +163,7 @@ The exit code is 0 when all went well, 1 when `check` found something an export 
 | `new` | takes everything away |
 | `add box NAME W H D` | also `sphere NAME R`, `cylinder NAME R H`, `cone NAME R H`, `torus NAME R THICKNESS` |
 | `lathe NAME SIDES R,H R,H ...` | an outline from bottom to top, spun round |
+| `import FILE [NAME]` | a model, as `--import` takes it, `.sculta` too, but no level. Only `at` and `turn` may follow; without `at` it stands on the ground in the middle |
 
 After these, in any order: `at X Y Z`, `turn TURN [TILT [ROLL]]`, `sides N`, `wear THING`. A new thing's middle is at 0 0 0;
 a lathe's axis and height 0 are.

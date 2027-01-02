@@ -33,6 +33,7 @@ Script :: struct {
 	picks:   [dynamic]int,
 	exports: [dynamic]Script_Export,
 	viewed:  scene.Node_ID,       // the thing the last `view` fits, 0 for everything
+	imported: scene.Node_ID,      // what the last `import` brought in
 	changed: scene.Node_ID,       // the thing the last lines changed, which hasn't had its line yet
 	told:    scene.Node_ID,       // whose line was the last one said
 	unwarned: [dynamic]scene.Node_ID,   // changed things and groups whose warnings wait for the end
@@ -311,6 +312,7 @@ script_line :: proc(sc: ^Script) -> bool {
 		for i in 0 ..< len(s.nodes) do if !s.nodes[i].hidden do scene.remove_node(s, h, s.nodes[i].id)
 		script_unpick(sc)
 	case "add", "lathe": return script_add(sc)
+	case "import": return script_import(sc)
 
 	// Things
 	case "move":
@@ -630,6 +632,37 @@ script_add :: proc(sc: ^Script) -> bool {
 		}
 	}
 	scene.one_action(sc.h, from)
+	return true
+}
+
+// A model from a file. Without a place it stands on the ground in the middle, as with --import.
+@(private = "file")
+script_import :: proc(sc: ^Script) -> bool {
+	path := script_word(sc, "a file") or_return
+	name := ""
+	if script_more(sc) && !script_is_option(sc) do name = script_new_name(sc) or_return
+	switch strings.to_lower(filepath.ext(path), context.temp_allocator) {
+	case ".map", ".bsp", ".t3d", ".unr", ".ut2": return script_fail(sc, "import: a model, not the level %s", path)
+	}
+	from := sc.h.at
+	id, message := import_model(sc.s, sc.h, path)
+	if id == 0 do return script_fail(sc, "import: %s: %s", path, message)
+	n := scene.find_node(sc.s, id)
+	if _, count := script_find(sc, n.name); name == "" && count > 1 do name = free_thing_name(sc.s, n.name)
+	if name != "" do scene.rename_step(sc.s, sc.h, id, name)
+	v := scene.node_values(scene.find_node(sc.s, id))
+	v.xform.position.xz = 0
+	for script_more(sc) {
+		switch {
+		case script_is(sc, "at"):   v.xform.position = script_vec(sc, "place") or_return
+		case script_is(sc, "turn"): v.xform.rotation = script_turn(sc) or_return
+		case: return script_fail(sc, "import: at or turn, not %s", sc.words[sc.at])
+		}
+	}
+	script_set(sc, id, v)
+	scene.one_action(sc.h, from)
+	sc.imported = id
+	if message != "" && !sc.json do script_say(sc, "%s: %s", scene.find_node(sc.s, id).name, message)
 	return true
 }
 

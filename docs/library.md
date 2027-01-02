@@ -59,6 +59,9 @@ opened from the game's own `Maps` folder find them without it.
   animation, one that odinray wrote and one with more than 200 parts is one thing. Every material of the file becomes a
   [look](looks.md): colour, roughness, metal and glow, with the colour's picture on the faces. Points a file has twice
   are joined, except along an edge between two curved surfaces that the file keeps sharp.
+- A `.sculta` script comes in as the model it makes: a group with its parts and looks, in metres with Y up whatever units it
+  counts in. That takes the program [sculta](https://github.com/wrong-nebula/sculta), which odinray doesn't bring along: put
+  it in `tools/bin` beside odinray, or on the PATH. A mistake in the script is shown with its line.
 - For a [single-file Boxer game](pakdin.md#finished-boxer-games), use **File** on the Boxer row
   in **Settings > Games and compilers** to find its pictures and models.
 - Maps bring their player starts, pickups and lights along. Unreal maps also bring jump pads and

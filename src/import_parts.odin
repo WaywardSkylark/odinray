@@ -54,7 +54,7 @@ import_gltf :: proc(s: ^scene.Scene, history: ^scene.History, path: string) -> (
 }
 
 // The name, or "name 2" and on when a thing has it: scripts know things by name. Temp memory.
-@(private = "file")
+@(private)
 free_thing_name :: proc(s: ^scene.Scene, want: string) -> string {
 	name := want
 	next: for k := 2; ; k += 1 {

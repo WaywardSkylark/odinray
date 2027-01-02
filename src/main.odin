@@ -1023,6 +1023,8 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		if ok && packed do s.level.game = GAME_BOXER
 	} else if strings.has_suffix(lower, ".glb") || strings.has_suffix(lower, ".gltf") {
 		return import_gltf(s, history, path)
+	} else if strings.has_suffix(lower, ".sculta") {
+		return import_sculta(s, history, path)
 	} else do m, ok, message = meshio.load_mesh(path)
 	if !ok do return 0, message
 	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), message

@@ -23,6 +23,7 @@ script_changed :: proc(sc: ^Script) {
 	switch sc.words[0] {
 	case "game", "list", "check", "view", "new", "remove", "pick", "grow", "shrink", "export", "optimize", "far":
 	case "add", "copy", "rename": note(sc, named(sc, 2))
+	case "import": note(sc, sc.imported)
 	case "look", "wear": note(sc, named(sc, 1) if sc.words[1] != "faces" else sc.picked)
 	case "shift", "extrude", "inset", "flip", "subdivide", "delete", "smooth", "flat", "duplicate",
 		"loopcut", "split", "bevel", "fill", "bridge", "dissolve", "extend", "connect", "merge": note(sc, sc.picked)
