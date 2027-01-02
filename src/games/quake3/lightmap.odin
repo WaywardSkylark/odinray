@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 // Lightmaps baked outside q3map2: find where each lightmap texel sits on the level, let a baker
 // light those points, and write the result into the BSP or its external page. q3map2's own -light
-// stage still allocates the lightmaps and writes the light grid; only the texels are replaced.
+// stage still allocates the lightmaps; only the texels are replaced. The light grid: light_grid.odin.
 package quake3
 
 import "core:fmt"

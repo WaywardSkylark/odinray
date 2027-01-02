@@ -92,7 +92,7 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	defer lvl.asset_dir = ""
 
 	shine := room_picture(lvl, baker) if game == .Boxer && shine_name_ok(stem) else nil
-	res := build_map(lvl, game, stem if shine != nil else "")
+	res := build_map(lvl, game, stem if shine != nil else "", game == .Boxer && baker.bake != nil)
 	defer delete(res.text)
 	props, entities, left_out := q3_props(lvl)
 	map_text := strings.concatenate({res.text, entities}, context.temp_allocator)
@@ -143,6 +143,9 @@ export_level :: proc(lvl: ^levels.Level, bsp_path: string, game_dir: string = ""
 	if baker.bake != nil && progress != nil && !progress(4, 4, "bake") do return false, fmt.aprintf("export canceled")
 	if game == .Boxer {
 		if why := external_pages(&bsp_data, stage, out_dir, stem, dir, baker, &entries); why != "" do return false, why
+		if baker.bake != nil {
+			if baked, why := bake_grid(bsp_data, baker); !baked do return false, why
+		}
 		if shine != nil {
 			name := fmt.tprintf("maps/%s.shine", stem)
 			path, _ := filepath.join({out_dir, name}, context.temp_allocator)

@@ -37,7 +37,9 @@ and keep the layout, replace the pictures or material scripts in Pakdin and save
 Boxer puts baked wall lighting in 1,024 × 1,024 pictures. For a map called `hall`, the first
 one is `maps/hall/lm_0000.tga`. Choose a short map name without spaces. The package includes
 these pictures and their shader script. Keep them together when copying a level. **Light with
-odinray** paints the same pages, and the map itself still lights moving models from its grid.
+odinray** paints the same pages, and lights the grid in the map that moving things take their light from: a
+point every 16 units, or further apart in a large level, which has at most 262,144 points. A thing on a thin wall can take
+a little light from the other side when its middle is less than half a step from the wall.
 Quake III and OpenArena keep their 128 × 128 pages inside the map.
 
 When something in a Boxer level is metal, **Light with odinray** also makes `maps/hall.shine`: a

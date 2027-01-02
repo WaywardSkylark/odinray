@@ -86,6 +86,7 @@ q3_write_light :: proc(b: ^strings.Builder, l: quake.Map_Light) {
 Q3_Map_Context :: struct {
 	lvl:   ^levels.Level,
 	shine: string,   // the name of the level's room picture, "" without one
+	grid:  bool,     // finer steps for the light grid: see light_grid.odin
 }
 
 @(private)
@@ -119,6 +120,14 @@ q3_write_worldspawn_extra :: proc(b: ^strings.Builder, bld: ^quake.Map_Builder, 
 	ctx := cast(^Q3_Map_Context)user_data
 	if ctx == nil || ctx.lvl == nil do return
 	if ctx.shine != "" do fmt.sbprintf(b, "\"_shine\" \"%s\"\n", ctx.shine)
+	if ctx.grid && len(bld.brushes) > 0 {
+		lo, hi := scene.Vec3(max(f32)), scene.Vec3(min(f32))
+		for &brush in bld.brushes do for f in brush.faces[:brush.face_count] do for v, i in f.point {
+			lo[i], hi[i] = min(lo[i], v), max(hi[i], v)
+		}
+		step := grid_step(hi - lo)
+		fmt.sbprintf(b, "\"gridsize\" \"%d %d %d\"\n", step, step, step)
+	}
 	for curve in ctx.lvl.curves {
 		if !curve_patchable(curve) do continue
 		material_scale := f32(1)
@@ -163,7 +172,7 @@ q3_map_format :: proc(ctx: ^Q3_Map_Context = nil, game := Game.Quake3) -> quake.
 }
 
 // Build the Quake III map text from a plain level description. Caller owns the returned text.
-build_map :: proc(lvl: ^levels.Level, game := Game.Quake3, shine := "") -> quake.Map_Result {
-	ctx := Q3_Map_Context{lvl = lvl, shine = shine}
+build_map :: proc(lvl: ^levels.Level, game := Game.Quake3, shine := "", grid := false) -> quake.Map_Result {
+	ctx := Q3_Map_Context{lvl = lvl, shine = shine, grid = grid}
 	return quake.build_map_with_format(lvl, q3_map_format(&ctx, game), "")
 }
