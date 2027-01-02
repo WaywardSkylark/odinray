@@ -78,6 +78,7 @@ Target :: struct {
 	metal_late:   bool,   // and so it does now: draw again when the drag ends
 	behind:       []u32,          // the picture before glass is drawn, for glass to look through
 	behind_depth: []f32,
+	facing:       []maths.Vec3,   // a place for the way each pixel's surface looks, for who wants it; else empty. Depth is finer with it
 	game_glass:   proc(transmission: f32) -> f32,   // a game preview: glass opacity in that game; nil for the full look
 }
 

@@ -298,6 +298,7 @@ Camera :: struct {
 	pitch:    f32,
 	distance: f32,
 	fov_y:    f32,
+	shrink:   f32,   // what every length from the eye is multiplied by, for a view from far outside; 0 means 1
 	// The part of the image the camera's picture fills, as {x0, y0, x1, y1} fractions from the
 	// top-left; all zero is the whole image. The window sets it from its layout; never saved.
 	lens:     [4]f32,
@@ -459,7 +460,8 @@ NEAR :: 0.05
 FAR  :: 1000.0
 
 camera_view :: proc(c: Camera) -> Mat4 {
-	return linalg.matrix4_look_at_f32(camera_eye(c), c.target, Vec3{0, 1, 0})
+	view := linalg.matrix4_look_at_f32(camera_eye(c), c.target, Vec3{0, 1, 0})
+	return linalg.matrix4_scale_f32(c.shrink) * view if c.shrink > 0 else view
 }
 
 camera_proj :: proc(c: Camera, aspect: f32) -> Mat4 {

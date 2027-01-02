@@ -109,12 +109,14 @@ draw_triangle :: proc(t: ^Target, vp: maths.Mat4, tri_arg: World_Tri, s: ^scene.
 	}
 	// Fan the convex clip polygon. Shade colours are interpolated across the screen triangle.
 	for i in 1 ..< n - 1 {
-		draw_projected(t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright, tri.mask)
+		if len(t.facing) > 0 do draw_projected(true, t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright, tri.mask)
+		else do draw_projected(false, t, vp, poly[0], poly[i], poly[i + 1], tri.node, tri.ghost, glass_ptr, tri.pattern, tri.pattern_base, tri.pattern_pixel, tri.normal, s, node, tri.tex, lights, frame, rows, tri.light, tri.bright, tri.mask)
 	}
 }
 
+// FACING: note which way each pixel looks. Two procedures, so that the view doesn't ask at every pixel.
 draw_projected :: proc(
-	t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
+	$FACING: bool, t: ^Target, vp: maths.Mat4, a, b, c: Tri_Vertex, node: u32,
 	ghost: bool, glass: ^Glass, pattern: scene.Pattern, pattern_base: maths.Vec3, pattern_pixel: bool,
 	normal: maths.Vec3, s: ^scene.Scene, node_ptr: ^scene.Node, tex: ^Mesh_Group_Tex, lights: Point_Lights, frame: Camera_Frame, rows: [2]int,
 	light: ^Mesh_Group_Tex = nil, bright: ^Mesh_Group_Tex = nil, mask: ^Mesh_Group_Tex = nil,
@@ -196,7 +198,9 @@ draw_projected :: proc(
 			p0 = b0r * inv_wa
 			p1 = b1r * inv_wb
 		}
+		first := iw
 		for x in xa ..= xb {
+			when FACING do iw = first + f32(x - xa) * diw   // small steps added up drift, and differently in each row
 			if ghost && (x + y) % 2 != 0 {
 				iw += diw
 				if need_weights {
@@ -207,6 +211,7 @@ draw_projected :: proc(
 			i := y * t.w + x
 			if ghost || iw > t.depth[i] {
 				if !ghost do t.depth[i] = iw
+				when FACING do t.facing[i] = normal
 				if (has_tex || has_light) && !pattern_pixel {
 					inv_sum := 1 / iw
 					tex_col := maths.Vec3{1, 1, 1}

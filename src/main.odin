@@ -43,7 +43,7 @@ FB_W :: 640
 FB_H :: 360
 SPLASH_SECONDS :: f32(1.5)
 
-USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--level GAME OUT.bsp [--bake]]
+USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save SCENE] [--draft|--fine] [--shot FILE.png [--trace] [--size WxH]] [--sheet FILE.png] [--level GAME OUT.bsp [--bake]]
   pak [VERB ...]   work with PAK and PK3 files without a window. Run odinray pak for help.
   (no options)     open the window: drag to orbit, wheel to zoom, R raytraces, F12 saves a PNG, Ctrl+Q quits
   SCENE            open this scene file instead of the first scene
@@ -57,8 +57,9 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save 
   --fine           raytrace longer with cleaner lamp light: about four times slower
   --panel          with --shot: draw the interface over the picture
   --shot FILE.png  draw the first scene to a PNG without opening a window, and exit
+  --sheet FILE.png draw the front, the right side, the top and a slanted view in one picture, with measures, and exit
   --trace          with --shot: raytrace it instead of using the viewport
-  --size WxH       the picture size (default 640x360); the window opens at twice this
+  --size WxH       the picture size (default 640x360, and 1280x720 for --sheet); the window opens at twice this
   --profile        draw SCENE along a fixed camera path, print how long each part took, and exit
   --trace-bench [SCENE...]  measure the raytracer on fixed scenes (or these), print a table and JSON, and exit
   --runs N         with --trace-bench: how many times each scene is measured (default 5)
@@ -1488,7 +1489,7 @@ main :: proc() {
 	args := os.args[1:]
 	if len(args) > 0 && args[0] == "pak" do os.exit(pakcli.run(args[1:]))
 
-	shot, scene_path, save_path, import_path, script_path, level_game, level_out, game_dir: string
+	shot, sheet, scene_path, save_path, import_path, script_path, level_game, level_out, game_dir: string
 	use_trace := false
 	with_json := false
 	with_panel := false
@@ -1500,6 +1501,7 @@ main :: proc() {
 	palette_given := false   // --palette wins over the settings file
 	tab_asked := false       // a --tab choice opens the drawer even if it was folded
 	w, h := FB_W, FB_H
+	sheet_w, sheet_h := SHEET_W, SHEET_H
 	for i := 0; i < len(args); i += 1 {
 		switch args[i] {
 		case "--version":
@@ -1587,13 +1589,15 @@ main :: proc() {
 			}
 			game_len = copy(game_buf[:], game_dir)
 			i += 1
-		case "--shot", "--size", "--save", "--import", "--do":
+		case "--shot", "--sheet", "--size", "--save", "--import", "--do":
 			if i + 1 >= len(args) {
 				fmt.eprintf("odinray: %s needs a value\n%s", args[i], USAGE)
 				os.exit(2)
 			}
 			if args[i] == "--shot" {
 				shot = args[i + 1]
+			} else if args[i] == "--sheet" {
+				sheet = args[i + 1]
 			} else if args[i] == "--import" {
 				import_path = args[i + 1]
 			} else if args[i] == "--save" {
@@ -1609,6 +1613,7 @@ main :: proc() {
 					os.exit(2)
 				}
 				w, h = pw, ph
+				sheet_w, sheet_h = pw, ph
 			}
 			i += 1
 		case:
@@ -1629,6 +1634,11 @@ main :: proc() {
 		}
 	}
 
+	if sheet != "" && (sheet_w < SHEET_MIN_W || sheet_h < SHEET_MIN_H) {
+		fmt.eprintf("odinray: --sheet needs a --size of %dx%d or more\n", SHEET_MIN_W, SHEET_MIN_H)
+		os.exit(2)
+	}
+
 	// where the games are, for the pictures and models a scene names in their files
 	if path := sound.settings_path(); path != "" {
 		settings := sound.load_settings(path)
@@ -1647,7 +1657,7 @@ main :: proc() {
 			os.exit(2)
 		}
 		// The window opens what is good of a damaged file; a job run from a script stops at it.
-		ok, message := scenefile.load(scene_path, &s, keep = shot == "" && level_game == "" && save_path == "" && script_path == "")
+		ok, message := scenefile.load(scene_path, &s, keep = shot == "" && sheet == "" && level_game == "" && save_path == "" && script_path == "")
 		if !ok {
 			fmt.eprintf("odinray: %s: %s\n", scene_path, message)
 			os.exit(1)
@@ -1671,10 +1681,11 @@ main :: proc() {
 			else do fmt.printf("%s\n", message)
 		}
 	}
+	looked_at: scene.Node_ID   // the thing its last view fits
 	faulty := false   // what a script's check found decides the exit code, once everything is written
 	if script_path != "" {
 		done: bool
-		if faulty, done = do_script(&s, script_path, with_json, w, h); !done do os.exit(2)
+		if faulty, looked_at, done = do_script(&s, script_path, with_json, w, h); !done do os.exit(2)
 	}
 	if save_path != "" {
 		saved_meshes := meshio.save_scene_meshes(&s, save_path)
@@ -1683,7 +1694,19 @@ main :: proc() {
 			os.exit(1)
 		}
 	}
-	if (save_path != "" || script_path != "") && shot == "" && level_game == "" {
+	if sheet != "" {
+		pixels := make([]u32, sheet_w * sheet_h)
+		defer delete(pixels)
+		if !draw_sheet(&s, pixels, sheet_w, sheet_h, looked_at) {
+			fmt.eprintf("odinray: --sheet: there is nothing to see\n")
+			os.exit(1)
+		}
+		if !save_png(sheet, pixels, sheet_w, sheet_h) {
+			fmt.eprintf("odinray: could not write %s\n", sheet)
+			os.exit(1)
+		}
+	}
+	if (save_path != "" || script_path != "" || sheet != "") && shot == "" && level_game == "" {
 		if faulty do os.exit(1)
 		return
 	}

@@ -32,6 +32,7 @@ Script :: struct {
 	kind:    scene.Mesh_Element,
 	picks:   [dynamic]int,
 	exports: [dynamic]Script_Export,
+	viewed:  scene.Node_ID,       // the thing the last `view` fits, 0 for everything
 	out:     strings.Builder,     // what the script says
 	faults:  int,                 // problems `check` found
 }
@@ -285,12 +286,9 @@ script_line :: proc(sc: ^Script) -> bool {
 		s.camera.yaw = math.to_radians(script_number(sc, "yaw", -720, 720) or_return)
 		s.camera.pitch = math.to_radians(script_number(sc, "pitch", -89, 89) or_return)
 		only := script_thing(sc) or_return if script_more(sc) else 0
-		lo, hi := maths.Vec3(max(f32)), maths.Vec3(min(f32))
-		for &n in s.nodes {
-			if only != 0 && n.id != only || only == 0 && n.parent != 0 do continue
-			if a, b, ok := node_bounds(s, n.id); ok do lo, hi = linalg.min(lo, a), linalg.max(hi, b)
-		}
-		if lo.x > hi.x do return script_fail(sc, "view: there is nothing to see")
+		lo, hi, seen := picture_bounds(s, only)
+		if !seen do return script_fail(sc, "view: there is nothing to see")
+		sc.viewed = only
 		s.camera.target, s.camera.distance = focus.frame_camera(s.camera, lo, hi, sc.w, sc.h_px)
 
 	// Make
@@ -874,7 +872,7 @@ script_export :: proc(sc: ^Script) -> bool {
 }
 
 // --do from the command line: run the file (- is standard input), write its exports and say what it said.
-do_script :: proc(s: ^scene.Scene, path: string, as_json: bool, w, h: int) -> (faulty, ok: bool) {
+do_script :: proc(s: ^scene.Scene, path: string, as_json: bool, w, h: int) -> (faulty: bool, viewed: scene.Node_ID, ok: bool) {
 	text: []u8
 	err: os.Error
 	if path == "-" do text, err = os.read_entire_file(os.stdin, context.allocator)
@@ -893,5 +891,5 @@ do_script :: proc(s: ^scene.Scene, path: string, as_json: bool, w, h: int) -> (f
 	if ok do message, ok = script_write(&sc)
 	fmt.print(strings.to_string(sc.out))
 	if !ok do fmt.eprintf("odinray: %s\n", message)
-	return sc.faults > 0, ok
+	return sc.faults > 0, sc.viewed, ok
 }

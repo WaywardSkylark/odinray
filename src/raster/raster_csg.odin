@@ -251,6 +251,7 @@ draw_csg_ops :: proc(t: ^Target, s: ^scene.Scene, vp: maths.Mat4, view: maths.Ma
 								if iw > t.depth[i] {
 									t.color[i] = packed
 									t.depth[i] = iw
+									if len(t.facing) > 0 do t.facing[i] = tri.normal
 									t.ids[i] = tri.node
 								}
 							}

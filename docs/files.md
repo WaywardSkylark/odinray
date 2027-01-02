@@ -111,6 +111,7 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 | `--json` | with `--do`: `list`, `check` and `fix` answer in JSON, one document a line |
 | `--save SCENE` | writes the scene and exits |
 | `--shot FILE.png` | draws a picture and exits; `--trace` raytraces it, `--size WxH` sets the size, `--panel` adds the window |
+| `--sheet FILE.png` | draws the front, the right side, the top and a slanted view in one picture, 1280x720 unless `--size` says otherwise, and exits. The front is the side toward +Z, with X to the right. The first three are flat, at one scale and with their measures. It fits everything, or the thing of a script's last `view`; an endless ground is only in the slanted view |
 | `--draft`, `--fine` | faster and blockier, or slower and cleaner |
 | `--level GAME OUT.bsp` | writes a level; the game is `q1`, `q2`, `q3`, `oa`, `boxer`, `ut99` or `ut2004` |
 | `--game-dir DIR` | the game's folder, which Quake and Quake II need for their colours |
