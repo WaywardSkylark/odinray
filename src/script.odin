@@ -33,6 +33,9 @@ Script :: struct {
 	picks:   [dynamic]int,
 	exports: [dynamic]Script_Export,
 	viewed:  scene.Node_ID,       // the thing the last `view` fits, 0 for everything
+	changed: scene.Node_ID,       // the thing the last lines changed, which hasn't had its line yet
+	unwarned: [dynamic]scene.Node_ID,   // changed things and groups whose warnings wait for the end
+	warned:  map[string]bool,
 	out:     strings.Builder,     // what the script says
 	faults:  int,                 // problems `check` found
 }
@@ -59,6 +62,9 @@ script_destroy :: proc(sc: ^Script) {
 		delete(e.note)
 	}
 	delete(sc.exports)
+	delete(sc.unwarned)
+	for said in sc.warned do delete(said)
+	delete(sc.warned)
 	strings.builder_destroy(&sc.out)
 }
 
@@ -71,11 +77,16 @@ script_run :: proc(sc: ^Script, name, text: string) -> (message: string, ok: boo
 		sc.why, sc.at = "", 0
 		good := script_words(sc, line)
 		if good && len(sc.words) > 0 {
+			if sc.words[0] == "check" || sc.words[0] == "list" do script_report(sc, later = true)   // what was done comes before what it led to
 			good = script_line(sc)
 			if good && sc.at < len(sc.words) do good = script_fail(sc, "too much: %s", sc.words[sc.at])
+			if good do script_changed(sc)
 		}
 		if !good do return fmt.tprintf("%s:%d: %s", name, number, sc.why), false
 	}
+	script_report(sc)
+	for id in sc.unwarned do script_warn(sc, id)   // now that all the parts of a group are where they stay
+	clear(&sc.unwarned)
 	return "", true
 }
 
@@ -477,7 +488,7 @@ SCRIPT_TOOLS := [?]Script_Tool{
 	{name = "mirror", tool = .Mirror, whole = true}, {name = "round", tool = .Round, whole = true},
 }
 
-@(private = "file")
+@(private)
 script_say :: proc(sc: ^Script, format: string, args: ..any) {
 	if sc.json do return
 	fmt.sbprintf(&sc.out, format, ..args)
@@ -754,7 +765,7 @@ script_list :: proc(sc: ^Script) -> bool {
 	return true
 }
 
-@(private = "file")
+@(private)
 Script_Fault :: struct { count: int, what, why: string, harmless: bool }   // harmless: an export doesn't wait for it
 @(private = "file")
 Script_Check :: struct { name: string, triangles: int, faults: []Script_Fault }
@@ -789,19 +800,21 @@ script_check :: proc(sc: ^Script) -> bool {
 	}
 	if !named do for &n in sc.s.nodes do if !n.hidden && can_edit_shape(&n) do append(&ids, n.id)
 	checks := make([dynamic]Script_Check, context.temp_allocator)
-	for id in ids {
+	loose := script_pieces_faults(sc, ids[:])
+	for id, i in ids {
 		n := scene.find_node(sc.s, id)
 		m, owned := export_mesh_of(sc.s, n)
 		if m == nil do return script_fail(sc, "check: %s has no faces to check", n.name)
 		faults := script_faults(sc, n, m, .Package, ~{})
 		if owned do scene.mesh_destroy(m)
 		for f in faults do if !f.harmless do sc.faults += 1
+		if len(loose[i]) > 0 do faults = slice.concatenate([][]Script_Fault{faults, loose[i][:]}, context.temp_allocator)
 		append(&checks, Script_Check{n.name, scene.node_triangle_count(sc.s, id), faults})
 	}
 	if sc.json do return script_json(sc, struct { checks: []Script_Check }{checks[:]})
 	for c in checks {
 		script_say(sc, "%s: %d triangles%s", c.name, c.triangles, ", nothing wrong with it" if len(c.faults) == 0 else ":")
-		for f in c.faults do script_say(sc, "  %d %s%s. %s", f.count, f.what, " (harmless)" if f.harmless else "", f.why)
+		for f in c.faults do script_say_fault(sc, f)
 	}
 	return true
 }

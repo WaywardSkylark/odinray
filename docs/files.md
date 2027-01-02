@@ -143,6 +143,11 @@ export Crate crate.md3
 Things are chosen by name, so a name has to be the only one of its kind. Faces, edges and points are picked by where they
 are and how they lie, because their numbers change with every edit.
 
+It says one line for each thing it changed: its name, size, triangles, and whether it is closed, with its volume then.
+A warning follows when a piece of a thing or group touches nothing else, or runs into another piece: with the gap, or how
+deep. Both are harmless and often meant. Things that stand by themselves are not compared. With `--json` only `check` has
+the warnings.
+
 A mistake stops the script and says which line it is in; no file is written then, not even by an `export` before it.
 The exit code is 0 when all went well, 1 when `check` found something an export would wait for, 2 for a mistake.
 
