@@ -1020,6 +1020,8 @@ import_model :: proc(s: ^scene.Scene, history: ^scene.History, path: string, gam
 		if !packed && strings.equal_fold(filepath.ext(archive), ".pak") do return 0, "from a .pak come only levels (.bsp)"
 		m, ok, message = quake3.read_pk3_model(archive, entry)
 		if ok && packed do s.level.game = GAME_BOXER
+	} else if strings.has_suffix(lower, ".glb") || strings.has_suffix(lower, ".gltf") {
+		return import_gltf(s, history, path)
 	} else do m, ok, message = meshio.load_mesh(path)
 	if !ok do return 0, message
 	return add_read_model(s, history, m, games.ref_name(path) if games.is_ref(path) else filepath.short_stem(path)), message
@@ -1660,6 +1662,7 @@ main :: proc() {
 	defer scene.destroy(&s)
 	if import_path != "" {
 		import_len = copy(import_buf[:], import_path)   // the last import, as the Add tab shows it
+		if scene_path == "" do clear_starter_scene(&s, nil)
 		if node, message := import_model(&s, nil, import_path, game_dir); node == 0 {
 			fmt.eprintf("odinray: %s: %s\n", import_path, message)
 			os.exit(1)

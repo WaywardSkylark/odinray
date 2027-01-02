@@ -45,7 +45,7 @@ else, press **Add a game...** and choose its folder.
 | Files | What comes in |
 |---|---|
 | `.obj` | the model, with its groups and pictures |
-| `.gltf`, `.glb` | the model with materials, pictures, bones and animations |
+| `.gltf`, `.glb` | the model with its looks, pictures, bones and animations, in parts: see below |
 | `.mdl`, `.md2`, `.md3` | Quake models with their frames |
 | `.bsp` | a compiled Quake, Quake II, Quake III, OpenArena or Boxer level |
 | `.map` | a Quake level's source, without curved patches |
@@ -55,6 +55,10 @@ else, press **Add a game...** and choose its folder.
 Choose the game's folder first (Level > Export > **Folder...**), so a map finds its textures. Unreal maps
 opened from the game's own `Maps` folder find them without it.
 
+- A `.glb` or `.gltf` with several parts comes in as a group, a thing for each part under its own name. One with bones or
+  animation, one that odinray wrote and one with more than 200 parts is one thing. Every material of the file becomes a
+  [look](looks.md): colour, roughness, metal and glow, with the colour's picture on the faces. Points a file has twice
+  are joined, except along an edge between two curved surfaces that the file keeps sharp.
 - For a [single-file Boxer game](pakdin.md#finished-boxer-games), use **File** on the Boxer row
   in **Settings > Games and compilers** to find its pictures and models.
 - Maps bring their player starts, pickups and lights along. Unreal maps also bring jump pads and

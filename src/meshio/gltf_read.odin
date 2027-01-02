@@ -256,6 +256,11 @@ Gltf_Pending :: struct {
 	has_skin:     bool,
 	skin_index:   int,
 	node_idx:     int,
+	node:         int,    // the node it hangs on, -1 without nodes
+	node_name:    string,
+	origin:       scene.Vec3,   // where that node's own middle is
+	material:     int,    // -1 for none
+	file_normals: []f32,  // NORMAL as it is in the file
 	mesh_world:   scene.Mat4,
 	skin_bones:   [dynamic][4]u16,
 	skin_weights: [dynamic][4]f32,
@@ -496,6 +501,10 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 	pending.target_names.allocator = context.temp_allocator
 	pending.skin_bones.allocator = context.temp_allocator
 	pending.skin_weights.allocator = context.temp_allocator
+	pending.node, pending.node_name = node_idx, node_name
+	pending.origin = gltf_transform_point(world, {})
+	pending.material = -1
+	if mv, has := prim_obj["material"]; has do if mi, whole := gltf_int(mv); whole do pending.material = mi
 	flip := gltf_det3(world) < 0
 	for i in 0 ..< count {
 		p := scene.Vec3{pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]}
@@ -523,6 +532,7 @@ gltf_add_primitive :: proc(ctx: ^Gltf_Context, prim_obj: json.Object, world: sce
 		normals, nrok, nmsg := gltf_read_floats(ctx.root, ctx.buffers, nidx, 3)
 		if !nrok do return false, nmsg
 		if len(normals) / 3 != count do return false, "NORMAL count does not match POSITION"
+		pending.file_normals = normals
 		// A model another program moved in its file has lost them: they would need turning too.
 		if tkept, has_kept := attrs["_KEPT"]; has_kept && world == 1 {
 			if kept_idx, kok := gltf_int(tkept); kok {
@@ -865,6 +875,14 @@ gltf_dir_of :: proc(path: string) -> string {
 
 // Read a .gltf or .glb from bytes. base_dir is used for external .bin URIs.
 read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: bool, message: string) {
+	ctx: Gltf_Context
+	if ctx, ok, message = gltf_gather(data, base_dir); !ok do return
+	return gltf_assemble(&ctx)
+}
+
+// The file's parts with triangles, not yet a mesh. Temp memory.
+@(private)
+gltf_gather :: proc(data: []u8, base_dir: string) -> (ctx: Gltf_Context, ok: bool, message: string) {
 	base := meshio_native_path(base_dir)
 	json_bytes := data
 	bin_chunk: []u8
@@ -950,7 +968,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 	meshes, has_meshes := gltf_field_arr(root, "meshes")
 	if !has_meshes do return {}, false, "glTF has no meshes"
 	nodes, has_nodes := gltf_field_arr(root, "nodes")
-	ctx := Gltf_Context{root = root, buffers = buffers[:], meshes = meshes, nodes = nodes}
+	ctx = Gltf_Context{root = root, buffers = buffers[:], meshes = meshes, nodes = nodes}
 	ctx.pending.allocator = context.temp_allocator
 	ctx.node_parent = make([]int, len(nodes), context.temp_allocator)
 	for i in 0 ..< len(nodes) do ctx.node_parent[i] = -1
@@ -1009,7 +1027,12 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		}
 	}
 	if len(ctx.pending) == 0 do return {}, false, "no triangle primitives were found"
+	return ctx, true, ""
+}
 
+// One mesh of the gathered parts, a group each.
+@(private)
+gltf_assemble :: proc(ctx: ^Gltf_Context) -> (m: scene.Mesh, ok: bool, message: string) {
 	// Skinned primitives share one skeleton on a Mesh.
 	skin_idx := -1
 	skin_world: scene.Mat4
@@ -1023,7 +1046,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 		}
 	}
 	if skin_idx >= 0 {
-		sok, smsg := gltf_build_skin(&ctx, skin_idx, skin_world, &m)
+		sok, smsg := gltf_build_skin(ctx, skin_idx, skin_world, &m)
 		if !sok {
 			scene.mesh_destroy(&m)
 			return {}, false, smsg
@@ -1118,7 +1141,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 	gltf_join_points(&m, ctx.pending[:])
 	gltf_keep_normals(&m, ctx.pending[:])
 	if ctx.has_skin && len(m.bones) > 0 {
-		bok, bmsg := gltf_bake_animations(&ctx, &m)
+		bok, bmsg := gltf_bake_animations(ctx, &m)
 		if !bok {
 			scene.mesh_destroy(&m)
 			return {}, false, bmsg
@@ -1130,7 +1153,7 @@ read_gltf_bytes :: proc(data: []u8, base_dir: string) -> (m: scene.Mesh, ok: boo
 	if extras, eok := gltf_field_obj(ctx.root, "extras"); eok {
 		if li, has := extras["odinray_lightmap"]; has {
 			if idx, iok := gltf_int(li); iok && idx >= 0 {
-				if img, imok, _ := gltf_image_source(&ctx, idx); imok do m.lightmap = strings.clone(img)
+				if img, imok, _ := gltf_image_source(ctx, idx); imok do m.lightmap = strings.clone(img)
 			}
 		}
 		if own, has := gltf_field_obj(extras, "odinray_model"); has do gltf_read_odinray_model(&m, own)

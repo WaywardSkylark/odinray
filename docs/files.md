@@ -106,7 +106,7 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 
 | Option | Does |
 |---|---|
-| `--import FILE` | adds a model or map first; `pak0.pk3:maps/q3dm1.bsp` names a level in an archive, `my.pk3:models/x.md3` a model with its pictures |
+| `--import FILE` | adds a model or map first, without the starter's ground and ball when no scene is named; `pak0.pk3:maps/q3dm1.bsp` names a level in an archive, `my.pk3:models/x.md3` a model with its pictures |
 | `--do SCRIPT` | changes, checks and exports the scene without a window: see [Scripts](#scripts) |
 | `--json` | with `--do`: `list`, `check` and `fix` answer in JSON, one document a line |
 | `--save SCENE` | writes the scene and exits |
@@ -149,7 +149,7 @@ The exit code is 0 when all went well, 1 when `check` found something an export 
 |---|---|
 | `list [THING]` | things with their kind, place, size, triangles and look |
 | `game CODE` | choose the Level drawer game for checks and exports, for example `game boxer`. The codes are the same as for `--level` |
-| `check [THING...]` | what the Check box says, including parts too big for the chosen MD3 target |
+| `check [THING...]` | what the Check box says, for each thing in it when it is a group, including parts too big for the chosen MD3 target |
 | `view YAW PITCH [THING]` | turns the camera for `--shot` and fits everything, or one thing, into the picture |
 
 | Make | |
@@ -189,7 +189,7 @@ The mesh tools make a mesh of a plain shape first, as Edit shape does.
 | `fix THING` | every safe repair, as Fix all; says how many faults it took out and how many are left |
 | `optimize THING` | splits parts that are too big for the game when they are written |
 | `far THING` | its `.md3` gets two far versions beside it, as [the Far versions switch](models.md#far-versions) does |
-| `export THING FILE [anyway]` | `.md3` with its pictures beside it, `.glb` or `.obj`, as File > Export writes them. A faulty model isn't written unless you say `anyway` |
+| `export THING FILE [anyway]` | `.md3` with its pictures beside it, `.glb` or `.obj`, as File > Export writes them. A group becomes one model, each part in its looks. A faulty model isn't written unless you say `anyway` |
 
 The names in an `.md3` begin at the folder `models`, when its path has one: `mypack/models/props/crate.md3` looks for
 `models/props/crate.tga`.

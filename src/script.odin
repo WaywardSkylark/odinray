@@ -781,7 +781,14 @@ script_faults :: proc(sc: ^Script, n: ^scene.Node, m: ^scene.Mesh, row: Export_R
 script_check :: proc(sc: ^Script) -> bool {
 	ids := make([dynamic]scene.Node_ID, context.temp_allocator)
 	named := script_more(sc)
-	for script_more(sc) do append(&ids, script_thing(sc) or_return)
+	for script_more(sc) {
+		id := script_thing(sc) or_return
+		if _, is_group := scene.find_node(sc.s, id).kind.(scene.Group); is_group {
+			parts := group_parts(sc.s, id)
+			if len(parts) == 0 do return script_fail(sc, "check: %s has nothing in it with faces", sc.words[sc.at - 1])
+			append(&ids, ..parts)
+		} else do append(&ids, id)
+	}
 	if !named do for &n in sc.s.nodes do if !n.hidden && can_edit_shape(&n) do append(&ids, n.id)
 	checks := make([dynamic]Script_Check, context.temp_allocator)
 	for id in ids {
@@ -820,14 +827,32 @@ script_export :: proc(sc: ^Script) -> bool {
 	if ext != ".md3" && ext != ".glb" && ext != ".obj" do return script_fail(sc, "export: a file ending in .md3, .glb or .obj, not %s", path)
 	if dir := filepath.dir(path); dir != "" && !os.is_dir(dir) do return script_fail(sc, "export: there is no folder %s", dir)
 	n := scene.find_node(sc.s, id)
+	row := Export_Row.Package if ext == ".md3" else .Model_GLTF
+	// as the window asks before an export
+	sound :: proc(sc: ^Script, n: ^scene.Node, m: ^scene.Mesh, row: Export_Row, look_for: scene.Mesh_Problems) -> bool {
+		faults := script_faults(sc, n, m, row, look_for)
+		if len(faults) == 0 do return true
+		return script_fail(sc, "export: %s has %d %s. Mend it, or say anyway after the file", n.name, faults[0].count, faults[0].what)
+	}
 	m, owned := export_mesh_of(sc.s, n)
-	if m == nil do return script_fail(sc, "export: %s can't be a model", n.name)
-	defer if owned do scene.mesh_destroy(m)
-	if !anyway {   // as the window asks before an export
-		if faults := script_faults(sc, n, m, .Package if ext == ".md3" else .Model_GLTF, CHECK_EXPORT); len(faults) > 0 {
-			return script_fail(sc, "export: %s has %d %s. Mend it, or say anyway after the file", n.name, faults[0].count, faults[0].what)
+	joined: scene.Mesh
+	defer scene.mesh_destroy(&joined)
+	_, is_group := n.kind.(scene.Group)
+	if is_group {
+		why: string
+		if joined, why = group_mesh(sc.s, n); why != "" do return script_fail(sc, "export: %s", why)
+		m = &joined
+		// Each part for itself: two that touch are not one surface with a fault.
+		if !anyway do for id in group_parts(sc.s, n.id) {
+			part := scene.find_node(sc.s, id)
+			pm, part_owned := export_mesh_of(sc.s, part)
+			defer if part_owned do scene.mesh_destroy(pm)
+			sound(sc, part, pm, .Model_GLTF, CHECK_EXPORT) or_return
 		}
 	}
+	if m == nil do return script_fail(sc, "export: %s can't be a model", n.name)
+	defer if owned do scene.mesh_destroy(m)
+	if !anyway do sound(sc, n, m, row, {} if is_group else CHECK_EXPORT) or_return
 	e: Script_Export
 	if ext == ".md3" {
 		// Its pictures are named from the package's top folder, which holds models/.

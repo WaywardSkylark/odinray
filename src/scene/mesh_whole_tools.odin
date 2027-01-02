@@ -126,9 +126,39 @@ mesh_weld_groups :: proc(m: ^Mesh, distance: f32) -> []int {
 // texture positions; faces that collapse below three seen_count points are removed. Returns the
 // number of points that went away.
 mesh_weld :: proc(m: ^Mesh, distance: f32) -> int {
+	if len(m.positions) < 2 || distance <= 0 do return 0
+	return mesh_weld_by(m, mesh_weld_groups(m, distance))
+}
+
+// Join the points at one place that look the same there. normals: the way each point of a smooth face looks in the
+// model's file; where two of them differ the points stay apart, or the light would run round an edge that is sharp.
+mesh_weld_alike :: proc(m: ^Mesh, normals: []Vec3) -> int {
 	n := len(m.positions)
-	if n < 2 || distance <= 0 do return 0
-	group := mesh_weld_groups(m, distance)
+	if n < 2 do return 0
+	place := mesh_weld_groups(m, mesh_same_place(m^))
+	round := make([]bool, n, context.temp_allocator)
+	for f in m.faces do if f.smooth do for c in m.corners[f.first:][:f.count] do round[c.vertex] = int(c.vertex) < len(normals)
+	heads := make(map[int][dynamic]int, context.temp_allocator)   // at each place, the first point of each way it looks
+	group := make([]int, n, context.temp_allocator)
+	next: for i in 0 ..< n do if round[i] {
+		list := heads[place[i]]
+		list.allocator = context.temp_allocator
+		for head in list do if linalg.dot(normals[head], normals[i]) > 0.9995 {
+			group[i] = head
+			continue next
+		}
+		group[i] = i
+		append(&list, i)
+		heads[place[i]] = list
+	}
+	for i in 0 ..< n do if !round[i] do group[i] = heads[place[i]][0] if place[i] in heads else place[i]   // flat faces have no say
+	return mesh_weld_by(m, group)
+}
+
+// Join points into the groups given: each point's is named by one of its points.
+@(private = "file")
+mesh_weld_by :: proc(m: ^Mesh, group: []int) -> int {
+	n := len(m.positions)
 	frames := mesh_all_frames(m)
 	roots := 0
 	new_index := make([]int, n, context.temp_allocator)
