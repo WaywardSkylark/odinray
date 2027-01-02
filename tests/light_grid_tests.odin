@@ -107,6 +107,33 @@ shown :: proc(grid: []u8, g: quake3.Grid, at, n: Vec3) -> f32 {
 	return even * 0.6 + 32 + directed * max(linalg.dot(linalg.normalize0(way), n), 0)
 }
 
+// Nothing can shine through to the other side there, so the points on this side all stay.
+@(test)
+grid_keeps_its_points_at_a_wall_with_something_solid_behind :: proc(t: ^testing.T) {
+	lo, hi := Vec3{-136, -136, -8}, Vec3{136, 136, 136}
+	boxes := [][2]Vec3{{lo, {136, 136, 0}}, {{4, -136, 0}, {12, 136, 128}}, {{13, -136, 0}, {136, 136, 128}}}
+	for step in ([]int{16, 24, 40}) {
+		size := f32(step)
+		count := 1
+		for i in 0 ..< 3 do count *= int(math.floor(hi[i] / size)) - int(math.ceil(lo[i] / size)) + 1
+		data := boxes_bsp(boxes, lo, hi, fmt.tprintf("{{\n\"classname\" \"worldspawn\"\n\"gridsize\" \"%d %d %d\"\n}}\n", step, step, step), count)
+		asked := 0
+		ok, why := quake3.bake_grid(data, {bake = sunny, user = &asked})
+		defer delete(why)
+		if !testing.expectf(t, ok, "step %d: %s", step, why) do return
+		_, lumps, _ := quake3.read_bsp_header(data)
+		g, _ := quake3.grid_of(data, lumps)
+		grid := data[lumps[15].offset:][:lumps[15].length]
+		at := Vec3{0, 0, math.ceil(40 / size) * size}
+		index, stride := 0, 1
+		for i in 0 ..< 3 {
+			index += int((at[i] - g.origin[i]) / g.size[i]) * stride
+			stride *= g.dim[i]
+		}
+		testing.expectf(t, grid[index * 8] != 0, "step %d: nothing at %v, just before the wall", step, at)
+	}
+}
+
 @(test)
 grid_takes_the_light_of_its_own_side_of_a_thin_wall :: proc(t: ^testing.T) {
 	lo, hi := Vec3{-136, -136, -8}, Vec3{136, 136, 136}

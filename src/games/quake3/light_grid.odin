@@ -116,6 +116,7 @@ bake_grid :: proc(data: []u8, baker: levels.Lightmap_Baker) -> (ok: bool, messag
 	defer delete(dropped)
 	for wall, p in walls do for d, axis in wall do if d != {} {
 		pair := [2]int{p, p + step[axis]}
+		if solid[pair[0]] || solid[pair[1]] do continue   // nothing shines through to a point in something solid
 		near := 0 if d[0] < d[1] - 0.01 || (d[0] < d[1] + 0.01 && bright[pair[0]] > bright[pair[1]]) else 1
 		// Only one that leaves another point on its own side.
 		leaves :: proc(solid, dropped: []bool, walls: [][3][2]f32, dim, step: [3]int, p, axis, way: int) -> bool {
