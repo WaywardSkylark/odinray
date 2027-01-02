@@ -114,7 +114,7 @@ Keep the `.odinray` scene: it is the only file with everything in it.
 | `--draft`, `--fine` | faster and blockier, or slower and cleaner |
 | `--level GAME OUT.bsp` | writes a level; the game is `q1`, `q2`, `q3`, `oa`, `boxer`, `ut99` or `ut2004` |
 | `--game-dir DIR` | the game's folder, which Quake and Quake II need for their colours |
-| `--bake` | lights a Quake III, OpenArena or Boxer level with odinray's raytracer |
+| `--bake` | lights a Quake III, OpenArena or Boxer level with odinray's raytracer; `--fine` takes 256 rays a point for 64, for dark rooms without speckles: about four times as long |
 | `--palette NAME` | the look for this run |
 
 `--help` lists them all, with the ones for measuring speed.

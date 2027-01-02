@@ -77,7 +77,7 @@ USAGE :: `usage: odinray [SCENE] [--import FILE] [--do SCRIPT [--json]] [--save 
   --palette NAME   panel look for this run: pop (default), plotter, comet or picnic
   --level q1|q2|q3|oa|boxer OUT.bsp  write a Quake 1, Quake II, Quake III Arena, OpenArena or Boxer level and compiled .bsp to OUT.bsp and exit
   --level ut99|ut2004 OUT.bsp  write an Unreal Tournament or UT2004 map as OUT.t3d (to import in UnrealEd), and OUT.unr or OUT.ut2 (ready to play), and exit
-  --bake           with --level q3|oa|boxer: light the lightmaps with odinray's raytracer instead of q3map2
+  --bake           with --level q3|oa|boxer: light the lightmaps with odinray's raytracer instead of q3map2; with --fine, four times the rays
   --quake DIR      the game folder (id1/ or baseq2/): Quake and Quake II colours, and textures for imported levels
   --game-dir DIR   same as --quake
 `
@@ -349,11 +349,11 @@ bakes_light :: proc(game: string, asked: bool) -> bool {
 
 // Export the scene as a level of the named game. The caller owns message when not "".
 // bake: Quake III and OpenArena lightmaps are lit by odinray's raytracer; a UT2004 map's always are.
-export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false) -> (ok: bool, message: string) {
+export_scene_level :: proc(s: ^scene.Scene, game, out_path, game_dir: string, progress: quake.Progress_Proc = nil, bake := false, samples := trace.BAKE_SAMPLES) -> (ok: bool, message: string) {
 	lvl := levels.describe_scene(s, {keep_roughness = game == game_code_for_index(GAME_BOXER)})
 	defer levels.destroy_level(&lvl)
 	baker: ^trace.Baker
-	if bakes_light(game, bake) do baker = trace.bake_prepare(s)
+	if bakes_light(game, bake) do baker = trace.bake_prepare(s, samples)
 	defer trace.bake_free(baker)
 	ok, message = export_level_description(&lvl, game, out_path, game_dir, progress, baker)
 	if ok {
@@ -1695,7 +1695,8 @@ main :: proc() {
 			fmt.eprintf("odinray: --level %s needs an output .bsp path\n%s", level_game, USAGE)
 			os.exit(2)
 		}
-		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir, bake = level_bake || s.level.bake)
+		ok, lmsg := export_scene_level(&s, level_game, level_out, game_dir, bake = level_bake || s.level.bake,
+			samples = trace.BAKE_SAMPLES * 4 if level_bake && quality == .Fine else trace.BAKE_SAMPLES)
 		if !ok {
 			fmt.eprintf("odinray: level export: %s\n", lmsg)
 			os.exit(1)
