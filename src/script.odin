@@ -34,8 +34,12 @@ Script :: struct {
 	exports: [dynamic]Script_Export,
 	viewed:  scene.Node_ID,       // the thing the last `view` fits, 0 for everything
 	changed: scene.Node_ID,       // the thing the last lines changed, which hasn't had its line yet
+	told:    scene.Node_ID,       // whose line was the last one said
 	unwarned: [dynamic]scene.Node_ID,   // changed things and groups whose warnings wait for the end
 	warned:  map[string]bool,
+	allowance: int,               // how much the lines and their warnings may look at, in steps; 0 is the usual
+	spent:   int,                 // of it
+	spent_said: bool,
 	out:     strings.Builder,     // what the script says
 	faults:  int,                 // problems `check` found
 }

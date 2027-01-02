@@ -101,9 +101,9 @@ PIECES_STEPS :: 60_000_000
 @(private = "file")
 Work :: struct { left: int }
 
-// What is loose and what runs into what. Things closer than a ten-thousandth of the whole touch. gave_up: it would
+// What is loose and what runs into what. left: the steps that were not needed. Things closer than a ten-thousandth of the whole touch. gave_up: it would
 // have taken too long, and the list is not whole.
-pieces_compare :: proc(pieces: []Piece, steps := PIECES_STEPS) -> (faults: [dynamic]Piece_Fault, gave_up: bool) {
+pieces_compare :: proc(pieces: []Piece, steps := PIECES_STEPS, left: ^int = nil) -> (faults: [dynamic]Piece_Fault, gave_up: bool) {
 	faults.allocator = context.temp_allocator
 	if len(pieces) < 2 do return
 	lo, hi := pieces[0].lo, pieces[0].hi
@@ -112,6 +112,7 @@ pieces_compare :: proc(pieces: []Piece, steps := PIECES_STEPS) -> (faults: [dyna
 	TOUCH := whole * 1e-4
 	NEAR := whole * 0.05   // a gap up to this has its size said
 	work := Work{steps}
+	defer if left != nil do left^ = max(work.left, 0)
 
 	// Pairs whose boxes are near, swept along x.
 	order := make([]int, len(pieces), context.temp_allocator)

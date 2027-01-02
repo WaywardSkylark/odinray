@@ -8,12 +8,12 @@ import app "src:."
 import "src:scene"
 
 @(private = "file")
-said :: proc(t: ^testing.T, text: string, as_json := false) -> string {
+said :: proc(t: ^testing.T, text: string, as_json := false, allowance := 0) -> string {
 	s := scene.default_scene()
 	defer scene.destroy(&s)
 	h: scene.History
 	defer scene.history_destroy(&h)
-	sc := app.Script{s = &s, h = &h, w = 640, h_px = 360, json = as_json}
+	sc := app.Script{s = &s, h = &h, w = 640, h_px = 360, json = as_json, allowance = allowance}
 	defer app.script_destroy(&sc)
 	message, ok := app.script_run(&sc, "script", text)
 	testing.expect(t, ok, message)
@@ -106,4 +106,20 @@ very_many_pieces_are_given_up_on :: proc(t: ^testing.T) {
 	testing.expect(t, gave_up, "three hundred boxes in one heap are too many for so few steps")
 	_, gave_up = faults_of(boxes[:20], 100_000)
 	testing.expect(t, !gave_up, "twenty are not")
+}
+
+@(test)
+a_script_has_one_allowance_for_its_lines :: proc(t: ^testing.T) {
+	// Each box takes 1200 of it, and comparing nothing takes nothing.
+	BOXES :: "new\nadd box A 1 1 1\nadd box B 1 1 1\nadd box C 1 1 1\nadd box D 1 1 1\n"
+	FULL, SHORT :: ": 1 x 1 x 1, 12 triangles, closed, volume 1\n", ": 1 x 1 x 1, 12 triangles\n"
+	got := said(t, BOXES, allowance = 3000)
+	testing.expectf(t, strings.contains(got, "A" + FULL) && strings.contains(got, "B" + FULL) && strings.contains(got, "C" + SHORT) && strings.contains(got, "D" + SHORT), "%s", got)
+	testing.expectf(t, strings.count(got, "That is as much") == 1, "it says so once: %s", got)
+	testing.expect(t, got == said(t, BOXES, allowance = 3000), "and the same each time")
+	testing.expect(t, !strings.contains(said(t, BOXES), "That is as much"), "the usual is enough for four boxes")
+	// The two legs of a table hang loose: a check that is asked for sees it when the lines can't.
+	LOOSE :: "new\nadd box T 1 0.1 1 at 0 1 0\nadd box L 0.1 0.5 0.1\njoin T L\n"
+	testing.expect(t, !strings.contains(said(t, LOOSE, allowance = 1000), "loose piece"), "nothing left to look with")
+	testing.expect(t, strings.contains(said(t, LOOSE + "check T\n", allowance = 1000), "1 loose piece of T"), "check has its own")
 }

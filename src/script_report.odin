@@ -48,6 +48,13 @@ script_report :: proc(sc: ^Script, later := false) {
 		script_say(sc, "%s: %s x %s x %s, %d triangles, too many to look at its pieces", n.name, sheet_length(size.x), sheet_length(size.y), sheet_length(size.z), count)
 		return
 	}
+	if !script_afford(sc, things) {
+		if count := script_triangles(sc, things); count > 0 {
+			script_say(sc, "%s: %s x %s x %s, %d triangles", n.name, sheet_length(size.x), sheet_length(size.y), sheet_length(size.z), count)
+		}
+		script_say_spent(sc)
+		return
+	}
 	for part, i in things do script_pieces(sc, &pieces, part, i)
 	if len(pieces) == 0 do return   // a lamp, or terrain: there is nothing to measure
 	closed, volume := true, f32(0)
@@ -57,10 +64,11 @@ script_report :: proc(sc: ^Script, later := false) {
 	}
 	script_say(sc, "%s: %s x %s x %s, %d triangles, %s", n.name, sheet_length(size.x), sheet_length(size.y), sheet_length(size.z), scene.node_triangle_count(sc.s, id),
 		fmt.tprintf("closed, volume %s", script_volume(volume)) if closed else "open")
+	sc.told = id
 	top := script_top(sc, id)
 	_, is_group := scene.find_node(sc.s, top).kind.(scene.Group)
 	if !later && !is_group {
-		script_warn(sc, id)
+		script_warn(sc, id, pieces[:])
 		return
 	}
 	for had in sc.unwarned do if had == top do return
@@ -75,12 +83,50 @@ script_volume :: proc(v: f32) -> string {
 
 // The warnings about a thing's pieces, or a group's, each once in a script.
 @(private)
-script_warn :: proc(sc: ^Script, id: scene.Node_ID) {
+script_warn :: proc(sc: ^Script, id: scene.Node_ID, pieces: []scene.Piece = nil) {
 	n := scene.find_node(sc.s, id)
 	if n == nil || n.hidden || sc.json do return
-	for f in script_compare(sc, id) {
-		if script_once(sc, f.key) do script_say_fault(sc, f.fault)
+	if pieces == nil && !script_afford(sc, script_things(sc, id)) {
+		script_say_spent(sc)
+		return
 	}
+	for f in script_compare(sc, id, pieces, in_report = true) {
+		if !script_once(sc, f.key) do continue
+		if sc.told != id do script_say(sc, "%s:", n.name)   // other things have been spoken of since
+		sc.told = id
+		script_say_fault(sc, f.fault)
+	}
+	if sc.spent >= script_allowance(sc) do script_say_spent(sc)
+}
+
+// What the lines of one script and their warnings may look at together, in steps of pieces_compare: about two seconds.
+// Counted, not timed, so that a script says the same each time. `check` was asked for and has its own.
+@(private = "file")
+REPORT_STEPS :: 60_000_000
+@(private = "file")
+TRIANGLE_STEPS :: 100   // finding the pieces takes this for a triangle
+
+@(private = "file")
+script_allowance :: proc(sc: ^Script) -> int {
+	return sc.allowance if sc.allowance > 0 else REPORT_STEPS
+}
+
+// Take what finding the things' pieces costs. False when there isn't enough: then it is all spent.
+@(private = "file")
+script_afford :: proc(sc: ^Script, things: []scene.Node_ID) -> bool {
+	count := script_triangles(sc, things)
+	if count > REPORT_MOST do return true   // nobody looks at those
+	sc.spent += count * TRIANGLE_STEPS
+	if sc.spent < script_allowance(sc) do return true
+	sc.spent = script_allowance(sc)
+	return false
+}
+
+@(private = "file")
+script_say_spent :: proc(sc: ^Script) {
+	if sc.spent_said do return
+	sc.spent_said = true
+	script_say(sc, "That is as much as a script's lines look at: from here on they give size and triangles only, and no warnings. `check` looks closer.")
 }
 
 @(private = "file")
@@ -98,6 +144,7 @@ script_say_fault :: proc(sc: ^Script, f: Script_Fault) {
 // For `check`: each thing's warnings, in the order of ids. What lies between two things of a group stands by one of them.
 @(private)
 script_pieces_faults :: proc(sc: ^Script, ids: []scene.Node_ID) -> [][dynamic]Script_Fault {
+	sc.told = 0
 	out := make([][dynamic]Script_Fault, len(ids), context.temp_allocator)
 	for &list in out do list.allocator = context.temp_allocator
 	tops := make(map[scene.Node_ID]bool, context.temp_allocator)
@@ -165,18 +212,28 @@ script_triangles :: proc(sc: ^Script, things: []scene.Node_ID) -> (count: int) {
 @(private = "file")
 Script_Warning :: struct { key: string, things: [2]scene.Node_ID, fault: Script_Fault }
 
-// What the pieces of a thing, or of the things in a group, do to each other. Temp memory.
+// What the pieces of a thing, or of the things in a group, do to each other. known: its pieces, when they are at hand.
+// in_report: out of the script's allowance. Temp memory.
 @(private = "file")
-script_compare :: proc(sc: ^Script, id: scene.Node_ID) -> []Script_Warning {
-	pieces := make([dynamic]scene.Piece, context.temp_allocator)
+script_compare :: proc(sc: ^Script, id: scene.Node_ID, known: []scene.Piece = nil, in_report := false) -> []Script_Warning {
 	things := script_things(sc, id)
 	out := make([dynamic]Script_Warning, context.temp_allocator)
 	if len(things) == 0 do return nil
 	faults: [dynamic]scene.Piece_Fault
 	gave_up := script_triangles(sc, things) > REPORT_MOST
 	if !gave_up {
-		for part, i in things do script_pieces(sc, &pieces, part, i)
-		faults, gave_up = scene.pieces_compare(pieces[:])
+		pieces := known
+		if pieces == nil {
+			found := make([dynamic]scene.Piece, context.temp_allocator)
+			for part, i in things do script_pieces(sc, &found, part, i)
+			pieces = found[:]
+		}
+		if in_report {
+			left := script_allowance(sc) - sc.spent
+			faults, gave_up = scene.pieces_compare(pieces, left, &left)
+			sc.spent = script_allowance(sc) - left
+			gave_up = false   // then all is spent, which is said
+		} else do faults, gave_up = scene.pieces_compare(pieces)
 	}
 	for f in faults {
 		a := scene.find_node(sc.s, things[f.a])

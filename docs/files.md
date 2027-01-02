@@ -146,7 +146,7 @@ are and how they lie, because their numbers change with every edit.
 It says one line for each thing it changed: its name, size, triangles, and whether it is closed, with its volume then.
 A warning follows when a piece of a thing or group touches nothing else, or runs into another piece: with the gap, or how
 deep. Both are harmless and often meant. Things that stand by themselves are not compared. With `--json` only `check` has
-the warnings.
+the warnings. Large models use up what a script may look at: its later lines then give size and triangles only, and it says so.
 
 A mistake stops the script and says which line it is in; no file is written then, not even by an `export` before it.
 The exit code is 0 when all went well, 1 when `check` found something an export would wait for, 2 for a mistake.
