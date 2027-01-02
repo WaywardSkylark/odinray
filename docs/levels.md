@@ -118,6 +118,7 @@ download.
 | Quake | `.map`, `.bsp`, `.wad` |
 | Quake II | `.map`, `.bsp`, and its textures and sky in `textures/` and `env/`. Copy both into `baseq2` |
 | Quake III Arena, OpenArena | `.map`, `.bsp` and a `.pk3` with everything in it, for `baseq3` or `baseoa` |
+| Boxer | `.map`, `.bsp` and a `.pk3` with everything in it, for `base` |
 | UT99 | `.unr` and `.t3d` |
 | UT2004 | `.ut2` and `.t3d` |
 
