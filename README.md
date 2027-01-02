@@ -26,8 +26,8 @@ for the Quake games, OpenArena, Unreal Tournament or Boxer. No dedicated graphic
 - **Edit a [single-file Boxer game](docs/pakdin.md#finished-boxer-games):** change a model,
   picture or sound and save a playable copy. Keep the original arena layout.
 - **Work without the window:** a [script](docs/files.md#scripts) makes, checks and exports scenes with the same tools.
-- **Use what you have:** open OBJ, glTF and Quake models and maps from all six games. The **Library**
-  shows the models and textures of the games you own.
+- **Use what you have:** open OBJ, glTF and Quake models, [Sculta](https://github.com/wrong-nebula/sculta) scripts and maps
+  from all six games. The **Library** shows the models and textures of the games you own.
 
 Use your own copies of the games to play the levels. No game files come with odinray.
 

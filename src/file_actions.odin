@@ -71,7 +71,7 @@ File_Plan :: struct {
 	needs_confirm: bool,
 }
 
-FILE_IMPORT_PATTERNS :: [11]string{"obj", "gltf", "glb", "md3", "md2", "mdl", "bsp", "map", "t3d", "unr", "ut2"}
+FILE_IMPORT_PATTERNS :: [12]string{"obj", "gltf", "glb", "md3", "md2", "mdl", "sculta", "bsp", "map", "t3d", "unr", "ut2"}
 
 // True when path ends with suffix, ignoring ASCII case.
 path_has_suffix_ci :: proc(path, suffix: string) -> bool {

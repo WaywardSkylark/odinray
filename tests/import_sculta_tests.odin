@@ -80,3 +80,10 @@ a_script_imports_a_model_where_it_is_told :: proc(t: ^testing.T) {
 		testing.expectf(t, !good && strings.contains(why, wrong[1]), "%s: %s", wrong[0], why)
 	}
 }
+
+@(test)
+the_file_window_shows_sculta_scripts :: proc(t: ^testing.T) {
+	shown := false
+	for pattern in app.FILE_IMPORT_PATTERNS do if pattern == "sculta" do shown = true
+	testing.expect(t, shown, "Import... leaves them out")
+}

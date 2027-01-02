@@ -2,6 +2,14 @@
 
 What odinray can do, what is new and what may come next.
 
+## New in 1.9.5
+
+- A [glTF model with several parts](library.md) comes in with each part under its own name and every look.
+- `--sheet` draws a scene from the front, the side, above and at a slant in [one picture](files.md), with its measures.
+- A [script](files.md#scripts) says what it changed, and warns about pieces that hang loose or run into each other.
+- [Sculta](https://github.com/wrong-nebula/sculta) scripts open as models, if you have that program.
+- In Boxer levels the raytracer now also works out the light for things that move.
+
 ## New in 1.9.1
 
 - Open a [single-file Boxer game](pakdin.md#finished-boxer-games) in Pakdin and save a playable copy.
